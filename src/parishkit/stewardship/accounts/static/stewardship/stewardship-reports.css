@@ -34,11 +34,8 @@
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
-/* stewardship-parts.css draws the family's segmented look. The busy
-   spinner keeps its room and shows only while the read this pair started
-   is under way (ui-v1.js, data-busy-working). */
-[data-busy-control] > .spinner { visibility: hidden; color: var(--accent-text); }
-:root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
+/* stewardship-parts.css draws the family's segmented look, and its busy
+   spinner with the table navigator's. */
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* ---- Export actions (export-actions.html) -------------------------------- */

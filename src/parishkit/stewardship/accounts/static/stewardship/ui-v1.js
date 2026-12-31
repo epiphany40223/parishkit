@@ -2458,7 +2458,12 @@
       if (saving === controller) saving = null;
       // Nothing is in flight once the latest request settles (an aborted
       // one leaves the newer request in place).
-      if (tableRequest === controller) tableRequest = null;
+      if (tableRequest === controller) {
+        tableRequest = null;
+        // Failed ones too, so "Working…" is never said after the end.
+        markWorking(null);
+        workingSaid = false;
+      }
       // After the submit handler has released its form (see settle).
       window.setTimeout(reconcileBoxes, 0);
     }
@@ -2624,17 +2629,28 @@
   // region, so the words are not held back while it reads. They are said only
   // once the read has taken a moment: a quick answer announces just the view
   // now shown, and a swap draws the control afresh, so a pending "Working…"
-  // for a control no longer marked is dropped.
+  // for a control no longer marked is dropped. They are said once for one wait,
+  // however many controls the reader presses meanwhile (#4464).
+  //
+  // Every paged table's navigator is such a control. The page's filters and a
+  // sort heading, which have no spinner of their own, show it there too: it is
+  // the line that says which rows are listed.
   let workingTimer = 0;
-  const markWorking = (control) => {
+  let workingSaid = false; // for the request in flight, or one it overtook
+  const markWorking = (control, region = null) => {
     window.clearTimeout(workingTimer);
     document.querySelectorAll("[data-busy-working]")
       .forEach((node) => node.removeAttribute("data-busy-working"));
-    const choice = control instanceof Element ? control.closest("[data-busy-control]") : null;
+    if (!(control instanceof Element)) return;
+    const choice = control.closest("[data-busy-control]")
+      || (control.closest("#table-filters, th")
+        && region?.querySelector(".table-nav[data-busy-control], .table-nav [data-busy-control]"));
     if (!choice) return;
     choice.setAttribute("data-busy-working", "");
     workingTimer = window.setTimeout(() => {
-      if (choice.isConnected && choice.hasAttribute("data-busy-working")) announce("Working…");
+      if (workingSaid || !choice.isConnected || !choice.hasAttribute("data-busy-working")) return;
+      workingSaid = true;
+      announce("Working…");
     }, 400);
   };
   // One limit for all of the page's own re-reads: they ask the same server.
@@ -2663,7 +2679,7 @@
     const id = region.id;
     region.setAttribute("aria-busy", "true");
     busyRegion = region;
-    markWorking(background ? null : control);
+    markWorking(background ? null : control, region);
     let response, text;
     // A form that leads to a page of its own when it worked names that page
     // (data-in-place-leaves, #527): its redirect isn't followed here, since the

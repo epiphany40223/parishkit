@@ -5672,7 +5672,13 @@ has taken a moment, says "Working…" in the page's polite status region
 (outside the busy region),
 as busy buttons do, since most screen readers do not announce
 `aria-busy`; a periodic re-read the reader did not start shows and says
-none. Never add another spinner class,
+none. Every paged table's navigator is such a control
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)): Rows per
+page, Previous, Next and Go show the spinner beside the controls used, and
+the page's filters and sort headings, which have none of their own, show it
+in the upper navigator (after the count, for a table that fits one page).
+"Working…" is said once for one wait, however often the reader presses, and
+the spinner goes with the answer, a refusal or a failure. Never add another spinner class,
 spinning animation or keyframes: extend this one, with a placement rule
 for its context if needed. **Why.** The Administrator, 2026-10-20 (pk-local
 R40b), asking for a working spinner in an In progress stage box "like the
