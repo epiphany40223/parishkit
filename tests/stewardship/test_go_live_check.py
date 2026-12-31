@@ -306,7 +306,13 @@ def test_resave_groups_take_scheduled_from_the_readiness_check():
 
 
 def drawn(
-    state, verified=None, resave=(), unsendable=(), target="active", code_emails=0
+    state,
+    verified=None,
+    resave=(),
+    unsendable=(),
+    target="active",
+    code_emails=0,
+    refresh=None,
 ):
     """The Check step as the template draws it, with readiness counts of 0."""
     from collections import defaultdict
@@ -345,7 +351,7 @@ def drawn(
             "email_eligibility": Percentage(0, 0),
             "no_email": Percentage(0, 0),
             "origin_verified": verified,
-            "warnings": {"backup_at": None, "debug": False},
+            "warnings": {"refresh": refresh, "backup_at": None, "debug": False},
             "code_emails": code_emails,
             "admin_chrome": {"testing_recipient": "test@example.org"}
             | dict.fromkeys(
@@ -398,6 +404,48 @@ def test_several_emails_with_real_codes_are_counted_and_block_nothing():
     )
     assert "Everything is ready." in body
     assert 'data-review-open="go-live-start-review"' in body
+
+
+def test_a_refused_refresh_is_a_warning_beside_the_backup_line():
+    """It links the tile that settles it and blocks nothing: everything else
+    is still ready, with Start go-live offered (#4432)."""
+    from parishkit.stewardship.accounts.go_live_views import REFUSED_REFRESHES
+
+    assert "data-go-live-refused-refresh" not in drawn("passed", verified=True)
+    for words in REFUSED_REFRESHES.values():
+        body = drawn("passed", verified=True, refresh=words)
+        lines = body.split('<ul class="go-live-warnings">')[1].split("</ul>")[0]
+        line, backup = lines.split("</li>")[:2]
+        assert str(words) in line.replace("&#x27;", "'")
+        # True too once the cause is settled, until a full refresh is accepted.
+        assert "stop at its own refresh too, unless this is settled." in line
+        assert "Settle it, then refresh from ParishSoft." in line
+        assert 'href="/admin/system/health/#health-source"' in line
+        assert "No backup has completed yet." in backup
+        assert "Everything is ready." in body
+        assert 'data-review-open="go-live-start-review"' in body
+    assert "Everything else is ready." in drawn("unchecked", refresh="Refused.")
+
+
+def test_check_opens_without_the_refresh_warning_when_it_cannot_be_read(
+    monkeypatch, caplog
+):
+    """A failed read is logged by its class alone and never closes Check."""
+    from parishkit.stewardship.accounts import go_live_views
+
+    class Broken:
+        """A configuration that cannot be read."""
+
+        @property
+        def objects(self):
+            """Every read fails."""
+            raise RuntimeError("PRIVATE")
+
+    monkeypatch.setattr(go_live_views, "SystemConfiguration", Broken())
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        assert go_live_views._refused_refresh() is None
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert "PRIVATE" not in caplog.text
 
 
 UNSCHEDULED = "Not scheduled: fix before you use them"
