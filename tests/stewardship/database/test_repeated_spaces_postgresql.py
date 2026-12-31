@@ -1,6 +1,6 @@
 """Repeated spaces that a Family or Staff type, up to the refresh (#3717), the
 curly apostrophes that phones type (#4391), and the characters nobody sees in an
-email address (#4365).
+email address (#4365). And a telephone number's spelling (#4448).
 
 A second space can't be seen on the lists that Staff type from, so they type one.
 Every step is a real one, with the database's guards: submits and decisions on the
@@ -658,3 +658,45 @@ def test_an_earlier_answer_with_a_hidden_character_is_cleaned(email, monkeypatch
     assert first.superseded_by_id == second.pk
     case.leave()
     assert case.changes() == [first, second]
+
+
+# --- A telephone number, as the form sends it (#4448) --------------------------
+
+SHOWN = "+1 (502) 555-0122"
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["live", "testing"])
+def test_a_phone_reaches_staff_as_the_form_shows_it(
+    response_service, monkeypatch, live
+):
+    """In the stored answer, on Staff's list and on the next visit. Sent again,
+    also in another spelling, it is the change already made, and the refresh
+    confirms it in ParishSoft's spelling."""
+    monkeypatch.setitem(taken_back.MEMBER_FIELDS, "mobile_phone", "mobilePhone")
+    case = Case(response_service, "mobile_phone", "502-555-0100", SHOWN, None)
+    begin(response_service, case, live=live)
+    change = case.answer(SHOWN)
+    stored = {"display": SHOWN, "normalized": "+15025550122"}
+    assert change.submitted_value == stored
+    assert latest()["members"]["3"]["mobile_phone"] == stored
+    assert case.row(change)["family_answer"] == SHOWN
+    assert case.leave()["value"] == SHOWN
+    for spelling in (SHOWN, "5025550122"):
+        assert case.answer(spelling) == change
+        assert case.changes() == [change]
+    case.enter(change)
+    case.refresh("502.555.0122")
+    assert checks(proposal=change) == ["confirmed"]
+    assert case.row(change)["stage"] == Stage.CONFIRMED
+
+
+def test_parishsofts_own_spelling_of_a_phone_is_no_change(
+    response_service, monkeypatch
+):
+    """Left as drawn, or sent as the form shows it."""
+    monkeypatch.setitem(taken_back.MEMBER_FIELDS, "mobile_phone", "mobilePhone")
+    case = Case(response_service, "mobile_phone", "502.555.0122", None, None)
+    begin(response_service, case)
+    assert case.leave()["value"] == "502.555.0122"
+    again(case.harness, case.answering(SHOWN))
+    assert case.changes() == []

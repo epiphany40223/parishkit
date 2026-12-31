@@ -966,6 +966,13 @@ A number is read as it looks: direction marks and other characters that nobody
 sees, which a phone's contacts put round a copied number, are dropped, and
 spaces and dashes that only look plain become plain, in the browser and again on
 the server ([#4010](https://github.com/epiphany40223/parishkit/issues/4010)).
+A changed US number is sent as the form shows it, "+1 (502) 555-0122", so Staff
+read and type what the Family reviewed. Any other is sent as the field holds it
+when it is typed: one from abroad, one the form can't read, and one with an
+extension, which formatted can be longer than the 25 characters ParishSoft
+takes. The same number typed in
+another spelling changes nothing
+([#4448](https://github.com/epiphany40223/parishkit/issues/4448)).
 Dates use unambiguous controls, cannot be impossible/future where prohibited,
 and respect Member birth/death ordering. A birth date or date of death before
 1900 is refused in the browser and on the server, since a computer's date field

@@ -1,8 +1,10 @@
-"""A year typed with two digits, a pasted phone number, a person taken off again.
+"""A year typed with two digits, a phone number as it is sent, a person taken off again.
 
-The real Family form and scripts, with its answers caught (#4010; the
+The real Family form and scripts, with its answers caught (#4010, #4448; the
 parishioner-portal spec, "Family census" and "Proposed Members").
 """
+
+import re
 
 import pytest
 
@@ -170,6 +172,88 @@ def test_a_pasted_phone_number_is_read_as_it_looks(
     assert review(page)
     send(page)
     assert sent[0]["members"]["3"]["mobile_phone"].isascii()
+
+
+def redraw(page):
+    """To Review and back, which draws every page's fields again."""
+    assert review(page)
+    page.go_back()
+    expect(page.locator("[data-page]").first).to_be_attached()
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["at once", "redrawn"])
+@pytest.mark.parametrize("new", [False, True], ids=["Member", "new Member"])
+@pytest.mark.parametrize("name", ["mobile_phone", "home_phone", "work_phone"])
+def test_a_changed_phone_is_sent_as_the_form_shows_it(
+    page, component_origin, name, new, again
+):
+    """#4448: in the field, on Review and in the answer, one text, whether or not
+    the page was drawn again in between."""
+    sent = []
+    start(page, component_origin, submit=capture(sent))
+    member = fill_new(page) if new else "3"
+    phone = show(page, page.locator(f"#member-{member}-{name}"))
+    phone.press_sequentially("5025550122")
+    phone.blur()
+    expect(phone).to_have_value("+1 (502) 555-0122")
+    if again:
+        redraw(page)
+        expect(phone).to_have_value("+1 (502) 555-0122")
+    assert review(page)
+    expect(page.locator(".review-box").get_by_text("+1 (502) 555-0122")).to_have_count(
+        1
+    )
+    send(page)
+    people = sent[0]["proposed_members" if new else "members"]
+    assert people[member][name] == "+1 (502) 555-0122"
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["at once", "redrawn"])
+@pytest.mark.parametrize(
+    ("typed", "sent_as"),
+    [
+        ("502-555-0122 x123", "502-555-0122 x123"),
+        ("+44 (20) 8366 1177", "+44 (20) 8366 1177"),
+        # Left alone, or typed in another spelling: ParishSoft's own.
+        (None, "202.555.0123"),
+        ("+1 202 555 0123", "202.555.0123"),
+        ("", ""),
+    ],
+    ids=["extension", "abroad", "untouched", "the same", "removed"],
+)
+def test_any_other_phone_is_sent_as_it_was(
+    page, component_origin, typed, sent_as, again
+):
+    """A US number alone is formatted (#4448); and only a change is one."""
+    form = form_payload()
+    member_field(form, "mobile_phone").update(value="202.555.0123", available=True)
+    sent = []
+    start(page, component_origin, form=form, submit=capture(sent))
+    phone = show(page, page.locator("#member-3-mobile_phone"))
+    if typed is not None:
+        phone.fill(typed)
+    phone.focus()
+    phone.blur()
+    mark = "" if sent_as == "202.555.0123" else re.compile("Updated")
+    expect(page.locator("#member-3-mobile_phone-status")).to_have_text(mark)
+    if again:
+        redraw(page)
+    assert review(page)
+    send(page)
+    assert sent[0]["members"]["3"]["mobile_phone"] == sent_as
+
+
+@pytest.mark.parametrize("typed", ["555-0122", "502 555 0122 or work"])
+def test_a_phone_that_cannot_be_read_is_still_refused(page, component_origin, typed):
+    """It stays in the field as typed, with the reason (#4448)."""
+    start(page, component_origin)
+    phone = show(page, page.locator("#member-3-mobile_phone"))
+    phone.fill(typed)
+    phone.blur()
+    expect(phone).to_have_value(typed)
+    expect(said(page, name="mobile_phone")).to_contain_text("Enter a complete")
+    assert not review(page)
+    expect(phone).to_be_focused()
 
 
 @pytest.mark.parametrize("added", [1, 2])

@@ -294,6 +294,6 @@ def test_a_field_filled_by_a_script_is_sent(page, component_origin, events):
     [answers] = sent
     assert answers["family"]["home_address"]["line1"] == "9 Rose Street"
     assert answers["members"]["3"]["first_name"] == "Rose"
-    assert answers["members"]["3"]["mobile_phone"] == "5025550142"
+    assert answers["members"]["3"]["mobile_phone"] == "+1 (502) 555-0142"
     assert answers["financial"]["annual_pledge"] == "1200"
     assert not errors
