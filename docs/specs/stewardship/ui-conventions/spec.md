@@ -6411,7 +6411,13 @@ Admin tables share one component, so paging, sorting, selection and styling
 behave the same everywhere. A long table has a row navigator above and below
 it: the rows shown and "Page N of M", a rows-per-page choice (25, 50, 100, 250
 or All, where the table's source allows it), Previous and Next, and a
-page-number field. A page number past the end shows the last page. A summary
+page-number field. A page number past the end shows the last page. Census
+changes offers no All above 1,000 rows (`ALL_LIMIT`): each row draws its own
+forms and dialogs, and with 2,600 rows the browser needs seconds only to lay
+them out, again at each decision
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)). A page
+drawn earlier that still asks for All gets 250 rows, so a decision posted
+with it is never lost. A summary
 table that follows its chart may offer 5 as a smaller first size and default
 to it, since the chart already shows the whole series (the Response
 dashboard's daily table,

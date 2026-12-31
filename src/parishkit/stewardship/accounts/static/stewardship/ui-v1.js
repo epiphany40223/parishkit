@@ -5609,11 +5609,14 @@
       // A label with both words (data-required-label, data-optional-label)
       // says "required" only while the rule holds, so it follows the choice
       // in place (the review worklist's note, required only to reopen an
-      // ignored item, #1681).
-      const label = node.labels?.[0];
-      if (label?.dataset.requiredLabel && label.dataset.optionalLabel) {
-        label.textContent = node.required ? label.dataset.requiredLabel : label.dataset.optionalLabel;
-      }
+      // ignored item, #1681). The label is looked for in the form, never by
+      // node.labels: that searches the whole page from its start, for every
+      // form again, so a list of 2,600 rows, each with a form, froze the
+      // browser for 12 s (#4464).
+      const label = [...form.querySelectorAll("label[data-required-label][data-optional-label]")]
+        .find((words) => words.control === node);
+      const text = label && (node.required ? label.dataset.requiredLabel : label.dataset.optionalLabel);
+      if (text && label.textContent !== text) label.textContent = text;
     });
   };
   const requireOne = (form) => {
@@ -11946,14 +11949,17 @@
 // when the page loads, when an in-place answer swaps rows in
 // (parishkit:swap) and when the window changes size.
 (() => {
+  // All reads, then all writes, so the browser lays the page out once.
   const measure = (root) => {
+    const found = [];
     root.querySelectorAll?.(".review-table .clamped").forEach((cell) => {
       const value = cell.querySelector(".value-clamp");
       const more = cell.querySelector(".cell-more");
       // An open Show all stays as it is (its button carries the state).
       if (!value || !more || more.querySelector("[aria-expanded='true']")) return;
-      more.classList.toggle("cell-more-unneeded", value.scrollHeight <= value.clientHeight + 1);
+      found.push([more, value.scrollHeight <= value.clientHeight + 1]);
     });
+    found.forEach(([more, fits]) => more.classList.toggle("cell-more-unneeded", fits));
   };
   let queued = false;
   const again = () => {

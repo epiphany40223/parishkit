@@ -104,6 +104,10 @@ from .read_admission import admit_report_read
 from .refused_refresh import refused_refresh_context
 from .response_dashboard import counted_now
 
+# The most rows one page may list. Each row draws its own forms and dialogs, and
+# with 2,600 rows the browser only laying them out takes seconds, again at
+# each decision (#4464).
+ALL_LIMIT = 1_000
 FORMATS = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -525,6 +529,7 @@ def report(request, campaign_id):
             extra["paging"],
             carry=list(page_fields(query.form_values()).items()),
             sorting=SORTING,
+            all_limit=ALL_LIMIT,
         )
         # Each shown Family name opens its Timeline (#1570): one read of
         # the page's Family record ids.

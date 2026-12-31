@@ -42,6 +42,17 @@ def test_all_rows_on_one_page_and_empty_tables():
     assert (empty.pages, empty.first_index, empty.last_index) == (1, 0, 0)
 
 
+def test_all_is_not_offered_above_a_tables_limit():
+    """Up to the limit All is as ever; above it the choice is gone, and one a
+    stale page still sends shows the largest size, never a refusal (#4464)."""
+    table = paginate(range(300), {"size": "all"}, all_limit=300)
+    assert len(table.rows) == 300 and table.size_choices[-1] == ("all", "All", True)
+    table = paginate(range(301), {"size": "all"}, all_limit=300)
+    assert len(table.rows) == 250 and (table.number, table.pages) == (1, 2)
+    assert table.size_choices[-1] == ("250", "250", True)
+    assert table.next_query == "size=250&page=2"
+
+
 def test_prefixes_and_carried_filters():
     """Prefixed tables page independently and links keep non-empty filters."""
     table = paginate(
