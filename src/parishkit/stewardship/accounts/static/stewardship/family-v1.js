@@ -1086,7 +1086,7 @@
       messages.year = FULL_YEAR;
     } else messages.plain = choose ? "Choose " + one + "." : PLAIN_TEXT;
     if (definition.name === "email") {
-      messages.addresses = "Enter valid email addresses separated by commas.";
+      messages.addresses = "Write it like name@example.org. Separate two with a comma.";
       messages.fewer = "Enter fewer email addresses within the displayed length limit.";
     }
     if (definition.kind === "phone") {

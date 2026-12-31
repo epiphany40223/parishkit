@@ -248,7 +248,7 @@ def test_all_correct_lists_an_error_it_hides(page, component_origin):
     email = show(page, page.locator("#member-3-email"))
     email.fill("not-an-email")
     email.blur()
-    message = "Enter valid email addresses separated by commas."
+    message = "Write it like name@example.org. Separate two with a comma."
     expect(page.locator("#member-3-email-inline-error")).to_have_text(message)
     page.locator("#member-3-card-ok").check()
     expect(page.locator("#member-3-details")).to_be_hidden()

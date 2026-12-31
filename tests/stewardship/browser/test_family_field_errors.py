@@ -179,7 +179,10 @@ def test_every_member_check_names_its_own_field(page, component_origin, width):
         "nickname": ("a\tb", "Retype as plain text."),
         "birth_date": ("", "Enter a birth date, or mark it unknown."),
         "gender": ("", "Choose a gender."),
-        "email": ("wrong", "Enter valid email addresses separated by commas."),
+        "email": (
+            "wrong",
+            "Write it like name@example.org. Separate two with a comma.",
+        ),
         "home_phone": (
             "12",
             "Enter a complete home phone number; include + and country code "

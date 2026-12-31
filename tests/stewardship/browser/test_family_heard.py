@@ -863,7 +863,7 @@ def test_edit_family_information_opens_at_its_heading(page, component_origin):
 
 def test_a_refused_field_is_listed_with_its_person(page, component_origin):
     """The same field of two Members gives two links that differ."""
-    words = "Enter valid email addresses separated by commas."
+    words = "Write it like name@example.org. Separate two with a comma."
     form = form_payload()
     second = deepcopy(form["members"][0])
     second["id"] = "4"
