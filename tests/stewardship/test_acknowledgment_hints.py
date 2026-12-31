@@ -89,6 +89,19 @@ def test_cancel_go_live_names_the_leader_emails_its_counts_leave_out():
     ) in cancel_review()
 
 
+def test_cancel_go_live_says_what_becomes_of_codes_in_posted_letters():
+    """The codes are kept and open the form in Testing (#4443): said before
+    the caution, which stays the dialog's only one."""
+    html = cancel_review()
+    said = (
+        "<p>If letters with Family codes are already posted, those codes then "
+        "open the form in Testing mode. What a Family enters there is deleted "
+        "when you go live again.</p>"
+    )
+    assert html.index(said) < html.index("data-irreversible-caution")
+    assert html.count("data-irreversible-caution") == 1
+
+
 @pytest.mark.parametrize("reason", ["Fix dates", " x ", "\tWrong start", "", "   "])
 def test_the_reason_pattern_accepts_what_the_server_accepts(reason):
     """A reason of only spaces is empty, as the server's ``strip()`` says."""

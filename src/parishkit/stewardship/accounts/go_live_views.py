@@ -421,13 +421,17 @@ def _warnings():
 
 
 # The System health problems that go-live's own refresh meets again unless
-# they are settled, by kind and detail, as Check words them (#4432). The line
-# stays until a full refresh is accepted, so the words must also be true once
-# the cause is settled. An outage, or a refresh that did not finish, may be
-# over by then, and any other failure (invalid data) gives no line either.
+# they are settled, by kind and detail, as Check words them (#4432, #4438). The
+# line stays until a full refresh is accepted, so the words must also be true
+# once the cause is settled. An outage, or a refresh that did not finish, may be
+# over by then, and any other failure gives no line either.
 REFUSED_REFRESHES = {
     ("source_failing", "key_refused"): _(
         "ParishSoft refused this site's API key at the last refresh."
+    ),
+    ("source_failing", "invalid_data"): _(
+        "A ParishSoft refresh was refused because ParishSoft sent data this site "
+        "can't use."
     ),
     ("source_destructive_change", None): _(
         "A ParishSoft refresh was refused because some counts fell too far."

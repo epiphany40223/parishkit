@@ -842,9 +842,10 @@ DESCRIPTIONS = {
         "says it will not be retried, replace the key on the Integrations page."
     ),
     "source_provider_failed": _(
-        "ParishSoft could not be reached or returned an error. The detail says "
-        "which, and whether the refresh will be retried; a refresh that gives "
-        "up keeps the previous data until the next scheduled one."
+        "ParishSoft could not be reached, answered too slowly or returned an "
+        "error. The detail says which, and whether the refresh will be retried; "
+        "a refresh that gives up keeps the previous data until the next "
+        "scheduled one."
     ),
     "mail_provider_failed": _(
         "The mail provider could not be reached or refused a request. Check "

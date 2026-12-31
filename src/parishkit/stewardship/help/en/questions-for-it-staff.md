@@ -88,6 +88,9 @@ the drop in ParishSoft, or check it there and accept it once. See
 [ParishSoft refresh](help:system-health#refresh), or
 [Many memberships end on one day](help:system-health#memberships-end).
 
+If System health says instead that ParishSoft sent data this site can't use,
+accepting doesn't help: usually a record has to be corrected in ParishSoft.
+
 ## Why is there no next backup time? {#next-backup}
 
 The backup schedule is set on the server, which the portal can't read, and a

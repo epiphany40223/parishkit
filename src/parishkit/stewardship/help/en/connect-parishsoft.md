@@ -88,10 +88,11 @@ refresh still runs, and so does a refresh you start yourself.
   stopped.
 - **Switching to the new key did not finish:** the page says so in red, and
   refreshes are stopped. Choose **Finish switching to the new key** now.
-- **Connection says failing:** check the server's outbound HTTPS and DNS to
-  `ps-fs-external-api-prod.azurewebsites.net`, then read
-  [System logs](page:logs), which say whether ParishSoft could not be
-  reached, returned an error or refused the key.
+- **Connection says failing:** read [System logs](page:logs), which say
+  whether ParishSoft could not be reached, answered too slowly, returned an
+  error or refused the key. Only if it could not be reached or did not answer,
+  check the server's outbound HTTPS and DNS to
+  `ps-fs-external-api-prod.azurewebsites.net`.
 
 A refresh that fails keeps the previous data. Administrators are alerted when
 a scheduled full refresh is late.

@@ -17,6 +17,7 @@ from parishkit.parishsoft_transport import (
     InvalidSourceResponse,
     SourceTransportDrainFailure,
     SourceTransportError,
+    SourceTransportTimeout,
 )
 from parishkit.retry import RetryError, TransientRetryError
 from parishkit.stewardship.accounts.cryptography import CryptographicError
@@ -255,6 +256,7 @@ def test_local_admission_preserves_typed_ownership_errors(kind):
         (SourceLeaseUnavailable("PRIVATE"), True, True),
         (SourceScopeChanged("PRIVATE"), True, False),
         (SourceTransportError("PRIVATE"), True, False),
+        (SourceTransportTimeout("PRIVATE"), True, False),
         (RetryError("PRIVATE", SourceTransportError("PRIVATE")), True, False),
         (ParishSoftAPIError(401, "PRIVATE", "PRIVATE"), False, False),
         (ParishSoftAPIError(429, "PRIVATE", "PRIVATE"), True, False),
@@ -341,6 +343,8 @@ def test_unknown_ownership_drain_and_fallback_cases_cannot_use_failure_settlemen
         (SourceCredentialChanged("PRIVATE"), "credential_changed", None),
         (ParishSoftAPIError(503, "PRIVATE", "PRIVATE"), "provider_status", 503),
         (TimeoutError("PRIVATE"), "provider_timeout", None),
+        # Cut off at its own limit: too slow, not unreachable (#4440).
+        (SourceTransportTimeout("PRIVATE"), "provider_timeout", None),
         (SourceTransportError("PRIVATE"), "provider_unreachable", None),
         (ConnectionError("PRIVATE"), "provider_unreachable", None),
     ],

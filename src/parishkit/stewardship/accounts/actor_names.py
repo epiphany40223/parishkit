@@ -81,8 +81,10 @@ def gone(label=FORMER):
 def user_annotations(address):
     """Subqueries for an ORM read: the current user row of ``address``.
 
-    ``address`` is an expression for the acting account's address (an
-    ``OuterRef`` to ``PortalUser.email``, or a subquery giving it). Returns
+    ``address`` is an ``OuterRef`` to the acting account's address on the
+    query being annotated (``PortalUser.email``, or an annotation that holds
+    it). Never a subquery with an ``OuterRef`` of its own: nested here, that
+    would name a column of ``AddressRule``, not of the query (#4442). Returns
     ``{"actor_user_id": …, "actor_user_name": …}`` to ``annotate`` a query
     with, so a page that reads its actor in its own statement adds none;
     ``from_parts`` builds the ``Actor``. ``address_rule_identity`` keeps

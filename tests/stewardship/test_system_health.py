@@ -41,6 +41,7 @@ from parishkit.stewardship.system_health import (
     MAIL_SUMMARIES,
     REGISTRY,
     RESAVE_SUMMARIES,
+    RUNBOOKS,
     SOURCE_FORM_SUMMARIES,
     SOURCE_SUMMARIES,
     TILES,
@@ -55,6 +56,7 @@ from parishkit.stewardship.system_health import (
     DropCount,
     Problem,
     SlackFailure,
+    SourceFault,
     Subject,
     SubmitFailures,
     SystemHealth,
@@ -3006,7 +3008,7 @@ def test_a_failed_refresh_stays_in_the_tile_while_parishsoft_is_not_answering():
     model, failing = details(Connection("failing", failed_at))
     assert [problem.kind for problem in model.problems] == ["source_failing"]
     assert not model.failed_listed
-    assert "ParishSoft has not answered since" in failing
+    assert "ParishSoft refreshes have not finished since" in failing
     assert failing.count("did not finish") == 1
     # A failed reload is the family's error notice (#3100).
     assert 'class="notice notice-danger" role="status"' in failing
@@ -3020,9 +3022,9 @@ def test_a_failed_refresh_stays_in_the_tile_while_parishsoft_is_not_answering():
 
 def test_an_organization_mismatch_is_never_said_as_could_not_be_reached():
     """A refresh refused because the key sees another organization reached
-    ParishSoft: System health names the mismatch, not "ParishSoft could not
-    be reached", though its refreshes fail (#1492). Without the mismatch, a
-    failing connection is still "could not be reached"."""
+    ParishSoft: System health names the mismatch, not "ParishSoft refresh
+    did not finish", though its refreshes fail (#1492). Without the mismatch,
+    a failing connection is still said so."""
     failed_at = NOW.replace(hour=2)
     refresh = FullRefreshStatus(
         NOW - timedelta(days=1),
@@ -3057,7 +3059,7 @@ def test_an_organization_mismatch_is_never_said_as_could_not_be_reached():
     # the shared words above.
     named = Problem("source_tenant_mismatch", at=NOW, organization="Ours (1)")
     assert named.summary == "The ParishSoft key does not reach Ours (1)"
-    assert "ParishSoft could not be reached" not in words
+    assert "ParishSoft refresh did not finish" not in words
     assert kinds({}) == ["source_failing"]
     # A real outage after the key is fixed opens the provider-failure incident
     # while the mismatch one still waits for a good refresh: said as before.
@@ -3837,7 +3839,7 @@ def test_a_refused_key_is_not_said_as_no_answer():
             refresh=refresh,
             backup_at=NOW,
             offsite_set_up=True,
-            key_refused_at=refused_at,
+            source_fault=refused_at and SourceFault("key_refused", refused_at),
         )
         assert (problem.kind, problem.severity) == ("source_failing", "warning")
         model = health(refresh=refresh, problems=(problem,))
@@ -3855,14 +3857,66 @@ def test_a_refused_key_is_not_said_as_no_answer():
     )
     assert 'href="/admin/system/integrations/parishsoft/"' in item
     assert '</a> · <a href="/admin/parish/parishsoft-refresh/"' in item
-    assert "has not answered" not in item
+    assert "have not finished" not in item
     assert summary == "ParishSoft API key was refused"
     for other in (None, since - timedelta(minutes=1)):
         problem, item, summary = details(other)
         assert problem.at == since and problem.detail is None
-        assert "ParishSoft has not answered since" in item
+        assert "ParishSoft refreshes have not finished since" in item
+        # True of no answer and of one that came too slowly (#4440).
+        assert (
+            "ParishSoft may not be answering, or may be answering too slowly." in item
+        )
+        assert '<a href="/admin/system/logs/">System logs</a> says what' in item
         assert "API key" not in item
-        assert summary == "ParishSoft could not be reached"
+        assert summary == "ParishSoft refresh did not finish"
+
+
+def test_data_the_site_cannot_use_is_not_said_as_no_answer():
+    """#4438: while the newest refresh failure is a record the site can't use,
+    the tile says so, names the runbook and links it; an accepted refresh ends
+    it, and an entry older than the failures shown says nothing of them."""
+    since = NOW - timedelta(hours=5)
+
+    def found(connection, at):
+        """The model whose problems come from a fault logged at ``at``."""
+        refresh = FullRefreshStatus(
+            None, None, False, connection=Connection(connection, since)
+        )
+        problems = find_problems(
+            mode="production",
+            processes=(),
+            missing=(),
+            schema_current=True,
+            incidents={},
+            refresh=refresh,
+            backup_at=NOW,
+            source_fault=SourceFault("invalid_data", at),
+        )
+        return health(refresh=refresh, problems=tuple(problems))
+
+    at = NOW - timedelta(hours=1)
+    model = found("failing", at)
+    [problem] = model.problems
+    assert (problem.kind, problem.severity) == ("source_failing", "warning")
+    assert (problem.detail, problem.at) == ("invalid_data", at)
+    body = whole({"health": model})
+    item = body[body.rindex('data-problem="source_failing"') :]
+    item = item[: item.index("</li>")].replace("&#x27;", "'")
+    assert "ParishSoft sent data this site can't use (most recently at" in item
+    assert "Later ones are refused too while ParishSoft still sends it." in item
+    assert "Ask the server operator to follow “ParishSoft outage”" in item
+    assert 'href="/admin/parish/parishsoft-refresh/"' in item
+    assert "have not finished" not in item and "API key" not in item
+    summary = said("health-source", model).replace("&#x27;", "'")
+    assert summary == "ParishSoft sent data this site can't use"
+    assert RUNBOOKS["source_outage"] in body
+    outage = found("failing", since - timedelta(minutes=1))
+    assert [problem.detail for problem in outage.problems] == [None]
+    body = whole({"health": outage})
+    assert "ParishSoft refreshes have not finished since" in body
+    assert RUNBOOKS["source_outage"] not in body
+    assert found("working", at).problems == ()
 
 
 def halted_item(**context):

@@ -8,8 +8,15 @@ import pytest
 from django.db import transaction
 
 from parishkit.parishsoft import ParishSoftAPIError
-from parishkit.parishsoft_pagination import SourceLoadBudgetExceeded
-from parishkit.parishsoft_transport import SourceTransportDrainFailure
+from parishkit.parishsoft_pagination import (
+    IncompleteSourceCollection,
+    SourceLoadBudgetExceeded,
+)
+from parishkit.parishsoft_transport import (
+    InvalidSourceResponse,
+    SourceTransportDrainFailure,
+    SourceTransportTimeout,
+)
 from parishkit.stewardship.accounts.cryptography import CryptographicError
 from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.audit.services import operational
@@ -34,7 +41,7 @@ from parishkit.stewardship.source.models import (
 )
 from parishkit.stewardship.source.snapshots import promote_snapshot
 from parishkit.stewardship.storage import StorageInvariantError
-from parishkit.stewardship.system_health import _facts
+from parishkit.stewardship.system_health import SourceFault, _facts
 
 from ..log_samples import sample as log_sample
 from .campaign_builders import add_draft
@@ -151,6 +158,7 @@ def test_provider_transience_does_not_persist_response_text(tmp_path):
     [
         (SourceReferenceSkew("PRIVATE-CENSUS"), "shifted_scan"),
         (SourceLoadBudgetExceeded("PRIVATE"), "provider_timeout"),
+        (SourceTransportTimeout("PRIVATE"), "provider_timeout"),
     ],
 )
 def test_skew_and_a_slow_provider_retry_instead_of_failing(tmp_path, error, failure):
@@ -237,29 +245,45 @@ def test_missing_preclaim_credential_fails_without_manufacturing_an_attempt(tmp_
     )
 
 
-@pytest.mark.parametrize("status,refused", [(401, True), (403, True), (404, False)])
-def test_system_health_reads_a_refused_key_until_a_newer_failure(
-    tmp_path, status, refused
+@pytest.mark.parametrize(
+    "error,event,detail",
+    [
+        (ParishSoftAPIError(401, "P", "P"), "source_provider_failed", "key_refused"),
+        (ParishSoftAPIError(403, "P", "P"), "source_provider_failed", "key_refused"),
+        (ParishSoftAPIError(404, "P", "P"), "source_provider_failed", None),
+        (InvalidSourcePayload("P"), "source_refresh_invalid", "invalid_data"),
+        (IncompleteSourceCollection("P"), "source_refresh_invalid", None),
+        (InvalidSourceResponse("P"), "source_refresh_invalid", None),
+    ],
+    ids=["401", "403", "404", "record", "incomplete", "response"],
+)
+def test_system_health_reads_what_parishsoft_answered_until_a_newer_failure(
+    tmp_path, error, event, detail
 ):
-    """#3765: the web login reads when ParishSoft refused the key from the
-    worker's own entry, dated after the attempt that failed; any newer
-    failure of another kind means the key is no longer what is wrong."""
+    """#3765, #4438: the web login reads that ParishSoft refused the key, or
+    sent a record the site can't use, from the worker's own entry, dated after
+    the attempt that failed; any newer failure of another kind means that is
+    no longer what is wrong."""
     credential, execution, lease, *_ = setup(tmp_path)
     attempt = begin_refresh_attempt(execution, lease, credential)
     with task_login(ServiceRole.WORKER):
-        settle_failed_read(
-            execution,
-            ParishSoftAPIError(status, "PRIVATE", "PRIVATE"),
-            source_claim=lease,
-        )
+        settle_failed_read(execution, error, source_claim=lease)
 
     def read():
         """The fact, as Home and System health read it."""
         with task_login(ServiceRole.WEB, exact=True):
-            return _facts().key_refused_at
+            return _facts().source_fault
 
-    entry = OperationalLog.objects.get(event="source_provider_failed")
-    assert read() == (entry.created_at if refused else None)
+    entry = OperationalLog.objects.get(event=event)
+    fault = SourceFault(detail, entry.created_at) if detail else None
+    assert read() == fault
+    # The collector's own failed checks are no refresh, so they hide nothing.
+    for word in ("source_configuration", "source_health_check"):
+        check = log_sample(Event.SOURCE_INVALID)
+        check["context"] = check["context"] | {"failure": word}
+        with transaction.atomic():
+            operational(Event.SOURCE_INVALID, level="CRITICAL", **check)
+        assert read() == fault
     started = SourceSnapshot.objects.get(pk=attempt.snapshot_id).started_at
     assert entry.created_at >= started
     newer = Event.SOURCE_PROVIDER_FAILED

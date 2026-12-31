@@ -3,8 +3,9 @@
   Activation; #1585 slice 5), drawn by confirmation_views._answer into the
   shared review dialog of production-progress.html, never a page of its own.
 
-  - ``review``: a full review. The cancellation counts, the caution, then
-    the reason field. The field posts with Apply (its form attribute names
+  - ``review``: a full review. What cancelling does, also to Family codes
+    in letters already posted (#4443), the cancellation counts, the
+    caution, then the reason field. The field posts with Apply (its form attribute names
     the dialog's Apply form), and Apply is unavailable until it holds more
     than spaces (data-review-require, ui-v1.js), saying why in the line
     under the buttons. Apply posts the signed binding of the counts shown
@@ -22,6 +23,7 @@
   label stands over its box, with no line break between them.
 {% endcomment %}{% url 'admin:delivery_control' as controls_url %}{% url 'admin:deliveries' as outgoing_url %}{% if review %}<div data-review-answer data-review-done="{% translate 'Go-live cancelled.' %}">
 <p>{% translate "Cancelling go-live cancels mail that has not been sent and makes this campaign a Testing draft again, so its settings can be changed." %} {# They belong to no campaign, so the inventory leaves them out; mail dispatch cancels them once the mode has changed (leader_email_owner._recipient_current, #4146). #}{% translate "Emails to Ministry leaders that have not been sent are cancelled too, soon afterwards, but aren't counted here." %}</p>
+<p>{% translate "If letters with Family codes are already posted, those codes then open the form in Testing mode. What a Family enters there is deleted when you go live again." %}</p>
 <dl><dt>{% translate "Scheduled mail runs recorded" %}</dt><dd>{{ inventory.occurrences|number }}</dd>
 <dt>{% translate "Scheduled mail runs to cancel" %}</dt><dd>{{ inventory.cancellable|number }}</dd>
 <dt>{% translate "Unsent messages to cancel" %}</dt><dd>{{ inventory.messages|number }}</dd>
