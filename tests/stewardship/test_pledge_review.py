@@ -376,12 +376,17 @@ def test_the_amount_says_it_is_for_the_whole_year(cents, frequency, said):
 
 def test_a_pledge_takes_three_lines_and_needs_no_show_all():
     """Its amount, payment and share methods each start a line (#4460), so
-    only a line that is long itself gets Show all, whose room is kept; what
+    only one with a line that wraps gets Show all, whose room is kept; what
     a Family typed never counts as such lines."""
-    drawn = clamped_value(views.family_answer(pledge_row()), "tip")
+    online = {"id": ONLINE, "label": "Online giving", "short": "Online", "text": ""}
+    drawn = clamped_value(views.family_answer(pledge_row(shares=[online])), "tip")
     assert (drawn["lined"], drawn["long"]) == (True, False)
     talk = [{"id": OTHER, "label": "Other", "short": "Other", "text": "Stock " * 9}]
     drawn = clamped_value(views.family_answer(pledge_row(shares=talk)), "tip")
+    assert (drawn["lined"], drawn["long"]) == (True, True)
+    # "Online, Other: Stock gift" is wider than "Weekly ($23.08 each)", which
+    # is what the narrow column fits.
+    drawn = clamped_value(views.family_answer(pledge_row()), "tip")
     assert (drawn["lined"], drawn["long"]) == (True, True)
     drawn = clamped_value("Ann<br>" * 5, "tip")
     assert (drawn["lined"], drawn["long"]) == (False, False)

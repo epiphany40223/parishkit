@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, time
+from math import ceil
 from urllib.parse import urlsplit
 
 from django import template
@@ -1640,20 +1641,30 @@ def clamped_value(value, tip_id, what="", name=""):
     value is and the row's ``name`` (UI-A-003, #4348).
 
     A value the page itself draws on lines of its own (a pledge: the year's
-    amount, each payment, the share methods, #4460) may take three, and is
-    long when one of them is: they never share a line. Only markup makes
-    such lines; what a Family typed is escaped, so it never does.
+    amount, each payment, the share methods, #4460) may take three. It is
+    long when they need more: each wraps in a narrow column, which is half of
+    ``CLAMP_CHARS`` wide, or as wide as a part kept on one line (nowrap). Only
+    markup makes such lines; what a Family typed is escaped, so it never does.
     """
     lines = str(value).split("<br>") if isinstance(value, SafeString) else []
     if len(lines) > 1:
         # A short label's full wording is hidden: it takes no room.
         texts = [strip_tags(HIDDEN_WORDS.sub("", line)).strip() for line in lines]
+        kept = [
+            len(text)
+            for text, line in zip(texts, lines, strict=True)
+            if 'class="nowrap"' in line
+        ]
+        room = max(CLAMP_CHARS // 2, *kept, 0)
+        wrapped = sum(ceil(len(text) / room) for text in texts) > 3
     else:
         texts = [strip_tags(str(value or "")).strip()]
+        wrapped = False
     return {
         "value": value,
         "tip_id": tip_id,
         "label": f"{_('Show all')}: {what}, {name}" if what else None,
-        "long": any(len(text) > CLAMP_CHARS or "\n" in text for text in texts),
+        "long": wrapped
+        or any(len(text) > CLAMP_CHARS or "\n" in text for text in texts),
         "lined": len(lines) > 1,
     }

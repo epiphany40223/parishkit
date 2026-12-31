@@ -733,6 +733,26 @@ def test_a_pledge_s_year_and_payment_make_no_row_taller(page, component_origin):
     )
 
 
+@pytest.mark.parametrize("width", [320, 700, 900, 1100, 1280, 1366])
+def test_no_pledge_is_cut_without_show_all(page, component_origin, width):
+    """A pledge's three lines can wrap where the column is narrow: a value
+    that isn't whole then has its Show all (#4460)."""
+    from .pledges_components import SHARES, SHARES_EVERY
+
+    page.set_viewport_size({"width": width, "height": 768})
+    cut = []
+    for path in (PATH, SHARES, SHARES_EVERY):
+        page.goto(component_origin + path)
+        cut += page.evaluate(
+            """() => [...document.querySelectorAll('.value-clamp')]
+              .filter((e) => e.checkVisibility() &&
+                e.scrollHeight > e.clientHeight + 1 &&
+                !e.parentElement.querySelector('.tip-toggle'))
+              .map((e) => e.innerText)"""
+        )
+    assert cut == []
+
+
 def test_a_zero_pledge_hides_and_sends_no_share_methods(page, component_origin):
     """No frequency (a zero pledge) hides the share methods, as the Family
     form does; the post says none were sent for it."""

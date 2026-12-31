@@ -150,8 +150,11 @@ def rows(edited=False, accepted=False, undone=False, shares=False):
     Family 03, a bulk Accept of 01, 02, Back to review on Family 05's mark,
     an Edit of Family 03's share methods alone, #2177)."""
     edit = review("accepted_edited", amount=Decimal("1500.00"), frequency="annual")
+    # Family 01 gives one way only, so its answer is whole on three lines.
+    online = {"id": ONLINE, "label": "Online giving", "short": "Online", "text": ""}
+    one = {"shares": [online], "family_shares": {ONLINE: ""}}
     found = [
-        _row(1),
+        _row(1, **one),
         _row(2, annual=MoneyAmount(0), frequency=None, shares=[]),
         _row(3),
         _row(4, "to_enter_by_hand", review("accepted")),
@@ -159,7 +162,7 @@ def rows(edited=False, accepted=False, undone=False, shares=False):
         _row(6, "ignored", review("ignored")),
     ]
     if accepted:
-        found[0] = _row(1, "to_enter_by_hand", review("accepted"))
+        found[0] = _row(1, "to_enter_by_hand", review("accepted"), **one)
         found[1] = _row(
             2,
             "to_enter_by_hand",
