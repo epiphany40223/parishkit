@@ -389,9 +389,9 @@ def failed_next(message, actor_id):
     It is None too once the Family answered, the campaign ended or the send was
     stopped, which the question's own reason says.
 
-    Sending the failed email again may still be offered beside it. The Family
-    gets one invitation either way: a resend before planning takes the place of
-    the new one, and dispatch sends only the newest of the two.
+    Sending the failed email again may still be offered beside it until the new
+    one is made, whose place it then takes, so the Family gets one invitation.
+    Afterwards only the newest can be sent again (``MESSAGE_REMADE_SQL``, #4454).
     """
     if (
         message["state"] != "permanent_failure"

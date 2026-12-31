@@ -11886,7 +11886,9 @@ page uses (`delivery_reads.offered_actions`): an email of the current
 campaign, which is not archived and whose exports are admitted, whose latest
 delivery task failed, and, for Send again and Try again now, whose resend
 admission holds and that no later reminder overtook (`later_reminder`,
-[#4143](https://github.com/epiphany40223/parishkit/issues/4143)). A chosen-Family test and a report email test are never sent
+[#4143](https://github.com/epiphany40223/parishkit/issues/4143)) and no newer
+invitation replaced (`newer_invitation`,
+[#4454](https://github.com/epiphany40223/parishkit/issues/4454)). A chosen-Family test and a report email test are never sent
 again in bulk, and a duplicate-risk resend is never offered in bulk.
 Operational and security notices, Ministry leader emails and the emails of an
 earlier campaign have no box: bulk actions stay campaign-scoped, and a notice
@@ -12208,9 +12210,10 @@ takes focus after an answer is applied in place. Which panel shows follows from 
   Family that could be emailed all along, or whose invitation counts as sent
   after a restore, since planning makes no new one for it; nor after an answer,
   the campaign's end or a stopped send, which the question's reason below names.
-  "Send it again?" keeps its own rules beside it, and the Family still gets one
-  invitation: a resend before planning takes the new one's place, and dispatch
-  sends only the newest of the two. A failed reminder is never made again, so
+  "Send it again?" keeps its own rules beside it until the new one is made, and
+  the Family still gets one invitation: a resend before planning takes the new
+  one's place. After that it is unavailable (`newer_invitation`,
+  [Resolution questions](#resolution-questions)). A failed reminder is never made again, so
   its panel promises nothing. For a
   delivered email with a refused address, the panel lists the refused
   addresses with "Check the address, then clear it on its Refused address
@@ -12440,6 +12443,7 @@ that applies:
 | `campaign_ended` | A Production invitation or reminder; the campaign is no longer scheduled or active, or its end has passed | The campaign has ended, so it is not sent again. |
 | `family_responded` | A Production invitation or reminder; the Family has responded | The Family has already responded, so it is not sent again. |
 | `family_unreachable` | A Production Family email; the Family is no longer active, eligible or deliverable | The Family can't be emailed now: its addresses were refused or bounced, ParishSoft gives no address for it that can be used, or it is not in the campaign (it left, or has no active Member). |
+| `newer_invitation` | A Production invitation; planning has made it again for the Family, whatever became of the newer one | A newer invitation was made for this Family, so this one is not sent again. |
 | `paused` | Production campaign email is paused, and the email is not Not sure it arrived (Production only: a Testing pause never refuses a send again, [Pause and resume in Testing](#pause-and-resume-in-testing)) | Campaign email is paused; it can be sent again once mail is resumed. |
 | `recipient_leaving` | A report email that failed, also before it was sent, or that is Not sure it arrived, in Production; a change to the report or to Users (a removal, or a new role) that is not applied yet takes its recipient off the report, or deletes it | A change to the report or to Users that takes this recipient off the report, or deletes it, is waiting to be applied, so this email is not sent again. |
 | `change_waiting` | A failed email, or one that failed before it was sent, that could be tried again otherwise; a change to the campaign's email is [not applied yet](#live-delivery-pause) | Which change waits, what holds it, and to wait until Change status says Applied. On the command line and in a bulk result: that a change is waiting, and what to do |
@@ -12516,8 +12520,26 @@ earlier one can be sent again. A corrected text or
 [Send to the rest](#send-to-the-rest) doesn't send it either
 ([An earlier reminder after a later one](../background-processing/spec.md#an-earlier-reminder-after-a-later-one)),
 so "I can't tell yet" says of it what it says of `invitation_after_reminder`: the
-email isn't sent again anyway. The
-others but `recipient_leaving` and `change_waiting` apply only after
+email isn't sent again anyway.
+
+`newer_invitation` is refused the same way
+([#4454](https://github.com/epiphany40223/parishkit/issues/4454)), with its own
+words and reason, and Sent mail's bulk actions leave such an email out or skip it.
+Planning and dispatch look only at the newest invitation of the schedule's
+version, so the older one, sent again, would reach nobody and wait until the
+campaign closes. While it waited, it would also keep planning from making a further
+invitation, should the newer one be cancelled and the Family return. The rule keeps
+this from arising: planning makes a newer one only once the earlier ones have ended
+without delivery, and sending again, which alone brings an ended one back, is
+decided under the lock that planning takes. The panel links the newer one unless
+that was cancelled. So no way to the Family is lost: if the newer one failed or is
+Not sure it arrived, it is settled or sent again on its own page; if preparing it
+failed, so that it has no page yet, the preparation is retried under Background
+tasks; if it was cancelled because the Family could not be emailed, planning makes
+another once it can. The rule doesn't apply in Testing: an older one sent again there
+beside a newer one still waits.
+
+The other codes but `recipient_leaving` and `change_waiting` apply only after
 `stewardship_delivery_retry_admitted_v1` has refused them: the page never
 diagnoses an admitted resend, so the admitted or refused answer is always
 the server's own. The diagnosis reads only columns the web login already

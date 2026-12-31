@@ -18,6 +18,7 @@ from django.db import DatabaseError, connection, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.deliverability_recovery import MESSAGE_REMADE_SQL
 from parishkit.stewardship.campaigns.family_send_stop import (
     MESSAGE_LATE_SQL,
     MESSAGE_STOPPED_SQL,
@@ -968,6 +969,12 @@ INVITATION_AFTER_REMINDER_TEXT = _(
     "This Family's invitation reached it after this reminder's time, so the "
     "Family skips this reminder and it is not sent again."
 )
+# Why an invitation is not sent again once planning made a newer one (#4454): its
+# page's reason, beside the link to the newer one (delivery_reach.failed_next), and
+# resolve_delivery's refusal of a resend.
+NEWER_INVITATION_TEXT = _(
+    "A newer invitation was made for this Family, so this one is not sent again."
+)
 # Why a failed email is not tried again while a confirmed change to the
 # campaign's email waits to be applied (#4122): resolve_delivery's refusal and a
 # bulk action's reason. The page names the change instead (resume-change.html).
@@ -1042,6 +1049,9 @@ UNAVAILABLE_REASONS = {
         "ParishSoft gives no address for it that can be used, or it is not in the "
         "campaign (it left, or has no active Member)."
     ),
+    # An invitation that planning made again (#4454). NEWER_INVITATION_TEXT is the
+    # same words.
+    "newer_invitation": NEWER_INVITATION_TEXT,
     "paused": _("Campaign email is paused; it can be sent again once mail is resumed."),
     "not_admitted": _(
         "Sending it again is not available right now. It needs the campaign "
@@ -1132,15 +1142,17 @@ def recipient_leaving(message_id, purpose):
     return bool(leaving_recipients([message_id]))
 
 
-def retry_refusal(message):
+def retry_refusal(message, *, remade=False):
     """Which condition refuses sending ``message`` again, for its page (#1563).
 
-    Called only after ``stewardship_delivery_retry_admitted_v1`` refused,
-    so the admitted or refused answer is always the server's own; this only
-    names a likely cause, and returns None (the generic reason) when none of
-    these explains it. One query of columns the web login reads, in the
-    order the page names them: a Production invitation or reminder whose
-    campaign is no longer scheduled or active or whose end has passed
+    Called only after ``stewardship_delivery_retry_admitted_v1`` refused, or for
+    an invitation with a newer one (``remade``, ``MESSAGE_REMADE_SQL``, #4454),
+    which is ``newer_invitation`` unless the campaign ended, the Family responded
+    or it can't be emailed. So the admitted or refused answer is always the
+    server's own; this only names a likely cause, and returns None (the generic
+    reason) when none of these explains it. One query of columns the web login
+    reads, in the order the page names them: a Production invitation or reminder
+    whose campaign is no longer scheduled or active or whose end has passed
     (``campaign_ended``), or whose Family has responded
     (``family_responded``); a Production Family email whose Family is no
     longer active, eligible and deliverable (``family_unreachable``); or
@@ -1176,6 +1188,9 @@ def retry_refusal(message):
         ("campaign_ended", invitation and not open_now),
         ("family_responded", invitation and responded),
         ("family_unreachable", message["family_id"] is not None and not reachable),
+        # After it: while the Family can't be emailed, the newer invitation may be
+        # cancelled, which the page doesn't link.
+        ("newer_invitation", remade),
         ("paused", paused and message["state"] != "delivery_unknown"),
     ):
         if holds:
@@ -1518,7 +1533,7 @@ def read_detail(message_id, parameters, actor=None):
     resolvable = message["purpose"] in PURPOSES and message["campaign_id"]
     notice = message["purpose"] in EVIDENCE_PURPOSES
     campaign_state, can_resolve, can_retry = "archived", False, False
-    paused = stopped = late = overtaken = False
+    paused = stopped = late = overtaken = remade = False
     if notice:
         # No campaign: not archived, and never sent again (can_retry False).
         campaign_state, can_resolve = None, notice_admitted()
@@ -1536,14 +1551,17 @@ def read_detail(message_id, parameters, actor=None):
                 + ", "
                 + MESSAGE_LATE_SQL.format(message="%s")
                 + ", "
-                + MESSAGE_OVERTAKEN_SQL.format(message="%s"),
-                (message["campaign_id"], *[message_id] * 4),
+                + MESSAGE_OVERTAKEN_SQL.format(message="%s")
+                + ", "
+                + MESSAGE_REMADE_SQL.format(message="%s"),
+                (message["campaign_id"], *[message_id] * 5),
             )
-            can_resolve, can_retry, stopped, late, overtaken = cursor.fetchone()
+            can_resolve, can_retry, stopped, late, overtaken, remade = cursor.fetchone()
         # A stopped send's email is not sent again (#531), nor a reminder
         # the Family skips because its invitation came later (#2563) or that
-        # a later reminder overtook (#4143); its page says why.
-        can_retry = can_retry and not (stopped or late or overtaken)
+        # a later reminder overtook (#4143), nor an invitation with a newer one
+        # (#4454); its page says why.
+        can_retry = can_retry and not (stopped or late or overtaken or remade)
     countable = resolvable and coverage_undecided(message)
     actions = offered_actions(
         message["state"],
@@ -1617,7 +1635,7 @@ def read_detail(message_id, parameters, actor=None):
             if stopped
             else "invitation_after_reminder"
             if late
-            else retry_refusal(message)
+            else retry_refusal(message, remade=remade)
         )
         if retry_unavailable and blocked is None
         else None

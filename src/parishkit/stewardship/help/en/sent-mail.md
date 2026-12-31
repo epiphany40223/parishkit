@@ -43,9 +43,12 @@ arrived, since its page never sends it again. An archived campaign's emails
 are left out: their pages offer nothing to do.
 
 A Failed one stays there even when it can't be sent again; its page says why. If
-its Family has answered, leave it. If the Family can no longer be emailed,
+its Family has answered, leave it.
+
+If the Family can no longer be emailed,
 [correct its address](help:refused-addresses#correct): a new invitation then goes
-out by itself, and the Failed one stays there.
+out by itself, and the Failed one stays there. It can't be sent again then: its page
+links the new one, unless that was cancelled.
 
 Not delivered lists the emails that finished without delivery (Failed and
 Not sent), and Still sending those still on their way.
@@ -176,7 +179,8 @@ its recipient off the report, or deletes it. The message says how many.
 
 Each action shows how many emails it covers and asks for a note. Nothing
 changes until you confirm it. Each email is then checked on its own. One that
-changed since, or whose Family has answered, is skipped, and the page says why.
+changed since, or whose Family has answered or got a newer invitation, is skipped,
+and the page says why.
 
 Send a failed reminder again before the next reminder goes out. A Family that
 the later one reached, or may have reached, doesn't get the older one any more,

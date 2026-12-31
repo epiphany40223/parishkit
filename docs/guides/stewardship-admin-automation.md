@@ -1993,6 +1993,11 @@ automation session named.
   have: its page draws that answer unavailable, Sent mail gives it no box, and a
   `post` of it is refused (`stale_version`, with the new reason
   `later_reminder`).
+- `pk-page/1` (#4454): a change of meaning, kept on version 1. A failed Production
+  invitation can't be sent again once a newer one was made for the Family: its page
+  draws that answer unavailable and links the newer one unless that was cancelled,
+  Sent mail gives it no box, and a `post` of it is refused (`stale_version`, with
+  the new reason `newer_invitation`).
 - `pk-page/1` (#4372): additive. A preview that Pause and resume mail can't make now
   is still `stale_version`, now with the reason `expired_preview`: the answer is the
   page itself, which says why.

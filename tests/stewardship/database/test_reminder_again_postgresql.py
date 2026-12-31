@@ -51,6 +51,7 @@ from parishkit.stewardship.family_delivery import FamilyDeliveryStatus as Status
 from parishkit.stewardship.jobs import family_mail_delivery_tasks
 from parishkit.stewardship.jobs.delivery_metadata import FIELDS
 from parishkit.stewardship.jobs.delivery_reach import cancelled_next, failed_next
+from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.jobs.scheduler import SchedulerBusy, scheduler_session
 from parishkit.stewardship.jobs.send_progress import count_send
@@ -140,7 +141,14 @@ def send(harness, path, at):
         left = list(OutboxMessage.objects.filter(state__in=("pending", "retry_wait")))
         retry_now(left)
         for message in left:
-            single(harness, path, message.task_id)
+            single(harness, path, newest_run(message).pk)
+
+
+def newest_run(message):
+    """The task run that sends this email now: its first one, or the one that
+    sending it again added."""
+    runs = TaskRun.objects.filter(root_id=message.task_id)
+    return runs.latest("retry_sequence")
 
 
 def emails(purpose="reminder"):
@@ -342,32 +350,24 @@ def test_a_family_that_could_be_emailed_all_along_is_promised_nothing(
         assert failed_next(row, principal.pk) is None
 
 
-@pytest.mark.parametrize("planned", [False, True])
 def test_sending_it_again_beside_the_promise_brings_one_invitation(
     families,  # noqa: F811
     monkeypatch,
-    planned,
 ):
     """#4451: "Send it again?" may be offered beside the promise of a new
-    invitation. Whichever comes first, the Family gets one."""
+    invitation, whose place the resent one takes. Once the new one is made, it is
+    refused (test_resend_beside_postgresql.py)."""
     harness, path, provider, first, at = refused_invitation(families, monkeypatch)
     principal = user("admin@example.org")
     correct(harness)
     provider.refused = None
     before = len(provider.calls)
     with campaign_clock(at + MINUTE):
-        if planned:
-            plan()
-            prepare_all(harness)
-        assert len(emails("initial")) == 1 + planned
         resolve(harness, principal, first, "retry_failed")
     for minutes in (1, 2, 3):
         send(harness, path, at + minutes * MINUTE)
-    found = emails("initial")
-    assert len(found) == 1 + planned
-    # The resent one, or once it is made the new one.
-    assert [row.state for row in found].count("delivered") == 1
-    assert found[-1].state == "delivered"
+    (only,) = emails("initial")
+    assert only.state == "delivered"
     assert len(provider.calls) == before + 1
 
 
