@@ -1,6 +1,7 @@
 {% load i18n stewardship %}{% comment %}
-  A review work table's value, clamped to two lines (the clamped_value tag;
-  UX conventions, "Review work tables", #2124). A long one has Show all
+  A review work table's value, clamped to two lines, or to three when the
+  page draws it on lines of its own (value-lines: a pledge; the clamped_value
+  tag; UX conventions, "Review work tables", #2124, #4460). A long one has Show all
   under it: the shared toggletip (parishkit/toggletip.js), its button drawn
   as a link (stewardship-parts.css), whose note floats over the page with the
   whole value, so opening it moves no control and grows no row. The pointer
@@ -10,4 +11,4 @@
   the whole value stays the cell's text. The button's accessible name
   (label) says of what and in which row, since every row has one (UI-A-003);
   not hidden words, which find-in-page would stop at.
-{% endcomment %}<span class="clamped"><span class="value-clamp" data-clip-tip="hover">{{ value }}</span>{% if long %}<span class="toggletip cell-more">{% button type="button" variant="link" class="tip-toggle cell-more-button" data-tip-toggle aria-expanded=False aria-controls=tip_id aria-label=label %}{% translate "Show all" %}{% endbutton %}<span class="tip-note cell-more-bubble" id="{{ tip_id }}" hidden>{{ value }}</span></span>{% endif %}</span>
+{% endcomment %}<span class="clamped"><span class="value-clamp{% if lined %} value-lines{% endif %}" data-clip-tip="hover">{{ value }}</span>{% if long %}<span class="toggletip cell-more">{% button type="button" variant="link" class="tip-toggle cell-more-button" data-tip-toggle aria-expanded=False aria-controls=tip_id aria-label=label %}{% translate "Show all" %}{% endbutton %}<span class="tip-note cell-more-bubble" id="{{ tip_id }}" hidden>{{ value }}</span></span>{% endif %}</span>

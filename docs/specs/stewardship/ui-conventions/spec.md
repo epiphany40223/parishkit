@@ -7604,7 +7604,9 @@ shared component:
   controls above the cards. Nothing scrolls sideways, page or box.
 - **Long values.** A value longer than two lines' worth of text (a Family's
   answer, a Reviewer's value, ParishSoft now, a decision's note) is clamped
-  to two lines with a **Show all** button under it, whose accessible name
+  to two lines (three for a pledge, whose annual amount, payment and share
+  methods each start a line,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460)) with a **Show all** button under it, whose accessible name
   adds the column and the row
   ([UI-A-003](../../ui-conventions/spec.md#accessibility),
   [#4348](https://github.com/epiphany40223/parishkit/issues/4348)). Show all opens the whole

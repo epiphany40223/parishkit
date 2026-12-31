@@ -5314,11 +5314,16 @@ section is the page.
   [#1704](https://github.com/epiphany40223/parishkit/issues/1704),
   [#1747](https://github.com/epiphany40223/parishkit/issues/1747)).
 - **Columns**, in the shared order: Family (the Family-name link), Family DUID,
-  Family's answer (the annual pledge, then its frequency, or "Cannot
-  contribute", then the share methods chosen, each by its short label where
+  Family's answer (the annual pledge as "$2,400.00 a year", then its
+  frequency with what each payment is, "Monthly ($200.00 each)", worded and
+  rounded as the [hub's Financial tab](../admin-portal/spec.md#hub-financial-tab)
+  words it, since an amount beside "Monthly" alone read as each month's
+  ([#4460](https://github.com/epiphany40223/parishkit/issues/4460)); Annual
+  and a zero pledge name no payment; or "Cannot
+  contribute"; then the share methods chosen, each by its short label where
   one is set: [short labels in tables](../ui-conventions/spec.md#short-labels-in-tables),
   [#2198](https://github.com/epiphany40223/parishkit/issues/2198)), Reviewer's value (an Edit's
-  annual pledge and frequency, then, under them as the Family's answer has
+  annual pledge and frequency, worded alike, then, under them as the Family's answer has
   them, its share methods when the Edit changed them, named alike,
   [#2177](https://github.com/epiphany40223/parishkit/issues/2177)), Stage,
   Submitted (the Family's latest

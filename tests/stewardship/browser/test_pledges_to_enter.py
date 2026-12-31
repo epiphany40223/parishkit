@@ -124,7 +124,7 @@ def test_the_worklist_lists_pledges_to_review(
         for node in row(page, 1).locator(".table-actions button").all()
     ] == ["accept", "edit", "ignore", "entered_by_hand"]
     assert offered(row(page, 1)) == ["accept", "edit", "ignore"]
-    assert "$1,200.00, Weekly" in row(page, 1).inner_text()
+    assert "$1,200.00 a year,\nWeekly ($23.08 each)" in row(page, 1).inner_text()
     assert "$0.00, No frequency" in row(page, 2).inner_text()
     bar = page.locator(".bulk-bar")
     assert [node.inner_text() for node in bar.locator("[data-bulk-action]").all()] == [
@@ -579,11 +579,33 @@ def test_edit_changes_the_share_methods_in_the_dialog(page, component_origin):
         " return d.textContent; }"
     )
     family = cells.filter(has_text="Stock gift")
-    assert family.evaluate(shown) == "$1,200.00, WeeklyOnline, Other: Stock gift"
+    assert family.evaluate(shown) == (
+        "$1,200.00 a year, Weekly ($23.08 each)Online, Other: Stock gift"
+    )
     assert family.locator("[title]").first.get_attribute("title") == "Online giving"
     assert family.locator(".visually-hidden").first.text_content() == "Online giving"
     reviewer = cells.filter(has_text="Weekly").last
-    assert reviewer.evaluate(shown) == "$1,200.00, WeeklyOnline"
+    assert reviewer.evaluate(shown) == ("$1,200.00 a year, Weekly ($23.08 each)Online")
+
+
+def test_a_pledge_s_year_and_payment_make_no_row_taller(page, component_origin):
+    """On a laptop the amount, each payment and the share methods are whole,
+    each on its line, in a row as tall as one with a single line (its
+    decisions take that height), and the table still fits its box (#4460)."""
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.goto(component_origin + PATH)
+    value = row(page, 1).locator(".value-clamp")
+    assert value.inner_text().split("\n")[:2] == [
+        "$1,200.00 a year,",
+        "Weekly ($23.08 each)",
+    ]
+    assert value.evaluate("e => e.scrollHeight <= e.clientHeight + 1")
+    assert row(page, 1).locator(".cell-more").count() == 0
+    heights = [row(page, index).bounding_box()["height"] for index in (1, 2)]
+    assert abs(heights[0] - heights[1]) < 1, heights
+    assert page.locator(".table-scroll").first.evaluate(
+        "e => e.scrollWidth <= e.clientWidth"
+    )
 
 
 def test_a_zero_pledge_hides_and_sends_no_share_methods(page, component_origin):

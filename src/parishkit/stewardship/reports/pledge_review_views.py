@@ -64,7 +64,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.campaigns.read_guards import ReadUnavailable
 from parishkit.stewardship.observability import Event, debug_swallowed, emit_failure
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream
-from parishkit.stewardship.responses.financial import FREQUENCIES, installment
+from parishkit.stewardship.responses.financial import FREQUENCIES
 from parishkit.stewardship.schema_primitives import timezone_names
 from parishkit.stewardship.source.source_status import (
     NAME_NOT_RECORDED,
@@ -119,7 +119,9 @@ from .financial import (
     FREQUENCY_LABELS,
     UNAVAILABLE_SHARE,
     FinancialQuery,
+    each_payment,
     family_answers,
+    frequency_words,
     in_offered_order,
     name_families,
     select_financial,
@@ -513,18 +515,17 @@ def reviewed_parts(row):
     return amount.display, frequency_label(row["item"].review.reviewed_frequency)
 
 
-def reviewed_installment(row):
-    """The installment of an Edit in force ("$100.00"), or "" without one.
+def reviewed_payment(row):
+    """Each payment of an Edit in force ("$100.00"), or "" where none is said.
 
-    Computed as Financial stewardship computes the Family's own
-    (``responses.financial.installment``), so the Family hub can word the
-    reviewer's frequency as it words the Family's (#2064).
+    Computed as the Family's own is (``financial.each_payment``), so the
+    Family hub can word the reviewer's frequency as it words the Family's
+    (#2064).
     """
-    review = row["item"].review
     amount = reviewed_amount(row)
-    if amount is None or review.reviewed_frequency not in FREQUENCIES:
+    if amount is None:
         return ""
-    return installment(amount, review.reviewed_frequency).display
+    return each_payment(amount, row["item"].review.reviewed_frequency)
 
 
 def amount_to_enter(row):
@@ -559,15 +560,39 @@ def to_enter(row):
     return amount, frequency, shares
 
 
+def pledge_terms(amount, frequency):
+    """A pledge as the list words it: "$1,200.00 a year, Monthly ($100.00 each)".
+
+    The amount is the whole year's, which beside "Monthly" alone read as each
+    month's while it was typed into ParishSoft (#4460). Each payment is on a
+    line of its own, so the column stays as narrow as it was. A pledge with
+    no frequency is a zero one, and says nothing of a year. The files keep
+    the two apart under their own headings (``reviewed_parts``).
+    """
+    label = frequency_label(frequency)
+    if frequency not in FREQUENCIES:
+        return f"{amount.display}, {label}"
+    yearly = f"{amount.display} a year"
+    payment = each_payment(amount, frequency)
+    if not payment:
+        return f"{yearly}, {label}"
+    return format_html(
+        '{}, <br><span class="nowrap">{}</span>',
+        yearly,
+        frequency_words(label, payment),
+    )
+
+
 def family_answer(row):
     """The Family's answer cell: its pledge and frequency, then its share methods.
 
     The share methods are named by their short labels (#2198); the files
     word them in full (``answer_parts``).
     """
-    amount, frequency, shares = answer_parts(row)
-    first = f"{amount}, {frequency}" if frequency else amount
-    if not shares:
+    if row["cannot_give"]:
+        return CANNOT_GIVE
+    first = pledge_terms(row["annual"], row["frequency"])
+    if not row["shares"]:
         return first
     return format_html(
         '{}<br><span class="help">{}</span>', first, share_cell(row["shares"])
@@ -580,15 +605,14 @@ def reviewer_value(row):
     Under them, as the Family's answer cell has its own, the Edit's share
     methods when it changed them (#2177), by their short labels (#2198).
     """
-    amount, frequency = reviewed_parts(row)
-    if not amount:
+    amount = reviewed_amount(row)
+    if amount is None:
         return ""
+    first = pledge_terms(amount, row["item"].review.reviewed_frequency)
     edited = reviewed_shares(row)
     if edited is None:
-        return f"{amount}, {frequency}"
-    return format_html(
-        '{}, {}<br><span class="help">{}</span>', amount, frequency, share_cell(edited)
-    )
+        return first
+    return format_html('{}<br><span class="help">{}</span>', first, share_cell(edited))
 
 
 def edit_choices(row):
@@ -1338,7 +1362,7 @@ def decorate(rows):
                 "reviewer_parts": (
                     amount,
                     frequency,
-                    reviewed_installment(row) if amount else "",
+                    reviewed_payment(row) if amount else "",
                 ),
                 # An Edit's share methods when it changed them, worded (none
                 # otherwise), for the Family hub's Share methods row (#2177).

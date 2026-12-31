@@ -68,6 +68,9 @@ decision takes a note if you like.
    says so: choose XLSX or CSV, or narrow the filters.
 3. Choose **Entered** on its row.
 
+The amount in the list is for the whole year. When the Family pays more than
+once a year, each payment is in brackets after the frequency.
+
 A pledge counts only on one of the campaign's pledge funds and with a start
 date inside the [commitment period](help:glossary#commitment-period). The XLSX
 and the PDF give its first and last day.

@@ -511,7 +511,8 @@ def test_the_page_lists_decides_and_downloads_for_staff_only(response_service, g
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, body = get(browser, route)
         assert response.status_code == 200
-        assert b"To review (1)" in body and b"$1,234.50, Monthly" in body
+        assert b"To review (1)" in body and b"$1,234.50 a year, " in body
+        assert b"Monthly ($102.88 each)" in body
         assert f'value="{submission.pk}:0:to_review"'.encode() in body
         assert get(browser, route + "?search=Example")[0].status_code == 400
         response, body = get(browser, route + "?stage=to_enter_by_hand")

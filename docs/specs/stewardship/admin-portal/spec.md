@@ -15602,7 +15602,9 @@ one at a time:
   financially".
 - **Frequency**: the frequency with its installment ("Monthly ($100.00
   each)"), or the report's frequency words alone when there is no
-  installment ("No frequency", "Cannot contribute"). The Baseline is "(not
+  installment to name ("Annual", whose one payment is the annual amount,
+  [#4460](https://github.com/epiphany40223/parishkit/issues/4460); "No
+  frequency", "Cannot contribute"). The Baseline is "(not
   read)": ParishSoft's pledge frequency is not compared yet (the financial
   stream's frequency rule).
 - **Share methods**: each chosen method by its short label where one is set

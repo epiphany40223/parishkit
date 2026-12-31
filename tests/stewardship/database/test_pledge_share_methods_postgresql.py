@@ -131,7 +131,9 @@ def test_the_familys_own_share_methods_are_recorded_as_none(response_service):
     edit(harness, actor, submission, amount="1300", **{f"value_share_{CHECK}": "on"})
     assert PledgeReview.objects.get().reviewed_shares is None
     _found, (drawn,) = rows(harness, actor)
-    assert drawn["reviewer_value"] == "$1,300.00, Monthly"
+    assert drawn["reviewer_value"] == (
+        '$1,300.00 a year, <br><span class="nowrap">Monthly ($108.33 each)</span>'
+    )
     decide(harness, actor, "back_to_review", [submission])
     notice = edit(harness, actor, submission, **{f"value_share_{CHECK}": "on"})
     assert notice.endswith("accepted: the value matched the Family's answer.")

@@ -22,8 +22,8 @@ from .census_change_views import SORTING
 from .census_changes import EVERY_STAGE, CensusQuery, census_changes
 from .census_worklist import worklist_page
 from .export_services import admit_campaign
-from .financial import share_cell
-from .hub_streams import frequency_words, participate_label
+from .financial import frequency_words, share_cell
+from .hub_streams import participate_label
 from .information_worklist import EVERY_STAGE as INFORMATION_EVERY
 from .information_worklist import SORTING as INFORMATION_SORTING
 from .information_worklist import WorklistQuery as InformationWorklist
@@ -315,13 +315,13 @@ def reviewed_rows(rows, item):
     changed them (#2177); without an Edit in force the rows are as they
     were.
     """
-    amount, frequency, installment = item["reviewer_parts"] if item else ("", "", "")
+    amount, frequency, payment = item["reviewer_parts"] if item else ("", "", "")
     if not amount:
         return rows
     # The frequency is worded as the Family's answer beside it is; the share
     # methods as the Family's are, one after another, by short label (#2198).
     shares = share_cell(item["reviewer_shares"], "; ")
-    values = (amount, frequency_words(frequency, installment), shares)
+    values = (amount, frequency_words(frequency, payment), shares)
     return tuple(
         replace(row, reviewer=value) for row, value in zip(rows, values, strict=True)
     )

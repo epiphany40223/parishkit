@@ -39,7 +39,9 @@ from parishkit.stewardship.source.source_status import (
 
 from .financial import (
     FinancialQuery,
+    each_payment,
     family_answers,
+    frequency_words,
     giving_proof,
     select_financial,
     shape_result,
@@ -259,17 +261,6 @@ def read_hub_financial(campaign, family_duid, *, parish_name, scope=None):
     return financial_tab(result["rows"][0], result["metadata"])
 
 
-def frequency_words(label, installment=""):
-    """A pledge's Frequency cell: its word with its installment ("Monthly
-    ($100.00 each)"), or the word alone without one ("No frequency")."""
-    if not installment:
-        return str(label)
-    return str(
-        _("%(frequency)s (%(installment)s each)")
-        % {"frequency": label, "installment": installment}
-    )
-
-
 def financial_tab(row, metadata):
     """The pledge item from one shaped Financial stewardship row.
 
@@ -283,8 +274,7 @@ def financial_tab(row, metadata):
     else:
         amount = row["annual"].display
     frequency = frequency_words(
-        row["frequency_label"],
-        row["installment"].display if row["installment"].available else "",
+        row["frequency_label"], each_payment(row["annual"], row["frequency"])
     )
     # Each method by its short label, the full one its tooltip (#2198).
     shares = share_cell(row["shares"], "; ") or str(_("None chosen"))

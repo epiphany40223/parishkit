@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.http import QueryDict
+from django.utils.html import strip_tags
 
+from parishkit.stewardship.accounts.templatetags.stewardship import clamped_value
 from parishkit.stewardship.pipeline import (
     Decision,
     Placement,
@@ -24,6 +26,7 @@ from parishkit.stewardship.pipeline import (
     financial_placement,
 )
 from parishkit.stewardship.reports import pledge_review_views as views
+from parishkit.stewardship.reports.financial import frequency_words
 from parishkit.stewardship.reports.money import MoneyAmount
 from parishkit.stewardship.reports.pledge_review import (
     DETAILS_HINT,
@@ -275,7 +278,8 @@ def test_an_edits_share_methods_show_beside_the_familys_and_are_to_enter():
     reads as an unavailable one."""
     row = edited_row({OTHER: "Bonds", RETIRED: ""})
     assert str(views.reviewer_value(row)) == (
-        '$1,300.00, Monthly<br><span class="help">Other: Bonds, '
+        '$1,300.00 a year, <br><span class="nowrap">Monthly ($108.33 each)</span>'
+        '<br><span class="help">Other: Bonds, '
         "Unavailable share method</span>"
     )
     assert views.to_enter(row)[2] == "Other: Bonds, Unavailable share method"
@@ -324,16 +328,63 @@ def test_cells_show_the_familys_answer_and_the_reviewers_value():
     """
     row = pledge_row()
     assert str(views.family_answer(row)) == (
-        '$1,200.00, Weekly<br><span class="help"><span title="Online giving">'
+        '$1,200.00 a year, <br><span class="nowrap">Weekly ($23.08 each)</span>'
+        '<br><span class="help"><span title="Online giving">'
         '<span aria-hidden="true">Online</span><span class="visually-hidden">'
         "Online giving</span></span>, Other: Stock gift</span>"
     )
-    assert views.reviewer_value(row) == "$1,300.00, Monthly"
+    assert views.reviewer_value(row) == (
+        '$1,300.00 a year, <br><span class="nowrap">Monthly ($108.33 each)</span>'
+    )
     assert views.to_enter(row) == (
         "$1,300.00",
         "Monthly",
         "Online giving, Other: Stock gift",
     )
+
+
+@pytest.mark.parametrize(
+    "cents,frequency,said",
+    [
+        (240000, "monthly", "$2,400.00 a year, Monthly ($200.00 each)"),
+        (100000, "quarterly", "$1,000.00 a year, Quarterly ($250.00 each)"),
+        # Not divided evenly: rounded as the Family form rounds it.
+        (50000, "weekly", "$500.00 a year, Weekly ($9.62 each)"),
+        # One payment is the year's amount, so it isn't said twice.
+        (72000, "annual", "$720.00 a year, Annual"),
+        (0, "monthly", "$0.00 a year, Monthly"),
+        (0, None, "$0.00, No frequency"),
+    ],
+)
+def test_the_amount_says_it_is_for_the_whole_year(cents, frequency, said):
+    """The Family's answer and an Edit's value read alike (#4460), and as the
+    Family's page and Review one at a time word the frequency."""
+    own = pledge_row(
+        item("to_review"), annual=MoneyAmount(cents), frequency=frequency, shares=[]
+    )
+    assert strip_tags(views.family_answer(own)) == said
+    edit = review("accepted_edited", amount=Decimal(cents) / 100, frequency=frequency)
+    edited = pledge_row(item("to_enter_by_hand", edit))
+    assert strip_tags(views.reviewer_value(edited)) == said
+    (row,) = views.decorate([edited])
+    _amount, label, payment = row["reviewer_parts"]
+    assert said.endswith(frequency_words(label, payment))
+    # The files keep the bare amount and frequency under their headings.
+    assert views.to_enter(edited)[:2] == (MoneyAmount(cents).display, label)
+
+
+def test_a_pledge_takes_three_lines_and_needs_no_show_all():
+    """Its amount, payment and share methods each start a line (#4460), so
+    only a line that is long itself gets Show all, whose room is kept; what
+    a Family typed never counts as such lines."""
+    drawn = clamped_value(views.family_answer(pledge_row()), "tip")
+    assert (drawn["lined"], drawn["long"]) == (True, False)
+    talk = [{"id": OTHER, "label": "Other", "short": "Other", "text": "Stock " * 9}]
+    drawn = clamped_value(views.family_answer(pledge_row(shares=talk)), "tip")
+    assert (drawn["lined"], drawn["long"]) == (True, True)
+    drawn = clamped_value("Ann<br>" * 5, "tip")
+    assert (drawn["lined"], drawn["long"]) == (False, False)
+    assert clamped_value("x" * 29, "tip")["long"] is True
 
 
 def test_the_pledge_to_enter_is_the_familys_without_an_edit():

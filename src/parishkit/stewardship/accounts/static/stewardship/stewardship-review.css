@@ -396,6 +396,8 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
    see the larger press area of toggletip.css's ::before, passes on every
    machine (UI-A-004, #3287). */
 .review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* A pledge: the year's amount, each payment, then the share methods. */
+.review-table .value-lines { -webkit-line-clamp: 3; line-clamp: 3; }
 .review-table :is(.clamped, .cell-more) { display: block; }
 .review-table .cell-more-unneeded { visibility: hidden; }
 .review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 1.5rem; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }

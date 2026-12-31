@@ -169,6 +169,7 @@ def shaped_pledge(**values):
     row = {
         "annual": MoneyAmount(120000),
         "installment": MoneyAmount(10000),
+        "frequency": "monthly",
         "frequency_label": "Monthly",
         "cannot_give": False,
         "shares": [
