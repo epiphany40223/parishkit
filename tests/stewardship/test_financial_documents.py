@@ -199,7 +199,8 @@ def test_rows_word_money_status_shares_and_local_instants():
     assert "Monthly: 1" in metadata["Pledges by frequency"].split("\n")
     assert metadata["Pledges by share method"] == "Online giving: 1\nAnother way: 1"
     assert metadata["No share method chosen"] == "0"
-    assert '"sort": "name"' in metadata["Filters and sort"]
+    assert "Sort: name" in metadata["Filters and sort"]
+    assert "{" not in metadata["Filters and sort"]
 
 
 @pytest.mark.parametrize(

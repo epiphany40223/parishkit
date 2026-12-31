@@ -230,7 +230,9 @@ every column of its CSV and XLSX row. So that a page is easy to scan:
   tiles, then the remaining details. It leaves out what the page frame
   already states (parish, campaign, capture time, privacy and Testing-mode
   lines, and the [part of the list](#file-design) that the
-  file holds). Filters and sort read as words ("Search: none · Sort: newest").
+  file holds). Financial stewardship's and a Ministry's own list, which have no
+  Stage, give their filters and sort as words, in the XLSX too ("Search: none ·
+  Sort: newest"), a search as "yes", never its text.
   The note on escaped characters appears only when the file contains one. A PDF
   without this card (Pledges, Census changes, Limitations, Memberships to renew,
   Answers to your questions, Ministry requests' List for typing, the Family-code
@@ -312,7 +314,7 @@ only thing a file adds to a value, and a cell too full to hold both (Excel allow
 own, which breaks sorting, filtering and counting.
 
 **Which part of a list a file holds** ([#4277](https://github.com/epiphany40223/parishkit/issues/4277)).
-Ministry requests, Census changes and Pledges say it on every PDF page, under the title,
+Ministry requests, Census changes, Pledges and Additional information say it on every PDF page, under the title,
 and on the XLSX's "Report information" sheet, as Filters: "Stage: To enter by hand.
 Ministry: Choir." So whoever shares the work out, or types from a pile of pages, can
 tell one list from another. Only the Stage and, on Ministry requests, the Ministry are
@@ -320,7 +322,10 @@ named, the Ministry by its name. A search text never is, because it may name a F
 With a search or another filter on, the line adds "A search or another filter shortens
 this list too.", so a part is never taken for the whole. The CSV is the table alone,
 and a [Ministry leader's file](#a-ministry-leaders-downloads) leaves the line out. One
-function words it (`reports/file_filters.py`).
+function words it (`reports/file_filters.py`). Additional information's file of To
+review or of Ignored holds both, so its line names both, and History's holds every
+request: "Stage: Every stage and History."
+([#4447](https://github.com/epiphany40223/parishkit/issues/4447)).
 
 **The dates to type** ([#4334](https://github.com/epiphany40223/parishkit/issues/4334)).
 Every entry that Staff type from Ministry requests or Pledges takes its dates from
@@ -2684,8 +2689,8 @@ schema migration 0064 has no zone and keeps the campaign-zone days it was made
 with; a new one without a zone is refused (frozen migration 0276). The export
 pane posts no dates; a pane drawn before #1888 still posts its empty ones,
 which are dropped unread. A file whose capture has no dates names no date range:
-its "Filters and sort" leaves out the empty days and zone, and it has no
-"Campaign date-filter time zone" line; a dated capture keeps both.
+it has no Submitted from, Submitted through or "Campaign date-filter time zone"
+line; a dated capture has them, each day with its zone.
 
 Every decision is checked against the request's version the row showed; a
 request someone else changed first is left as it is and the notice says so

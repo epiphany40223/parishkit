@@ -34,6 +34,7 @@ from parishkit.stewardship.reports.directory_rendering import (
     render_directory,
     table_rows,
 )
+from parishkit.stewardship.reports.file_filters import filters_and_sort
 from parishkit.stewardship.reports.information_rendering import (
     information_pdf,
     information_records,
@@ -595,17 +596,33 @@ def test_eyebrow_escapes_after_uppercasing_and_wraps():
 def test_filters_read_as_plain_words():
     """Search and sort are always stated; other filters only when they narrow."""
     assert (
-        pdf_design.humanize_filters(
-            '{"completed": "any", "disposition": "current_actionable", '
-            '"search": "", "sort": "newest", "start": ""}'
+        filters_and_sort(
+            {
+                "sort": "newest",
+                "history": "current",
+                "search": "",
+                "state": "any",
+                "start": "",
+                "zone": "America/New_York",
+            }
         )
-        == "Disposition: current actionable · Search: none · Sort: newest"
+        == "History: current · Search: none · Sort: newest"
     )
+    # A search is said, never its text, which may name a Family (#4277), and a
+    # stored option's id says nothing.
+    option = "6f0c0f2e-1111-4222-8333-444455556666"
     assert (
-        pdf_design.humanize_filters('{"action": "join", "filters": {"search": "Lee"}}')
-        == "Action: join · Search: Lee"
+        filters_and_sort(
+            {
+                "search": "Lee",
+                "share": option,
+                "first_start": "2026-11-01",
+                "zone": "America/New_York",
+            }
+        )
+        == "First start: 2026-11-01 · Search: yes · Share: one chosen"
+        " · Zone: America/New_York"
     )
-    assert pdf_design.humanize_filters("not json") == "not json"
 
 
 def chart_document(days, *, families=3, pledge="1234.56"):

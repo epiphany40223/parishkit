@@ -1,6 +1,5 @@
 """One immutable Ministry presentation for CSV, XLSX and paginated PDF."""
 
-import json
 from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -9,6 +8,7 @@ from parishkit.stewardship.responses.member_census import gender_word
 from parishkit.stewardship.web.presentation import phone as format_phone
 
 from .directories import address_lines
+from .file_filters import filters_and_sort
 from .ministries import STATE_LABELS, outcome_label
 
 
@@ -102,10 +102,7 @@ def ministry_document(payload, parameters, *, parish_name, requested_at, timezon
         ("Age reference date", date.fromisoformat(source["report_date"])),
         ("Campaign date-filter time zone", source["timezone"]),
         ("Matching results", f"{payload['total']:,}"),
-        (
-            "Filters and sort",
-            json.dumps(parameters, ensure_ascii=False, sort_keys=True),
-        ),
+        ("Filters and sort", filters_and_sort(parameters["filters"])),
         (
             "Privacy",
             "Sensitive parish information. Share only with authorized recipients.",

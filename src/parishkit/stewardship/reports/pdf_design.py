@@ -987,46 +987,6 @@ def escape_note(*rows):
     return (FixedText(f"{FORMAT_LABEL}: {FORMAT_NOTE}"),)
 
 
-def humanize_filters(value):
-    """A captured filters/sort JSON object in plain words.
-
-    Search and sort are always stated; any other filter only when it narrows
-    the report (not blank and not "any"). Nested objects are flattened, and
-    text that is not a JSON object is returned unchanged.
-    """
-    import json
-
-    try:
-        parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return value
-    if not isinstance(parsed, dict):
-        return value
-
-    def items(mapping):
-        """Each (key, value) pair, nested objects' pairs in place."""
-        for key, item in mapping.items():
-            if isinstance(item, dict):
-                yield from items(item)
-            else:
-                yield key, item
-
-    def words(item):
-        """One filter value as words."""
-        if isinstance(item, list):
-            return ", ".join(map(str, item)) or "none"
-        if isinstance(item, bool):
-            return "yes" if item else "no"
-        return str(item).replace("_", " ") if item not in (None, "") else "none"
-
-    parts = [
-        f"{key.replace('_', ' ').capitalize()}: {words(item)}"
-        for key, item in items(parsed)
-        if key in {"search", "sort"} or item not in (None, "", "any", [])
-    ]
-    return " · ".join(parts) or "None"
-
-
 def _count(value):
     """Whether a report detail is a count or an amount, shown as a tile.
 
@@ -1052,11 +1012,7 @@ def report_record(metadata, *, values=(), stamp_key=None, format_note=True):
     stamp = stamp_key or _stamp_key(metadata)
     skip = HIDDEN_FIELDS | FRAME_FIELDS | {stamp}
     shown = [(label, value) for label, value in metadata if label not in skip]
-    fields = [
-        (label, humanize_filters(value) if label == "Filters and sort" else value)
-        for label, value in shown
-        if not _count(value)
-    ]
+    fields = [(label, value) for label, value in shown if not _count(value)]
     if format_note and needs_escape(chain((value for _, value in metadata), values)):
         from .information_rendering import FORMAT_NOTE
 
