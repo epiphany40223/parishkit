@@ -187,17 +187,20 @@ def test_a_review_count_lands_in_its_row_alone(counts, key, state):
 
 @pytest.mark.parametrize("count", [0, 3])
 def test_the_pledges_changed_since_confirmed_are_counted_and_linked(count):
-    """On the row that doesn't match, zero included (UI-R-011), at Look: the office
-    may have changed them on purpose (#4459). Nothing for a campaign without
-    pledges."""
+    """On the row that doesn't match, zero included (UI-R-011, #4459), and Could not
+    check without a number. Nothing for a campaign without pledges."""
     row = rows(changed_pledges=count)["mismatched"]
     part = row.parts[-1]
     assert (part.label, part.url, part.count) == (
-        "Pledges: Confirmed, amount changed since",
+        "Pledges: Confirmed, amount changed",
         "/pledges_to_enter/?stage=amount_changed",
         count,
     )
-    assert row.state == "look"
+    assert not row.unread
+    # Not read is never "none" (#4459): the row and the page's sentence say so.
+    unread = rows(changed_pledges=None)["mismatched"]
+    assert unread.state == finish.UNKNOWN and unread.parts[-1].unread
+    assert "1 thing could not be checked." in sentence(changed_pledges=None)
     menu = chrome({"pledges_to_enter": navigation.FINANCIAL_MISSING})
     left_out = rows(menu, changed_pledges=None)["mismatched"]
     assert not any("Pledges" in part.label for part in left_out.parts)

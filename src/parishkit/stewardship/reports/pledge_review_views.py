@@ -328,8 +328,10 @@ def _principal(request, store, *, read_only=False):
 def _changed_since_confirmed(campaign, items):
     """``changed_since_confirmed``, or nothing when ParishSoft's amounts can't be read.
 
-    It is information beside a finished row, so a failed read is logged and never
-    keeps whoever reviews from the list. Finish the campaign says Could not check.
+    It is information beside a finished row, so a read that the database refuses is
+    logged and doesn't keep whoever reviews from the list. One that is too slow
+    does: the page's own time limit ends its whole transaction. Finish the campaign
+    says Could not check.
     """
     try:
         with transaction.atomic():
@@ -345,7 +347,7 @@ def _changed_since_confirmed(campaign, items):
         return {}
 
 
-def pledge_rows(campaign_id, principal, search="", *, scope=None):
+def pledge_rows(campaign_id, principal, search="", *, scope=None, amounts=True):
     """Every Family's current pledge with its item, stage and last decision.
 
     The Financial stewardship selection (no filter but ``search``, which
@@ -363,7 +365,8 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
     Family's own share methods as stored (``family_shares``), the
     campaign's current wording (``wording``) and its offered methods
     (``options``). ``scope`` is the answers read: live ones when None, or a
-    Testing rehearsal's (#3151).
+    Testing rehearsal's (#3151). Without ``amounts`` the Confirmed ones' amounts
+    now aren't read, for a page that shows none (Limitations).
     """
     # Every pledge, whatever its Family's status today (historical, #2324):
     # Pledges is a worklist, not a population report.
@@ -428,7 +431,8 @@ def pledge_rows(campaign_id, principal, search="", *, scope=None):
         row["decided_at"] = review.created_at if review else None
         row["note"] = review.note if review else ""
         rows.append(row)
-    changed = _changed_since_confirmed(campaign, [row["item"] for row in rows])
+    compared = [row["item"] for row in rows] if amounts else []
+    changed = _changed_since_confirmed(campaign, compared)
     for row in rows:
         row["amount_now"] = changed.get(row["item"].submission_id)
     if allows(principal, Capability.CAMPAIGN_REPORT):
@@ -1344,6 +1348,8 @@ def decorate(rows):
                 "not_seen": row.get("not_seen", False),
                 # Shown at Confirmed too, once it is another amount (#4459).
                 "now_in_question": row.get("amount_now") is not None,
+                # And why, on the Family's page and in Review one at a time.
+                "entry_note": since_words(row),
                 "withheld": WITHHELD.get(row["placement"].stage, ()),
                 "marked": holds_mark(item),
                 "submitted_at": row["submitted_at"],

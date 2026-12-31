@@ -396,13 +396,15 @@ def test_a_confirmed_pledge_shows_the_amount_that_changed_since():
         _table, counts = views.stage_table(rows, stage, extra, action="/x/")
         assert counts.get(AMOUNT_CHANGED) == count
         choices = stage_choices(counts, views.STAGES)
-        label = f"Confirmed, amount changed since ({count})"
+        label = f"Confirmed, amount changed ({count})"
         assert ((AMOUNT_CHANGED, label) in choices) is (count is not None)
         assert ("all", f"Every stage ({len(rows)})") in choices
     worklist = drawn([plain, changed], Stage.CONFIRMED.value)
     before, after = worklist.rows
     assert not before["shows_now"] and after["shows_now"]
     assert after["parishsoft_now"] == "$1,440.00"
+    # For the Family's page and Review one at a time, which draw this line.
+    assert (before["entry_note"], after["entry_note"]) == ("", views.SINCE)
     assert (after["stage_label"], after["stage_look"]) == ("Confirmed", "")
     assert offered_icons(after) == offered_icons(before) == ["back_to_review"]
     assert views.SINCE in unescape(views._stage_line(changed, ""))
@@ -415,7 +417,7 @@ def test_a_confirmed_pledge_shows_the_amount_that_changed_since():
     values = dict(zip(views.HEADINGS, card, strict=True))
     assert values["Stage"] == "Confirmed"
     assert values["ParishSoft annual pledge"] == f"$1,440.00. {views.SINCE}"
-    assert filter_line(AMOUNT_CHANGED) == "Stage: Confirmed, amount changed since."
+    assert filter_line(AMOUNT_CHANGED) == "Stage: Confirmed, amount changed."
 
 
 def test_an_ignored_pledge_parishsoft_now_matches_is_only_noted():

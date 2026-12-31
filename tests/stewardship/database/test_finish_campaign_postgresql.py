@@ -316,12 +316,13 @@ def test_a_cannot_contribute_answer_is_on_both_its_pages(response_service, googl
 
 def test_a_confirmed_pledge_typed_twice_is_counted_and_listed(response_service, google):
     """After the close: none, then one, and its link shows that Family (#4459).
-    The row stays at Look, and no review count moves."""
+    No review count moves. Once a refresh can't prove its giving read, the row says
+    Could not check, never none."""
     harness, _submission = accepted(response_service)
     close_campaign(harness.campaign, uuid4())
     browser, _ = signed_in()
     url = f"{reverse('admin:pledges_to_enter')}?stage=amount_changed"
-    label = "Pledges: Confirmed, amount changed since"
+    label = "Pledges: Confirmed, amount changed"
     counted = []
     for amounts in ((ANSWER,), (ANSWER, ANSWER)):
         pledge_refresh(harness, *amounts)
@@ -330,13 +331,17 @@ def test_a_confirmed_pledge_typed_twice_is_counted_and_listed(response_service, 
         counted.append(links.pop(url))
         assert stage_count(browser, url) == counted[-1][1]
         assert not any(count for _, count in links.values())
-        assert found["mismatched"].words.startswith("Look")
+        assert "Could not check" not in found["mismatched"].words
         assert found["accepted"].words.startswith("Done")
     assert counted == [(label, 0), (label, 1)]
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         _, body = read(browser, url)
     text = body.decode()
     assert "$2,469.00" in text and "changed after this was Confirmed" in text
+    for unproven in ({"covered": False}, {"digest": "0" * 64}):
+        pledge_refresh(harness, ANSWER, ANSWER, **unproven)
+        row = rows(view(browser))["mismatched"]
+        assert url not in row.links and f"{label} Could not check" in row.words
 
 
 def test_a_membership_that_ended_is_counted_with_no_date(closed):

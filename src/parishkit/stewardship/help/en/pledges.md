@@ -107,7 +107,10 @@ A **Confirmed** pledge stays Confirmed, even if somebody changes it in ParishSof
 later. Its row then shows the amount there now. If the office changed it on
 purpose, leave it. If not, look in ParishSoft for a pledge that was typed twice.
 
-To list those pledges, set **Stage** to **Confirmed, amount changed since**. The
+To record another amount that was agreed on, [undo](help:pledges#undo) the pledge back
+to **To review**, **Edit** it to that amount, and choose **Entered** again.
+
+To list those pledges, set **Stage** to **Confirmed, amount changed**. The
 choice is there only while there are any.
 
 ## When the Family changes its pledge {#changed}

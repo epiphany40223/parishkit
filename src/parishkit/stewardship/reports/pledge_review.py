@@ -338,6 +338,15 @@ def placement(item):
     return found
 
 
+def confirmed_pledges(items):
+    """The Confirmed ``items``, each with the amount it was Confirmed at."""
+    return [
+        item
+        for item in items
+        if placement(item).stage is Stage.CONFIRMED and item.observed is not None
+    ]
+
+
 def changed_since_confirmed(campaign, items):
     """The Confirmed ``items`` whose amount in ParishSoft is another one now (#4459).
 
@@ -347,11 +356,7 @@ def changed_since_confirmed(campaign, items):
     Pledges and by Finish the campaign alike, so its number is that list's.
     Nothing is read without a Confirmed pledge.
     """
-    confirmed = [
-        item
-        for item in items
-        if placement(item).stage is Stage.CONFIRMED and item.observed is not None
-    ]
+    confirmed = confirmed_pledges(items)
     now = pledges_now(campaign, {item.family_duid for item in confirmed})
     return {
         item.submission_id: now[item.family_duid]

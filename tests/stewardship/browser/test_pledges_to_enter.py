@@ -397,6 +397,29 @@ def test_a_refused_edit_is_shown_at_its_field(page, component_origin):
     available(save)
 
 
+def test_the_longest_stage_choice_shows_its_count_whole(page, component_origin):
+    """The choice that Finish the campaign links (#4459), with 9,999 of them: the
+    menu is as wide as it would be without its limit, at 1366 pixels."""
+    page.set_viewport_size({"width": 1366, "height": 900})
+    page.goto(component_origin + CHECKED)
+    stage = page.locator("#table-filters").get_by_label("Stage")
+    given, needed = stage.evaluate(
+        """menu => {
+            const option = menu.querySelector('option[value=amount_changed]');
+            option.textContent = 'Confirmed, amount changed (9,999)';
+            menu.value = option.value;
+            const free = menu.cloneNode(false);
+            free.append(option.cloneNode(true));
+            free.style.cssText = 'position: absolute; inset: auto; width: max-content';
+            menu.after(free);
+            const widths = [menu, free].map((one) => one.getBoundingClientRect().width);
+            free.remove();
+            return widths;
+        }"""
+    )
+    assert needed > 150 and given >= needed - 1, (given, needed)
+
+
 @pytest.mark.parametrize("width", [320, 1280])
 def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source, width):
     """What a refresh found (#1704): Entered incorrectly in its danger chip
@@ -419,7 +442,7 @@ def test_refresh_checks_show_on_the_worklist(page, component_origin, axe_source,
         "Confirmed (2)",
         "Ignored (1)",
         "Not seen in ParishSoft (1)",
-        "Confirmed, amount changed since (1)",
+        "Confirmed, amount changed (1)",
         "Every stage (9)",
     ]
     # ParishSoft now is a labelled line of a row's values cell (#2124).

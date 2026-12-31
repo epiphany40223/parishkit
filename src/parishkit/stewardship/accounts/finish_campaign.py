@@ -236,15 +236,21 @@ def _changed_pledges(configuration, campaign, now):
 
     None are checked again, so no stage and no card counts them. Pledges works
     them out alike, for its list and for its Stage choice, which the row links.
+    None, which reads Could not check, when there are Confirmed pledges and the
+    last refresh couldn't read all giving: then none could be compared.
     """
+    from parishkit.stewardship.reports.financial import giving_proof
     from parishkit.stewardship.reports.pledge_review import (
         changed_since_confirmed,
+        confirmed_pledges,
         read_items,
     )
     from parishkit.stewardship.reports.response_dashboard import counted_now
 
-    items = read_items(campaign.pk, scope=counted_now(campaign.pk))
-    return len(changed_since_confirmed(campaign, items.values()))
+    items = read_items(campaign.pk, scope=counted_now(campaign.pk)).values()
+    if confirmed_pledges(items) and giving_proof(campaign) is None:
+        return None
+    return len(changed_since_confirmed(campaign, items))
 
 
 def _held(configuration, campaign, now):

@@ -12771,7 +12771,7 @@ their counts:
 | Finish the answers | Memberships to renew | [That page's](../reports/spec.md#memberships-to-renew) default list, and beside it those at Leave to review; with how many of the first ParishSoft no longer sends, because they have ended, and the earliest end date of the others; the line says to do this first, before that date | Look |
 | Finish the answers | Answers to review | The To review and Conflict cards of [Review work](../review-pipeline/spec.md#role-views), beside a link to Review one at a time | To do |
 | Finish the answers | Accepted, still to enter or handle | Its Ready to update, To enter by hand and To handle cards, and the census changes at Updating | To do |
-| Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh, and the [Confirmed pledges whose amount changed since](../review-pipeline/spec.md#financial-stream), linked to that Stage choice of Pledges ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)); Look at zero too | Look |
+| Finish the answers | ParishSoft doesn't match | Its Entered incorrectly and Not seen in ParishSoft cards, with the start of the last full refresh, and the [Confirmed pledges whose amount changed since](../review-pipeline/spec.md#financial-stream), linked to that Stage choice of Pledges, or Could not check when there are Confirmed pledges and the last refresh couldn't read all giving ([#4459](https://github.com/epiphany40223/parishkit/issues/4459)); Look at zero too | Look |
 | Finish the mail | Email not sent yet | The Held count on Pause and resume mail, the rest of Mail queue, and the undecided emails on Held emails; none of them counts an email that [failed before it was sent](#emails-that-failed-before-they-were-sent), which is in the next row | To do |
 | Finish the mail | Email that failed or may not have arrived | Sent mail's Needs attention in the site's mode; links Sent mail so filtered | Look |
 | Finish the mail | Report emails still scheduled | The reports on Report emails with a next send; a paused one has none | Look |
@@ -15590,7 +15590,9 @@ columns: **Field**, **Baseline**, **Family's answer**, a
 and, when the pledge offers its row actions, **Actions**; the Stage and
 Actions cells are drawn once, spanning the pledge's rows. The Not seen in
 ParishSoft flag and **ParishSoft now** show under the stage where Pledges shows
-them:
+them, and so does the sentence that a Confirmed pledge's amount changed since
+([#4459](https://github.com/epiphany40223/parishkit/issues/4459)), also in Review
+one at a time:
 
 - **Annual pledge**: the Baseline is the Family's pledges recorded in
   ParishSoft for the campaign's comparison period (the report's ParishSoft

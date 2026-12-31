@@ -23,6 +23,7 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.pipeline import Decision, Stage, Stream
+from parishkit.stewardship.reports import pledge_refresh
 from parishkit.stewardship.reports import pledge_review_views as views
 from parishkit.stewardship.reports.pledge_models import (
     PledgeRefreshCheck,
@@ -33,6 +34,7 @@ from parishkit.stewardship.responses.financial_inputs import financial_definitio
 from parishkit.stewardship.source.corpus import normalize_core
 from parishkit.stewardship.source.cursors import refresh_cursor
 from parishkit.stewardship.source.leases import acquire_source
+from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.snapshots import (
     begin_snapshot,
     finish_snapshot,
@@ -42,10 +44,12 @@ from parishkit.stewardship.web.review_worklist import AMOUNT_CHANGED, NOT_SEEN
 
 from ..financial_factory import record
 from ..source_samples import TODAY
+from .auth_builders import signed_in
 from .earlier_guards import put_back_delete_guards
 from .response_builders import response_source
 from .source_builders import permit, promote, running_source_task
 from .task_logins import task_login
+from .test_hub_actions_postgresql import tab
 from .test_pledge_review_postgresql import admin, again, decide, pledged
 from .test_refresh_checks_postgresql import started  # noqa: F401
 from .test_review_work_postgresql import matches, principal_of
@@ -56,13 +60,16 @@ pytestmark = pytest.mark.django_db(transaction=True)
 ANSWER = "1234.50"
 
 
-def giving(harness, *amounts, covered=True, family="1", edit=None, others=()):
+def giving(
+    harness, *amounts, covered=True, digest=None, family="1", edit=None, others=()
+):
     """Promote a full refresh whose upcoming year holds these pledges.
 
     Each amount is one ParishSoft pledge of the harness Family on fund 9
     dated in 2055, the campaign's upcoming period; the comparison period's
     pledge (2026) is always there and never counts. ``covered`` False
-    stages no giving proof, as a refresh whose giving read was incomplete.
+    stages no giving proof, as a refresh whose giving read was incomplete;
+    ``digest`` is another window than the campaign's, which its giving read was for.
     ``edit`` changes the synthetic data first; ``family`` has the pledges.
     ``others`` are more pledges, whole (``financial_factory.record``).
     """
@@ -95,10 +102,10 @@ def giving(harness, *amounts, covered=True, family="1", edit=None, others=()):
     cursor = refresh_cursor(
         snapshot_id=snapshot.pk,
         started_at=snapshot.started_at,
-        window_digest=definition.window.digest,
+        window_digest=digest or definition.window.digest,
         evidence={
             "schema": "source-load-v1",
-            "window_digest": definition.window.digest,
+            "window_digest": digest or definition.window.digest,
             "as_of_date": as_of,
             "giving_as_of_date": as_of,
         },
@@ -440,10 +447,30 @@ def test_only_what_the_campaign_counts_changes_a_confirmed_amount(response_servi
     # In the period, however late it starts.
     refresh(harness, ANSWER, others=[record("5.50", effective_date="2055-12-31")])
     assert since(harness, submission)[0] == ("$1,240.00", "$1,240.00")
-    refresh(harness, covered=False)
+    # The SQL has a sum there, and only the proof says not to believe it.
+    refresh(harness, ANSWER, ANSWER, digest="0" * 64)
+    snapshot = SourceCurrent.objects.get().snapshot_id
+    duid = PledgeReview.objects.first().family.family_duid
+    summed = pledge_refresh._upcoming(snapshot, harness.campaign.pk, [duid])
+    assert summed == {duid: Decimal("2469.00")}
     assert since(harness, submission)[0] is None
     refresh(harness, ANSWER, family="2", edit=merged_away)
     assert since(harness, submission)[0] is None
+
+
+def test_the_familys_page_says_why_a_confirmed_amount_is_another_one(
+    response_service, google
+):
+    """The new amount never stands under Confirmed without its sentence (#4459)."""
+    harness, submission = accepted(response_service)
+    refresh(harness, ANSWER)
+    browser, _ = signed_in()
+    panel = unescape(tab(browser, submission.family_id, "financial"))
+    assert "ParishSoft now" not in panel and views.SINCE not in panel
+    refresh(harness, ANSWER, ANSWER)
+    panel = unescape(tab(browser, submission.family_id, "financial"))
+    stage = panel.split('class="stage-facts"')[1].split("</td>")[0]
+    assert views.SINCE in stage and "$2,469.00" in stage
 
 
 def test_an_edited_confirmed_pledge_is_compared_with_the_edit(response_service):
@@ -474,8 +501,6 @@ def test_a_confirmed_pledge_without_a_giving_read_costs_no_list(
 ):
     """ParishSoft's amounts now are information beside a finished row, so a failed
     read is logged, and the list is drawn without them."""
-    from parishkit.stewardship.reports import pledge_refresh
-
     harness, submission = accepted(response_service)
     refresh(harness, ANSWER)
     refresh(harness, "1.00")

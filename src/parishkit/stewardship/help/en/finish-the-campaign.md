@@ -54,7 +54,7 @@ can't be sure: they stay at **Look** and say what to check.
 - **ParishSoft doesn't match**: see
   [When ParishSoft doesn't match](help:census-changes#mismatch). What you
   entered is checked only when ParishSoft is read again, so look once more
-  after a refresh or two. “Confirmed, amount changed since” counts the
+  after a refresh or two. “Confirmed, amount changed” counts the
   pledges that somebody changed in ParishSoft
   [after they were Confirmed](help:pledges#differs). That may be on purpose, so
   the number may stay.

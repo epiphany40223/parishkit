@@ -220,7 +220,7 @@ AMOUNT_CHANGED = "amount_changed"
 # their own stage too.
 FLAGS = {
     NOT_SEEN: TERMS["not_seen"],
-    AMOUNT_CHANGED: "Confirmed, amount changed since",
+    AMOUNT_CHANGED: "Confirmed, amount changed",
 }
 # The line an Ignored item gains when a refresh finds ParishSoft holding the
 # Family's answer (refresh rule 1, #1689): the reviewer's note, never a
