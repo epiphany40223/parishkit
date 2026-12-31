@@ -1,11 +1,12 @@
 """Security events stay on every Administrator's dashboard until acknowledged."""
 
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 
 from parishkit.stewardship.accounts.policy_models import (
     PolicySecurityAcknowledgement,
@@ -17,7 +18,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 
 from ..policy_factory import address, user
 from .auth_builders import signed_in
-from .user_builders import add_rules, convert, user_change, web
+from .user_builders import add_rules, convert, user_change, user_id, web
 
 pytestmark = pytest.mark.django_db(transaction=True)
 HOME = "/admin/"
@@ -53,6 +54,11 @@ def signed_in_as(google, email, subject):
     browser, login = signed_in()
     assert login.status_code == 302
     return browser
+
+
+def timeline(store, email):
+    """The address of this user's Timeline, which their shown name links to."""
+    return reverse("admin:user_timeline", args=[user_id(store, email)])
 
 
 def test_an_expansion_waits_for_another_administrator(auth_service, google):
@@ -136,6 +142,49 @@ def test_an_expansion_waits_for_another_administrator(auth_service, google):
     assert not offered(home(browser), event)
     assert not offered(home(newcomer), event)
     assert PolicySecurityAcknowledgement.objects.filter(event=event).count() == 3
+
+
+def test_a_later_change_by_someone_else_leaves_the_event_its_own_actor(
+    auth_service, google
+):
+    """Home names who made the grant, not who changed the settings last (#4442)."""
+    store = auth_service.store
+    add_rules(store, address("third@example.org"))
+    convert(store)
+    browser, login = signed_in()
+    assert login.status_code == 302
+    user_change(
+        store,
+        browser,
+        "/admin/users/new/",
+        {"email": "new@example.org", "name": "New", "role": "administrator"},
+    )
+    # The new Administrator then makes the latest settings change.
+    newcomer = signed_in_as(google, "new@example.org", "new-subject")
+    user_change(
+        store,
+        newcomer,
+        "/admin/users/new/",
+        {"email": "staff@example.org", "name": "Staff", "role": "staff"},
+    )
+    event = PolicySecurityEvent.objects.get(target="new@example.org")
+    third = signed_in_as(google, "third@example.org", "third-subject")
+    principal = SimpleNamespace(
+        identity=PortalUser.objects.get(email="third@example.org").pk
+    )
+    with CaptureQueriesContext(connection) as queries:
+        rows = open_events(principal)
+    assert len(queries) == 1
+    actor = next(row for row in rows if row["id"] == event.pk)["actor"]
+    assert (actor.label, actor.email, actor.user_id) == (
+        "admin",
+        "admin@example.org",
+        UUID(str(user_id(store, "admin@example.org"))),
+    )
+    page = home(third)
+    assert offered(page, event)
+    assert f'<a href="{timeline(store, "admin@example.org")}">admin</a>' in page
+    assert timeline(store, "new@example.org") not in page
 
 
 def test_the_only_administrator_settles_an_expansion_alone(auth_service, google):

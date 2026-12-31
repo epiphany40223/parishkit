@@ -89,12 +89,16 @@ def open_events(viewer):
     ).values(item=JSONObject(email="email", own="own"))
     events = PolicySecurityEvent.objects.annotate(
         actor_address=Subquery(address),
-        # The granting user's Name and Timeline id, in the same statement
-        # (#2259).
-        **user_annotations(Subquery(address)),
         viewer_address=Subquery(viewer_address),
         acknowledged_by=ArraySubquery(acknowledgements),
-    ).order_by("-created_at", "-id")
+    ).annotate(
+        # The granting user's Name and Timeline id, in the same statement
+        # (#2259). By the address annotated above, never ``address`` itself:
+        # nested there, its ``actor_id`` would be the user row's, whoever
+        # changed the settings last (#4442).
+        **user_annotations(OuterRef("actor_address")),
+    )
+    events = events.order_by("-created_at", "-id")
     rows = []
     for event in events:
         viewer_email = normalized_email(event.viewer_address)
