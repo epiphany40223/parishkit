@@ -471,6 +471,13 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .table-nav-controls > a:hover { background: var(--surface-hover); }
 .table-nav-disabled { display: inline-flex; align-items: center; min-height: var(--control-h-sm); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); color: var(--text-subtle); font-weight: 500; text-decoration: none; }
 .table-nav .btn { min-height: var(--control-h-sm); padding: 0 var(--s3); font-size: var(--text-sm); }
+/* A control whose re-read can take seconds (the navigator, #4464, and a
+   report's Families counted, segmented-choice.html): its spinner keeps its
+   room and shows only while the read it started is under way (ui-v1.js,
+   data-busy-working). Beside a count alone it follows the count. */
+[data-busy-control] > .spinner { flex: none; visibility: hidden; color: var(--accent-text); }
+:root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
+.table-nav > .spinner { margin-inline-end: auto; }
 
 /* A sort heading holds its visually hidden direction text, so it is that
    text's containing block, inside the table's scroll region rather than
@@ -1028,6 +1035,9 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
   :is(.table, .data-table:where(:not(.review-table))) tr > :is(th, td) { min-width: 0; padding: 2px 4px; font-size: 8pt; white-space: normal; }
   :is(.table, .data-table:where(:not(.review-table))) :is(.badge, .status-badge, .btn) { padding-inline: 4px; font-size: inherit; white-space: normal; }
   tbody > tr { break-inside: avoid; }
+  /* Every sheet repeats the headings, but Chromium paints a sort control's box
+     only on the first, so on paper its words are the heading's own (#4464). */
+  th .sort-link { display: contents; }
   :is(.table-scroll, .table-wrap) :is(.cell-clamp, .cell-ellipsis) { display: block; min-width: 0; overflow: visible; }
   .table tbody tr summary { white-space: normal; }
   .tabs { flex-wrap: wrap; }

@@ -514,6 +514,7 @@ def paginate(
     carry=(),
     sorting=None,
     sizes=PAGE_SIZES,
+    all_limit=None,
 ):
     """Sort and slice ``rows`` by the page/size/sort values in ``parameters``.
 
@@ -525,10 +526,16 @@ def paginate(
     that every navigator link must keep. ``sorting`` (a ``Sorting`` whose
     ``orders`` are key functions) sorts the whole list before slicing.
     ``sizes`` lists the rows-per-page choices the table offers (the
-    Response dashboard's daily table adds 5, #1537).
+    Response dashboard's daily table adds 5, #1537). With more rows than
+    ``all_limit``, All is not offered, and one still asked for (the list grew
+    since its page was drawn) shows the largest size: never a refusal, which
+    would lose the decision posted with it (#4464).
     """
     rows = list(rows)
     size = _size(parameters, prefix, default, sizes, True)
+    allow_all = all_limit is None or len(rows) <= all_limit
+    if size is None and not allow_all:
+        size = max(sizes)
     token = None
     if sorting is not None:
         token = sorting.parse(parameters, prefix)
@@ -547,6 +554,7 @@ def paginate(
         sorting=sorting,
         sort=token,
         sizes=sizes,
+        allow_all=allow_all,
     )
 
 

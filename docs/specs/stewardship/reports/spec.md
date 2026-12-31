@@ -87,7 +87,13 @@ CSV, or narrow the filters.", with the way back to the report, and its audit ent
 outcome is `denied`. A web process draws one PDF at a time: a PDF that lost its time
 waiting for another gets the usual "please retry" page (503) instead. A PDF drawn by the
 background worker has no such deadline. Ministry requests' PDF keeps its own
-[row limit](#ministry-change-summary) as well.
+[row limit](#ministry-change-summary) as well, and Census changes' has the same one
+(`EXPORT_PDF_LIMIT`, 1,000 changes;
+[#4464](https://github.com/epiphany40223/parishkit/issues/4464)): while its filters
+select more, Export PDF is unavailable from the start and the line below the buttons says
+"Export PDF is limited to 1,000 changes: choose CSV or XLSX, or narrow the filters.",
+both redrawn with each applied view. One asked for anyway, from a stale page, is refused
+in the words above, before any page is drawn.
 
 Downloads of stored export files also use the deployment-wide bounded
 admission and dedicated pool defined by
@@ -5976,10 +5982,11 @@ date in ParishSoft and Answered (the latest response's time, or that of the
 earlier one the row goes by,
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)).
 Status, the column Staff work from, comes right after Ministry, ahead of
-Role and the dates, so it stays in view in a 1366-pixel window; the table
-is wider than that and scrolls inside its own region
-([UI-R-030](../../ui-conventions/spec.md#tables)) (Administrator,
-2026-12-20). It opens sorted by Family, then Member, then Ministry, so a Family's rows
+Role and the dates, so it stays in view (Administrator, 2026-12-20). Its headings
+wrap, so the default view fits a 1366-pixel window with names of usual length
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)); a wider one, such
+as Every status with its longer badges, scrolls inside its own region
+([UI-R-030](../../ui-conventions/spec.md#tables)). It opens sorted by Family, then Member, then Ministry, so a Family's rows
 stay together; every column but Role sorts. Above the filters, the fixed
 [population line](../ui-conventions/spec.md#population-of-report-figures)
 says it counts Including Families that left (a Family that left the

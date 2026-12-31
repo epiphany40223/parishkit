@@ -2458,7 +2458,12 @@
       if (saving === controller) saving = null;
       // Nothing is in flight once the latest request settles (an aborted
       // one leaves the newer request in place).
-      if (tableRequest === controller) tableRequest = null;
+      if (tableRequest === controller) {
+        tableRequest = null;
+        // Failed ones too, so "Working…" is never said after the end.
+        markWorking(null);
+        workingSaid = false;
+      }
       // After the submit handler has released its form (see settle).
       window.setTimeout(reconcileBoxes, 0);
     }
@@ -2624,17 +2629,28 @@
   // region, so the words are not held back while it reads. They are said only
   // once the read has taken a moment: a quick answer announces just the view
   // now shown, and a swap draws the control afresh, so a pending "Working…"
-  // for a control no longer marked is dropped.
+  // for a control no longer marked is dropped. They are said once for one wait,
+  // however many controls the reader presses meanwhile (#4464).
+  //
+  // Every paged table's navigator is such a control. The page's filters and a
+  // sort heading, which have no spinner of their own, show it there too: it is
+  // the line that says which rows are listed.
   let workingTimer = 0;
-  const markWorking = (control) => {
+  let workingSaid = false; // for the request in flight, or one it overtook
+  const markWorking = (control, region = null) => {
     window.clearTimeout(workingTimer);
     document.querySelectorAll("[data-busy-working]")
       .forEach((node) => node.removeAttribute("data-busy-working"));
-    const choice = control instanceof Element ? control.closest("[data-busy-control]") : null;
+    if (!(control instanceof Element)) return;
+    const choice = control.closest("[data-busy-control]")
+      || (control.closest("#table-filters, th")
+        && region?.querySelector(".table-nav[data-busy-control], .table-nav [data-busy-control]"));
     if (!choice) return;
     choice.setAttribute("data-busy-working", "");
     workingTimer = window.setTimeout(() => {
-      if (choice.isConnected && choice.hasAttribute("data-busy-working")) announce("Working…");
+      if (workingSaid || !choice.isConnected || !choice.hasAttribute("data-busy-working")) return;
+      workingSaid = true;
+      announce("Working…");
     }, 400);
   };
   // One limit for all of the page's own re-reads: they ask the same server.
@@ -2663,7 +2679,7 @@
     const id = region.id;
     region.setAttribute("aria-busy", "true");
     busyRegion = region;
-    markWorking(background ? null : control);
+    markWorking(background ? null : control, region);
     let response, text;
     // A form that leads to a page of its own when it worked names that page
     // (data-in-place-leaves, #527): its redirect isn't followed here, since the
@@ -2957,6 +2973,7 @@
       const view = parsed.querySelector("[data-queue-address]")?.getAttribute("data-queue-address");
       if (view && sameOrigin(view)) window.history.replaceState(window.history.state, "", keepHash(view));
     }
+    if (!anywhere && !refused) noteSearched(parsed);
     // After the address: a recipient's answer adds a history entry, and the
     // one it leaves keeps the scroll position the reader had.
     hold();
@@ -3242,6 +3259,29 @@
   // drew there: Back and Forward then agree with what this load shows.
   if (window.history.state?.inPlaceView && document.querySelector(VIEWS_FORM)) {
     window.history.replaceState({...window.history.state, inPlaceView: null}, "");
+  }
+  // A name search never reaches the address, nor the tab's own storage: a
+  // browser keeps that on disk to reopen tabs, and nothing here runs to empty
+  // it when a session ends with the page closed. So Back and a reload draw a
+  // review list without its search. The history entry keeps only that there
+  // was one (noteSearched), and the load then says so once, on the notice
+  // line, whose room is always kept (#4464).
+  const SEARCH_BOX = "#table-filters input[name=search]";
+  const noteSearched = (parsed) => {
+    const box = parsed.querySelector(SEARCH_BOX);
+    const searched = Boolean(box?.value.trim());
+    if (!box || searched === Boolean(window.history.state?.searched)) return;
+    window.history.replaceState({...window.history.state, searched}, "");
+  };
+  if (window.history.state?.searched) {
+    const line = document.querySelector(".worklist-notice");
+    if (line && !line.querySelector("p") && document.querySelector(SEARCH_BOX)?.value === "") {
+      const words = document.createElement("p");
+      words.textContent = "Your search was cleared. To search again, type it again.";
+      line.append(words);
+      announce(words.textContent);
+    }
+    window.history.replaceState({...window.history.state, searched: false}, "");
   }
   // Tabs (ui-conventions "Tabs", #1712; components/tabs.html): a tablist of
   // in-place links (role="tab", data-in-place, data-in-place-only) above
@@ -5609,11 +5649,14 @@
       // A label with both words (data-required-label, data-optional-label)
       // says "required" only while the rule holds, so it follows the choice
       // in place (the review worklist's note, required only to reopen an
-      // ignored item, #1681).
-      const label = node.labels?.[0];
-      if (label?.dataset.requiredLabel && label.dataset.optionalLabel) {
-        label.textContent = node.required ? label.dataset.requiredLabel : label.dataset.optionalLabel;
-      }
+      // ignored item, #1681). The label is looked for in the form, never by
+      // node.labels: that searches the whole page from its start, for every
+      // form again, so a list of 2,600 rows, each with a form, froze the
+      // browser for 12 s (#4464).
+      const label = [...form.querySelectorAll("label[data-required-label][data-optional-label]")]
+        .find((words) => words.control === node);
+      const text = label && (node.required ? label.dataset.requiredLabel : label.dataset.optionalLabel);
+      if (text && label.textContent !== text) label.textContent = text;
     });
   };
   const requireOne = (form) => {
@@ -11946,14 +11989,17 @@
 // when the page loads, when an in-place answer swaps rows in
 // (parishkit:swap) and when the window changes size.
 (() => {
+  // All reads, then all writes, so the browser lays the page out once.
   const measure = (root) => {
+    const found = [];
     root.querySelectorAll?.(".review-table .clamped").forEach((cell) => {
       const value = cell.querySelector(".value-clamp");
       const more = cell.querySelector(".cell-more");
       // An open Show all stays as it is (its button carries the state).
       if (!value || !more || more.querySelector("[aria-expanded='true']")) return;
-      more.classList.toggle("cell-more-unneeded", value.scrollHeight <= value.clientHeight + 1);
+      found.push([more, value.scrollHeight <= value.clientHeight + 1]);
     });
+    found.forEach(([more, fits]) => more.classList.toggle("cell-more-unneeded", fits));
   };
   let queued = false;
   const again = () => {

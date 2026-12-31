@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.census_change_views import (
+    ALL_LIMIT,
     KIND_LABELS,
     ROUTE_LABELS,
     SORTING,
@@ -25,6 +26,7 @@ from parishkit.stewardship.reports.census_changes import (
     shape_addition,
 )
 from parishkit.stewardship.reports.census_worklist import add_fields, worklist_page
+from parishkit.stewardship.reports.ministry_followup import EXPORT_PDF_LIMIT
 from parishkit.stewardship.responses.comparison import phone_record
 from parishkit.stewardship.responses.refresh_checks import CheckState
 from parishkit.stewardship.web.review_worklist import page_fields
@@ -149,6 +151,9 @@ REPORTS_BACK = "/census-changes-reports-back"
 # listed read-only under the shared notice, with the export and Update
 # ParishSoft unavailable, each saying why.
 TESTING = "/census-changes-testing"
+# A hundred rows on one page (#4464), and one row more than a page may list.
+HUNDRED = "/census-changes-hundred"
+LONGEST = "/census-changes-longest"
 
 
 def components(context, admin):
@@ -445,6 +450,7 @@ def components(context, admin):
             paging,
             carry=list(page_fields(query.form_values()).items()),
             sorting=SORTING,
+            all_limit=ALL_LIMIT,
         )
         worklist, table = worklist_page(
             result, query, table, PATH, mutable=True, testing=testing
@@ -460,6 +466,7 @@ def components(context, admin):
                     "table": table,
                     "query": query,
                     "query_fields": page_fields(query.form_values()),
+                    "export_pdf_limit": EXPORT_PDF_LIMIT,
                     "route_choices": ROUTE_LABELS.items(),
                     "kind_choices": KIND_LABELS.items(),
                     "notice": notice,
@@ -489,6 +496,8 @@ def components(context, admin):
     return {
         "/census-changes": page(size),
         PATH: page(size),
+        HUNDRED: page({"size": "100"}, rows=100),
+        LONGEST: page(size, rows=ALL_LIMIT + 1),
         HELP_PAGE: page(size, chrome=helped),
         "/census-changes-page-2": page({"size": "25", "page": "2"}),
         "/census-changes-who": page({"size": "25", "sort": "-who"}),

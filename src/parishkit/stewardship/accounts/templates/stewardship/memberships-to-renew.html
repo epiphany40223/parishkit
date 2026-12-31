@@ -17,8 +17,8 @@ The Testing answers notice sits inside the table region, so a redraw carries
 it with the rows it describes (reports spec, "Answers that count now").
 The columns are renewals.HEADINGS, in its order, but for ParishSoft status, the
 files' own column for the badge beside a Family's name: Status
-comes right after Ministry, so it stays in view at 1366 px; the rest of the
-wider table scrolls inside its own region (UI-R-030).
+comes right after Ministry, so it stays in view. The headings wrap, so the
+default view fits 1366 px; a wider one scrolls in its own region (UI-R-030).
 Under the population line, one line says how many other memberships end
 (#4462); memberships-to-renew-others.html, below the list, has their file.
 {% endcomment %}
@@ -35,7 +35,7 @@ Under the population line, one line says how many other memberships end
 <div id="{{ table.anchor }}" data-table-region>
 {% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
-<div class="table-scroll" tabindex="0" role="region" aria-labelledby="renewals-caption"><table class="data-table">
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="renewals-caption"><table class="data-table renewals-table">
 <caption id="renewals-caption">{% translate "Ministry memberships the Families kept" %}</caption>
 <thead><tr>{% translate "Family" as heading %}{% sort_heading table "family" heading %}{% translate "Family DUID" as heading %}{% sort_heading table "duid" heading "numeric" %}{% translate "Member" as heading %}{% sort_heading table "member" heading %}{% translate "Member DUID" as heading %}{% sort_heading table "member_duid" heading "numeric" %}{% translate "Ministry" as heading %}{% sort_heading table "ministry" heading %}{% translate "Status" as heading %}{% sort_heading table "status" heading %}<th scope="col">{% translate "Role" %}</th>{% translate "End date in ParishSoft" as heading %}{% sort_heading table "end" heading %}{% translate "Answered" as heading %}{% sort_heading table "answered" heading %}</tr></thead>
 <tbody>{% for row in table.rows %}<tr>

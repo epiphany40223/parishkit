@@ -15,6 +15,7 @@ from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
 from parishkit.stewardship.audit.models import AuditContext, AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.reports import census_change_views
 from parishkit.stewardship.reports.census_changes import (
     HEADINGS,
     CensusQuery,
@@ -145,7 +146,7 @@ def parish_name():
     return system.active_configuration.parish.name
 
 
-def test_native_page_and_downloads(response_service, google, settings):
+def test_native_page_and_downloads(response_service, google, settings, monkeypatch):
     """The page filters by CSRF POST; CSV, XLSX and PDF carry the same rows
     under the same headings, and the view and download are audited."""
     settings.STEWARDSHIP_DOWNLOAD_POOL = None  # restricted_download_pool sets it
@@ -308,6 +309,19 @@ def test_native_page_and_downloads(response_service, google, settings):
         assert ".pdf" in response["Content-Disposition"]
         assert body.startswith(b"%PDF-")
         assert search(browser, export, {"format": "png"})[0].status_code == 400
+        # With more changes than a PDF takes, the page offers none, and one
+        # asked for anyway is refused undrawn; CSV has no limit (#4464).
+        monkeypatch.setattr(census_change_views, "EXPORT_PDF_LIMIT", 1)
+        monkeypatch.setattr(census_change_views, "census_pdf", None)
+        response, body = search(browser, route, {"stage": "all"})
+        assert response.status_code == 200
+        assert b"Export PDF is limited to 1 changes" in body
+        whole = {"timezone": "UTC", "stage": "all"}
+        response, body = search(browser, export, whole | {"format": "pdf"})
+        assert response.status_code == 400
+        assert b"This list is too long for a PDF." in body
+        response, _ = search(browser, export, whole | {"format": "csv"})
+        assert response.status_code == 200
     assert AuditEvent.objects.filter(event_type="census_changes_viewed").exists()
     assert AuditEvent.objects.filter(event_type="census_changes_exported").exists()
     contexts = [

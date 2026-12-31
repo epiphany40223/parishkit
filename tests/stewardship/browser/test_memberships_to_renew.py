@@ -127,6 +127,16 @@ def test_the_refused_data_notice_goes_in_place(page, component_origin):
     page.unroute_all(behavior="wait")
 
 
+def test_every_column_shows_on_a_laptop(page, component_origin):
+    """With headings that wrap, the default view is no wider than its box at
+    1366 px, every DUID in its own column (#4464). Every status, with its
+    longer badges, may still scroll in the box."""
+    open_page(page, component_origin, PATH, width=1366)
+    styled(page)
+    box = page.locator("#table .table-scroll")
+    assert box.evaluate("(node) => node.scrollWidth - node.clientWidth") <= 0
+
+
 def test_the_table_sorts_in_place(page, component_origin):
     """A heading re-sorts the table in place; the page never reloads."""
     page.goto(component_origin + PATH)

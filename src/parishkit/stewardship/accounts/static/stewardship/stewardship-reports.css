@@ -34,11 +34,8 @@
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
-/* stewardship-parts.css draws the family's segmented look. The busy
-   spinner keeps its room and shows only while the read this pair started
-   is under way (ui-v1.js, data-busy-working). */
-[data-busy-control] > .spinner { visibility: hidden; color: var(--accent-text); }
-:root:has([aria-busy="true"]) [data-busy-control][data-busy-working] > .spinner { visibility: visible; }
+/* stewardship-parts.css draws the family's segmented look, and its busy
+   spinner with the table navigator's. */
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* ---- Export actions (export-actions.html) -------------------------------- */
@@ -132,10 +129,10 @@ details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var
    scrolls inside its own box (UI-R-030); the caption names it (a
    .data-table's is stewardship-parts.css's). */
 .table caption { padding: var(--s2) var(--s4); font-weight: 600; text-align: start; }
-/* The wide tables (Campaign comparison's, Financial stewardship's and the
-   directory's): narrower side padding, and a year that never wraps, so
+/* The wide tables (Campaign comparison's, Financial stewardship's, the
+   directory's and Memberships to renew's, #4464): narrower side padding, and a year that never wraps, so
    rows stay one line and more columns fit 1366 px. */
-#comparison-report .table :is(th, td), :is(.financial-table, .directory-table) :is(th, td) { padding-inline: var(--s3); }
+#comparison-report .table :is(th, td), :is(.financial-table, .directory-table, .renewals-table) :is(th, td) { padding-inline: var(--s3); }
 #comparison-report .table tbody th { white-space: nowrap; }
 .table-wrap + .help { margin-top: var(--s2); }
 
@@ -211,7 +208,7 @@ p.notice { max-width: none; }
    is (stewardship-parts.css), and on the Timeline's heading line; a long one wraps. */
 .directory-table .cell-detail { color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }
 .family-street { overflow-wrap: break-word; }
-:is(.financial-table, .directory-table) thead th { white-space: normal; }
+:is(.financial-table, .directory-table, .renewals-table) thead th { white-space: normal; }
 .table thead .toggletip { margin-inline-start: var(--s1); }
 .table small { color: var(--text-muted); font-size: var(--text-sm); }
 /* A Family's code with its Open form beside it, on one line. */

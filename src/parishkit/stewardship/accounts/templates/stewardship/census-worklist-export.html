@@ -6,9 +6,13 @@
   in-place Apply, sort or page change (data-table-sync), so it downloads the
   list the table shows, in its order. A file of Testing answers (#3151) says so itself. While that list
   is empty the buttons are unavailable, saying "Nothing to export yet."
-  (export_actions' empty, #3427), and follow it as it fills.
+  (export_actions' empty, #3427), and follow it as it fills. While it holds more
+  changes than one PDF may (EXPORT_PDF_LIMIT, Ministry requests' own limit),
+  Export PDF is unavailable from the start and the line below the row says why
+  (#4464), both redrawn with each applied view.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync autocomplete="off" method="post" action="{% url 'admin:census_changes_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <input type="hidden" name="sort" value="{{ table.sort }}">
-{% export_actions "csv" "xlsx" "pdf" name="census" label=_("Export these changes") empty=table.empty %}</form></div>
+{% if table.count > export_pdf_limit %}{% export_actions "csv" "xlsx" "pdf" name="census" label=_("Export these changes") disabled="pdf" describedby="census-export-pdf-limit" empty=table.empty %}{% else %}{% export_actions "csv" "xlsx" "pdf" name="census" label=_("Export these changes") empty=table.empty %}{% endif %}</form>
+<p class="help" id="census-export-pdf-limit" data-table-sync{% if not table.count > export_pdf_limit %} hidden{% endif %}>{% if table.count > export_pdf_limit %}{% blocktranslate trimmed with limit=export_pdf_limit|number %}Export PDF is limited to {{ limit }} changes: choose CSV or XLSX, or narrow the filters.{% endblocktranslate %}{% endif %}</p></div>

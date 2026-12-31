@@ -1754,7 +1754,14 @@ tabs and the Review work counts
   each form of the list that posts, its filters and its file, says
   `autocomplete="off"`: the browser then never puts a typed search back over
   a list that no longer applies it
-  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)).
+  ([#4447](https://github.com/epiphany40223/parishkit/issues/4447)). A review
+  worklist drawn again without its search says so, once, on its notice line:
+  "Your search was cleared. To search again, type it again."
+  ([#4464](https://github.com/epiphany40223/parishkit/issues/4464)). The
+  browser's history entry keeps only that there was a search. Keeping the name
+  in the tab's storage was rejected: browsers save that to disk to reopen a
+  tab, and copy it to a duplicated one, and no script runs to empty it when a
+  session ends on the server, so the next user of the browser could get it.
   The page's GET accepts its own address and
   refuses private values in a query (400). Each page's own spec names what
   its address carries: the Active parishioner family directory shows its
@@ -5672,7 +5679,13 @@ has taken a moment, says "Working…" in the page's polite status region
 (outside the busy region),
 as busy buttons do, since most screen readers do not announce
 `aria-busy`; a periodic re-read the reader did not start shows and says
-none. Never add another spinner class,
+none. Every paged table's navigator is such a control
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)): Rows per
+page, Previous, Next and Go show the spinner beside the controls used, and
+the page's filters and sort headings, which have none of their own, show it
+in the upper navigator (after the count, for a table that fits one page).
+"Working…" is said once for one wait, however often the reader presses, and
+the spinner goes with the answer, a refusal or a failure. Never add another spinner class,
 spinning animation or keyframes: extend this one, with a placement rule
 for its context if needed. **Why.** The Administrator, 2026-10-20 (pk-local
 R40b), asking for a working spinner in an In progress stage box "like the
@@ -6411,7 +6424,13 @@ Admin tables share one component, so paging, sorting, selection and styling
 behave the same everywhere. A long table has a row navigator above and below
 it: the rows shown and "Page N of M", a rows-per-page choice (25, 50, 100, 250
 or All, where the table's source allows it), Previous and Next, and a
-page-number field. A page number past the end shows the last page. A summary
+page-number field. A page number past the end shows the last page. Census
+changes offers no All above 1,000 rows (`ALL_LIMIT`): each row draws its own
+forms and dialogs, and with 2,600 rows the browser needs seconds only to lay
+them out, again at each decision
+([#4464](https://github.com/epiphany40223/parishkit/issues/4464)). A page
+drawn earlier that still asks for All gets 250 rows, so a decision posted
+with it is never lost. A summary
 table that follows its chart may offer 5 as a smaller first size and default
 to it, since the chart already shows the whole series (the Response
 dashboard's daily table,

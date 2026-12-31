@@ -144,6 +144,25 @@ def test_a_wide_table_has_its_last_columns(
     assert "".join(paper).count(letters(last)) >= rows + 1
 
 
+@pytest.mark.parametrize(
+    ("path", "columns"),
+    [
+        ("/census-changes", ["FamilyDUID", "Whatchanged", "Stage", "Lastdecision"]),
+        (RENEW, ["FamilyDUID", "MemberDUID", "Status", "Role", "Answered"]),
+    ],
+)
+def test_every_sheet_of_a_table_has_its_headings(page, component_origin, path, columns):
+    """On sideways paper, where a review list is a table too: the headings that
+    sort as well as the others (#4464). Only the review list ever lacked them;
+    the other table is here to keep it so."""
+    open_page(page, component_origin + path)
+    paper = seen(page.pdf(format="Letter", margin=MARGIN, landscape=True))
+    rows = [sheet for sheet in paper if re.search(r"Family\d\d", sheet)]
+    assert len(rows) > 1
+    missing = [[name for name in columns if name not in sheet] for sheet in rows]
+    assert missing == [[]] * len(rows)
+
+
 def test_the_tabs_are_all_there(page, component_origin):
     """A Family page's tabs, which scroll in a narrow window, wrap."""
     open_page(page, component_origin + ADMIN)

@@ -38,6 +38,7 @@ from .census_components import (
     ENTERED,
     ENTERED_NOTICE,
     INCORRECT,
+    LONGEST,
     MEMBER_CORRECTED,
     MEMBER_CORRECTED_NOTICE,
     MEMBER_ENTERED,
@@ -58,7 +59,15 @@ from .census_components import (
 )
 from .test_bulk_bar import assert_accessible
 from .test_table_sorting import MARK, MARKED, fulfil_post_with, sort_heading
-from .waits import available, has_attribute, has_count, has_text, hidden, visible
+from .waits import (
+    available,
+    greyed,
+    has_attribute,
+    has_count,
+    has_text,
+    hidden,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -924,3 +933,22 @@ def test_testing_changes_are_reviewed_under_the_notice(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     box = notice.bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 320
+
+
+def test_a_pdf_the_server_would_refuse_is_not_offered(page, component_origin):
+    """Past 1,000 changes Export PDF is unavailable from the start, with its
+    reason (#4464); it is back, in place, once the filters leave fewer."""
+    page.goto(component_origin + LONGEST)
+    pdf = page.locator("#census-export-buttons button", has_text="PDF")
+    reason = page.locator("#census-export-pdf-limit")
+    greyed(pdf)
+    assert pdf.get_attribute("aria-describedby") == "census-export-pdf-limit"
+    assert reason.inner_text() == (
+        "Export PDF is limited to 1,000 changes: choose CSV or XLSX, or narrow"
+        " the filters."
+    )
+    available(page.locator("#census-export-buttons button", has_text="CSV"))
+    fulfil_post_with(page, f"**{PATH}", component_origin, lambda request: PATH)
+    page.get_by_role("button", name="Apply filters").click()
+    available(pdf)
+    hidden(reason)
