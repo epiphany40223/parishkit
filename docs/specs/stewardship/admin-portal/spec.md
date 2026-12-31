@@ -10029,6 +10029,14 @@ receipt, Report email), never its internal key
 ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
 [#3421](https://github.com/epiphany40223/parishkit/issues/3421)).
 
+On an open [Mail queue](#mail-queue) the banner follows the page's checks: once
+mail was resumed elsewhere it says "Live campaign email delivery is no longer
+paused." ("Testing email is no longer paused." in Testing) in place of its words,
+and keeps its height and its link, so nothing moves
+([#4450](https://github.com/epiphany40223/parishkit/issues/4450)). It would
+otherwise contradict the Paused tile below it. A pause that begins elsewhere adds
+no banner to an open page, which would push the page down; the tile says it.
+
 An email that
 [failed before it was sent](#emails-that-failed-before-they-were-sent) is
 counted apart, in total and by type, as **Failed before they were sent**, never

@@ -153,6 +153,10 @@
 // pointing at (System health's tile details, #1214). It catches up on the
 // first poll after the pointer leaves.
 //
+// A mirror target marked data-live-mirror-room never gets shorter when a
+// copy is put in, so what follows it doesn't move: the pause notice at the
+// top of an open Mail queue, once mail was resumed elsewhere (#4450).
+//
 // A [data-live-hover-hold="<name>"] element outside a region holds that
 // region's own swaps the same way: while the pointer is over it, or while it
 // has an open part marked [data-live-hold-open], the region is not brought
@@ -851,6 +855,9 @@
           // A wide table keeps its sideways scroll, as in the region.
           const sideways = new Map([...target.querySelectorAll(".table-scroll")]
             .map((node, index) => [scrollKey(node, index), node.scrollLeft]));
+          if (target.hasAttribute("data-live-mirror-room")) {
+            target.style.minHeight = `${target.getBoundingClientRect().height}px`;
+          }
           target.replaceChildren(copy);
           mirrored.set(target, html);
           localize(target);

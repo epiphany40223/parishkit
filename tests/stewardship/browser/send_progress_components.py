@@ -88,6 +88,8 @@ STOP_DONE = "/mail-queue-stop/done"
 REST_PAGE = "/mail-queue-rest"
 REST_STATUS = "/mail-queue-rest/status"
 REST_PENDING_STATUS = "/mail-queue-rest/pending-status"
+PAUSED_PAGE = "/mail-queue-paused"
+PAUSED_STATUS = "/mail-queue-paused/status"
 REST_PREVIEW = "/mail-queue-rest/preview"
 REST_DONE = "/mail-queue-rest/done"
 REST_REFUSED = "/mail-queue-rest/refused"
@@ -269,7 +271,30 @@ def components(context, admin):
         IDLE_STATES[state]: stop_page(finished, STOP_STATUS, **extra)
         for state, extra in idle.items()
     }
+    pause = {
+        "inventory": {"held": 3, "submitting": 0, "unknown": 1},
+        "reason": "Checking the wording",
+        "since": now - timedelta(hours=2),
+        "actor": STOPPER,
+        "url": "/delivery-control",
+    }
+    paused = {"paused": True, "tiles": _tiles(QUEUE, True)}
     stop_pages = state_pages | {
+        # Mail is paused: the page with the page-wide notice (#4450), and its
+        # status; STOP_STATUS is the one after mail was resumed.
+        PAUSED_PAGE: stop_page(
+            running,
+            STOP_STATUS,
+            admin_chrome=chrome
+            | {"testing": False, "paused": True, "delivery_pause": pause},
+            **paused,
+        ),
+        PAUSED_STATUS: (
+            "text/html",
+            render_to_string(
+                "stewardship/mail-queue-status.html", values(running, **paused)
+            ),
+        ),
         STOP_PAGE: stop_page(running, STOP_STATUS),
         PREPARING_PAGE: stop_page(running, STOP_STATUS, **preparation("preparing")),
         PREPARE_FAILED_PAGE: stop_page(running, STOP_STATUS, **preparation("failed")),

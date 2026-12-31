@@ -120,8 +120,9 @@ def test_home_says_so_until_send_to_the_rest_is_chosen(
         assert line(home) == expected
         assert offer_state(queue) == "ready"
         assert f"{EXTRA} Families not reached." in queue
-        paused = "Live campaign email delivery is paused."
-        assert paused not in home
+        # The notice's reason: Mail queue's checks carry its other words.
+        paused = "Reason: Synthetic control"
+        assert paused not in home and paused not in queue
         # The lines at the top of every page say the pause and nothing of the
         # stop, so the two never contradict each other.
         control(harness.campaign, "pause")

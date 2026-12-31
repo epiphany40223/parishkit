@@ -13,7 +13,12 @@
   still under way (mail_queue_views._running), which pk-admin's --watch
   follows (#2830); the page's own polling goes on regardless.
   Stop this send's button (#531) is drawn below, outside this region
-  (mail-queue-stop.html), from the copy this region carries.
+  (mail-queue-stop.html), from the copy this region carries. So are the
+  words of the page-wide pause notice (admin-banners.html, #4450), which would
+  otherwise contradict the Paused tile once mail was resumed elsewhere: this
+  copy changes only when the pause ends or begins, so until then the notice
+  keeps what it was drawn with. A page drawn without the notice gets none,
+  which would push the page down; its Paused tile says it.
 {% endcomment %}<section data-live-status="mail-queue"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-interval="{{ poll_interval }}" data-live-give-up="{{ give_up }}" data-live-announce="{{ announcement }}"{% if follow %} data-live-pending{% endif %}{% if running %} data-live-running{% endif %} aria-labelledby="mail-queue-heading">
 <h2 id="mail-queue-heading" class="visually-hidden">{% translate "Emails waiting to go out" %}</h2>
 {% include "stewardship/components/stat-tiles.html" with tiles=tiles tiles_labelledby="mail-queue-heading" %}
@@ -36,4 +41,5 @@
 </div>
 {% include "stewardship/family-send-progress.html" %}
 <template data-live-mirror="send-stop-offer">{% include 'stewardship/mail-queue-stop-offer.html' with mirrored=True %}</template>
+<template data-live-mirror="delivery-paused"><p class="notice-title" id="delivery-paused-title">{% if paused %}{% if testing %}{% translate "Testing email is paused." %}{% else %}{% translate "Live campaign email delivery is paused." %}{% endif %}{% elif testing %}{% translate "Testing email is no longer paused." %}{% else %}{% translate "Live campaign email delivery is no longer paused." %}{% endif %}</p></template>
 </section>

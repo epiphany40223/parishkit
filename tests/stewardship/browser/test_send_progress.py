@@ -10,6 +10,8 @@ from .send_progress_components import (
     FINISHED,
     IDLE_STATES,
     PAGE,
+    PAUSED_PAGE,
+    PAUSED_STATUS,
     PREPARE_FAILED_PAGE,
     PREPARE_FAILED_STATUS,
     PREPARING_PAGE,
@@ -32,9 +34,10 @@ from .send_progress_components import (
     STOPPED_STATUS,
     status,
 )
+from .test_components import axe_violations
 from .test_in_place import MARK, MARKED, VIEWPORT, scroll_below
 from .test_signed_out_page import signed_in
-from .waits import eventually, visible
+from .waits import eventually, has_text, same_place, visible
 
 # Every engine, except where a test names its own.
 ENGINES = pytest.mark.parametrize(
@@ -815,6 +818,46 @@ def test_the_panel_follows_the_new_send_under_a_resting_mouse(page, component_or
     visible(held)
     page.mouse.move(1, 1)
     expect(held).to_have_count(0, timeout=3000)
+
+
+@ENGINES
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_pause_notice_follows_the_page_in_place(
+    page, component_origin, axe_source, width
+):
+    """#4450: once mail was resumed elsewhere, the notice above an open Mail
+    queue says so in its own room, and again when a new pause begins."""
+    page.set_viewport_size({"width": width, "height": 768})
+    polls = answered_polls(page, component_origin, STOP_STATUS, PAUSED_STATUS)
+    page.goto(component_origin + PAUSED_PAGE)
+    notice = page.locator('[aria-labelledby="delivery-paused-title"]')
+    parts = (notice, notice.locator(".notice-action"), page.locator("main h1"))
+
+    def places():
+        """The notice, its link and what follows it, on the page."""
+        return [
+            value
+            for part in parts
+            for value in part.evaluate(
+                "node => { const box = node.getBoundingClientRect();"
+                " return [box.left + scrollX, box.top + scrollY, box.height]; }"
+            )
+        ]
+
+    # A check that finds mail still paused changes nothing.
+    polls["next"]()
+    visible(notice.get_by_text("Checking the wording", exact=False))
+    before = places()
+    body = notice.locator(".notice-body")
+    polls["now"] = STOP_STATUS
+    polls["next"]()
+    has_text(body, "Live campaign email delivery is no longer paused.")
+    assert same_place(places(), before)
+    assert axe_violations(page, axe_source) == []
+    polls["now"] = PAUSED_STATUS
+    polls["next"]()
+    has_text(body, "Live campaign email delivery is paused.")
+    assert same_place(places(), before)
 
 
 @ENGINES
