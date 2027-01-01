@@ -7,7 +7,8 @@ Usage::
                    [--static-root DIR] [--keyring-dir DIR]
                    COMMAND [ARGS...]
 
-``serve`` runs gunicorn with ``parishkit.sync.gunicorn_conf``.
+``bootstrap`` prints the bootstrap file as this release reads it, for the
+host's tools. ``serve`` runs gunicorn with ``parishkit.sync.gunicorn_conf``.
 ``create-key`` runs on the host (the installer calls it): it writes a new
 credential master key into the keyring directory, without Django or the
 database. ``maintenance`` raises and lowers the update flag, also without
@@ -28,6 +29,7 @@ the command and override the bootstrap file (see
 """
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Sequence
@@ -96,6 +98,24 @@ def parse(argv: Sequence[str]) -> tuple[runtime.Bootstrap | None, str, list[str]
         paths_only=options.command in OUTLASTS,
     )
     return bootstrap, options.command, options.args
+
+
+def show_bootstrap(bootstrap: runtime.Bootstrap, args: Sequence[str]) -> int:
+    """Print the bootstrap file's values as this release reads it, one line.
+
+    The host's tools change one of them (``trusted_proxies``) and ask this of
+    the old and the new file, so that no other value changes unseen. It is a
+    contract with them (deployment spec, The image's commands for the host).
+    """
+    if args:
+        print("parishkit-sync: bootstrap takes no arguments", file=sys.stderr)
+        return maintenance_flag.USAGE
+    values = {
+        key: [str(each) for each in value] if isinstance(value, tuple) else str(value)
+        for key, value in vars(bootstrap).items()
+    }
+    print(json.dumps({"format": maintenance_flag.FORMAT, "bootstrap": values}))
+    return 0
 
 
 def serve() -> int:
@@ -266,6 +286,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if command == "create-key":
         return create_key(bootstrap, args)
+    if command == "bootstrap":
+        return show_bootstrap(bootstrap, args)
     if command == "maintenance":
         return maintenance_flag.main(bootstrap.maintenance_file, args)
     # An inherited settings module must be one of Sync's: a shell or image

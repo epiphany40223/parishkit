@@ -16,10 +16,12 @@ touches a database, a keyring or a prompt.
 
 import ast
 import contextlib
+import json
 import os
 import sqlite3
 import subprocess
 import sys
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -244,6 +246,25 @@ def test_a_commands_own_arguments_still_reach_it(
     assert (options["settings"], options["pythonpath"]) == (None, None)
 
 
+def test_bootstrap_says_what_this_release_reads(tmp_path, executed, capsys):
+    """Every value of the file, in one line that the host's tools compare;
+    it reaches neither Django nor the database."""
+    text = "bind: a:1\nallowed_hosts: [x.example]\ntrusted_proxies: [10.0.0.5/24]\n"
+    path = tmp_path / "sync.yaml"
+    path.write_text(f"data_dir: {tmp_path}\n{text}")
+    assert cli.main(["--config", str(path), "bootstrap"]) == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    said = json.loads(line)
+    assert said["format"] == 1 and line.isascii()
+    values = said["bootstrap"]
+    assert values.keys() == {each.name for each in fields(runtime.Bootstrap)}
+    assert values["trusted_proxies"] == ["10.0.0.0/24"]
+    assert values["allowed_hosts"] == ["x.example"]
+    assert (values["bind"], values["data_dir"]) == ("a:1", str(tmp_path))
+    assert cli.main(["--config", str(path), "bootstrap", "more"]) == 2
+    assert executed == []
+
+
 def test_create_key_never_reaches_django(tmp_path, executed):
     """``create-key``, the one host command that is not Django's, still
     writes its key, with no Django command run."""
@@ -282,6 +303,7 @@ CONTRACT = [
     ["maintenance", "on", "why"],
     ["maintenance", "off"],
     ["host-event"],
+    ["bootstrap"],
     ["migrate"],
     ["collectstatic", "--noinput"],
 ]
@@ -334,7 +356,7 @@ def test_what_undoes_or_records_an_update_outlasts_a_newer_configuration(
         assert runtime.current().allowed_hosts == ()
 
 
-@pytest.mark.parametrize("command", CONTRACT[2:], ids=" ".join)
+@pytest.mark.parametrize("command", [CONTRACT[2], *CONTRACT[4:]], ids=" ".join)
 def test_settings_that_are_not_syncs_are_a_failure_too(
     tmp_path, executed, monkeypatch, command
 ):

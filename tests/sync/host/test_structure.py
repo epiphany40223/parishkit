@@ -164,9 +164,11 @@ WRITE_EXEMPT = {
     # A product's own source of packages (#3665), whose path its installer
     # gives: no updater's file.
     f"{SHARED}.distro": {"self.store.write(path, content, mode=420)"},
-    # A release's host files, whose names ``test_hostfiles`` holds to the table.
+    # A release's host files, whose names ``test_hostfiles`` holds to the table;
+    # and the new bootstrap file in the working directory, on ``/run``.
     "parishkit.sync.host.hostfiles": {
         "store.write(file.path, file.data, mode=file.mode)",
+        "store.write(fixed, data, mode=TEXT_MODE)",
     },
 }
 

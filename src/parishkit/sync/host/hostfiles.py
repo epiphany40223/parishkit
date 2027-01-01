@@ -14,7 +14,11 @@ call, in this order:
 - ``differences``: what installing them would change. It only looks, so a
   repair that changes nothing need stop nothing (R-DUR-18);
 - ``install``: whenever that is true; and if it ``needs`` something, behind the
-  caller's hold (R-DUR-4), with Sync stopped.
+  caller's hold (R-DUR-4), with Sync stopped;
+- ``trusted_proxies``: ``sync.yaml``'s one value that follows Podman's network
+  (R-OTH-18), once the caller has started that network and before it starts
+  Sync. ``edited`` decides the same and only looks, so a caller that is to stop
+  Sync asks it first: a file that it refuses then stops nothing.
 
 **The order of ``install``'s writes**, each flushed before the next (R-DUR-1):
 the pending list; the stop of what the release no longer ships; the record of
@@ -72,7 +76,19 @@ PLACEHOLDER = re.compile("@[A-Z_]+@")
 _LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 HOST = re.compile(rf"(?=.{{1,253}}\Z){_LABEL}(?:\.{_LABEL})+")
 SHA256 = re.compile("[0-9a-f]{64}")
+# ``sync.yaml``'s line for the trusted proxies, the one form that is edited.
+PROXIES = re.compile(r"(trusted_proxies:[ \t]*\[)([^][{}#]*)(\][ \t]*(?:#.*)?)")
+KEY = re.compile(r"""[ \t]*["']?trusted_proxies\b""")
+ENTRY = re.compile(r"""(["']?)([0-9A-Fa-f.:]+(?:\x2f[0-9]+)?)\1""")
 THEN = "Then run this again."
+# The image's own status for a file that it cannot start with (the contract). Any
+# other failure is Podman's, or that of an image without the command.
+REFUSED = 1
+# Where the subnet of Sync's network may be: a private range of IPv4, and no
+# more of it than the network that Podman itself makes first, a /16. Podman
+# hands out /24s, unless its configuration names other pools.
+PRIVATE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+MOST_ADDRESSES = 2**16
 
 
 @dataclass(frozen=True)
@@ -661,3 +677,186 @@ def install(store, run, files, stop, note):
         state.clear_pending(store, "daemon-reload")
     write_record(store, files=found.after)
     return found
+
+
+# The one value of sync.yaml that is not the administrator's.
+
+
+def subnet(run):
+    """The one subnet of Sync's network, as Podman has it now. Whoever is in it
+    is believed about a visitor's address, so it must be private and small."""
+    what = f"reading the network {oneoff.NETWORK}"
+    found = parsed(answer(run, "network", what), what)
+    try:
+        (network,) = found
+        (only,) = network["subnets"]
+        found = ipaddress.ip_network(only["subnet"])
+        private = any(found.subnet_of(ipaddress.ip_network(each)) for each in PRIVATE)
+        if not private or found.num_addresses > MOST_ADDRESSES:
+            raise ValueError(found)
+    except (ValueError, TypeError, KeyError):
+        raise HookFailed(
+            f"Podman's network {oneoff.NETWORK} does not have one private IPv4 "
+            f"subnet, of at most {MOST_ADDRESSES} addresses, and no other",
+            advice="Sync's unit has Podman choose one. If somebody changed that "
+            "network, its unit or the subnets that Podman hands out, undo the "
+            f"change. {THEN}",
+        ) from None
+    return str(found)
+
+
+def _holds(net, wanted):
+    """Whether the network ``net`` has all of ``wanted``, so that Sync, which
+    asks whether an address is in any of its networks, trusts it already."""
+    return net.version == wanted.version and wanted.subnet_of(net)
+
+
+def edited(text, recorded, new):
+    """``sync.yaml``'s ``text`` with the subnet ``new`` among its trusted
+    proxies, every other byte as it was; and the entries it then has.
+
+    The entry that Sync wrote before (``recorded``) is replaced, and an empty
+    list filled. Every other is an administrator's and is kept. Without Sync's
+    entry the list stays as it is if one of its entries has all of ``new``, and
+    is refused if none has."""
+    lines = text.split("\n")
+    at = [number for number, line in enumerate(lines) if KEY.match(line)]
+    parts = PROXIES.fullmatch(lines[at[0]].removesuffix("\r")) if len(at) == 1 else None
+    entries = [entry.strip() for entry in parts[2].split(",")] if parts else []
+    if entries and not entries[-1]:  # An empty list, or YAML's last comma.
+        entries.pop()
+    bare = [ENTRY.fullmatch(entry) for entry in entries]
+    nets = [_network(entry[2]) if entry else None for entry in bare]
+    if parts is None or None in nets:
+        raise HookFailed(
+            f"{paths.SYNC_YAML} has no line for trusted_proxies that this tool can "
+            "change",
+            advice="Write that setting once, on one line, as a list of networks in "
+            f'brackets: "trusted_proxies: [{new}]". {THEN}',
+        )
+    ours, wanted = {_network(each) for each in recorded}, _network(new)
+    trusted = any(_holds(net, wanted) for net in nets)
+    if nets and not trusted and ours.isdisjoint(nets):
+        raise HookFailed(
+            f"{paths.SYNC_YAML} has trusted_proxies, but none that has the subnet of "
+            f"Sync's network, {new}, and none that Sync's record names as its own, so "
+            "this tool cannot tell whether to replace one",
+            advice=f"Add {new} to that list, and "
+            "take out any earlier subnet of that network: leave only the proxies "
+            f"that you put there yourself. {THEN}",
+        )
+    kept = {} if nets else {wanted: new}
+    for net, entry in zip(nets, entries, strict=True):
+        if net in ours and net != wanted:
+            net, entry = wanted, new
+        kept.setdefault(net, entry)
+    if list(kept) != nets:
+        ending = lines[at[0]][parts.end() :]
+        lines[at[0]] = f"{parts[1]}{', '.join(kept.values())}{parts[3]}{ending}"
+    return "\n".join(lines), [str(net) for net in kept]
+
+
+def read_bootstrap(run, one_offs, image, where, what):
+    """The bootstrap file ``where``, as the release ``image`` itself reads it:
+    each key's value (the deployment spec's "The image's commands for the
+    host"). ``HookFailed`` if Sync would not start with it, or, in other words,
+    if the image gave no answer, which says nothing of the file."""
+    ended = one_offs.result(run, "bootstrap", what, image=image, yaml=str(where))
+    if status(ended) not in (0, REFUSED):
+        raise HookFailed(
+            f"Sync's image could not be asked to read {paths.SYNC_YAML}: "
+            f"{said(ended, 'podman')}. This says nothing of that file",
+            advice=f"Put what Podman says right. {THEN}",
+        )
+    if status(ended) == REFUSED:
+        raise HookFailed(
+            f"Sync cannot read {paths.SYNC_YAML}: {said(ended, 'podman')}",
+            advice=f"Put that file right. {THEN}",
+        )
+    found = parsed(ended.output or b"", what)
+    if not isinstance(found, dict) or not isinstance(found.get("bootstrap"), dict):
+        raise HookFailed(f"{what} gave no bootstrap file")
+    return found["bootstrap"]
+
+
+def read_yaml(store):
+    """``sync.yaml``'s text."""
+    try:
+        return records.whole(store, paths.SYNC_YAML).decode("utf-8")
+    except (OSError, ValueError) as error:
+        why = reason(error) if isinstance(error, OSError) else str(error)
+        raise HookFailed(
+            f"{paths.SYNC_YAML} cannot be used: {why}",
+            advice=f"Put that file right. {THEN}",
+        ) from None
+
+
+def trusted_proxies(store, run, one_offs, work, image, note):
+    """Have ``sync.yaml`` trust the subnet that Sync's network has now, and say
+    whether it had to be written (R-OTH-18).
+
+    Before the new file is put in place, Sync's own ``image``, which will read
+    it, reads the old and the new: every other key must have the value that it
+    had. What Sync wrote is then recorded as the files are: the old and the new
+    before, and the new alone after. ``install`` has written the record by then;
+    one that is damaged or lost since is refused, since to write it here would
+    make it a good one that names no file."""
+    new = subnet(run)
+    path = paths.SYNC_YAML
+    text = read_yaml(store)
+    record, damage = read_record(store)
+    if damage or not records.present(store, paths.HOST_FILES):
+        raise HookFailed(
+            f"{paths.HOST_FILES}, the record of the files that Sync installed, "
+            f"cannot be used: {damage or 'it is not there'}",
+            advice="Run this again: installing the files writes the record again.",
+        )
+    recorded = record["subnets"]
+    changed, entries = edited(text, recorded, new)
+    others, mine = [net for net in entries if net != new], [new]
+    if new not in entries:
+        # Left as it is, so the record keeps what Sync itself wrote last.
+        wide = [net for net in others if _holds(_network(net), _network(new))]
+        others, mine = [net for net in others if net not in wide], recorded
+        note(
+            f"{path} trusts {', '.join(wide)}, which has the subnet of Sync's network, "
+            f"{new}, and more. It is left as it is. To trust that subnet alone, "
+            "write it there instead."
+        )
+    if others and (changed != text or new not in recorded):
+        note(
+            f"{path} also trusts {', '.join(others)}, which Sync's record does not "
+            "name as its own. If one of them is an earlier subnet of Sync's "
+            "network, take it out."
+        )
+    meta = _found(store, path)[1]
+    if changed == text and meta == (TEXT_MODE, 0, 0):
+        write_record(store, subnets=mine)
+        return False
+    data = changed.encode()
+    if changed != text:
+        fixed = work / calls.YAML
+        store.write(fixed, data, mode=TEXT_MODE)
+        what = f"reading {path} with Sync's own rules"
+        was = read_bootstrap(run, one_offs, image, path, what)
+        now = read_bootstrap(run, one_offs, image, fixed, what)
+        if now.pop("trusted_proxies", None) != entries:
+            raise HookFailed(f"{path}, as changed, would not trust {new}")
+        was.pop("trusted_proxies", None)
+        if now != was:
+            raise HookFailed(
+                f"Changing trusted_proxies in {path} would change another setting",
+                advice=f'Write that setting on one line of its own: "trusted_proxies: '
+                f'[{new}]". {THEN}',
+            )
+    write_record(store, subnets=[*dict.fromkeys([*recorded, *mine])])
+    state.record_pending(store, {*state.read_pending(store), "restart"})
+    if read_yaml(store) != text:
+        raise HookFailed(
+            f"{path} was changed by somebody while this run was changing it, so it "
+            "was left as it is now",
+            advice="When nobody is changing it any more, run this again.",
+        )
+    store.write(paths.SYNC_YAML, data, mode=TEXT_MODE)
+    write_record(store, subnets=mine)
+    return True

@@ -32,9 +32,10 @@ UNKNOWN = 4
 # one-off's name, which a run refuses to start beside.
 EXTRACT = "parishkit-sync-extract"
 # The tools' working directories, and what ``hostfiles`` makes in one: the
-# image's host files as copied, its updater, and the units for the dry run.
+# image's host files as copied, its updater, the units for the dry run, and
+# the new bootstrap file.
 WORK_DIRS = (paths.WORK_DIR, paths.UPDATE_WORK_DIR)
-COPIED, UPDATER, UNITS = "host", "updater", "units"
+COPIED, UPDATER, UNITS, YAML = "host", "updater", "units", "sync.yaml"
 
 
 def _one_of(*places):
@@ -55,6 +56,8 @@ FIELDS = {
     "copied": _one_of(*(work / COPIED for work in WORK_DIRS)),
     "updater": _one_of(*(work / UPDATER for work in WORK_DIRS)),
     "units": _one_of(*(work / UNITS for work in WORK_DIRS)),
+    # The bootstrap file a one-off reads: the one installed, or the new one.
+    "yaml": _one_of(paths.SYNC_YAML, *(work / YAML for work in WORK_DIRS)),
     # Where a release's record may say its updater is in the image.
     "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
 }
@@ -63,19 +66,21 @@ FIELD = re.compile("<([a-z]+)>")
 _PODMAN = str(paths.PODMAN)
 _INSIDE = (_PODMAN, "exec", CONTAINER)
 _HEALTH = (*_INSIDE, "python3", "-m", "parishkit.sync.healthcheck")
+# The volumes and bootstrap file ``smoke.sh`` tries the one-offs' commands with.
+_MOUNTS = (
+    *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+    *("--volume", f"{oneoff.STATIC_VOLUME}:{paths.IMAGE_STATIC}"),
+    *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+)
 
 
-def _one_off(*arguments, options=()):
+def _one_off(*arguments, options=(), mounts=_MOUNTS):
     """A one-off of Sync's image, hardened as every one is, with no network
-    and the volumes and bootstrap file ``smoke.sh`` tries these commands
-    with: none of them needs the keyring (R-OTH-4)."""
+    and the ``mounts``: none of these commands needs the keyring (R-OTH-4)."""
     return (
         *(_PODMAN, "run", *oneoff.REQUIRED["run"], "--name", "<name>"),
         *(*oneoff.HARDENED, *options, "--network", "none"),
-        *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
-        *("--volume", f"{oneoff.STATIC_VOLUME}:{paths.IMAGE_STATIC}"),
-        *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
-        *("<image>", *arguments),
+        *(*mounts, "<image>", *arguments),
     )
 
 
@@ -104,6 +109,11 @@ CALLS = {
     "discard": (_PODMAN, "rm", "--force", EXTRACT),
     "dry run": (*oneoff.DRY_RUN, str(paths.GENERATOR), "<units>"),
     "reload": (str(paths.SYSTEMCTL), "daemon-reload"),
+    "network": (_PODMAN, "network", "inspect", oneoff.NETWORK),
+    # It reads the one file it is given, so it has no volume.
+    "bootstrap": _one_off(
+        "bootstrap", mounts=("--volume", f"<yaml>:{paths.IMAGE_SYNC_YAML}:ro")
+    ),
     "migrate": _one_off("migrate"),
     # Without --noinput Django asks before it writes into a directory that is
     # not empty, as it is at every update, and a held call has no input.

@@ -204,7 +204,7 @@ PLAIN = r"(?:\x2f[A-Za-z0-9_][A-Za-z0-9._-]*)+"
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset(
     {*FILES.written, HOLD, PENDING, EVENT, HOST_FILES, HOST_COMMAND, COSIGN}
-    | {*UNITS, CADDYFILE}
+    | {*UNITS, CADDYFILE, SYNC_YAML}
 )
 
 # Sync's secrets, which every message its tools write is scrubbed of

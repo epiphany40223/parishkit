@@ -58,7 +58,7 @@ WORK=$(mktemp -d)
 # Every container this run starts, so cleanup removes each one, even a
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
-    "$TAG-sync" "$TAG-caddy" "$TAG-host-event")
+    "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap")
 # Every volume it creates (named $TAG-<name>).
 VOLUMES=(data static keys caddy-data caddy-config)
 
@@ -268,7 +268,13 @@ one_off collectstatic >/dev/null
 # As each update does: on a migrated database and a directory that is full.
 one_off migrate >/dev/null
 one_off collectstatic >/dev/null
-log "ok: create-key, and migrate and collectstatic twice"
+# How the host's tools check a change to sync.yaml: the image says what it reads.
+got=$(one_off bootstrap)
+case "$got" in
+'{"format": 1, "bootstrap": {'*"\"trusted_proxies\": [\"$SUBNET\"]"*) ;;
+*) fail "bootstrap answered '$got', expected it to trust $SUBNET" ;;
+esac
+log "ok: create-key, bootstrap, and migrate and collectstatic twice"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
