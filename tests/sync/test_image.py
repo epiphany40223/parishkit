@@ -6,7 +6,9 @@ was built) and by deploy/sync/smoke.sh. The tests that run smoke.sh, or its
 functions, as a program are in test_smoke_script.py, container_only (#2838).
 """
 
+import ast
 import difflib
+import functools
 import importlib.util
 import json
 import re
@@ -14,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -496,6 +499,83 @@ def test_the_runtime_lock_satisfies_pyprojects_specifiers():
         assert requirement.specifier.contains(version, prereleases=True), (
             f"{requirement} but requirements/sync.txt pins {version}"
         )
+
+
+# What a shared file that Sync loads imports though the image lacks it. The
+# Slack handler does so only when it is built, which Sync never does (the
+# names below): it has its own log handler.
+UNUSED_IMPORTS = {("src/parishkit/notify/slack.py", "slack_sdk")}
+UNUSED_NAMES = {"setup_logging", "SlackLogHandler", "SlackNotifier"}
+
+
+@functools.cache
+def distributions(name):
+    """The installed distributions that provide the module ``name``. Several
+    share the namespace ``google``, so there the next name counts too. Each
+    answer is kept, as finding it reads every distribution's file list."""
+    top, _, below = name.partition(".")
+    found = metadata.packages_distributions().get(top, [])
+    if len(found) > 1:
+        inside = f"{top}/{below.split('.')[0]}"
+        found = [
+            each
+            for each in found
+            if any(
+                str(file).startswith((f"{inside}/", f"{inside}.py"))
+                for file in metadata.distribution(each).files or ()
+            )
+        ]
+    return requirement_names(found)
+
+
+def unlocked_imports(files):
+    """Every import of ``files``, a lazy one inside a function too, that
+    requirements/sync.txt doesn't bring, as (file, top-level module)."""
+    _, pins = locked("sync.txt")
+    found = set()
+    for file in files:
+        for node in ast.walk(ast.parse((ROOT / file).read_text())):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
+            for name in names:
+                top, _, below = name.partition(".")
+                if top == "parishkit" or top in sys.stdlib_module_names:
+                    continue
+                module = f"{top}.{below.split('.')[0]}" if top == "google" else top
+                if not distributions(module) & pins.keys():
+                    found.add((file, top))
+    return found
+
+
+def test_sync_never_reaches_a_package_its_image_lacks():
+    """Whatever Sync's code can load, shared modules included, imports only
+    what the image's lock brings. Sync's CI installs every extra, so nothing
+    else would show it: the Google API client, for one, which parts of
+    ``parishkit.google`` import when they are called, is in no Sync image.
+
+    Stricter than Stewardship's test of the same (test_build.py), which
+    follows single functions: here a file that holds such an import may not
+    be loaded at all, but for ``UNUSED_IMPORTS``. Files are found as CI's
+    scope finds them (tools/ci/affected.py)."""
+    files = affected.import_closure(ROOT, ("src/parishkit/sync/**/*.py",))
+    assert "src/parishkit/config.py" in files
+    assert unlocked_imports(files) == UNUSED_IMPORTS
+    for file in files:
+        if file.startswith("src/parishkit/sync/"):
+            used = set(re.findall(r"\w+", (ROOT / file).read_text()))
+            assert not used & UNUSED_NAMES, file
+
+
+def test_an_import_the_image_lacks_is_found():
+    """The Google API client is one, google-auth beside it is not, and an
+    import inside a function counts."""
+    helpers = "src/parishkit/google/auth.py"
+    assert (helpers, "googleapiclient") in unlocked_imports([helpers])
+    assert "google-auth" in distributions("google.oauth2.service_account")
+    assert (helpers, "google") not in unlocked_imports([helpers])
 
 
 def test_the_build_lock_holds_the_build_backend_hashed():

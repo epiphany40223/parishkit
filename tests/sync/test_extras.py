@@ -58,4 +58,5 @@ def test_sync_repeats_the_packages_it_shares_with_stewardship():
     the check above has something to compare (a rename would empty it)."""
     extras = tomllib.loads(PYPROJECT.read_text())["project"]["optional-dependencies"]
     shared = by_name(extras["sync"]).keys() & by_name(extras["stewardship"]).keys()
-    assert {"django", "django-allauth", "gunicorn", "cryptography", "tzdata"} <= shared
+    web = {"django", "django-allauth", "gunicorn", "cryptography", "tzdata"}
+    assert web | {"google-auth"} <= shared
