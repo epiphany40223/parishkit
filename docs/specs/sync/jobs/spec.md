@@ -2,7 +2,8 @@
 
 How Sync schedules module work, runs it in child processes, shares data
 between modules and reports progress. Overview: [Sync spec](../spec.md).
-Module manifests: [modules](../modules/spec.md#manifest).
+Module manifests: [modules](../modules/spec.md#manifest). Process rules:
+[process safety](../../process-safety/spec.md) (`PS-R-…`).
 
 ## Model
 
@@ -12,12 +13,18 @@ Module manifests: [modules](../modules/spec.md#manifest).
 
 Step states: `queued`, `running`, `succeeded`, `failed`, `cancelled`,
 `timed_out`, `stalled`, `skipped` (a dependency failed) and `interrupted`
-(the portal restarted mid-run).
+(Sync itself ended it: the portal stopped or restarted mid-run, or an update's
+drain limit passed).
 
 ## Scheduling
 
 - Each job has a schedule (a default from the manifest, adjustable by the
   administrator) and can be disabled.
+- *Proposed:* a schedule is one of four plain
+  forms: every so many minutes, every so many hours, daily at a time, or
+  weekly on a day at a time, in the parish's time zone.
+- *Proposed:* a job whose time passed while
+  Sync was down runs once when it is back, however many times it missed.
 - On each tick the scheduler collects the jobs that are due, then adds the
   producer jobs whose datasets they consume.
 - A job never overlaps itself; a due job whose previous run is still active
@@ -56,21 +63,33 @@ Step states: `queued`, `running`, `succeeded`, `failed`, `cancelled`,
 
 ## Child processes
 
-- Started by the scheduler as `python -m parishkit.sync.worker <step-id>`
-  (spawn semantics, not fork).
+- The scheduler starts each step as
+  `python -m parishkit.sync.worker <step-id>`, a new program rather than a
+  fork.
+- Why a process: memory returns to the OS when the child exits, a hung call
+  can be killed, and a crashing module cannot take down the web UI.
 - The child reads its step context from the database: module, job, config
   revision (or preview document, below), credential bindings, input dataset
-  paths, Preview flag.
-- The child runs in its own process group so the whole tree can be killed.
-  The scheduler records each step's process identity in the database: the
-  process-group ID, the group leader's start time (from `/proc/<pid>/stat`),
-  and a **container instance ID**. A bare process ID is never enough,
-  because IDs restart in a new container.
-- The container instance ID is generated **once, when the container
-  starts**, by its entrypoint (outside gunicorn), and written to a tmpfs file
-  that every web worker reads. It survives gunicorn worker replacements
-  within the same container and changes only when the container itself
-  restarts, which is exactly when old children are guaranteed gone.
+  paths, Preview flag. Its environment is built for it and holds no secret
+  (PS-R-002). Sync adds a rule of its own: neither do its arguments, which
+  are only the step, the bootstrap paths, its parent's number and its pipe's.
+- The child leads a process group of its own, so its whole tree can be
+  stopped (PS-R-004). It starts with default signals (PS-R-003) and no
+  standard input.
+- Its standard output and error go to a pipe the supervisor reads while the
+  step runs, a stop included (PS-R-005). The kernel bounds what waits there
+  (64 KiB by default): a step that writes faster than it is read waits, so a
+  runaway one cannot fill the server's memory. Only the last 200,000 bytes are
+  kept, and a step that writes more than 4 MiB in all is stopped as `failed`,
+  logged and given its grace like any other stop.
+- **Reading ends with the group, not with the pipe.** A stuck process, or one
+  that left the group, can hold a pipe open for ever. So once the group is
+  empty or declared stuck, the supervisor reads what is there without
+  waiting and closes its end. The progress pipe is treated the same way.
+- Module code starts no process outside that group (no new session or
+  group). A structural test enforces it.
+- Process IDs are never stored in the database. Who supervises a step, and
+  how it ends, is under [Supervision](#supervision).
 
 ### Preview runs
 
@@ -83,8 +102,8 @@ Step states: `queued`, `running`, `succeeded`, `failed`, `cancelled`,
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue.
-- Rationale: memory returns to the OS when the child exits, timeouts can kill
-  hung calls, and a crashing module cannot take down the web UI.
+- *Proposed:* its results, which name people,
+  are kept for 24 hours or until the next Preview of the same rule.
 
 ### Module API
 
@@ -118,6 +137,10 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 | `heartbeat` | — |
 | `result` | `status`, summary |
 
+A heartbeat is sent by working code (a page fetched, a request answered),
+never by a timer, which would hide a hung call from the stall timeout. A step
+succeeds only when it sent a successful `result` and exited with status 0.
+
 The parent:
 
 - writes `log` events to the log table, tagged with run and step (see
@@ -128,26 +151,212 @@ The parent:
   peak memory per step;
 - captures child stdout and stderr as log records.
 
+## Supervision
+
+**One container, one web worker, one scheduler, and they end together.** The
+scheduler is a thread in the single gunicorn worker, and it is the
+supervisor: it starts every step and is the only thing that ever stops one.
+gunicorn never replaces its worker. When the worker ends, for any reason,
+gunicorn ends too. gunicorn is the container's first process, so the kernel
+then kills everything left in the container, grandchildren included, and
+systemd starts a new container.
+
+So no step outlives its supervisor, and a new scheduler never meets an
+old step. This is the Administrator's decision of 2026-12-05
+([#2672](https://github.com/epiphany40223/parishkit/issues/2672)): jobs die
+with their supervisor, and no exception to the process-safety rules is
+recorded for signalling after a restart.
+
+### How a step dies with its supervisor
+
+1. **The container is the guarantee.** When the first process of a PID
+   namespace ends, the kernel sends SIGKILL to every other process in it
+   ([pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html)).
+   A process cannot leave by changing its group or session.
+2. **gunicorn forks one worker, ever.** Its `pre_fork` hook raises
+   `HaltServer` on any fork after the first. That covers a worker that
+   crashed, was killed for lack of memory or hung, and a reload or an
+   added worker (HUP, TTIN), before a second scheduler can exist. USR2, which
+   starts a second gunicorn, forks without that hook: the `pre_exec` hook
+   ends the forked copy with `os._exit`, and the real one goes on.
+3. **The step's own process goes at once.** The child's first act is to ask
+   the kernel for SIGKILL when its parent ends (`PR_SET_PDEATHSIG`), then to
+   check that the parent is still the one that started it, and exit if not.
+   This only closes the moment before the container ends: it does not cover
+   grandchildren, which do not inherit it
+   ([the manual page](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)).
+   The "parent" is the **thread** that started the child, so each step has a
+   thread that starts it, watches it and stays until it has ended.
+4. **The scheduler runs only where this holds:** on Linux, with gunicorn as
+   process 1. This is checked first. Anywhere else (a checkout on a
+   developer's machine, a second gunicorn in the container) the portal runs
+   without a scheduler, and the log and the Dashboard say that jobs run only
+   in the container. Only a scheduler that passes takes the volume's lock
+   ([below](#never-twice-at-once)).
+
+### Who signals
+
+Only the thread that started a step signals its group, through the unreaped
+handle its start returned (PS-R-006, PS-R-008, PS-R-009). A Cancel, an update
+or a shutdown only asks that thread to stop the step. Nothing looks for
+processes to stop (PS-R-010, PS-R-011). The kernel's own SIGKILLs, above, are
+not sent by number, so they cannot reach a wrong process.
+
+### What happens when
+
+| Event | Running steps | Limit |
+|---|---|---|
+| A person cancels; a timeout, a stall or the drain limit passes | TERM to the group, a grace, then KILL to what is left, then reaped. Nothing else is affected. | 30 s grace, 5 s to end after KILL |
+| The container is stopped (an update, `systemctl stop`, a reboot) | gunicorn passes the stop to its worker. The scheduler starts nothing more and stops all steps at the same time, as above, and records each as `interrupted`. A grace already running is cut to the shorter one. | 5 s grace, 5 s after KILL; the last records by 14 s; gunicorn's `graceful_timeout` 20 s; Podman's stop timeout 30 s |
+| The web worker crashes or is killed | The kernel kills each step's process at once, and the rest with the container. | gunicorn notices within 1 s |
+| The web worker hangs | gunicorn aborts it, kills it a second later, and the container ends as above. | gunicorn's `timeout`, 30 s |
+| Requests hang while the worker's main loop runs | Podman's health check kills the container. | three failed checks, a minute apart |
+| The scheduler thread fails | It writes the error to standard error, gives the log 2 s to be written, and ends the worker with `os._exit`: a portal that silently runs nothing is worse than a restart. Step threads need not notice, because they end with the process, and the kernel kills their steps. | 2 s |
+| A step's thread fails | Leaving the wait for any reason stops the step first, and the step is `failed`. If the thread cannot even report that, it ends the worker in the same way. | as for a cancel |
+
+- After the container ends, systemd starts it again 10 s later, or up to
+  2 minutes later once several restarts have added up
+  ([deployment](../deployment/spec.md#https)). The portal is away meanwhile.
+  That is the price of this design: gunicorn alone would replace a worker
+  within a second or two. Workers end only by a fault, since nothing
+  recycles them.
+- Each limit ends before the one around it, so the scheduler has its time to
+  record a step's end before anything kills it (PS-R-013, PS-R-014).
+  Podman's default stop timeout, 10 s, is too short, so Sync's unit sets it.
+  Podman 4.9's quadlets have no key for it: the unit uses
+  `PodmanArgs=--stop-timeout=30`.
+- **A step that runs out of memory** should be the one that dies, not the
+  portal, which would take every step along. The child raises its own
+  `oom_score_adj`, so the kernel picks it first.
+
+### Stopping never waits for the database
+
+SQLite lets one process write at a time, and Sync's usual wait for that lock
+is 20 s, as long as gunicorn's whole stop. So:
+
+- **A step's thread never uses the database.** It watches, stops and reaps
+  its step, and puts progress and the result in shared memory. It looks at
+  `worker.alive` itself, so it acts on a shutdown even when the scheduler
+  thread is waiting.
+- **The scheduler thread does all the recording**, on a connection that waits
+  at most 2 s. A write that fails is kept and tried again on the next pass.
+  A locked or failing database never counts as a failure of the scheduler, at
+  start-up either, when log retention may be rebuilding the whole file: it
+  waits, says so in the log, and starts no step until it has settled what the
+  last container left.
+- **A step's row is written before it starts.** If that write fails, the step
+  does not start. If the start itself fails, the thread reports it and the
+  step is recorded `failed` with the reason.
+- **The result decides when the job is free.** While it cannot be written,
+  the row stays `running` and the job stays locked.
+- **At a shutdown** the scheduler tries until 14 s after it was told to stop.
+  If the lock is still held, the row stays `running`, and the next start marks
+  it `interrupted`, even if the step had succeeded. What happened is still on
+  standard error, which journald keeps.
+
+### After a restart
+
+Before it schedules anything, the scheduler settles what the last container
+left. It sends **no signal**: those processes are gone.
+
+- A step still marked `running` becomes `interrupted`, with one log record
+  each (what, since when) and one notification for them all. Later steps of
+  the same run become `interrupted` too, as their datasets are gone.
+- The notification and the run's page say that such a step **may have
+  finished**, and to check before running it again: it may already have sent
+  its mail or made its changes.
+- A run that had not started any step stays queued. A queued Preview does
+  not: it is `interrupted` and its document deleted.
+- All leftover dataset directories are deleted.
+- An interrupted job is not rerun at once. It runs when it is next due.
+
+### Never twice at once
+
+A job's scheduled and Run now runs never overlap, by four checks:
+
+1. **One scheduler per container**, since gunicorn forks one worker.
+2. **One scheduler per database.** It holds an exclusive lock (`flock`) on a
+   file in the data volume while it lives, which the kernel drops when it
+   ends. A second container on the same volume fails to start and says so,
+   rather than run without a scheduler.
+3. **One running step per job.** The queue skips a job that is already
+   running. Behind it, the database refuses a second row (a unique index over
+   the running, non-Preview steps of a job), so a mistake there cannot start
+   one.
+4. **A job is released only when its whole group is gone.** The step's
+   process is reaped only after nothing else runs in its group. Members it
+   left behind are stopped first. A process that had left the group would not
+   be seen until the container ends, which is why module code may not start
+   one.
+
+**A group that KILL does not empty** (a process stuck in the kernel) keeps
+its job locked, and an alert says so, naming the job, the limit and the
+elapsed time. Other jobs go on. The whole group is checked after KILL, not
+only its leader, which may be gone while a member is stuck. The leader is left
+unreaped, its handle is kept so that Python does not reap it later, and
+nothing signals the group again. This is the exception PS-R-015 allows, named
+here for the job runner, as R-PROC-19 names it for the
+[host tools](../host-tooling/spec.md#process-and-signal-safety).
+
+Such a process also keeps the container from ending. Restarting Sync may then
+not bring it back until the process is gone, and the server may need a reboot;
+the alert says so. Nothing overlaps meanwhile: the process has been sent KILL,
+so it runs no more of Sync's code, and no new container starts beside the old
+one.
+
+### Why a thread and not a separate supervisor
+
+Free memory on a 512 MB server, from the
+[footprint](../spec.md#footprint) measurements: 116 MB with one step at its
+peak, less 20–40 MB for the real portal and 20–30 MB for Caddy, so about
+46–76 MB.
+
+| | Thread in the web worker (chosen) | Separate supervisor process (rejected) |
+|---|---|---|
+| Extra memory | none | 12 MB for bare Python; far more if it loads Django to read the schedule and write logs |
+| A web worker fault | ends running steps; portal away for 10 s or more | steps go on; gunicorn replaces the worker in seconds |
+| Cancel, progress, live view | shared memory in one process | a protocol between two processes, and its failures |
+| Run records and logs | one process keeps them | two processes keep them, or the supervisor sends everything through the web worker, and buffers it while there is none |
+| What must be supervised | nothing new | the supervisor itself: if it ends, the container must end too |
+
+The separate supervisor buys one thing, steps that survive a fault in the web
+worker. Such faults should be rare, every job can run again when next due,
+and the supervisor's own end still needs the same rule (the container ends),
+so it adds a process and a protocol without removing anything. Look again if
+worker faults prove common in production.
+
 ## Job control
 
 - **Run now** and **Preview** for any enabled job.
-- **Cancel:** SIGTERM to the process group, a grace period, then SIGKILL.
+- **Cancel** for a running step or a queued run. A queued run is removed from
+  the queue, with nothing to signal.
+  - The request is saved on the run first, and then passed to the running
+    step's thread. The scheduler reads it again right after it registers a
+    step's thread, and in the transaction that starts each step. So a cancel
+    that falls between two steps, or before a thread exists, is not lost.
+  - Steps that finished keep their result; no later step starts.
 - **Timeouts:** a total timeout and a separate **stall timeout** (no heartbeat
   or progress) per job, with manifest defaults the administrator can change.
-- Every kill logs what was killed, the limit and the elapsed time.
-- **Fencing on restart:** on portal start (or when a web worker is
-  replaced), before scheduling anything, the scheduler finds steps still
-  marked `running`. A step recorded by a **different container instance** is
-  marked `interrupted` without sending any signal: its processes died with
-  that container, and its numeric IDs may now belong to unrelated processes.
-  For a step from the **current** instance, the scheduler signals the group
-  only if its leader still exists with the recorded start time; it sends
-  SIGTERM, then SIGKILL after the grace period, and confirms no member of
-  the group is still alive. Only then are the steps marked `interrupted` and
-  their jobs released. A group that cannot be confirmed gone keeps its job locked and
-  raises an alert, so a surviving child can never overlap a new run of the
-  same job.
-- The process-tree timeout handling comes from `pk_cron_runner.py`.
+  Each is a whole number of seconds from 1 to 86,400, and the stall timeout is
+  not above the total (PS-R-012). There is one total timeout, the job's: it
+  is the limit `run_job` enforces (whose own upper bound is the same 86,400 s),
+  with the 30 s grace, not `pk-cron-runner`'s 5 s.
+- **Stopping** is always TERM to the group, the grace, KILL, then reap
+  (PS-R-013), with the limits [above](#what-happens-when). The step's state
+  says why: `cancelled`, `timed_out`, `stalled` or `interrupted`.
+- Every stop is logged with what was stopped, the limit and the elapsed time
+  (PS-R-014), before the first signal: queued for the log table, which never
+  waits, and written to standard error.
+- **During an update** (see [Updater](../deployment/spec.md#updater)) the
+  scheduler starts nothing while the maintenance barrier is up. Steps in
+  flight may finish for up to the **drain limit**, counted from when the
+  scheduler first sees the barrier; it then stops the rest as `interrupted`.
+  *Proposed:* the limit is 10 minutes.
+  `/health` reports how many steps are running (`steps_running`), so the
+  updater can wait for none. A stuck step is not counted there, since no wait
+  ends it, but on its own (`steps_stuck`). The updater itself signals no step.
+- The stop comes from `pk_cron_runner.run_job`, extended for a caller that
+  cancels ([#2723](https://github.com/epiphany40223/parishkit/issues/2723)).
 
 ## Visibility
 
@@ -165,3 +374,21 @@ The parent:
 - **Celery or another broker:** too heavy for the footprint.
 - **Server-sent events or websockets for the live view:** they hold
   connections open on a single worker; in-place polling is enough.
+- **Signalling a step found in the database after a restart**, fenced by its
+  process group and start time. This was the first design. The signal would
+  come from a process that did not start the step, which PS-R-008, PS-R-009
+  and PS-R-011 allow only as a recorded exception; the Administrator chose a
+  redesign instead (2026-12-05,
+  [#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
+- **A separate supervisor process:** see
+  [why a thread](#why-a-thread-and-not-a-separate-supervisor).
+- **Letting gunicorn replace its worker**, with only the parent-death signal
+  to end steps: a grandchild would survive, and the new scheduler could
+  neither see nor signal it.
+- **The scheduler in gunicorn's master process:** the master reaps every
+  child it finds (`waitpid(-1)`), so a step could be reaped behind its
+  supervisor's back (PS-R-009), and it must stay free of threads because it
+  forks.
+- **A container or cgroup per step:** the portal would need the container
+  runtime's socket, which is root-equivalent, or a writable cgroup tree,
+  which its hardening denies.
