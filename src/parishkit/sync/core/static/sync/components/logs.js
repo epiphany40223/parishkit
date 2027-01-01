@@ -518,7 +518,7 @@
       .then(function (response) {
         if (!response) {
           finish();
-          sync.say(line, "Not shown: your session ended.", "error");
+          sync.say(line, "Not shown: " + sync.endedWords(), "error");
           return;
         }
         return response.text().then(function (text) {
@@ -620,7 +620,7 @@
     sync.read(url + (url.indexOf("?") < 0 ? "?" : "&") + "check=1")
       .then(function (response) {
         if (!response) {
-          done("Export failed: your session ended. Sign in again, then try again.", "error");
+          done("Export failed: " + sync.endedWords("Sign in again, then try again."), "error");
           return;
         }
         return response.text().then(function (text) {

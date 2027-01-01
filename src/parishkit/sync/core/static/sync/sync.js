@@ -30,9 +30,16 @@
  *            X-ParishKit-Region: <id>   the region the control updates;
  *            X-ParishKit-Read: passive  on the state re-check (GET), never
  *                                       on a POST (UI-S-003);
+ *            X-ParishKit-Account: mark  on every POST, the page's own mark:
+ *                                       the server refuses it, doing
+ *                                       nothing, for another account;
  *   response X-ParishKit-Region: <id>   echoed when the body is that
  *                                       region's HTML, which replaces the
  *                                       region's content;
+ *            X-ParishKit-Account: mark  whose session the answer was made
+ *                                       for, compared with the page's own
+ *                                       mark before anything is done with
+ *                                       it (``send``);
  *            X-ParishKit-Status: text   optional words for the control's
  *                                       status line, percent-encoded by
  *                                       the server (headers carry only
@@ -108,7 +115,7 @@
       // redirect: "manual" so any redirect is a failure (an opaque
       // response, not 204) instead of a followed 200; the endpoint answers
       // a real save with 204.
-      return fetch(form.getAttribute("action"), { method: "POST", body: body, headers: headers, credentials: "same-origin", redirect: "manual" });
+      return send(form.getAttribute("action"), { method: "POST", body: body, headers: headers, credentials: "same-origin", redirect: "manual" });
     }
     /** Resolves to whether ``response`` is a saved choice. */
     function saved_(response) {
@@ -125,7 +132,7 @@
       first
         .then(function (response) {
           if (!response) {
-            return "ended"; // still signed out: nothing was sent
+            return "ended"; // still signed out, or signed in differently
           }
           if (saved_(response)) {
             return "saved";
@@ -141,7 +148,7 @@
                   return ended ? "ended" : "failed";
                 }
                 return attempt(value).then(function (again) {
-                  return saved_(again) ? "saved" : "failed";
+                  return !again ? "ended" : saved_(again) ? "saved" : "failed";
                 });
               });
             }
@@ -169,7 +176,7 @@
             // (UI-V-003): the session ended, or something else went wrong.
             apply(saved);
             if (outcome === "ended") {
-              say(status, "Not saved: your session ended. " + NAMES[saved] + " is back; sign in again in the new tab, then choose again.", "error");
+              say(status, otherAccount ? OTHER_ACCOUNT_SAVE : "Not saved: your session ended. " + NAMES[saved] + " is back; sign in again in the new tab, then choose again.", "error");
             } else {
               say(status, "Couldn't save " + NAMES[value] + ", so " + NAMES[saved] + " is back. Try again.", "error");
             }
@@ -234,8 +241,10 @@
    * A native POST form marked data-fresh-csrf (Sign out) submits with a
    * token for the session the browser has now. Signing in again in another
    * tab rotates the CSRF secret, so the token rendered into this page would
-   * be refused and Sign out would leave the person signed in. When the form
-   * is submitted, the token is refreshed (the same shared refresh the
+   * be refused and Sign out would leave the person signed in. That must
+   * work whoever is signed in by now, so unlike every other form this one
+   * takes another account's token too (``refreshCsrf``). When the form is
+   * submitted, the token is refreshed (the same shared refresh the
    * in-place helper uses) and the form then submits natively, once; a
    * refresh that fails (no session any more) still submits, and the server
    * lands on the sign-in page. form.submit() fires no submit event, so this
@@ -260,6 +269,7 @@
   var INPLACE_HEADER = "X-ParishKit-Inplace";
   var REGION_HEADER = "X-ParishKit-Region";
   var READ_HEADER = "X-ParishKit-Read";
+  var ACCOUNT_HEADER = "X-ParishKit-Account";
   var STATUS_HEADER = "X-ParishKit-Status";
   // How long a save may take before its status line says so (spec: 5 s).
   var STILL_SAVING_MS = 5000;
@@ -279,6 +289,10 @@
   var UNEXPECTED = "Sync couldn't finish this. Reload the page, then try again.";
   var SESSION_ENDED_SAVE = "Not saved: your session ended. Sign in again in the new tab, then select Save.";
   var SIGN_IN_FIRST = "Not saved: sign in again first.";
+  // The browser is signed in as another person, or as the same one with a
+  // new account or after the site's key changed: true of each.
+  var OTHER_ACCOUNT = "You are signed in differently now. Reload this page.";
+  var OTHER_ACCOUNT_SAVE = "Not saved: you are signed in differently now. Reload this page.";
   // The same outcome inside an open dialog, around its own sign-in link.
   var DIALOG_SESSION_ENDED = "Not saved: your session ended.";
   var DIALOG_THEN_SAVE = ", then select Save.";
@@ -308,6 +322,9 @@
   var watchDelay = WATCH_FAST_MS;
 
   var ended = false; // True once a request learned the session ended.
+  var otherAccount = false; // True while ended since signed in differently (``send``).
+  var sends = 0; // how many requests ``send`` sent
+  var ownAnswered = 0; // the latest of them answered for the page's own account
   var inflight = []; // each in-place request out: the function that ends it (``lose``)
   var LINE_ID = "unavailable-reason-";
   var lineCounter = 0;
@@ -1409,16 +1426,104 @@
   /* ---- The session ------------------------------------------------------ */
 
   /**
-   * Reports that the session ended: the maintenance watch stops, and a
-   * warning joins the end of the page content, pinned to the bottom of the
-   * window so nothing above it moves (UI-R-011). Edits stay where they are.
+   * Sends one request: the one place Sync's scripts call fetch, so that no
+   * answer is drawn or acted on before this looked whose it is. Its mark
+   * (X-ParishKit-Account) is compared with the page's own (data-account on
+   * <body>); resolves to
+   *
+   * - the response, when both are the same;
+   * - null when it was made for another account: the browser was signed in
+   *   differently since. The page ends (``signedInDifferently``), and the
+   *   caller says what wasn't done. ``theirs`` is given that response, for
+   *   the one caller that needs it, and its result is resolved instead.
+   *
+   * Rejects, as with no answer, when an answer with content (a success, or
+   * a region's HTML) has no mark. A refusal made before the server knew who
+   * asks (an ended session, a stale token, a proxy's error) needs none:
+   * callers show its words only. A page without a mark of its own
+   * (signed-out pages, setup) checks nothing.
+   *
+   * It rejects too, and the page goes on, when another account's answer is
+   * older news: a request sent later was answered for the page's own.
+   *
+   * A POST carries the page's mark, for the server to refuse it before it
+   * changes anything as another account: the answer would come too late.
    */
-  function sessionEnded() {
-    if (ended) {
+  function send(url, options, theirs) {
+    var own = document.body.getAttribute("data-account");
+    var order = ++sends;
+    if (own && options.method === "POST") {
+      options.headers[ACCOUNT_HEADER] = own;
+    }
+    return fetch(url, options).then(function (response) {
+      var mark = response.headers.get(ACCOUNT_HEADER);
+      if (!own || mark === own) {
+        ownAnswered = Math.max(ownAnswered, order);
+        return response;
+      }
+      if (mark && order < ownAnswered) {
+        throw new Error("An old answer for another account: " + url);
+      }
+      if (mark) {
+        signedInDifferently();
+        return theirs ? theirs(response) : null;
+      }
+      if (response.ok || response.headers.has(REGION_HEADER)) {
+        throw new Error("An answer without its account's mark: " + url);
+      }
+      return response;
+    });
+  }
+
+  /**
+   * Ends the page because an answer came for another account than its own
+   * (``send``). Should the page's own account be back later, the page goes
+   * on, as after any sign-in (``sessionResumed``).
+   */
+  function signedInDifferently() {
+    if (otherAccount) {
       return;
     }
+    otherAccount = true;
+    var link = document.createElement("a");
+    link.href = window.location.href;
+    link.appendChild(document.createTextNode("Reload this page"));
+    link.addEventListener("click", function (event) {
+      event.preventDefault(); // an address with a #fragment would only scroll
+      window.location.reload();
+    });
+    endPage(OTHER_ACCOUNT, "Your unsaved changes here were not saved.", link);
+  }
+
+  /** Reports that the session ended (``endPage``). */
+  function sessionEnded() {
+    if (!ended) {
+      endPage("Your session ended. Sign in again to continue.",
+        "Your unsaved changes are still here; save them after you sign in.", signInLink());
+    }
+  }
+
+  /**
+   * For a page script whose ``read`` resolved null: why, to follow "Not
+   * shown: " or the like; ``after`` is what to do when the session ended.
+   */
+  function endedWords(after) {
+    return otherAccount
+      ? "you are signed in differently now. Reload this page."
+      : "your session ended." + (after ? " " + after : "");
+  }
+
+  /**
+   * Ends the page: the maintenance watch stops, and a warning joins the end
+   * of the page content, pinned to the bottom of the window so nothing
+   * above it moves (UI-R-011), in place of an earlier one. It says
+   * ``heading``, when the page stopped with ``more`` after it, and has
+   * ``link``, the way on. Edits stay where they are.
+   */
+  function endPage(heading, more, link) {
     ended = true;
     stopWatch();
+    removeEndNotice();
     var when = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     var notice = document.createElement("div");
     notice.className = "notice notice-warning session-notice";
@@ -1428,16 +1533,22 @@
     body.className = "notice-body";
     var title = document.createElement("p");
     title.className = "notice-title";
-    title.textContent = "Your session ended. Sign in again to continue.";
+    title.textContent = heading;
     var detail = document.createElement("p");
-    detail.textContent = "This page stopped updating at " + when + ". Your unsaved changes are still here; save them after you sign in.";
+    detail.textContent = "This page stopped updating at " + when + ". " + more;
     body.appendChild(title);
     body.appendChild(detail);
     notice.appendChild(body);
-    var link = signInLink();
     link.className = "notice-action";
     notice.appendChild(link);
     (document.querySelector(".page") || document.body).appendChild(notice);
+  }
+
+  /** Takes away the warning that the page has ended, if it shows. */
+  function removeEndNotice() {
+    document.querySelectorAll(".session-notice").forEach(function (notice) {
+      notice.remove();
+    });
   }
 
   /** The session-ended sign-in action: a link that opens a new tab. */
@@ -1464,18 +1575,17 @@
   }
 
   /**
-   * The opposite of sessionEnded(), called only when the server has just
-   * proved there is a session again (the token endpoint or the state read
-   * answered 200): the warning goes.
+   * The opposite of endPage(), called only when the server has just proved
+   * there is a session again, of the page's own account (the token endpoint
+   * or the state read answered 200, through ``send``): the warning goes.
    */
   function sessionResumed() {
     if (!ended) {
       return;
     }
     ended = false;
-    document.querySelectorAll(".session-notice").forEach(function (notice) {
-      notice.remove();
-    });
+    otherAccount = false;
+    removeEndNotice();
   }
 
   /** Whether a response is a JSON refusal; its data is passed to ``then``. */
@@ -1491,7 +1601,9 @@
    * token and its save would be refused; the cookie is HttpOnly, so the
    * token has to be asked for. A 200 proves the session is back
    * (sessionResumed); a 401 means it is still ended. Resolves to whether a
-   * token was obtained.
+   * token was obtained. Another account's token goes only into the forms
+   * that must work whoever is signed in (data-fresh-csrf, Sign out): in any
+   * other it would let this page save as that account.
    */
   function refreshCsrf() {
     var url = document.body.getAttribute("data-csrf-url");
@@ -1500,22 +1612,32 @@
     }
     var headers = {};
     headers[INPLACE_HEADER] = "1";
-    return fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
-      .then(function (response) {
-        return jsonOf(response).then(function (data) {
-          if (response.status === 401 && data && data.error === "signed_out") {
-            sessionEnded();
-            return false;
-          }
-          if (!response.ok || !data || !data.token) {
-            return false;
-          }
-          document.querySelectorAll('input[name="csrfmiddlewaretoken"]').forEach(function (input) {
-            input.value = data.token;
-          });
-          sessionResumed();
-          return true;
+    /** Writes an answer's token into the page's forms; resolves to it, if any. */
+    function write(response, selector) {
+      return jsonOf(response).then(function (data) {
+        if (response.status === 401 && data && data.error === "signed_out") {
+          sessionEnded();
+        }
+        if (!response.ok || !data || !data.token) {
+          return null;
+        }
+        document.querySelectorAll(selector + 'input[name="csrfmiddlewaretoken"]').forEach(function (input) {
+          input.value = data.token;
         });
+        return data.token;
+      });
+    }
+    return send(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" }, function (theirs) {
+      return write(theirs, "form[data-fresh-csrf] ").then(function () { return null; });
+    })
+      .then(function (response) {
+        return response && write(response, "");
+      })
+      .then(function (token) {
+        if (token) {
+          sessionResumed();
+        }
+        return !!token;
       })
       .catch(function () {
         return false;
@@ -1539,10 +1661,11 @@
 
   /**
    * Sends a POST (``request``: a function that builds it from its form as
-   * it is now and returns fetch's promise), or resolves null when it must
-   * not be sent; shared by submitInPlace and Reveal. After the session
-   * ended, a fresh token is required first: without one (still signed
-   * out) nothing is sent and the edits stay. A 403 "out of date" is the
+   * it is now and returns ``send``'s promise), or resolves null when it must
+   * not be sent or its answer is another account's; shared by
+   * submitInPlace and Reveal. After the session ended, a fresh token is
+   * required first: without one (still signed out, or signed in
+   * differently) nothing is sent and the edits stay. A 403 "out of date" is the
    * CSRF check refusing a stale token (a sign-in in another tab rotated
    * the secret): the token is refreshed and the request sent once more;
    * if the refresh finds the session ended instead, that, not the stale
@@ -1573,7 +1696,8 @@
    * so a refusal comes back as JSON, and the region header when
    * ``regionId`` is given. It is not a passive read (UI-S-003): the person
    * acted. A 401 signed_out ends the session on the page (sessionEnded)
-   * and resolves null; any other answer resolves the response, for the
+   * and resolves null, as another account's answer does (``send``;
+   * ``endedWords`` has the words); any other resolves the response, for the
    * caller to show. Rejects on a network error. Form submissions, GETs
    * included, go through submitInPlace instead.
    */
@@ -1583,9 +1707,9 @@
     if (regionId) {
       headers[REGION_HEADER] = regionId;
     }
-    return fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
+    return send(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
       .then(function (response) {
-        return jsonOf(response).then(function (data) {
+        return response && jsonOf(response).then(function (data) {
           if (response.status === 401 && data && data.error === "signed_out") {
             sessionEnded();
             return null;
@@ -1971,7 +2095,7 @@
       } else {
         options.body = body;
       }
-      return fetch(url, options);
+      return send(url, options);
     }, null);
 
     /**
@@ -2107,7 +2231,12 @@
           done();
           // Nothing was sent: the session ended before (SIGN_IN_FIRST) or
           // the token refresh found it had ended (SESSION_ENDED_SAVE).
-          report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
+          // Or the answer, or the fresh token, was another account's.
+          if (otherAccount) {
+            report(method === "GET" ? OTHER_ACCOUNT : OTHER_ACCOUNT_SAVE, "error");
+          } else {
+            report(ended && document.querySelector(".session-notice") && !priorEnded ? SESSION_ENDED_SAVE : SIGN_IN_FIRST, "error", true);
+          }
           giveBack();
           finished(false);
           return;
@@ -2428,8 +2557,8 @@
   }
 
   /**
-   * Asks the server, passively, whether changes are paused now. A 200
-   * proves the session (sessionResumed) and
+   * Asks the server, passively, whether changes are paused now. A 200 for
+   * the page's own account (``send``) proves the session (sessionResumed) and
    * marks or unmarks the controls and the banner; a 401 signed_out keeps or
    * makes the page ended (UI-S-003). A page rendered without a session (no
    * state address on <body>) asks nothing and never claims a session ended.
@@ -2447,9 +2576,9 @@
     var read = ++stateReads;
     var headers = {};
     headers[READ_HEADER] = "passive";
-    fetch(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
+    send(url, { headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store" })
       .then(function (response) {
-        return jsonOf(response).then(function (data) {
+        return response && jsonOf(response).then(function (data) {
           if (read !== stateReads) {
             return;
           }
@@ -2660,16 +2789,17 @@
        * it) before sending it again.
        */
       var request = live(function () {
-        return fetch(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
+        return send(form.getAttribute("action"), { method: "POST", body: new FormData(form), headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store", signal: controller ? controller.signal : undefined });
       }, null);
       sendFresh(request)
         .then(live(function (response) {
           if (!response) {
-            // Nothing was sent: the session ended (sessionEnded shows how
-            // to sign in again).
+            // Nothing was sent, or nothing of it may be shown: the session
+            // ended, or is another account's (the page's warning says how
+            // to go on).
             revealIdle(form);
             reveal.controller = null;
-            say(line, "Your session ended.", "error");
+            say(line, otherAccount ? OTHER_ACCOUNT : "Your session ended.", "error");
             return;
           }
           return jsonOf(response).then(live(function (data) {
@@ -2721,7 +2851,7 @@
     announce: announce, statusLine: statusLineOf,
     submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
     modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,
-    hold: holdFields, release: release, refocus: refocus, read: read,
+    hold: holdFields, release: release, refocus: refocus, read: read, endedWords: endedWords,
     enhance: enhance
   };
 

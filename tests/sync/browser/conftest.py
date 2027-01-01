@@ -230,6 +230,14 @@ def visit(page, url, status=200):
     return response
 
 
+def marked(page, **headers):
+    """Headers for an answer a test makes up for ``page``: those given, and
+    the page's own account mark, without which sync.js takes no answer
+    (read now, so that a route's handler needn't ask the page)."""
+    mark = page.evaluate("document.body.getAttribute('data-account')")
+    return {"X-ParishKit-Account": mark} | headers
+
+
 def axe_violations(page, axe_source):
     """Run axe against the page's current state; return its violations."""
     page.evaluate(axe_source)
@@ -277,24 +285,26 @@ class App:
         )
         session.save()
 
-    def sign_in(self, context, *, expired=False):
+    def sign_in(self, context, *, expired=False, other=False):
         """Give a browser context a signed-in administrator's session.
 
         Like the unit tests' ``signed_in`` fixture, this logs a bound
         allowlisted administrator in through Django's test client (no
         provider round trip) and copies the session cookie into the browser.
         With ``expired`` the session's clocks are 13 hours old, so the next
-        request finds it ended (``accounts.sessions``).
+        request finds it ended (``accounts.sessions``). ``other`` signs in
+        another person.
         """
         from parishkit.sync.accounts.models import AllowlistEntry
 
         client = Client()
-        user, _ = self.user_model.objects.get_or_create(username="sync-test")
+        name = "other-person" if other else "sync-test"
+        user, _ = self.user_model.objects.get_or_create(username=name)
         AllowlistEntry.objects.get_or_create(
-            address="admin@example.org",
+            address="other@example.org" if other else "admin@example.org",
             defaults={
                 "issuer": "https://accounts.google.com",
-                "subject": "subject",
+                "subject": "other-subject" if other else "subject",
                 "user": user,
             },
         )

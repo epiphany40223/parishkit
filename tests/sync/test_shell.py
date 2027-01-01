@@ -205,11 +205,12 @@ def test_the_sign_in_page_has_no_sidebar(client):
 @pytest.mark.django_db
 def test_the_body_carries_what_the_script_needs(signed_in):
     """UI-S-001: no inline script, so the sprite, sign-in, token and state
-    addresses are data attributes the helper reads."""
+    addresses and the account's mark are data attributes the helper reads."""
     body = signed_in.get("/").content.decode()
     assert re.search(
         r'<body data-icons="/static/parishkit/icons\.svg" data-sign-in-url="/sign-in/" '
-        r'data-csrf-url="/session/csrf-token" data-state-url="/session/state">',
+        r'data-csrf-url="/session/csrf-token" data-state-url="/session/state" '
+        r'data-account="[0-9a-f]{64}">',
         body,
     )
 
@@ -222,6 +223,7 @@ def test_signed_out_pages_carry_no_session_addresses(client):
     for url in ("/sign-in/", "/no-such-page/"):
         body = client.get(url).content.decode()
         assert "data-csrf-url" not in body and "data-state-url" not in body
+        assert "data-account" not in body
         assert 'data-sign-in-url="/sign-in/"' in body
 
 

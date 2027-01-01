@@ -12,7 +12,11 @@ newer request on the same form. So in submitInPlace and initReveal every
 promise callback (``.then(``, ``.catch(``) is wrapped in the request's
 ``live(…)``, and the request itself (the function sendFresh calls, which
 builds and sends it, perhaps after a token refresh) is a ``live``
-function, the only place either calls ``fetch``.
+function, the only place either calls ``send``.
+
+``send`` is in turn the only place any of Sync's scripts calls ``fetch``:
+it compares whose answer came with whose page this is (Sync UI spec,
+"Ended session"), so that no caller can forget to.
 
 The other promise chains in sync.js belong to no in-place request, each
 named in ``OTHERS`` with why; a new chain anywhere else fails until it is
@@ -42,10 +46,13 @@ OTHERS = {
     # The appearance choice saves itself (no form, no line of a request);
     # a save that finishes after the page came back still saved.
     "save",
+    # The one fetch: it compares the answer's account mark with the page's.
+    "send",
     # A token refresh, and its retry of a request: ``request`` is the
     # caller's own live function, so a request ended meanwhile sends
     # nothing (checked below).
     "refreshCsrf",
+    "write",
     "sendFresh",
     # A form that submits natively once its token is fresh.
     "initFreshTokenForms",
@@ -152,10 +159,10 @@ def problems_in(text):
             continue
         opening = start + body.index("{", request.end())
         closing = body_end(code, opening)
-        for fetch in re.finditer(r"\bfetch\s*\(", body):
-            at = start + fetch.start()
+        for sent in re.finditer(r"\bsend\s*\(", body):
+            at = start + sent.start()
             if not opening <= at < closing:
-                found.append(f"{name}, {where(at)}: fetch outside its live request")
+                found.append(f"{name}, {where(at)}: send outside its live request")
         if not re.search(r"\bsendFresh\(\s*request\s*\)", body):
             found.append(f"{name}: does not send through sendFresh(request)")
     return found
@@ -164,6 +171,81 @@ def problems_in(text):
 def test_every_continuation_of_a_request_is_live():
     """sync.js as it is keeps the rule."""
     assert problems_in(SYNC_JS.read_text()) == []
+
+
+# The browser's functions by which a script talks to a server.
+ASKS = re.compile(
+    r"\bfetch\b|\bXMLHttpRequest\b|\bEventSource\b|\bWebSocket\b|\bsendBeacon\b"
+)
+
+
+def asking(text):
+    """The function around each use of ``ASKS`` in a script's code."""
+    code = code_only(text)
+    spans = functions(code)
+    return [innermost(spans, match.start()) for match in ASKS.finditer(code)]
+
+
+def test_only_send_asks_the_server():
+    """Of the functions in ``ASKS``, Sync's scripts use ``fetch`` alone, and
+    only in ``send``. What the browser itself sends is not seen here: an
+    ordinary form (the next test), a link, an address a script sets."""
+    scripts = sorted(SYNC_JS.parents[3].rglob("*.js"))
+    assert SYNC_JS in scripts and len(scripts) > 5
+    found = {path.name: asking(path.read_text()) for path in scripts}
+    assert {name: uses for name, uses in found.items() if uses} == {"sync.js": ["send"]}
+    assert asking("function f() { window.fetch(a); }") == ["f"]
+    assert asking("function f() { navigator.sendBeacon(a); }") == ["f"]
+
+
+# The marks of a form that sync.js sends itself, through ``send``.
+SENT = re.compile(r"\sdata-(?:inplace|reveal-form|appearance)(?=[\s>])")
+FORM = re.compile(r"<form\b(?:\{%.*?%\}|\{\{.*?\}\}|[^>{]|\{)*>", re.DOTALL)
+ADDRESS = re.compile(r"\{% url '([^']+)'")
+# The POST forms the browser submits itself, in pages with an account: the
+# server isn't told whose page they come from (#4517).
+ORDINARY = {
+    "sync:sign-out": "must work whoever is signed in",
+    "sync:settings-reset": "opens its dialog, whose form is sent in place; "
+    "submitted itself only before settings.js has run",
+    "sync:settings-remove": "as sync:settings-reset",
+}
+
+
+def ordinary_forms(text):
+    """The address of each POST form in a template that ``send`` doesn't send."""
+    forms = [form for form in FORM.findall(text) if 'method="post"' in form.lower()]
+    return [
+        match[1] if (match := ADDRESS.search(form)) else form
+        for form in forms
+        if not SENT.search(form)
+    ]
+
+
+def test_every_post_form_goes_through_send():
+    """In pages that have an account, each POST form is one that sync.js
+    sends through ``send`` (once it has run), but for those in ``ORDINARY``.
+    Sign-in and setup pages have no account (``data-account``)."""
+    root = SYNC_JS.parents[3]
+    found = set()
+    for path in root.glob("**/templates/**/*.html"):
+        text = path.read_text()
+        assert "formmethod" not in text, path
+        if path.name != "sign_in.html" and "setup" not in path.relative_to(root).parts:
+            found.update(ordinary_forms(text))
+    assert found == set(ORDINARY)
+    form = '<form method="post" action="{% url \'sync:a\' %}"%s>'
+    assert ordinary_forms(form.replace("%s", "")) == ["sync:a"]
+    assert ordinary_forms(form.replace("%s", " data-inplace-region")) == ["sync:a"]
+    assert ordinary_forms(form.replace("%s", " data-inplace")) == []
+    # A script submits none itself but Sign out's, its token just refreshed.
+    submits = {}
+    for path in root.rglob("*.js"):
+        code = code_only(path.read_text())
+        spans = functions(code)
+        for match in re.finditer(r"\bform\.submit\(", code):
+            submits[path.name] = innermost(spans, match.start())
+    assert submits == {"sync.js": "initFreshTokenForms"}
 
 
 # Each breaks the rule once, on sync.js as it is: a continuation unwrapped
@@ -192,9 +274,9 @@ BROKEN = [
         "var request = " + ALWAYS + "\n      var url = action;",
     ),
     (
-        "      return fetch(url, options);\n",
-        "      return fetch(url, options);\n    }, null);\n"
-        "    fetch(action);\n    live(function () {\n",
+        "      return send(url, options);\n",
+        "      return send(url, options);\n    }, null);\n"
+        "    send(action);\n    live(function () {\n",
     ),
     (
         "jsonOf(response).then(live(function (data) {\n            revealIdle",
@@ -205,8 +287,8 @@ BROKEN = [
         ".catch((function () {\n          revealIdle(form);",
     ),
     (
-        "var request = live(function () {\n        return fetch(",
-        "var request = " + ALWAYS + "\n        return fetch(",
+        "var request = live(function () {\n        return send(",
+        "var request = " + ALWAYS + "\n        return send(",
     ),
 ]
 

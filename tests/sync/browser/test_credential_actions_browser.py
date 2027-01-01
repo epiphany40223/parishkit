@@ -20,7 +20,7 @@ from parishkit.sync.modules import storage
 from parishkit.sync.secrets import credentials, kinds, slots
 
 from ..fake_module.slots import PATHS
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, axe_violations, marked, visit
 from .test_axe import SCHEMES, WIDTHS
 from .test_credentials_browser import MARK, MARKED, record
 from .test_inplace_browser import rotate_csrf_cookie
@@ -368,7 +368,7 @@ def test_a_token_refresh_after_leaving_sends_no_reveal(page, context, app, store
     page.evaluate(LEAVE_AND_RETURN)
     refreshes[0].fulfill(
         status=200,
-        headers={"Content-Type": "application/json"},
+        headers=marked(page, **{"Content-Type": "application/json"}),
         body='{"token": "fresh"}',
     )
     page.wait_for_timeout(300)
@@ -418,6 +418,24 @@ def test_reveal_recovers_from_a_sign_in_in_another_tab(page, context, app, store
     expect(page.locator("#reveal-status")).to_contain_text("Revealed.")
     assert page.evaluate(MARKED) == "kept"
     assert len(reveals) == 2
+
+
+def test_reveal_shows_nothing_as_another_account(page, context, app, stored):
+    """Another person signed in meanwhile: Reveal doesn't ask again with
+    their token, and shows nothing."""
+    visit(page, app.url(f"/credentials/{stored['key']}/"))
+    reveals = record(page, "POST", "/reveal/")
+    context.clear_cookies()
+    app.sign_in(context, other=True)
+    reveal = page.get_by_role("button", name="Reveal API key")
+    reveal.click()
+    expect(page.locator("#reveal-status")).to_contain_text(
+        "You are signed in differently now. Reload this page."
+    )
+    expect(reveal).not_to_have_attribute("aria-busy", "true")
+    expect(page.locator("#reveal-value")).to_have_value("")
+    expect(page.locator(".session-notice")).to_have_count(1)
+    assert len(reveals) == 1
 
 
 # ---- Reconnect ------------------------------------------------------------------

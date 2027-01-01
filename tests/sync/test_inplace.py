@@ -3,9 +3,12 @@
 Sync UI spec, "The in-place helper"; UI-R-010, UI-R-012, UI-S-003.
 """
 
+import hashlib
+import re
+
 import pytest
 from django.conf import settings as django_settings
-from django.test import Client, RequestFactory
+from django.test import Client, RequestFactory, override_settings
 
 from parishkit.sync import inplace
 
@@ -245,6 +248,68 @@ def test_the_state_endpoint_reports_the_barrier(signed_in, settings, tmp_path):
         }
     }
     assert Client().get(url, headers=PASSIVE).status_code == 401
+
+
+MARK = "X-ParishKit-Account"
+SCRIPT = {"X-ParishKit-Inplace": "1"}
+
+
+@pytest.mark.django_db
+def test_every_answer_to_a_script_carries_the_pages_mark(signed_in, fixture_urls):
+    """A page and each kind of answer a script gets name their account
+    alike: a region, a refusal, no content, the state, a token, and the
+    Sign out that ends the session. A browser's own request gets none."""
+    page = signed_in.get("/fixture/")
+    mark = re.search(r'data-account="([0-9a-f]{64})"', page.content.decode())[1]
+    assert MARK not in page
+    region = SCRIPT | {"X-ParishKit-Region": "saved"}
+    for answer in (
+        signed_in.get("/fixture/", headers=region),
+        signed_in.post("/fixture/", {"note": "conflict"}, headers=region),
+        signed_in.post("/fixture/", {"note": "refuse"}, headers=SCRIPT),
+        signed_in.post("/fixture/ping/", headers=SCRIPT),
+        signed_in.get("/logs/", headers=SCRIPT | {"X-ParishKit-Region": "logs-view"}),
+        signed_in.get("/session/state", headers=PASSIVE),
+        signed_in.get("/session/csrf-token", headers=SCRIPT),
+        signed_in.post("/sign-out/", headers=SCRIPT),
+    ):
+        assert answer[MARK] == mark
+    signed_out = signed_in.get("/session/state", headers=PASSIVE)
+    assert signed_out.status_code == 401 and MARK not in signed_out
+
+
+@pytest.mark.django_db
+def test_a_post_from_another_accounts_page_does_nothing(signed_in, fixture_urls):
+    """A script's POST that names another account, or has an empty mark, is
+    refused before the view runs, with the signed-in account's mark; one
+    that names its own, or has no mark (a page from before the marks), is
+    not. A GET is answered: the page doesn't draw it."""
+    mark = signed_in.get("/session/state", headers=PASSIVE)[MARK]
+    other = SCRIPT | {MARK: "0" * 64}
+    for page in (other, SCRIPT | {MARK: ""}):
+        refused = signed_in.post("/fixture/", {"note": "theirs"}, headers=page)
+        assert refused.status_code == 409 and refused[MARK] == mark
+        assert refused.json()["error"] == "other_account"
+    assert fixture_urls.STATE["notes"] == []
+    assert signed_in.get("/session/csrf-token", headers=other).status_code == 200
+    for own in (SCRIPT, SCRIPT | {MARK: mark}):
+        signed_in.post("/fixture/", {"note": "mine"}, headers=own)
+    assert fixture_urls.STATE["notes"] == ["mine", "mine"]
+
+
+@pytest.mark.django_db
+def test_the_mark_is_opaque_and_keyed(signed_in, django_user_model):
+    """Another account, or another site's secret, has another mark; the
+    account's id can't be guessed from it."""
+    other = RequestFactory().get("/")
+    other.user = user = django_user_model.objects.get()
+    mark = inplace.account_mark(other)
+    assert mark == inplace.account_mark(other)
+    assert mark != hashlib.sha256(str(user.pk).encode()).hexdigest()
+    with override_settings(SECRET_KEY="another"):
+        assert inplace.account_mark(other) != mark
+    other.user = django_user_model(pk=user.pk + 1)
+    assert inplace.account_mark(other) != mark
 
 
 @pytest.mark.django_db

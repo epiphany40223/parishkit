@@ -326,6 +326,43 @@ no dependencies and no build step
   - A Save in an open dialog says so on the dialog's own status line, with
     the same sign-in link there: everything behind a modal dialog is out
     of reach. The dialog stays open with the person's choices.
+  - **A page goes on only for the account it was made for.** Once a request
+    is answered for that account's session again, the warning goes and the
+    page reads and saves as before. An answer made for another account is
+    neither drawn nor acted on, whatever was asked: a save, a filter, a
+    pager, newer log records, an export's check, the page's own re-check.
+    - The page ends, and its warning reads "You are signed in differently
+      now. Reload this page.", with a "Reload this page" link. The words
+      fit another person, and the same one whose account was made anew or
+      who signed in after the site's key changed.
+    - An old such answer, which comes after the page's own account answered
+      a later request, ends nothing. It counts as no answer.
+    - The control that asked says the same on its line, and a save says
+      that it was not saved. Edits stay on the page.
+    - Sign out works all the same and signs out whoever is signed in. It is
+      the only action that does: everything else, the Appearance switch
+      too, belongs to an account.
+  - **Whose answer it is** is known from an opaque mark of the account. Each
+    page carries its own (`data-account`), and every view's answer to the
+    helper the one it was made for (`X-ParishKit-Account`). The mark is
+    keyed with the site's secret, so it cannot be guessed and does not say
+    who the person is. One function sends every request of Sync's scripts
+    and compares the marks before it hands the answer on.
+    - Every POST it sends carries the page's mark too, and the server
+      refuses one from another account's page before it does anything. The
+      CSRF token alone would not do. The browser can still hold the old one
+      after another sign-in: the answer to Firefox's request for the page's
+      icon, a 404 page, sets its cookie again. Ordinary forms carry no mark;
+      they are a separate issue
+      ([#4517](https://github.com/epiphany40223/parishkit/issues/4517)).
+    - A successful answer, or a region's content, without a mark counts as
+      no answer. A refusal made before the server knows who asks (an ended
+      session, a stale token, a proxy's error) has none, and only its
+      words are shown.
+    - A page without a mark (signed out, or the setup wizard) compares
+      nothing. Nor does a page left open over the update that brought the
+      marks: it runs the script it was loaded with, and behaves as before
+      until it is reloaded.
   - Passive reads never extend the session; its lifetimes are assumed of
     the core (see [Back-end behaviour](#back-end-behaviour-the-designs-assume)).
   - [Prototype](prototypes/states.html#session-h).
