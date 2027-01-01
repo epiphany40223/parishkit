@@ -20,7 +20,7 @@ from pydantic import BaseModel, ValidationError
 from parishkit.sync.jobs.schedule import BadSchedule, parse
 from parishkit.sync.secrets.slots import CORE_SLOTS, Slot
 
-from . import schema
+from . import references, schema
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,48}[a-z0-9]$")
 # A credential slot ("google.directory") or a dataset ("parishsoft.people"):
@@ -85,6 +85,10 @@ class Manifest:
     Credentials page (``secrets.slots``), by the name a job asks for, and
     ``core_credentials`` the names of Sync's own slots (``CORE_SLOTS``) that
     its jobs use as well, such as "parishsoft".
+    ``lookups`` names, for each kind of reference (``references.KINDS``) that
+    its config can hold, which of ``credentials`` the pages ask that service
+    with (``lookups``): ``{"calendar": "google"}``. ParishSoft's kinds are
+    left out, as they use Sync's own slot.
     """
 
     name: str
@@ -100,6 +104,7 @@ class Manifest:
     produces: tuple[str, ...] = ()
     credentials: Mapping[str, Slot] = field(default_factory=dict)
     core_credentials: tuple[str, ...] = ()
+    lookups: Mapping[str, str] = field(default_factory=dict)
 
 
 def text(value) -> bool:
@@ -209,6 +214,34 @@ def core_problem(manifest: Manifest) -> str:
     return ""
 
 
+def lookup_problem(manifest: Manifest, tree: schema.Node) -> str:
+    """Why the pages couldn't ask a service for what the config can refer
+    to (``Manifest.lookups``), or "": a field whose names nobody can look up
+    could never be filled in."""
+    lookups = manifest.lookups
+    if not isinstance(lookups, Mapping):
+        return "lookups must map each kind of reference to a credential slot"
+    own = {
+        kind
+        for kind in schema.reference_kinds(tree)
+        if not references.KINDS[kind].core_slot
+    }
+    if missing := sorted(own - set(lookups)):
+        return f"lookups must name the credential slot for {', '.join(missing)}"
+    for kind, name in lookups.items():
+        if kind not in own:
+            return (
+                f"lookups names {kind!r}, which the config can't hold or which "
+                "Sync's own slot reads"
+            )
+        slot = manifest.credentials.get(name) if isinstance(name, str) else None
+        if slot is None:
+            return f"lookups names no credential slot of the module for {kind!r}"
+        if tuple(slot.kinds) != (references.KINDS[kind].credential,):
+            return f"credential slot {name!r} can't be used to look up {kind!r}"
+    return ""
+
+
 def check_datasets(manifests: Iterable[Manifest]) -> None:
     """Refuse modules whose datasets can't be made: one that two modules
     produce, one consumed that none does, or modules each waiting for
@@ -245,7 +278,8 @@ def check(manifest: Manifest) -> schema.Node:
     Raises ``ManifestError`` for a bad name, a missing or extra upgrade, a
     job, dataset name or credential slot that can't be used
     (``declaration_problem``), a config model with an unsupported field
-    (``schema.SchemaError``), a bad ``dropped_collections`` entry, or
+    (``schema.SchemaError``), a reference that can't be looked up
+    (``lookup_problem``), a bad ``dropped_collections`` entry, or
     defaults that do not validate or that repeat a record id (every
     module starts from its defaults, so they must be a valid document).
     """
@@ -279,6 +313,8 @@ def check(manifest: Manifest) -> schema.Node:
         tree = schema.read(manifest.config_model)
     except schema.SchemaError as error:
         raise refuse(str(error)) from error
+    if problem := lookup_problem(manifest, tree):
+        raise refuse(problem)
     for dropped, removed_in in manifest.dropped_collections.items():
         # The name may live on as another kind of field (a list of
         # records that became a flag), but not as a collection.

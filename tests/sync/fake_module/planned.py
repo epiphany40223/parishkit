@@ -198,6 +198,7 @@ GROUPS = planned(
     GroupsConfig,
     consumes=("parishsoft.core",),
     credentials=GOOGLE,
+    lookups={"google_group": "google"},
 )
 ROSTERS = planned(
     "rosters",
@@ -205,8 +206,15 @@ ROSTERS = planned(
     RostersConfig,
     consumes=("parishsoft.core",),
     credentials=GOOGLE,
+    lookups={"drive_file": "google"},
 )
-CALENDARS = planned("calendars", "Calendars", CalendarsConfig, credentials=GOOGLE)
+CALENDARS = planned(
+    "calendars",
+    "Calendars",
+    CalendarsConfig,
+    credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
 CONTACTS = planned(
     "constant-contact",
     "Constant Contact",
@@ -221,4 +229,5 @@ CONTACTS = planned(
     ),
     consumes=("parishsoft.core",),
     credentials={"constant_contact": Slot(("oauth",), "Constant Contact")},
+    lookups={"cc_list": "constant_contact"},
 )

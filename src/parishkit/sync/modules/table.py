@@ -202,21 +202,24 @@ class Row:
     unchecked: bool = False
 
 
-def broken_uses(document, key: str, node: schema.Node) -> references.Checked | None:
+def broken_uses(
+    document, key: str, node: schema.Node, *, can_check: bool = False
+) -> references.Checked | None:
     """What is known of the references of collection ``key``'s records,
-    asked once for them all (``references.broken``). ``None`` when nobody
-    knows yet, or the records can't hold a reference."""
+    asked once for them all (``references.broken``). ``None`` when the
+    records can't hold a reference, or nobody knows yet and the page can't
+    ask either. With Check now beside it (``can_check``), the notice says
+    that they are unchecked instead."""
     kinds = schema.reference_kinds(node.item)
     if not kinds:
         return None
-    return references.broken(
-        {
-            use
-            for record in storage.items_of(document, key)
-            for use in schema.references_in(record, node.item)
-        },
-        kinds,
-    )
+    uses = {
+        use
+        for record in storage.items_of(document, key)
+        for use in schema.references_in(record, node.item)
+    }
+    unchecked = references.Checked(unchecked=frozenset(uses)) if can_check else None
+    return references.broken(uses, kinds) or unchecked
 
 
 def broken_notice(rows: list[Row], noun: str, as_of: datetime | None = None) -> dict:

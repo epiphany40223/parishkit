@@ -157,7 +157,8 @@ Consequences:
   about 20–40 MB over stock Django, which still fits.
 - A 1 GB VM can run two or three children at once.
 - Children are required: released memory stays in the process, so module
-  work must not run in the long-lived web process.
+  work must not run in the long-lived web process. The one exception is the
+  short [lookup](modules/spec.md#lookups) of names that a page asks for.
 - Datasets are small; write them in a streaming format rather than one large
   in-memory serialization (which cost a 30 MB spike).
 - The installer disables `multipathd` (27 MB, useless on a single-disk VM)
@@ -276,7 +277,7 @@ administrator UI feature (see [modules](modules/spec.md#legacy-yaml-import)).
   a stateless 512 MB VM.
 - **Running modules in the web process.** Python rarely returns memory to the
   OS, threads cannot be killed safely, and one bad module could take down the
-  UI.
+  UI. Only [lookups](modules/spec.md#lookups) do, within narrow limits.
 - **Wrapping the CLI tools with fork/exec.** No CLI compatibility is needed,
   and module functions make dataset sharing natural.
 - **Moving shared code into `src/parishkit/common/`.** It would conflict with

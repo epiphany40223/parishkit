@@ -10,6 +10,12 @@
 .ct-title { margin: 0 0 var(--s3); font-size: var(--text-lg); }
 .ct-broken { margin-bottom: var(--s3); }
 .ct .ct-held { visibility: hidden; }
+
+/* Check now, where its credential is chosen, and its line, which has room
+   for its longest words at each width, so none moves the table. */
+.ct-check-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s3); }
+.ct-check-status { flex: 1 1 22rem; margin: 0; min-height: 3.25rem; padding-top: .4rem; align-items: flex-start; }
+.ct-check-status .icon, .ct-check-status .spinner { flex: none; margin-top: .15rem; }
 .ct-nav { display: contents; }
 .ct-nav-status { margin: 0 0 var(--s2); }
 .ct-toolbar { margin-bottom: var(--s1); }
@@ -110,13 +116,18 @@
    column is wide; narrower they wrap, so their rows are reserved by the
    column's width (container queries: the sidebar takes width from 960px
    up). Measured with Linux's wider fonts. */
-.cf-main:has(.ct-line) { container-type: inline-size; }
+.cf-main:has(.ct-line, .ct-check-bar) { container-type: inline-size; }
 @container (width < 60rem) {
   .ct-line { min-height: 3rem; }
+  .ct-check-status { flex-basis: 100%; }
 }
 @container (width < 34rem) {
   .ct-line { min-height: 5.75rem; }
+  .ct-check-status { min-height: 4.5rem; }
 }
 @container (width < 22rem) {
   .ct-line { min-height: 7.25rem; }
+  .ct-check-status { min-height: 5.75rem; padding-top: 0; }
+  /* On a line of its own, the link starts where the button does. */
+  .ct-check-bar > .btn-quiet { padding-inline: 0; }
 }

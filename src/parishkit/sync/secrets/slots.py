@@ -9,6 +9,9 @@ slots. Modules see only:
 * ``binding_url(module, slot)``, the Credentials page address to link to;
 * ``value_for(module, slot)``, for jobs only.
 
+The pages' lookups get a value through ``value_for_lookup``, which needs a
+signed-in administrator.
+
 Sync itself owns slots too: the owner ``core`` declares them here
 (``CORE_SLOTS``), not in a manifest, and is always on; no module may be
 called ``core`` (``modules.manifest.RESERVED``).
@@ -311,12 +314,38 @@ def value_for(module: str, slot: str) -> str:
     The core is always on. A value handed over is recorded as used
     (``note_use``).
     """
-    wanted = declared(module, slot)
+    declared(module, slot)  # an unknown one is a mistake in the caller
     if module != CORE:
         from parishkit.sync.modules import storage
 
         if not storage.is_enabled(module):
             raise SlotUnavailable(module, slot)
+    return _read(module, slot)
+
+
+def value_for_lookup(user, module: str, slot: str) -> str:
+    """The value filling ``module``'s ``slot``, for a lookup that ``user``
+    asked for on a page (``modules.lookups``), and for nothing else.
+
+    Unlike ``value_for`` it serves a module that is off as well: a module is
+    set up before it is turned on. So it asks for the person instead: anyone
+    but a signed-in administrator is refused with ``PermissionError``. Raises
+    ``SlotUnavailable`` as ``value_for`` does.
+    """
+    from parishkit.sync.accounts.models import AllowlistEntry
+
+    if (
+        not user.is_authenticated
+        or not AllowlistEntry.objects.filter(user_id=user.pk).exists()
+    ):
+        raise PermissionError("Only a signed-in administrator can look names up.")
+    return _read(module, slot)
+
+
+def _read(module: str, slot: str) -> str:
+    """The value filling ``module``'s ``slot``, recorded as used, whether or
+    not the module is on. Raises ``SlotUnavailable``."""
+    wanted = declared(module, slot)
     binding = _binding(module, slot)
     fits = binding is not None and binding.credential.kind in wanted.kinds
     try:
@@ -330,7 +359,7 @@ def value_for(module: str, slot: str) -> str:
 
 
 def note_use(row) -> None:
-    """Record that a job just read ``row``'s credential, at most once a minute.
+    """Record that a job or lookup just read ``row``, at most once a minute.
 
     Best effort: the read it follows must never fail or wait because of
     it. So it is skipped within a minute of the last record; it is one

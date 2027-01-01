@@ -34,12 +34,13 @@ others theirs); damaged config
 
 A collection that holds references has a notice of its broken records and
 the Show filter's Broken choice, once references.broken can tell which
-references Sync can no longer find (neither is drawn until then). The
-notice is always drawn, at zero too, so a change that breaks or mends a
-record never moves the table (UI-R-011).
+references Sync can no longer find, or from the start where the page can
+ask (check.html, under the notice). The notice is always drawn then, at
+zero too, so a change that breaks or mends a record never moves the table
+(UI-R-011).
 {% endcomment %}<section class="ct" aria-labelledby="ct-title-{{ table.key }}" data-ct="{{ table.key }}" data-ct-prefix="{{ table.prefix }}" data-ct-noun="{{ table.noun }}" data-ct-nouns="{{ table.nouns }}"{% if table.lock %} data-ct-lock="{{ table.lock }}"{% endif %}>
   <h2 class="ct-title" id="ct-title-{{ table.key }}">{{ table.title }}</h2>
-  {% if table.broken %}<div class="ct-broken" id="ct-broken-{{ table.key }}">{% include "sync/modules/broken.html" %}</div>{% endif %}
+  {% if table.broken %}<div class="ct-broken" id="ct-broken-{{ table.key }}">{% include "sync/modules/broken.html" %}</div>{% if table.check %}{% include "sync/modules/check.html" %}{% endif %}{% endif %}
   <div class="toolbar ct-toolbar">
     <form class="ct-nav" id="ct-nav-{{ table.key }}" method="get" action="{{ table.path }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-nav-status-{{ table.key }}" data-inplace-working="Loading…" data-owns="{{ table.owns }}" data-touches="history-region switch-{{ module.name }}" data-ct-nav><button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true" name="{{ table.prefix }}search" value="1" data-inplace-resets="{{ table.prefix }}p">Search</button><input type="hidden" name="shown" value="{{ state }}">
       <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input input-sm" type="search" id="ct-search-{{ table.key }}" name="{{ table.prefix }}q" value="{{ table.view.q }}" aria-label="Search {{ table.nouns }}" placeholder="Search {{ table.nouns }}" autocomplete="off" maxlength="200" data-ct-search></div>

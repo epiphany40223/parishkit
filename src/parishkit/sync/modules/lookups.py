@@ -1,0 +1,297 @@
+"""Lookups: a page asks a service what the entities config refers to are
+called (modules spec, Lookups; #2217).
+
+A lookup runs in a thread of the portal, the one exception to the rule that
+the portal never loads a module's client libraries: the smallest server has
+no memory for a process more. So the thread may do little: one bounded
+read of names and IDs, never a write to the service, by a function that
+``READERS`` names and that is imported when the first lookup needs it.
+
+* ``kinds_for`` says what a page can ask about, and ``start`` asks.
+* ``find`` gives a lookup by its ``id``, which a page polls with.
+
+A thread can't be killed. So a lookup is over for the person after
+``SECONDS``, whatever its thread does then: a late answer is dropped, a hung
+thread doesn't hold up the next lookup, and there are never more than
+``THREADS`` of them.
+
+What lookups are out is kept in this process alone, as there is one portal
+process. After a restart, a page that waits for one is told that it was
+interrupted. No list, no credential and no word of a service's answer reaches
+the disk or a log: a thread logs one line of its own, and ``names.saw`` keeps
+the names of what config refers to.
+"""
+
+import logging
+import threading
+import time
+import uuid
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass, field
+
+from django.db import connections
+from django.utils import timezone
+from django.utils.module_loading import import_string
+
+from parishkit.sync import logbook, maintenance
+
+from . import names, references, schema
+from .manifest import Manifest
+
+LOGGER = logging.getLogger(__name__)
+
+# The function that reads each kind, by its dotted path, which alone loads a
+# client library. It is called with the credential's value, the IDs and the
+# ``time.monotonic`` at which the lookup ends, and returns an ``Answer`` or
+# raises ``Failed``. A kind without one can't be checked yet.
+READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
+
+SECONDS = 30  # how long a lookup may take, as the person sees it
+AGAIN = 30  # seconds from one lookup's start to the next of the same kind
+THREADS = 3  # the most lookup threads alive, hung ones included
+KEPT = 50  # how many lookups are remembered for the pages that ask
+
+RUNNING, STORING, DONE, FAILED = "running", "storing", "done", "failed"
+
+CROWDED = "Sync is still waiting for earlier checks. Try again in a minute."
+INTERRUPTED = "The check was interrupted. Try again."
+UPDATING = "An update started before the answer came. Nothing was changed."
+BROKEN = "The check failed because of an error in Sync. Nothing was changed."
+
+
+class Failed(Exception):
+    """A lookup that came to nothing. ``words`` tell the person why, in
+    Sync's own words: never a service's, which could name a person or hold
+    the credential."""
+
+    def __init__(self, words: str):
+        super().__init__(words)
+        self.words = words
+
+
+class TimedOut(Failed):
+    """A reader found that the lookup's time was over."""
+
+    def __init__(self):
+        super().__init__("The lookup's time is over.")
+
+
+class Refused(Exception):
+    """A lookup that isn't started, with the reason for the person."""
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What a service said: the names it ``found``, by ID; the IDs it says
+    it doesn't have (``gone``); and how many it gave no clear answer about
+    (``unsure``), which stay as they were."""
+
+    found: dict[int | str, names.Found]
+    gone: Collection[int | str] = ()
+    unsure: int = 0
+
+
+@dataclass(eq=False)
+class Lookup:
+    """One lookup. Its ``state`` and ``words`` are changed under ``_lock``
+    alone. ``words`` are its outcome, as the page's status line says it."""
+
+    module: str
+    kind: str
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    began: float = field(default_factory=lambda: time.monotonic())
+    state: str = RUNNING
+    words: str = ""
+
+    @property
+    def ends(self) -> float:
+        """When it is over for the person."""
+        return self.began + SECONDS
+
+    @property
+    def over(self) -> bool:
+        """Whether its outcome is known."""
+        return self.state in (DONE, FAILED)
+
+    @property
+    def where(self) -> str:
+        """The service it asks."""
+        return references.KINDS[self.kind].where
+
+
+_lock = threading.Lock()
+_lookups: dict[str, Lookup] = {}  # by id, the oldest first
+_threads = 0  # alive
+
+
+def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str]]:
+    """What a page can ask about for records of ``node``: each kind of
+    reference with the owner and name of the credential slot it takes."""
+    found = []
+    for kind in sorted(schema.reference_kinds(node) & READERS.keys()):
+        core = references.KINDS[kind].core_slot
+        owner = "core" if core else manifest.name
+        found.append((kind, owner, core or manifest.lookups[kind]))
+    return found
+
+
+def start(module: str, kind: str, ids: Iterable[int | str], credential: str) -> Lookup:
+    """Ask the service what ``ids`` are called, and return at once.
+
+    One lookup of a module's kind runs at a time: a second person gets the
+    one that is out. Raises ``Refused`` when the last one began less than
+    ``AGAIN`` seconds ago, so that nobody can flood a service, or when too
+    many threads still wait for an answer.
+    """
+    global _threads
+    with _lock:
+        last = latest(module, kind)
+        if last and not last.over:
+            return last
+        wait = last.began + AGAIN - time.monotonic() if last else 0
+        if wait > 0:
+            raise Refused(
+                f"{last.where} was asked a moment ago. Try again in "
+                f"{int(wait) + 1} seconds."
+            )
+        if _threads >= THREADS:
+            raise Refused(CROWDED)
+        lookup = Lookup(module, kind)
+        _lookups[lookup.id] = lookup
+        while len(_lookups) > KEPT:
+            del _lookups[next(iter(_lookups))]
+        _threads += 1
+    try:
+        begin(lookup, frozenset(ids), credential)
+    except RuntimeError:  # no thread can be started
+        with _lock:
+            _threads -= 1
+            settle(lookup, FAILED, BROKEN)
+    return lookup
+
+
+def begin(lookup: Lookup, ids: frozenset, credential: str) -> None:
+    """Start the thread. A daemon: one that hangs never holds up a stop."""
+
+    def work():
+        """Run the lookup, then close the thread's own database connection."""
+        try:
+            run(lookup, ids, credential)
+        finally:
+            connections.close_all()
+
+    threading.Thread(target=work, name="sync-lookup", daemon=True).start()
+
+
+def latest(module: str, kind: str) -> Lookup | None:
+    """The newest lookup of a module's kind, in its state now. Called with
+    the lock held."""
+    for lookup in reversed(_lookups.values()):
+        if (lookup.module, lookup.kind) == (module, kind):
+            expire(lookup)
+            return lookup
+    return None
+
+
+def out(module: str, kind: str) -> Lookup | None:
+    """The lookup of a module's kind that is out now."""
+    with _lock:
+        last = latest(module, kind)
+        return last if last and not last.over else None
+
+
+def find(module: str, lookup_id: str) -> Lookup | None:
+    """A lookup by its ``id``, in its state now, or ``None``: it isn't
+    known in this process, or is another module's."""
+    with _lock:
+        lookup = _lookups.get(lookup_id)
+        if lookup is None or lookup.module != module:
+            return None
+        expire(lookup)
+        return lookup
+
+
+def expire(lookup: Lookup) -> None:
+    """End a lookup whose time is over. One whose answer is being stored
+    is left to end by itself. Called with the lock held."""
+    if lookup.state == RUNNING and time.monotonic() >= lookup.ends:
+        settle(
+            lookup,
+            FAILED,
+            f"{lookup.where} didn't answer within {SECONDS} seconds. "
+            "Nothing was changed.",
+        )
+
+
+def settle(lookup: Lookup, state: str, words: str = "") -> None:
+    """Change a lookup's state. Called with the lock held."""
+    lookup.state, lookup.words = state, words
+
+
+def run(lookup: Lookup, ids: frozenset, credential: str) -> None:
+    """The thread: ask, then store what was said if it came in time. No
+    error leaves it, as its words could name a person."""
+    global _threads
+    began = time.monotonic()
+    try:
+        with logbook.context(module=lookup.module):
+            outcome = attempt(lookup, ids, credential)
+            LOGGER.info(
+                "Looked up %s names in %s: %s (%.1f s).",
+                references.KINDS[lookup.kind].title.lower(),
+                lookup.where,
+                outcome,
+                time.monotonic() - began,
+            )
+    finally:
+        with _lock:
+            _threads -= 1
+
+
+def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
+    """Ask and store; returns the outcome for the log."""
+    asked = timezone.now()
+    try:
+        answer = import_string(READERS[lookup.kind])(credential, ids, lookup.ends)
+        with _lock:
+            expire(lookup)
+            if lookup.over:
+                return "answered too late"
+            if maintenance.active():
+                settle(lookup, FAILED, UPDATING)
+                return "dropped for an update"
+            settle(lookup, STORING)
+        # Never complete: what the service shows is never all there is.
+        names.saw(
+            lookup.kind, answer.found, asked=asked, complete=False, gone=answer.gone
+        )
+        with _lock:
+            settle(lookup, DONE, said(lookup, answer))
+        return f"{len(answer.found)} found, {len(answer.gone)} not found"
+    except Failed as error:
+        with _lock:
+            expire(lookup)
+            if not lookup.over:
+                settle(lookup, FAILED, error.words)
+            return lookup.words
+    except Exception as error:
+        with _lock:
+            expire(lookup)
+            if not lookup.over:
+                settle(lookup, FAILED, BROKEN)
+        return f"failed with {type(error).__name__}"
+
+
+def said(lookup: Lookup, answer: Answer) -> str:
+    """The words for a lookup that was answered."""
+    title = references.KINDS[lookup.kind].title.lower()
+    if answer.unsure:
+        number = f"{answer.unsure} {title}{'' if answer.unsure == 1 else 's'}"
+        return f"Checked. {lookup.where} gave no clear answer about {number}."
+    return f"Checked with {lookup.where}."
+
+
+def reset() -> None:
+    """Forget every lookup (for tests)."""
+    with _lock:
+        _lookups.clear()

@@ -635,7 +635,21 @@ example.
   Otherwise a second line says "As of" and the time of the oldest answer
   that the notice rests on. Neither the notice nor the choice is drawn for
   records that can't hold a reference, or until a service has answered for
-  what they can hold. Off is offered only for records that turn on and off.
+  what they can hold, unless Check now can ask it. Off is offered only for
+  records that turn on and off.
+- **Check now** stands under the notice where a
+  [lookup](../modules/spec.md#lookups) can ask about what the records use, with
+  a link to where its credential is chosen and a reserved status line.
+  - Without a credential that can be used it is unavailable with the reason.
+    During an update it is unavailable like every change.
+  - While a check runs, the line says "Checking Google Calendar…", also on a
+    page opened meanwhile, and the rest of the page can be used. Pressing it
+    again joins the check that runs.
+  - Then the line says what came of it, and after an answer the notice, the
+    counts and the rows are read again in the view shown. A failure says why
+    and that nothing was changed, or what to do.
+  - Less than 30 seconds after the last check began it is refused, with the
+    seconds to wait.
 - **Bulk actions save at once.** Turn on, Turn off and Delete each save as
   one revision and offer Undo, so the table never holds unsaved changes.
   Preview stays on the rule's own page.

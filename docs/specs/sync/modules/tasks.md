@@ -30,6 +30,8 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/schema.py` | Reading a config model into a field tree, plain-language errors, and diffs |
 | `modules/references.py` | The reference types, and how one is named and known to be missing |
 | `modules/names.py` | The current-names table: what it keeps, renames, and what is missing (5.1) |
+| `modules/lookups.py` | Lookups: their threads and limits, and what a page is told (5.2) |
+| `modules/google_calendar.py` | Reads the names of calendars; loaded by the first lookup (5.2) |
 | `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
 | `modules/models.py` | `ModuleState`, `ConfigRevision`, `StateEntry` and `EntityName` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
@@ -189,19 +191,20 @@ Each is added to the spec in the pull request that implements it.
 
   - [x] **5.1** Names (`pr/sync-names`): `modules/names.py` and its table. `storage.new_revision` registers what a revision references; `names.saw(kind, found, asked=…, complete=…, gone=…)` stores what a service answered, never over a newer answer, and logs renames and what goes missing or is found again. `references.names()` and `references.broken()` read it, so the Broken filter and notice work as soon as a service has answered. Nothing calls `saw` yet.
     _Spec: spec.md#current-names-table, spec.md#missing-references_
-  - [ ] **5.2** Lookups (`pr/sync-lookups`, after [#2460](https://github.com/epiphany40223/parishkit/issues/2460)), calendars first:
+  - [x] **5.2** Lookups (`pr/sync-lookups`), calendars first, with Check now on the collection table, which asks about all that the module's config references:
     - A manifest entry maps each kind of reference to the slot its lookup uses; ParishSoft's kinds use Sync's own. Registration refuses a reference whose kind has none.
     - A lookup runs in a thread of the portal, not in a process, for want of memory on the smallest server. The spec's rule that the portal never loads a client library gets this one exception, with its reason and what the thread may do: one bounded read of names and IDs, never a write.
-    - A thread can't be killed. So after 30 seconds the lookup is over for the person whatever the thread does; a late answer is dropped; a hung thread doesn't block the next lookup; and their number has a small limit, past which the picker says so.
-    - The client libraries are imported when the first lookup needs them, not at start. Measure the portal's memory on Linux before and after.
+    - A thread can't be killed. So after 30 seconds the lookup is over for the person whatever the thread does; a late answer is dropped; a hung thread doesn't block the next lookup; and their number has a small limit, past which the page says so.
+    - The client libraries are imported when the first lookup needs them, not at start.
     - A credential of a module that is off may be used, as a module is set up before it is turned on: through a function of its own in the [credential store](../credential-store/spec.md#slots-and-binding), which needs a signed-in administrator and serves nothing but lookups.
-    - Lists stay in memory for 5 minutes. No list, filter text or credential reaches the disk or a log, nor do the shared clients' messages about them.
-    - A lookup calls `names.saw`, and a save copies the names of newly chosen entities from the list in memory, each with the time at which the service was asked.
-    - An account that loses everything gets a complete but empty list, which makes nothing missing. So after one, the lookup asks for each referenced ID by itself, and sends `names.saw` those that the service says it doesn't have (`gone`).
+    - No list or credential reaches the disk or a log, nor do a client library's messages about them.
+    - A lookup calls `names.saw`, never with a complete list. It asks for each referenced calendar that the list lacks by itself, and sends those that the service says it doesn't have as `gone`.
     - Where a service can't be asked, the page says why, for example that its credential is missing, with a link to where that is fixed.
-    - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
-    _Spec: spec.md#pickers_
+    _Spec: spec.md#lookups, ../ui/spec.md#collection-table_
   - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. The record's own page marks a missing entry wherever it stands, a union's fields included. Browser and axe tests.
+    - A picker's lookup keeps the list's entries in memory for 5 minutes, which Check now doesn't need. Neither they nor the filter's text reach the disk or a log.
+    - A save copies the names of newly chosen entities from the list in memory, each with the time at which the service was asked.
+    - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
     - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.

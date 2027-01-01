@@ -1,0 +1,267 @@
+"""Reading calendars' names from Google (#2217; modules spec, "Lookups").
+
+Nothing here reaches Google: ``google`` answers in its place, below
+``requests``, and a request that it has no answer for fails the test. The
+key is made for the run.
+"""
+
+import base64
+import io
+import json
+import time
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import pytest
+import requests
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from parishkit.sync.modules import google_calendar, lookups
+from parishkit.sync.modules.google_calendar import API, TOKEN, read
+from parishkit.sync.modules.lookups import Failed, TimedOut
+from parishkit.sync.modules.names import Found
+
+HALL, ROOM, GONE = "hall@example.org", "Room-1@example.org", "gone@example.org"
+LIST = "users/me/calendarList"
+# What only Google said, or only the key holds: never in an error.
+PRIVATE = "Jane Doe's hospital visits"
+SIGNED_IN = {"access_token": "made-up-token", "expires_in": 3600}
+
+
+@pytest.fixture(scope="module")
+def credential():
+    """A stored credential with a working key, whose file names another
+    token address than Google's."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    return json.dumps(
+        {
+            "key": {
+                "type": "service_account",
+                "client_email": "sync@parish-project.iam.gserviceaccount.com",
+                "private_key": private,
+                "private_key_id": "abc123",
+                "token_uri": "https://elsewhere.example.org/token",
+            },
+            "subject": "admin@example.org",
+        }
+    )
+
+
+class Google:
+    """Answers each address as told: a status and a JSON object (or text),
+    or an exception to raise. Keeps what it was asked."""
+
+    def __init__(self):
+        self.answers = {TOKEN: (200, SIGNED_IN), LIST: (200, {"items": []})}
+        self.asked = []
+
+    def send(self, adapter, request, **options):
+        """One request, in place of ``HTTPAdapter.send``."""
+        parts = urlsplit(request.url)
+        address = f"{parts.scheme}://{parts.netloc}{parts.path}"
+        name = unquote(address.removeprefix(API + "/"))
+        self.asked.append((request.method, name, parse_qs(parts.query), request))
+        answer = self.answers[name]
+        if isinstance(answer, list):
+            answer = answer.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, content = answer
+        response = requests.Response()
+        response.status_code = status
+        response.url = request.url
+        response.request = request
+        text = content if isinstance(content, str) else json.dumps(content)
+        response.raw = io.BytesIO(text.encode())
+        if status in (301, 302, 307):
+            response.headers["Location"] = "https://elsewhere.example.org/"
+        return response
+
+    def names(self):
+        """What was asked for, in order."""
+        return [name for _, name, _, _ in self.asked]
+
+
+@pytest.fixture(autouse=True)
+def google(monkeypatch):
+    """Google's stand-in. No wait between tries takes real time."""
+    fake = Google()
+    monkeypatch.setattr(
+        requests.adapters.HTTPAdapter,
+        "send",
+        lambda adapter, request, **options: fake.send(adapter, request, **options),
+    )
+    monkeypatch.setattr("google.auth._exponential_backoff.time.sleep", lambda _: None)
+    return fake
+
+
+def error(status, reason, message=PRIVATE):
+    """An error as Google writes it, its message naming someone."""
+    return status, {
+        "error": {
+            "code": status,
+            "message": message,
+            "errors": [{"reason": reason, "message": message}],
+        }
+    }
+
+
+def ask(credential, *ids, seconds=30):
+    """Read the names of ``ids``."""
+    return read(credential, ids, time.monotonic() + seconds)
+
+
+def test_a_calendar_is_found_on_the_list_or_by_itself(google, credential):
+    """Whatever its ID's letters; one that Google doesn't have is gone, and
+    nothing of the rest of the list comes back."""
+    google.answers[LIST] = [
+        (
+            200,
+            {
+                "nextPageToken": "two",
+                "items": [
+                    {"id": "private@example.org", "summary": PRIVATE},
+                    "not a calendar",
+                    {"id": 7},
+                ],
+            },
+        ),
+        (200, {"items": [{"id": "HALL@example.org", "summary": "Parish Hall"}]}),
+    ]
+    google.answers[f"calendars/{ROOM}"] = (200, {"id": ROOM, "summary": "Room 1"})
+    google.answers[f"calendars/{GONE}"] = error(404, "notFound")
+    answer = ask(credential, HALL, ROOM, GONE)
+    assert answer.found == {HALL: Found("Parish Hall"), ROOM: Found("Room 1")}
+    assert (answer.gone, answer.unsure) == ({GONE}, 0)
+    assert PRIVATE not in repr(answer)
+    assert google.names() == [
+        TOKEN,
+        LIST,
+        LIST,
+        f"calendars/{GONE}",
+        f"calendars/{ROOM}",
+    ]
+    assert google.asked[1][2]["showHidden"] == ["true"]
+    assert google.asked[2][2]["pageToken"] == ["two"]
+
+
+def test_it_only_reads_with_the_two_narrow_scopes(google, credential):
+    """As the account the credential names, and never at the token address
+    that the key file names."""
+    ask(credential)
+    (method, address, _, request), *reads = google.asked
+    assert (method, address) == ("POST", TOKEN)
+    body = request.body.decode() if isinstance(request.body, bytes) else request.body
+    claims = parse_qs(body)["assertion"][0].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(claims + "=="))
+    assert claims["sub"] == "admin@example.org"
+    assert claims["aud"] == TOKEN
+    assert sorted(claims["scope"].split()) == [
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.calendars.readonly",
+    ]
+    assert [method for method, *_ in reads] == ["GET"]
+    assert reads[0][3].headers["Authorization"] == "Bearer made-up-token"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        error(403, "forbidden"),
+        (404, "<html>A proxy's own page</html>"),
+        (302, ""),
+        (400, {"error": "odd"}),
+    ],
+)
+def test_only_googles_own_not_found_says_that_a_calendar_is_gone(
+    google, credential, answer
+):
+    """Anything else leaves it as it was."""
+    google.answers[f"calendars/{ROOM}"] = answer
+    found = ask(credential, ROOM)
+    assert (found.found, found.gone, found.unsure) == ({}, set(), 1)
+
+
+@pytest.mark.parametrize(
+    "where, answer, words",
+    [
+        (TOKEN, (400, {"error": "invalid_grant"}), google_calendar.REFUSED),
+        (TOKEN, (401, {"error": "unauthorized_client"}), google_calendar.NO_GRANT),
+        (TOKEN, (503, PRIVATE), google_calendar.BUSY),
+        (TOKEN, (200, PRIVATE), google_calendar.UNCLEAR),
+        (TOKEN, (200, [PRIVATE]), google_calendar.UNCLEAR),
+        (TOKEN, requests.ConnectionError(PRIVATE), google_calendar.UNREACHABLE),
+        (LIST, (401, PRIVATE), google_calendar.REFUSED),
+        (LIST, error(403, "insufficientPermissions"), google_calendar.NO_GRANT),
+        (LIST, error(403, "accessNotConfigured"), google_calendar.API_OFF),
+        (LIST, error(403, "rateLimitExceeded"), google_calendar.BUSY),
+        (LIST, (429, PRIVATE), google_calendar.BUSY),
+        (LIST, (500, PRIVATE), google_calendar.BUSY),
+        (LIST, (200, PRIVATE), google_calendar.UNCLEAR),
+        (LIST, (200, {"items": PRIVATE}), google_calendar.UNCLEAR),
+        (LIST, (302, ""), google_calendar.UNCLEAR),
+        (LIST, requests.ConnectionError(PRIVATE), google_calendar.UNREACHABLE),
+        (f"calendars/{ROOM}", (503, PRIVATE), google_calendar.BUSY),
+    ],
+)
+def test_a_failure_is_told_in_syncs_own_words(google, credential, where, answer, words):
+    """Never in Google's, which may name a person."""
+    google.answers[where] = [answer] * 9
+    with pytest.raises(Failed) as raised:
+        ask(credential, ROOM)
+    assert raised.value.words == words
+    assert raised.value.__suppress_context__ or raised.value.__context__ is None
+
+
+def test_a_key_that_cant_be_used_is_never_quoted(google):
+    """Nothing is asked then."""
+    bad = json.dumps(
+        {
+            "key": {
+                "client_email": "a@example.org",
+                "private_key": f"-----BEGIN PRIVATE KEY-----\n{PRIVATE}\n",
+                "private_key_id": "1",
+            },
+            "subject": "admin@example.org",
+        }
+    )
+    for credential in (bad, PRIVATE, "{}", "[]"):
+        with pytest.raises(Failed) as raised:
+            ask(credential, ROOM)
+        assert raised.value.words == google_calendar.BAD_KEY
+    assert google.asked == []
+
+
+def test_it_stops_at_the_end_of_its_time(google, credential):
+    """Before a request and while an answer comes in."""
+    with pytest.raises(TimedOut):
+        ask(credential, ROOM, seconds=-1)
+    assert google.asked == []
+
+
+def test_an_answer_too_large_is_dropped(google, credential, monkeypatch):
+    """Rather than held in the portal's memory."""
+    monkeypatch.setattr(google_calendar, "MOST_BYTES", 1000)
+    google.answers[LIST] = (200, {"items": [{"id": "x" * 2000}]})
+    with pytest.raises(Failed, match="can't read"):
+        ask(credential, ROOM)
+
+
+def test_no_other_address_is_ever_asked(google):
+    """Whatever a library under it wants."""
+    with (
+        google_calendar.Session(time.monotonic() + 30) as session,
+        pytest.raises(Failed),
+    ):
+        session.request("GET", "https://elsewhere.example.org/")
+    assert google.asked == []
+
+
+def test_it_is_the_reader_of_calendars():
+    """Named, not imported, until it is needed."""
+    assert lookups.READERS["calendar"] == f"{read.__module__}.{read.__name__}"

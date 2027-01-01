@@ -9,6 +9,7 @@ database is not used at all.
 
 import contextlib
 import threading
+import time
 
 import pytest
 from django.core.management import call_command
@@ -16,7 +17,7 @@ from django.db import connections
 from django.utils import timezone
 
 from parishkit.sync import runtime
-from parishkit.sync.modules import names, references, storage, upgrades
+from parishkit.sync.modules import lookups, names, references, storage, upgrades
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.modules.names import Found
 from parishkit.sync.settings.base import sqlite_database
@@ -132,6 +133,40 @@ def test_two_answers_at_once_log_a_rename_once(file_database, monkeypatch, caplo
         "Ministry 4417 renamed 'Lectors' to 'Readers'."
     ]
     assert names.rows_of({lectors})[lectors].previous_name == "Lectors"
+
+
+def test_two_people_checking_at_once_share_one_lookup(file_database, monkeypatch):
+    """Its own thread stores the answer, which both pages then show."""
+    hall = references.Use("calendar", "hall@example.org")
+    names.register({hall})
+    asked, answer = [], threading.Event()
+
+    def read(credential, ids, ends):
+        """Answer once both have asked."""
+        asked.append(ids)
+        assert answer.wait(10)
+        return lookups.Answer({hall.id: Found("Hall")})
+
+    monkeypatch.setattr(lookups, "import_string", lambda path: read)
+    lookups.reset()
+    found = []
+
+    def check():
+        """Press Check now."""
+        found.append(lookups.start("calendars", "calendar", [hall.id], "made up"))
+
+    try:
+        at_once(check, check)
+        assert found[0] is found[1]
+        answer.set()
+        until = time.monotonic() + 10
+        while not found[0].over and time.monotonic() < until:
+            time.sleep(0.01)
+        assert found[0].state == lookups.DONE and len(asked) == 1
+        assert references.name(hall) == "Hall"
+    finally:
+        answer.set()
+        lookups.reset()
 
 
 def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monkeypatch):
