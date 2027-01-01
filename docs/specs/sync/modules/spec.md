@@ -767,8 +767,9 @@ The UI flags broken references and offers a picker to fix them.
   found in ParishSoft, or no longer shared with Sync's account. It is used by
   rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
   number of the others.
-- *Proposed:* **one message when an entity is missing and in use,** which means
-  that the newest config of a module, on or off, refers to it. What one answer
+- **One message when an entity is missing and in use** (decided by the
+  Administrator, 2027-01-01), which means that the newest config of a module, on
+  or off, refers to it. It names the entity and the rules. What one answer
   finds missing makes one message together, as an account that loses its access
   loses many at once. There is no other while they stay missing, however many
   runs fail for it. An entity that is found again and then goes missing again
@@ -781,15 +782,18 @@ The UI flags broken references and offers a picker to fix them.
   stops between the message and storing it, the message is sent twice; so it
   can be if two processes store an answer at the same moment.
 - **It stays visible until it is fixed:** the table marks the record and its
-  page the entry. *Proposed:* the [Dashboard](../ui/spec.md#dashboard) has an
-  alert.
+  page the entry. The [Dashboard](../ui/spec.md#dashboard) has an alert
+  (decided by the Administrator, 2027-01-01), which comes with the Dashboard
+  itself ([jobs task 10](../jobs/tasks.md)).
 - **A test does this to every installed module** (`tests/sync/references_gone.py`):
   it takes away what each of its reference fields refers to, one at a time, and
   checks for each of its jobs that the rule changes nothing, that the others
   run and that the step fails with that reason. Then it makes the service
   refuse, and fail: nothing may be stored as missing, and no message sent. A
   module without such a case fails the test, and so does a reference field that
-  its case doesn't fill.
+  its case doesn't fill. A reference in the module's own settings, outside a
+  collection, can never pass, even when filled, as there is no second record
+  that could go on: the first module with one needs a change to the test.
 
 ### No name patterns in stored config
 
