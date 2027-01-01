@@ -355,7 +355,8 @@ class Labels:
 
 
 def actor_choices(chosen: str) -> list[tuple[str, str]]:
-    """The Audit page's Actor filter: Everyone, then each administrator.
+    """The Audit page's Actor filter: Everyone, each administrator, and Sync
+    itself (``query.BY_SYNC``).
 
     An administrator acts under their allowlisted address (``sign_in``,
     Settings, the credential actions and the module pages all record it).
@@ -369,11 +370,7 @@ def actor_choices(chosen: str) -> list[tuple[str, str]]:
             "address", flat=True
         )
     ]
-    # #2214: the "Sync (on a schedule or the host)" choice goes here once
-    # the scheduler records runs under its host actor. Until then it is
-    # left out (UI-R-014): the host's actions ("host", "host recovery",
-    # "re-encryption", "setup wizard") still show in the results and are
-    # found by searching for them.
+    choices.append((query.BY_SYNC, "Sync (on a schedule or the host)"))
     if chosen and chosen not in {value for value, _ in choices}:
         choices.append((chosen, chosen))
     return choices

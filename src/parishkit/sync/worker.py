@@ -274,10 +274,10 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
                 if failures:
                     reason = " ".join(dict.fromkeys(each.reason for each in failures))
                     if cause := failures[0].__cause__:
-                        place = where(cause)
+                        place = f"{type(cause).__name__}: {where(cause)}"
                 else:
-                    reason = f"The job stopped with an error ({type(error).__name__})."
-                    place, crashed = where(error), True
+                    reason = "The job stopped because of an unexpected error."
+                    place, crashed = f"{type(error).__name__}: {where(error)}", True
             if term.came:
                 # Also when the job caught ``Stopped``, or ended meanwhile.
                 raise Stopped
@@ -333,9 +333,9 @@ def trouble(error: Exception) -> str:
         if code != sqlite3.SQLITE_FULL:
             return "Sync can't use its database."
     elif not isinstance(error, OSError):
-        return f"Sync itself failed ({type(error).__name__}), not the job."
+        return "Sync had a problem of its own, not in the job."
     elif error.errno not in (errno.ENOSPC, errno.EDQUOT):
-        return f"Sync can't use its files: {error.strerror or type(error).__name__}."
+        return "Sync can't use its files on the server."
     return "The server's disk is full."
 
 

@@ -351,7 +351,7 @@ def test_it_works_with_the_real_thread_of_a_step(stage):
     play.look()
     assert play.loop._wake.wait(10)
     play.look()
-    assert Step.objects.get().reason == "It could not be started: No such file"
+    assert Step.objects.get().reason == "Sync could not start it on the server."
 
 
 # ---- What the last container left --------------------------------------------
@@ -1310,7 +1310,7 @@ def test_a_stuck_step_is_recorded_and_told_of(stage, sent):
     play.look(loop.EVERY)
     thread = play.threads[0]
     play.seconds += 635
-    reason = "It ran longer than its limit, 600 seconds."
+    reason = "It ran longer than its limit, 10 minutes."
     thread.end(State.TIMED_OUT, reason=reason, stuck=True)
     play.look()
     assert play.loop.steps() == (1, 1)

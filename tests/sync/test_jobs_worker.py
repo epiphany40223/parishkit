@@ -218,7 +218,7 @@ def database_error(code):
     ("error", "words"),
     [
         (OSError(errno.ENOSPC, "No space"), "The server's disk is full."),
-        (OSError(errno.EIO, "I/O error"), "Sync can't use its files: I/O error."),
+        (OSError(errno.EIO, "I/O error"), "Sync can't use its files on the server."),
         (database_error(sqlite3.SQLITE_FULL), "The server's disk is full."),
         (
             # An extended code, whose lowest byte is the plain one.
@@ -227,7 +227,7 @@ def database_error(code):
         ),
         (database_error(sqlite3.SQLITE_CORRUPT), "Sync can't use its database."),
         (OperationalError(ZOE), "Sync can't use its database."),
-        (KeyError(ZOE), "Sync itself failed (KeyError), not the job."),
+        (KeyError(ZOE), "Sync had a problem of its own, not in the job."),
     ],
 )
 def test_trouble_of_syncs_own_is_no_crash(monkeypatch, when, error, words):
@@ -243,6 +243,7 @@ def test_trouble_of_syncs_own_is_no_crash(monkeypatch, when, error, words):
         monkeypatch.setattr(Datasets, "publish", broken)
     status, _, result = run(started())
     assert (status, result.reason, result.crashed) == (1, words, False)
+    assert result.where.startswith(f"{type(error).__name__}: ")
     assert "in perform" in result.where
     assert ZOE not in str(result)
 
@@ -272,7 +273,7 @@ def test_a_group_of_reported_failures_is_one(monkeypatch):
     step = started()
     first, second = run(step)[2], run(step)[2]
     assert (first.reason, first.crashed) == ("It is gone. It was cut.", False)
-    assert second.crashed and "BaseExceptionGroup" in second.reason
+    assert second.crashed and second.where.startswith("BaseExceptionGroup: ")
 
 
 class Unspeakable(Exception):
@@ -298,8 +299,9 @@ class Unspeakable(Exception):
     ids=lambda error: type(error).__name__,
 )
 def test_any_other_exception_shows_only_its_type(monkeypatch, capfd, error):
-    """Whatever it is, the step has a result. Its text could hold anything: a
-    name here. The result says where in Sync's code it came from."""
+    """In the log, and plain words on the page. Whatever it is, the step has a
+    result. Its text could hold anything: a name here. The result says where in
+    Sync's code it came from."""
 
     def broken(ctx):
         """A job with a mistake in it."""
@@ -310,9 +312,9 @@ def test_any_other_exception_shows_only_its_type(monkeypatch, capfd, error):
     status, events, result = run(step)
     name = type(error).__name__
     assert status == 1 and events == [result] and result.crashed
-    assert result.reason == f"The job stopped with an error ({name})."
+    assert result.reason == "The job stopped because of an unexpected error."
     # The made-up job is no code of Sync's.
-    assert result.where.startswith("parishkit/sync/worker.py:")
+    assert result.where.startswith(f"{name}: parishkit/sync/worker.py:")
     assert "in perform" in result.where and "broken" not in result.where
     monkeypatch.setattr(traces, "OUR_CODE", (Path(__file__).parents[1],))
     assert run(step)[2].where.endswith("in broken")
@@ -380,7 +382,7 @@ def test_a_job_returns_text_or_nothing(monkeypatch):
     step = started()
     assert run(step)[2] == Result("succeeded", "", "")
     monkeypatch.setattr(working, "sync_lists", lambda ctx: 12)
-    assert run(step)[2].reason.endswith("(TypeError).")
+    assert run(step)[2].where.startswith("TypeError: ")
 
 
 def test_damaged_config_fails_with_its_reason():

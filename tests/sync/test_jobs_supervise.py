@@ -254,23 +254,27 @@ def test_its_last_words_are_read(stage):
     ("said", "result", "reason"),
     [
         (BROKEN, {"returncode": 1}, "The list is gone."),
-        (DONE, {"returncode": 1}, "It reported success, but ended with status 1."),
-        (BROKEN, {}, "The list is gone. It then ended with status 0."),
-        (None, {}, "It ended with status 0 without saying how it went."),
+        (
+            DONE,
+            {"returncode": 1},
+            "It reported success, but then ended without a proper result.",
+        ),
+        (BROKEN, {}, "The list is gone. It then ended without a proper result."),
+        (None, {}, "It ended without a proper result."),
         (
             None,
             {"returncode": -9},
-            "It was killed (SIGKILL), perhaps because memory ran out, without "
-            "saying how it went.",
+            "It was stopped by the server, perhaps because memory ran out.",
         ),
-        (None, {"returncode": -11}, "It was ended by SIGSEGV without saying how it "),
-        (DONE, {"output_exceeded": True}, "It printed more than 4 MiB."),
-        (None, {"stop": "output"}, "It printed more than 4 MiB."),
-        (None, {"started": False}, "It could not be started: No such file"),
+        (None, {"returncode": -11}, "It broke off suddenly."),
+        (DONE, {"output_exceeded": True}, "It wrote too much text, so Sync stopped"),
+        (None, {"stop": "output"}, "It wrote too much text, so Sync stopped it."),
+        (None, {"started": False}, "Sync could not start it on the server."),
     ],
 )
 def test_ways_to_fail(stage, said, result, reason):
-    """Success takes both a result and the exit status 0."""
+    """Success takes both a result and the exit status 0. The reasons are for
+    office staff: what only an engineer can use is in the log."""
     outcome = stage(sends(*[said] if said else []), **result).outcome()
     assert outcome.state == State.FAILED and not outcome.stuck
     assert outcome.reason.startswith(reason)
@@ -280,6 +284,39 @@ def test_ways_to_fail(stage, said, result, reason):
     # All but one that the job reports itself, or that never ran.
     own_word = said is BROKEN and result == {"returncode": 1}
     assert outcome.crashed is (outcome.started and not own_word)
+
+
+@pytest.mark.parametrize(
+    ("result", "line"),
+    [
+        ({}, "Its process ended with status 0."),
+        ({"returncode": -9}, "Its process was ended by SIGKILL."),
+        ({"returncode": -99}, "Its process was ended by signal 99."),
+        ({"stop": "output"}, "It printed more than 4 MiB."),
+        ({"started": False}, "It could not be started: No such file"),
+    ],
+)
+def test_the_log_has_the_technical_line(stage, caplog, result, line):
+    """Of each end that the administrator reads in plain words."""
+    outcome = stage(sends(), **result).outcome()
+    assert line in caplog.messages and line not in outcome.reason
+
+
+@pytest.mark.parametrize(
+    ("number", "words"),
+    [
+        (1, "1 second"),
+        (90, "90 seconds"),
+        (60, "1 minute"),
+        (timedelta(minutes=45).total_seconds(), "45 minutes"),
+        (3600, "1 hour"),
+        (7200, "2 hours"),
+        (5400, "90 minutes"),
+    ],
+)
+def test_a_limit_in_words(number, words):
+    """In the largest unit that it is a whole number of."""
+    assert supervise.lasting(number) == words
 
 
 def test_an_error_that_the_job_did_not_foresee_is_a_crash(stage):
@@ -379,14 +416,14 @@ def test_what_it_printed_is_logged(stage, caplog):
             waits(120),
             State.STALLED,
             30,
-            "It showed no progress for 120 seconds.",
+            "It showed no progress for 2 minutes.",
             "120 seconds",
         ),
         (
             drains,
             State.INTERRUPTED,
             30,
-            "An update didn't wait for it longer than 600 seconds.",
+            "An update waited 10 minutes for it, then stopped it.",
             "600 seconds",
         ),
         (shuts_down, State.INTERRUPTED, 5, "Sync was stopped.", "none"),
@@ -416,7 +453,7 @@ def test_the_total_timeout(stage, caplog):
     the same instant isn't seen."""
     outcome = stage(sends(DONE), stop="timeout", returncode=4).outcome()
     assert outcome.state == State.TIMED_OUT and outcome.crashed
-    assert outcome.reason == "It ran longer than its limit, 600 seconds."
+    assert outcome.reason == "It ran longer than its limit, 10 minutes."
     assert "it ran too long. Limit: 600 seconds." in caplog.text
 
 
@@ -456,7 +493,7 @@ def test_a_step_that_hangs_after_its_result(stage):
     """It isn't over until its process is."""
     outcome = stage(sends(DONE), waits(120), returncode=-9).outcome()
     assert outcome.state == State.STALLED
-    assert outcome.reason.endswith("seconds, after it had reported its end.")
+    assert outcome.reason.endswith("minutes, after it had reported its end.")
 
 
 def test_a_shutdown_in_a_cancels_grace(stage):
@@ -470,7 +507,7 @@ def test_a_cancel_in_a_drains_grace(stage):
     """A person's wish goes before an update's only at the same look."""
     outcome = stage(drains, cancels, returncode=-15).outcome()
     assert outcome.state == State.INTERRUPTED
-    assert outcome.reason.startswith("An update didn't wait")
+    assert outcome.reason.startswith("An update waited")
 
 
 @pytest.mark.parametrize("look", [cancels, shuts_down, drains])
@@ -505,7 +542,7 @@ def test_a_stop_while_leftovers_are_cleaned_up(stage, status, state):
 
     play.thread._runner = leftovers
     outcome = play.outcome()
-    assert outcome.state == state and "Sync's own part" not in outcome.reason
+    assert outcome.state == state and "problem of its own" not in outcome.reason
 
 
 @pytest.mark.parametrize(
@@ -608,7 +645,7 @@ def test_an_error_of_our_own(stage, caplog, finished):
     outcome = stage(sends(READING), error=error).outcome()
     assert outcome.state == State.FAILED and outcome.stuck is not finished
     left = "" if finished else f" {supervise.LEFT_BEHIND}"
-    assert outcome.reason == f"Sync's own part of it failed (OSError).{left}"
+    assert outcome.reason == f"Sync had a problem of its own, not in the job.{left}"
     assert "jobs/supervise.py:" in outcome.where
     assert outcome.live.progress == READING
     assert "secret words" not in caplog.text and "OSError at [" in caplog.text
@@ -621,7 +658,7 @@ def test_no_query_passes(stage):
     play.thread.start()
     play.thread.thread.join(10)
     assert play.thread.thread.daemon and play.thread.thread.name == "sync-step-7"
-    assert play.thread.outcome.reason.startswith("Sync's own part of it failed")
+    assert play.thread.outcome.reason.startswith("Sync had a problem of its own")
 
 
 def test_an_outcome_that_cant_be_shared(stage, monkeypatch):

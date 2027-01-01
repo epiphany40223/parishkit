@@ -129,8 +129,8 @@ def test_a_job_that_crashes(site):
     also where Python itself reports one: in a callback and in a thread."""
     result, events, said = run(site, "crash")
     assert result.returncode == 1 and events == [said]
-    assert said.reason == "The job stopped with an error (CancelledError)."
-    assert "in perform" in said.where
+    assert said.reason == "The job stopped because of an unexpected error."
+    assert said.where.startswith("CancelledError: ") and "in perform" in said.where
     assert result.stdout == ""
     assert result.stderr == "worker: LookupError at []\nworker: OSError at []\n"
 

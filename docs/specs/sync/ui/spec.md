@@ -791,6 +791,8 @@ its module's schema. The example's fields are illustrative; the
 [Prototype](prototypes/runs.html).
 
 - **Jobs table:** each job's last result and next run, and Run now.
+- **Reasons are for office staff:** "It was stopped by the server, perhaps
+  because memory ran out", and not the signal's name, which is in the log.
 - **The live run:**
   - Cancel run and the links to each step's logs are in the section's
     header, above the steps, so that nothing that grows moves them under
@@ -947,11 +949,9 @@ pages read and send is in the logging spec's
   revealed: parishsoft.api_key"), outcome (a word and an icon) and module,
   and details in the expanded fields. Its bar holds Search, Time range and
   Actor; From, To and Module are under More filters.
-  - Actor offers Everyone and each administrator's address. The
-    prototype's "Sync (on a schedule or the host)" waits for the scheduler
-    ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)); until
-    then the host's own actions show under their actor and are found by
-    searching.
+  - Actor offers Everyone, each administrator's address, and "Sync (on a
+    schedule or the host)": the scheduler, the commands on the host, a
+    change of the master key and the first setup.
 
 ### Credentials
 

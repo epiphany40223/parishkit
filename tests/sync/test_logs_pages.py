@@ -212,21 +212,26 @@ def test_the_audit_page_reads_who_did_what(signed_in, fake_module):
 
 def test_the_actor_filter_offers_everyone_and_each_administrator(signed_in):
     """Everyone, then each allowlisted address (the actor sign-in, Settings
-    and the credential actions record). The scheduler's choice is left out
-    until #2214 gives it an actor (UI-R-014); host actors are still shown
-    and searchable."""
+    and the credential actions record), then Sync itself: the scheduler and
+    the host."""
     AllowlistEntry.objects.create(address="second@example.org")
+    audit.record("job.pause", actor="schedule")
     audit.record("keyring.rotate", actor="host", details={"key_id": "k3"})
+    audit.record("allowlist.add", actor="admin@example.org")
     page = html(signed_in.get("/audit/"))
     actor = page.split('id="lf-actor"')[1].split("</select>")[0]
     assert re.findall(r'<option value="([^"]*)"', actor) == [
         "",
         "admin@example.org",
         "second@example.org",
+        "sync",
     ]
     assert ">Everyone</option>" in actor
-    assert "Sync (on a schedule or the host)" not in page
+    assert ">Sync (on a schedule or the host)</option>" in actor
     assert ">host</td>" in page
+    syncs = html(signed_in.get("/audit/?actor=sync"))
+    assert sorted(messages(syncs)) == ["Job pause", "Keyring rotate"]
+    assert selected(syncs, "lf-actor") == "sync"
     found = html(signed_in.get("/audit/?q=rotate"))
     assert messages(found) == ["Keyring rotate"]
     # An actor in the address but not on the list is offered as itself.

@@ -384,7 +384,7 @@ def test_a_step_killed_for_memory_leaves_the_portal(sync):
     number = json.loads(sync.python(name, ASK, "run", "killed"))
     until(lambda: sync.step(name, number)[2], "the step's end")
     state, reason, _ = sync.step(name, number)
-    assert state == "failed" and "was killed (SIGKILL)" in reason
+    assert state == "failed" and "was stopped by the server" in reason
     score = Path("/parishkit/sync/lifetime/score")
     look = f"print(open('{score}').read(), open('/proc/1/oom_score_adj').read())"
     its, portals = map(int, sync.python(name, look).split())
