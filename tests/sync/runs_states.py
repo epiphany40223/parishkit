@@ -10,6 +10,7 @@ from parishkit.sync.jobs import queue
 from parishkit.sync.jobs.models import JobCrashes, Kind, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live
+from parishkit.sync.logbook.models import LogRecord
 
 from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
 
@@ -91,6 +92,26 @@ def ended(*steps, **values):
     return run
 
 
+def logged(run, *lines, step=1, level=20):
+    """Log lines of one step of a run, as its job logs them: one a second
+    from the run's start, or now, once it has lines."""
+    step = run.steps.get(position=step)
+    begun = LogRecord.objects.filter(run=run.pk).exists()
+    at = timezone.now() if begun else run.started_at
+    for second, line in enumerate(lines):
+        LogRecord.objects.create(
+            at=at + timedelta(seconds=second),
+            level=level,
+            logger="job",
+            module=step.module,
+            job=step.job,
+            run=run.pk,
+            step=step.pk,
+            source="job",
+            message=line,
+        )
+
+
 def nothing(loop, settings):
     """No module is installed."""
     settings.SYNC_MODULES = []
@@ -126,6 +147,12 @@ def running(loop, settings):
         (ROSTERS, "queued", None, {}),
         ago=3,
     )
+    logged(run, "Asking ParishSoft for the families.", "Downloaded 2,431 families.")
+    logged(run, "Asking Google for 102 groups.", step=2)
+    logged(
+        run, "lectors@example.org has an owner who is not a member.", step=2, level=30
+    )
+    logged(run, "Comparing the members of 102 groups.", step=2)
     step = run.steps.get(position=2)
     loop.seen[step.pk] = Live(
         progress=Progress(**PROGRESS),
@@ -151,7 +178,10 @@ def waiting(loop, settings):
 def failed(loop, settings):
     """A download failed, so every job that needs its data was skipped."""
     well(loop, settings)
-    return failed_download(ago=12)
+    run = failed_download(ago=12)
+    logged(run, "Asking ParishSoft for the families.")
+    logged(run, "ParishSoft answered 401 Unauthorized.", level=40)
+    return run
 
 
 def failed_download(**values):

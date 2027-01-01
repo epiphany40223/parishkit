@@ -413,8 +413,14 @@ answer if it differs from what the region shows.
 - A region inside another `data-poll` region does not read itself: the
   outer region's reads draw it.
 - A page script hears `parishkit:drawn` on the region after each answer
-  drawn. Text that only grows, such as a log's tail, is no region: a
-  script appends to it, by its own passive read.
+  drawn.
+- **Text that only grows**, such as a log's tail, is no region: a page
+  script adds to it. `ParishKitSync.passive` reads for the script as the
+  regions' polls do: when, the states and the events below are the same, and
+  another account's answer is never given to it. The script says what to
+  read, afresh before each read, and uses the answer. It starts each read
+  after the last thing it used, so a dropped read loses nothing and repeats
+  nothing.
 
 **When it reads:**
 
@@ -830,8 +836,18 @@ its module's schema. The example's fields are illustrative; the
   - Steps are numbered, each with its state, phase, progress bar, memory,
     CPU and changes so far. These change every 2 s, in a second region.
   - A tail of the latest log lines (`role="log"`, not announced line by
-    line) follows new lines. It pauses when scrolled up and counts the
-    lines below.
+    line) follows new lines. It pauses when scrolled up, or while text in it
+    is selected, and counts the lines below; Jump to latest goes on.
+    - It has the lines of every run since the one shown started, each with
+      its time and its job: the last line of a run that ends isn't lost, and
+      a run that starts goes on below it. A level is named only where it is
+      Warning or worse.
+    - It keeps the newest 200 lines. While it is paused nothing is removed
+      from above what the person reads, and it stops adding at 600.
+    - It shows what the Logs page shows at its usual level, Info and above,
+      as the log's handler redacted it, without the records' fields.
+      "Open in Logs" leads to the run's whole log there.
+    - Its height is fixed, so the runs in line below it don't move.
   - Cancel run asks first. Steps that finished keep their result, and
     steps never started say so. What it does depends on whether the run has
     started. So if one in line starts while the person is asked about it,

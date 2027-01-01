@@ -7,7 +7,8 @@
  *   (UI-R-010), controls are unavailable with a reason while an update
  *   installs (UI-R-013), and a session that ended is reported in place
  *   without losing edits.
- * - Regions that update themselves (data-poll; UI-R-012, #2460).
+ * - Regions that update themselves (data-poll; UI-R-012, #2460), and the
+ *   same passive reads for a page script (ParishKitSync.passive).
  * - Show/Hide on secret fields (data-secret-toggle) and the credential
  *   page's Reveal (data-reveal-secret), which clears a revealed value
  *   when the page is left and after a timeout.
@@ -943,7 +944,7 @@
     }
     if (reason === "busy" && el.tagName === "FORM" && !busyForms.has(el)) {
       busyForms.add(el);
-      repoll(); // no region reads itself while a request is out
+      rereadAll(); // nothing reads by itself while a request is out
     }
     recompute(el);
   }
@@ -954,7 +955,7 @@
       return other !== reason;
     }), reason);
     if (reason === "busy" && busyForms.delete(el)) {
-      repoll(); // once the last request ends, each reads again
+      rereadAll(); // once the last request ends, each reads again
     }
     recompute(el);
   }
@@ -1553,8 +1554,8 @@
   }
 
   /**
-   * Ends the page: the maintenance watch and every region's reads stop
-   * (``repoll``), and a warning joins the end of the page content, pinned
+   * Ends the page: the maintenance watch and every passive read stop
+   * (``rereadAll``), and a warning joins the end of the page content, pinned
    * to the bottom of the window so nothing above it moves (UI-R-011), in
    * place of an earlier one. It says ``heading``, when the page stopped
    * with ``more`` after it, and has ``link``, the way on. Edits stay where
@@ -1563,7 +1564,7 @@
   function endPage(heading, more, link) {
     ended = true;
     stopWatch();
-    repoll();
+    rereadAll();
     removeEndNotice();
     var when = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     var notice = document.createElement("div");
@@ -1627,7 +1628,7 @@
     }
     ended = false;
     otherAccount = false;
-    repoll();
+    rereadAll();
     removeEndNotice();
   }
 
@@ -2673,28 +2674,25 @@
       });
   }
 
-  /* ---- Regions that update themselves (UI-R-012, UI-S-003; #2460) ------- */
+  /* ---- Passive reads (UI-R-012, UI-S-003; #2460, #2214) ----------------- */
 
   /*
-   * A region marked data-poll (with an id) reads itself again and again,
-   * from data-poll's address, or the page's when that is empty. The states,
-   * the events and who owns each are the table in the Sync UI spec,
-   * "Self-updating regions"; the rules this code rests on:
+   * A reader reads an address of Sync again and again: a region that
+   * updates itself (below), or what a page script adds to (``passive``).
+   * The states, the events and who owns each are the table in the Sync UI
+   * spec, "Self-updating regions"; the rules this code rests on:
    *
-   * - A poll is always in exactly one state: waiting (``timer`` is its next
-   *   read), reading (``read`` is its one request out, ``timer`` its
-   *   limit) or stopped (neither). Only ``arm``, ``readPoll`` and
-   *   ``pollDeleted`` change it, and each first ends what was there
-   *   (``stopPoll``), so a second chain for a region can't exist.
+   * - A reader is always in exactly one state: waiting (``timer`` is its
+   *   next read), reading (``read`` is its one request out, ``timer`` its
+   *   limit) or stopped (neither). Only ``arm``, ``readNow`` and
+   *   ``targetDeleted`` change it, and each first ends what was there
+   *   (``stopReading``), so a second chain for a reader can't exist.
    * - What an answer may do depends on one question, whether its read is
-   *   still ``poll.read``: a read ended for any reason is never applied
+   *   still ``reader.read``: a read ended for any reason is never applied
    *   and never sets a timer, however late it arrives.
-   * - Every event outside a poll (a request out or ended, the session
-   *   ended or back, the tab hidden or shown) does one thing: ``repoll``,
-   *   which asks ``mayPoll`` afresh. An event holds no state of its own.
-   * - A poll names its region by id and looks it up each time. What a
-   *   region shows is kept on its element (``pkShown``), so it goes with
-   *   the element when that is replaced.
+   * - Every event outside a reader (a request out or ended, the session
+   *   ended or back, the tab hidden or shown) does one thing: ``rereadAll``,
+   *   which asks ``mayRead`` afresh. An event holds no state of its own.
    */
   // 2 s after a change, 1.5 times longer after each read that changed
   // nothing, up to 10 s; 30 s after 10 of those in a row, and the most
@@ -2705,8 +2703,226 @@
   var POLL_BACKOFF = 1.5;
   var POLL_IDLE_AFTER = 10;
   var POLL_ANSWER_MS = 20000; // a read not answered by then has failed
-  var POLL_FAILURES_SAID = 3; // failed reads in a row before the line says so
+  var POLL_FAILURES_SAID = 3; // failed reads in a row before a line says so
   var POLL_FAILING = "Couldn't check for updates — retrying.";
+
+  // Every reader: its state {timer, read, delay, unchanged, failures}, and
+  // what makes it its own:
+  // - region: the region its requests ask for, and the answers must name;
+  // - address(): where to read next, or null once there is nothing to read
+  //   for, which ends it;
+  // - answered(html): uses an answer. Returns true if it was news, false if
+  //   not, or, when it couldn't be used yet, the most milliseconds to wait
+  //   before it is asked for again. Throwing makes the read a failed one;
+  // - failed(): a read failed, ``failures`` in a row by now;
+  // - stopped(): the page has ended;
+  // - gone(): it is over;
+  // - deleted(): what it reads was deleted (Sync's own 404).
+  var readers = new Set();
+  // The forms whose request is out (``addReason`` and ``removeReason``
+  // keep it): the page's in-place requests and Reveal, whatever region
+  // they answer for.
+  var busyForms = new Set();
+
+  /** Makes ``own`` (what makes a reader its own) a reader. */
+  function addReader(own) {
+    var reader = Object.assign(own, { timer: null, read: null, delay: POLL_FAST_MS, unchanged: 0, failures: 0 });
+    readers.add(reader);
+    return reader;
+  }
+
+  /** Whether readers may read now: signed in, the tab shown, no request out. */
+  function mayRead() {
+    return !ended && document.visibilityState !== "hidden" && !busyForms.size;
+  }
+
+  /** Ends whatever ``reader`` was doing: its timer, and its read (``readNow``). */
+  function stopReading(reader) {
+    window.clearTimeout(reader.timer);
+    reader.timer = null;
+    var read = reader.read;
+    reader.read = null;
+    if (read && read.controller) {
+      read.controller.abort();
+    }
+  }
+
+  /**
+   * Makes ``reader`` wait ``ms`` for its next read, in place of whatever it
+   * was doing. It stays stopped while readers may not read (the event that
+   * lifts that calls ``rereadAll``), and is forgotten once it has no address.
+   */
+  function arm(reader, ms) {
+    stopReading(reader);
+    if (reader.address() === null) {
+      readers.delete(reader);
+      reader.gone();
+    } else if (mayRead()) {
+      reader.timer = window.setTimeout(function () {
+        readNow(reader);
+      }, ms);
+    } else if (ended) {
+      reader.stopped();
+    }
+  }
+
+  /**
+   * Starts ``reader`` afresh, now, under what holds now: a read that is out
+   * is dropped, and it reads at once if readers may read.
+   */
+  function reread(reader) {
+    reader.delay = POLL_FAST_MS;
+    reader.unchanged = 0;
+    reader.failures = 0;
+    arm(reader, 0);
+  }
+
+  /** Starts every reader afresh: what is out may have been answered before
+   * a change the person just made. */
+  function rereadAll() {
+    readers.forEach(reread);
+  }
+
+  /** One read of ``reader``'s: a passive GET, answered, failed or ended. */
+  function readNow(reader) {
+    stopReading(reader);
+    var next = reader.address();
+    if (next === null || !mayRead()) {
+      arm(reader, reader.delay);
+      return;
+    }
+    var read = { controller: window.AbortController ? new AbortController() : null };
+    reader.read = read;
+    /** This read's continuations (``whileLive``): none runs once it ended. */
+    function live(fn) {
+      return whileLive(function () {
+        return reader.read === read;
+      }, fn);
+    }
+    var failed = live(function () {
+      readFailed(reader);
+    });
+    reader.timer = window.setTimeout(failed, POLL_ANSWER_MS);
+    var address = new URL(next, window.location.href);
+    address.hash = "";
+    var headers = {};
+    headers[REGION_HEADER] = reader.region;
+    headers[READ_HEADER] = "passive";
+    // Another account's answer ends the page (``send``), and with it this
+    // read: nothing below runs for it.
+    send(address.toString(), {
+      headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store",
+      signal: read.controller ? read.controller.signal : undefined
+    })
+      .then(live(function (response) {
+        return jsonOf(response).then(live(function (data) {
+          if (response.status === 401 && data && data.error === "signed_out") {
+            sessionEnded();
+          } else if (response.status === 404 && data && data.error === "not_found") {
+            targetDeleted(reader);
+          } else if (!response.ok || response.headers.get(REGION_HEADER) !== reader.region) {
+            failed();
+          } else {
+            return response.text().then(live(function (text) {
+              readAnswered(reader, text);
+            }));
+          }
+        }));
+      }))
+      .catch(live(failed));
+  }
+
+  /** A read was answered: the next comes soon after news, and later each
+   * time there is none. */
+  function readAnswered(reader, html) {
+    var failing = reader.failures > 0;
+    var news = reader.answered(html);
+    reader.failures = 0;
+    if (news === true) {
+      reader.unchanged = 0;
+      reader.delay = POLL_FAST_MS;
+    } else {
+      reader.unchanged = news === false ? reader.unchanged + 1 : 0;
+      reader.delay = reader.unchanged >= POLL_IDLE_AFTER ? POLL_IDLE_MS
+        : Math.min((failing ? POLL_FAST_MS : reader.delay) * POLL_BACKOFF, POLL_SLOW_MS);
+    }
+    arm(reader, typeof news === "number" ? Math.min(reader.delay, news) : reader.delay);
+  }
+
+  /** A read failed: the next waits longer. */
+  function readFailed(reader) {
+    reader.failures += 1;
+    reader.delay = Math.min(reader.delay * POLL_BACKOFF, POLL_IDLE_MS);
+    reader.failed();
+    arm(reader, reader.delay);
+  }
+
+  /**
+   * What ``reader`` reads was deleted (Sync's own 404, not a proxy's): no
+   * read follows, until ``reread`` asks once more.
+   */
+  function targetDeleted(reader) {
+    stopReading(reader);
+    reader.failures = 0;
+    reader.deleted();
+  }
+
+  /**
+   * Reads for a page script, whose text only grows and so is no region
+   * (the Runs page's log, runs.js):
+   *
+   * - ``region``: what to ask for, as a region's own read does; the view
+   *   answers with it;
+   * - ``address()``: where, asked for afresh before each read;
+   * - ``answered(html)``: uses an answer, and returns whether it had news;
+   * - ``trouble(words)``: says that the reads fail, and with "" that they
+   *   do no more.
+   *
+   * A dropped read is never answered, so an address that starts after the
+   * last thing used loses nothing and repeats nothing. Returns a function
+   * that makes it read at once.
+   */
+  function passive(own) {
+    var said = "";
+    /** Gives ``trouble`` what holds now, if that is something else. */
+    function tell(words) {
+      if (words !== said) {
+        said = words;
+        own.trouble(words);
+      }
+    }
+    /** Nothing is being retried any more. */
+    function quietly() {
+      tell("");
+    }
+    var reader = addReader({
+      region: own.region, address: own.address, stopped: quietly, gone: quietly, deleted: quietly,
+      answered: function (html) {
+        var news = own.answered(html);
+        quietly();
+        return Boolean(news);
+      },
+      failed: function () {
+        if (reader.failures >= POLL_FAILURES_SAID) {
+          tell(POLL_FAILING);
+        }
+      }
+    });
+    arm(reader, reader.delay);
+    return function () {
+      reread(reader);
+    };
+  }
+
+  /* ---- Regions that update themselves (UI-R-012, UI-S-003; #2460) ------- */
+
+  /*
+   * A region marked data-poll (with an id) reads itself again and again
+   * (above), from data-poll's address, or the page's when that is empty.
+   * Its poll is its reader, which names it by id and looks it up each time.
+   * What a region shows is kept on its element (``pkShown``), so it goes
+   * with the element when that is replaced.
+   */
   var POLL_HELD_MS = 10000; // how long a newer answer waits before the line says so
   var POLL_WAITING = "Newer information is waiting until you finish here.";
   // Fields a person types in or picks from: never replaced while focused.
@@ -2715,15 +2931,11 @@
   // What can take focus at all.
   var FOCUSABLE = "a[href], button, input, select, textarea, summary, iframe, [contenteditable], [tabindex]";
 
-  // By region id: {id, timer, read, delay, unchanged, failures}, its
-  // line's id (``pollLine``), since when a newer answer has waited for the
-  // person (``heldAt``, or null), whether the line may say so (``waiting``),
-  // and whether what it shows was deleted (``deleted``).
+  // By region id, its reader, with also: the element its read was for
+  // (``asked``), its line's id (``pollLine``), since when a newer answer has
+  // waited for the person (``heldAt``, or null), whether the line may say so
+  // (``waiting``), and whether what it shows was deleted (``lost``).
   var polls = new Map();
-  // The forms whose request is out (``addReason`` and ``removeReason``
-  // keep it): the page's in-place requests and Reveal, whatever region
-  // they answer for.
-  var busyForms = new Set();
   // What a pointer or a key is down on: redrawn then, its click is lost.
   var pressed = null;
 
@@ -2736,53 +2948,38 @@
     return region && region.hasAttribute("data-poll") && !region.parentElement.closest("[data-poll]") ? region : null;
   }
 
-  /** Whether regions may read now: signed in, the tab shown, no request out. */
-  function mayPoll() {
-    return !ended && document.visibilityState !== "hidden" && !busyForms.size;
-  }
-
-  /** Ends whatever ``poll`` was doing: its timer, and its read (``readPoll``). */
-  function stopPoll(poll) {
-    window.clearTimeout(poll.timer);
-    poll.timer = null;
-    var read = poll.read;
-    poll.read = null;
-    if (read && read.controller) {
-      read.controller.abort();
-    }
-  }
-
-  /**
-   * Makes ``poll`` wait ``ms`` for its next read, in place of whatever it
-   * was doing. It stays stopped while regions may not read (the event that
-   * lifts that calls ``repoll``), and is forgotten when its region is gone.
-   */
-  function arm(poll, ms) {
-    stopPoll(poll);
-    if (!polledRegion(poll.id)) {
-      polls.delete(poll.id);
-      sayPoll(poll);
-    } else if (mayPoll()) {
-      poll.timer = window.setTimeout(function () {
-        readPoll(poll);
-      }, ms);
-    } else if (ended) {
-      noteHeld(poll, false); // it isn't retrying, nor is anything waiting
-    }
-  }
-
-  /**
-   * Starts every poll afresh, now, under what holds now: each read out is
-   * dropped (it may have been answered before a change the person just
-   * made), and each region reads at once if regions may read.
-   */
-  function repoll() {
-    polls.forEach(function (poll) {
-      poll.delay = POLL_FAST_MS;
-      poll.unchanged = 0;
-      poll.failures = 0;
-      arm(poll, 0);
+  /** A new poll for the region ``id``. */
+  function addPoll(id) {
+    var poll = addReader({
+      region: id, asked: null, line: "", heldAt: null, waiting: false, lost: false,
+      address: function () {
+        poll.asked = polledRegion(id);
+        return poll.asked && poll.asked.getAttribute("data-poll");
+      },
+      answered: function (html) {
+        return pollAnswered(poll, html);
+      },
+      failed: function () {
+        poll.lost = false;
+        sayPoll(poll, poll.failures === POLL_FAILURES_SAID); // news once
+      },
+      stopped: function () {
+        noteHeld(poll, false); // it isn't retrying, nor is anything waiting
+      },
+      gone: function () {
+        polls.delete(id);
+        sayPoll(poll);
+      },
+      // What the region shows stays, and its line says that it is deleted.
+      deleted: function () {
+        poll.lost = true;
+        poll.waiting = false;
+        poll.heldAt = null;
+        sayPoll(poll, true);
+      }
     });
+    polls.set(id, poll);
+    return poll;
   }
 
   /** Starts a poll for each polled region that has none yet. */
@@ -2797,92 +2994,20 @@
         // or starts again if it had stopped.
         region.pkShown = contentKey(region);
         noteDetails(region);
-        if (poll && poll.deleted) {
+        if (poll && poll.lost) {
           arm(poll, POLL_FAST_MS);
         }
       }
       if (poll) {
         return;
       }
-      poll = { id: region.id, timer: null, read: null, delay: POLL_FAST_MS, unchanged: 0, failures: 0, line: "", heldAt: null, waiting: false, deleted: false };
-      polls.set(region.id, poll);
+      poll = addPoll(region.id);
       if (!pollLine(poll)) {
-        console.error("ParishKitSync: no status line (data-poll-status) for the region " + poll.id +
+        console.error("ParishKitSync: no status line (data-poll-status) for the region " + region.id +
           ", to say that its updates wait or fail.");
       }
       arm(poll, poll.delay);
     });
-  }
-
-  /** One read of ``poll``'s region: a passive GET, answered, failed or ended. */
-  function readPoll(poll) {
-    stopPoll(poll);
-    var region = polledRegion(poll.id);
-    if (!region || !mayPoll()) {
-      arm(poll, poll.delay);
-      return;
-    }
-    var read = { controller: window.AbortController ? new AbortController() : null };
-    poll.read = read;
-    /** This read's continuations (``whileLive``): none runs once it ended. */
-    function live(fn) {
-      return whileLive(function () {
-        return poll.read === read;
-      }, fn);
-    }
-    var failed = live(function () {
-      pollFailed(poll);
-    });
-    poll.timer = window.setTimeout(failed, POLL_ANSWER_MS);
-    var address = new URL(region.getAttribute("data-poll"), window.location.href);
-    address.hash = "";
-    var headers = {};
-    headers[REGION_HEADER] = poll.id;
-    headers[READ_HEADER] = "passive";
-    // Another account's answer ends the page (``send``), and with it this
-    // read: nothing below runs for it.
-    send(address.toString(), {
-      headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store",
-      signal: read.controller ? read.controller.signal : undefined
-    })
-      .then(live(function (response) {
-        return jsonOf(response).then(live(function (data) {
-          if (response.status === 401 && data && data.error === "signed_out") {
-            sessionEnded();
-          } else if (response.status === 404 && data && data.error === "not_found") {
-            pollDeleted(poll);
-          } else if (!response.ok || response.headers.get(REGION_HEADER) !== poll.id) {
-            failed();
-          } else {
-            return response.text().then(live(function (text) {
-              pollAnswered(poll, region, text);
-            }));
-          }
-        }));
-      }))
-      .catch(live(failed));
-  }
-
-  /** A read failed: the next waits longer, and the third in a row is said. */
-  function pollFailed(poll) {
-    poll.deleted = false;
-    poll.failures += 1;
-    poll.delay = Math.min(poll.delay * POLL_BACKOFF, POLL_IDLE_MS);
-    sayPoll(poll, poll.failures === POLL_FAILURES_SAID); // news once
-    arm(poll, poll.delay);
-  }
-
-  /**
-   * What the region shows was deleted (Sync's own 404, not a proxy's): the
-   * line says so and no read follows, until ``repoll`` asks once more.
-   */
-  function pollDeleted(poll) {
-    stopPoll(poll);
-    poll.deleted = true;
-    poll.failures = 0;
-    poll.waiting = false;
-    poll.heldAt = null;
-    sayPoll(poll, true);
   }
 
   /**
@@ -2890,7 +3015,7 @@
    * (data-poll-status), or null; the one it named last, once it is gone.
    */
   function pollLine(poll) {
-    var region = polledRegion(poll.id);
+    var region = polledRegion(poll.region);
     if (region) {
       poll.line = region.getAttribute("data-poll-status") || "";
     }
@@ -2913,11 +3038,11 @@
     });
     var failing = sharing.some(function (other) { return other.failures >= POLL_FAILURES_SAID; });
     var waiting = sharing.some(function (other) { return other.waiting; });
-    var deleted = sharing.some(function (other) { return other.deleted; });
-    var words = deleted ? REFUSALS.not_found : failing ? POLL_FAILING : waiting ? POLL_WAITING : "";
+    var lost = sharing.some(function (other) { return other.lost; });
+    var words = lost ? REFUSALS.not_found : failing ? POLL_FAILING : waiting ? POLL_WAITING : "";
     var shown = outcomeOf(line).text;
     if (words !== shown && (news || [REFUSALS.not_found, POLL_FAILING, POLL_WAITING].indexOf(shown) >= 0)) {
-      say(line, words, deleted || failing ? "warn" : "");
+      say(line, words, lost || failing ? "warn" : "");
     }
   }
 
@@ -2934,17 +3059,16 @@
   }
 
   /**
-   * Shows a read's answer (``html``, asked for ``region``), if it differs
-   * from what the region shows and nobody is using the region now
-   * (``inUse``; it is then asked for again), and waits for the next read.
-   * Throwing (a redraw that fails) makes the read a failed one.
+   * Shows a read's answer (``html``), if it differs from what the region
+   * shows and nobody is using the region now (``inUse``; it is then asked
+   * for again). Returns what a reader's ``answered`` does.
    */
-  function pollAnswered(poll, region, html) {
-    if (polledRegion(poll.id) !== region) {
+  function pollAnswered(poll, html) {
+    var region = poll.asked;
+    if (polledRegion(poll.region) !== region) {
       // A page script put another element in its place meanwhile, whose
       // content may be newer than this answer.
-      arm(poll, 0);
-      return;
+      return 0;
     }
     var fresh = document.createElement("template");
     fresh.innerHTML = html;
@@ -2954,21 +3078,14 @@
     if (!same && !held) {
       redraw(region, fresh.content, key);
     }
-    poll.deleted = false;
-    if (poll.failures) {
-      poll.failures = 0;
-      poll.delay = POLL_FAST_MS;
-    }
-    if (!same && !held) {
-      poll.unchanged = 0;
-      poll.delay = POLL_FAST_MS;
-    } else {
-      poll.unchanged = same ? poll.unchanged + 1 : 0;
-      poll.delay = poll.unchanged >= POLL_IDLE_AFTER ? POLL_IDLE_MS : Math.min(poll.delay * POLL_BACKOFF, POLL_SLOW_MS);
-    }
+    poll.lost = false;
+    poll.failures = 0; // before its line is written
     noteHeld(poll, held);
+    if (!held) {
+      return !same;
+    }
     // Held back, it reads again when the line is due to say so.
-    arm(poll, held && !poll.waiting ? Math.min(poll.delay, poll.heldAt + POLL_HELD_MS - window.performance.now()) : poll.delay);
+    return poll.waiting ? POLL_IDLE_MS : poll.heldAt + POLL_HELD_MS - window.performance.now();
   }
 
   /**
@@ -3250,15 +3367,15 @@
   /**
    * Starts the page's polls, and one for each polled region that arrives
    * later, however it came (an answer, a page script). The listeners tell
-   * the polls the tab was hidden or shown, and note presses.
+   * every reader the tab was hidden or shown, and note presses.
    */
   function initPolls() {
     findPolls();
     new MutationObserver(findPolls).observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("visibilitychange", repoll);
+    document.addEventListener("visibilitychange", rereadAll);
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) {
-        repoll();
+        rereadAll();
       }
     });
     ["pointerdown", "keydown"].forEach(function (type) {
@@ -3522,7 +3639,7 @@
     announce: announce, statusLine: statusLineOf,
     submit: submit, actorOf: actorOf, focusKey: focusKey, byFocusKey: byFocusKey,
     modalDialog: modalDialog, openDialog: openDialog, focusable: focusable,
-    hold: holdFields, release: release, refocus: refocus, read: read, endedWords: endedWords,
+    hold: holdFields, release: release, refocus: refocus, read: read, passive: passive, endedWords: endedWords,
     enhance: enhance
   };
 

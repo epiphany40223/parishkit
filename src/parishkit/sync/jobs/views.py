@@ -12,16 +12,22 @@ of its own. What a person can press stands apart from what changes every 2 s:
 
 Nothing in an answer differs each time: a moment is sent as it is, and the
 browser counts from it (``runs.js``).
+
+``runs-log`` is no region: ``runs.js`` asks for what the runs have logged
+after the last answer, and adds it to what is there.
 """
 
 import re
 
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 from parishkit.sync import inplace, maintenance, scheduler
+from parishkit.sync.logbook import pages as logs
+from parishkit.sync.logbook import query
 from parishkit.sync.maintenance import maintenance_exempt
 from parishkit.sync.modules.storage import Refused
 from parishkit.sync.modules.views import actor
@@ -37,6 +43,9 @@ REGIONS = {
     "runs-steps": "sync/jobs/steps.html",
     "runs-waiting": "sync/jobs/waiting.html",
 }
+LOG = "runs-log"
+# The most log lines in one answer, and on the page while it follows them.
+LOG_LINES = 200
 NOT_HERE = "Jobs run only in Sync's own container."
 STARTED = "It has started meanwhile, so nothing was cancelled yet."
 WILL_NOT_START = "Does not start, as this run is being cancelled."
@@ -66,7 +75,11 @@ SHORTER = re.compile(r"(is paused|could not be stopped)\b.*")
 @never_cache
 @require_safe
 def runs_page(request):
-    """The Runs page, or the region its own reads ask for."""
+    """The Runs page, or what its own reads ask for."""
+    if inplace.region(request) == LOG:
+        regions = {LOG: "sync/jobs/log_lines.html"}
+        context = log_lines(catalog.entries(), request.GET.get("after", ""))
+        return inplace.respond(request, TEMPLATE, context, regions=regions)
     return answer(request)
 
 
@@ -149,6 +162,8 @@ def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
         context |= {"jobs": jobs(entries, timezone.now()), "paused": PAUSED}
     if wanted != "runs-jobs":
         context |= runs(entries, context["updating"])
+    if wanted not in REGIONS:
+        context |= {"log": log_lines(entries), "log_lines": LOG_LINES}
     if run is not None:
         there = context["waiting" if wanted == "runs-waiting" else "started"]
         can = {each["run"].pk for each in there if each["can_cancel"]}
@@ -218,11 +233,7 @@ def runs(entries, updating) -> dict:
     every = Run.objects.prefetch_related("steps")
     unended = list(every.filter(ended_at=None).order_by("pk"))
     under_way = [run for run in unended if run.started_at is not None]
-    latest = None
-    if not under_way:
-        ran = every.filter(ended_at__isnull=False, started_at__isnull=False)
-        latest = ran.exclude(kind=Kind.PREVIEW).order_by("-pk").first()
-    started = under_way or ([latest] if latest else [])
+    started = under_way or last_run(every)
     return {
         "under_way": bool(under_way),
         "started": [described(run, entries, updating) for run in started],
@@ -232,6 +243,13 @@ def runs(entries, updating) -> dict:
             if run.started_at is None
         ],
     }
+
+
+def last_run(every) -> list[Run]:
+    """The last run of ``every`` that ended, if one has: what the page shows
+    while none is under way."""
+    ran = every.filter(ended_at__isnull=False, started_at__isnull=False)
+    return list(ran.exclude(kind=Kind.PREVIEW).order_by("-pk")[:1])
 
 
 def described(run, entries, updating) -> dict:
@@ -298,6 +316,38 @@ def shown(step, entries, run=None, waits=None) -> dict:
         "memory": megabytes(live.memory if live else step.peak_memory),
         "cpu": f"{live.cpu:.0%}" if live and live.cpu is not None else "",
     }
+
+
+def log_lines(entries, after=None) -> dict:
+    """What the runs have logged after the id ``after``, as a read has it.
+    For the page itself (``None``), since the runs that it shows started."""
+    every = Run.objects.all()
+    started = list(every.filter(ended_at=None, started_at__isnull=False))
+    started = started or last_run(every)
+    since = None
+    if after is None:
+        since = min((run.started_at for run in started), default=None)
+    else:
+        known = after.isascii() and after.isdigit() and len(after) < 19
+        after = int(after) if known else None
+    rows, newest = query.of_runs(after, since, LOG_LINES)
+    lines = []
+    for row in rows:
+        word, icon = logs.level_words(row.level)
+        lines.append(
+            {
+                "at": row.at,
+                "title": queue.title(JobKey(row.module, row.job), entries),
+                "level": word,
+                "icon": icon,
+                "message": row.message,
+            }
+        )
+    # With several runs under way, the whole log of the last 24 hours.
+    whole = reverse("sync:logs")
+    if len(started) == 1:
+        whole += f"?run={started[0].pk}&range=all"
+    return {"lines": lines, "newest": newest, "whole": whole}
 
 
 def took(step) -> str:

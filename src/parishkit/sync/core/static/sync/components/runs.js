@@ -1,5 +1,6 @@
 /*
- * The Runs page (#2214): counts how long each running step has run.
+ * The Runs page (#2214): adds to the log what is logged, and counts how long
+ * each running step has run.
  *
  * The server sends the moment a step started (<time data-runs-since>), as an
  * answer that held the elapsed time would differ at every read (UI spec,
@@ -27,6 +28,139 @@
     });
   }
 
+  /**
+   * The log: adds what is logged to its end, by passive reads of its own
+   * (ParishKitSync.passive), and keeps the newest line in view. It lets go
+   * of the end while the person has scrolled up or has text selected in it,
+   * until they are back at the end or press Jump to latest.
+   */
+  function initLog() {
+    var sync = window.ParishKitSync;
+    var box = document.getElementById("runs-log");
+    var lines = box.querySelector("[data-runs-after]");
+    var whole = document.getElementById("runs-log-whole");
+    var jump = document.getElementById("runs-log-jump");
+    var line = document.getElementById("runs-log-line");
+    var count = document.getElementById("runs-log-below");
+    var most = Number(box.getAttribute("data-runs-most"));
+    var following = true;
+    var below = 0; // lines added since it let go
+    var left = false; // there were too many, and none is asked for again
+    var trouble = "";
+
+    /** Whether the end is in view, or nearly. */
+    function atEnd() {
+      return box.scrollHeight - box.scrollTop - box.clientHeight < 8;
+    }
+
+    /** Whether the person has text of it selected. */
+    function selecting() {
+      var selection = window.getSelection();
+      return !selection.isCollapsed && box.contains(selection.anchorNode);
+    }
+
+    /** Says whether it follows, and how many lines are below. */
+    function tell() {
+      var words = following ? "Following the latest lines." : "Paused while you read earlier lines.";
+      sync.say(line, trouble || words, trouble ? "warn" : "");
+      tellBelow();
+    }
+
+    /** Says how many lines are below. */
+    function tellBelow() {
+      count.textContent = left ? "Many new lines: Jump to latest shows them."
+        : below ? below + (below === 1 ? " new line below." : " new lines below.") : "";
+    }
+
+    /** Shows the end, without the lines that are over the limit. */
+    function showEnd() {
+      while (lines.children.length > most) {
+        lines.firstElementChild.remove();
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    /** Follows the end, or lets go of it. */
+    function follow(now) {
+      following = now;
+      sync.quiet(jump, now); // the line says why
+      var ask = now && left;
+      if (now) {
+        below = 0;
+        left = false;
+        showEnd();
+      }
+      tell();
+      if (ask) {
+        again();
+      }
+    }
+
+    /** Adds the lines of an answer. Returns whether there were any. */
+    function add(html) {
+      var answer = document.createElement("template");
+      answer.innerHTML = html;
+      var fresh = answer.content.querySelector("[data-runs-after]");
+      if (whole.getAttribute("href") !== fresh.getAttribute("data-runs-whole")) {
+        whole.setAttribute("href", fresh.getAttribute("data-runs-whole"));
+      }
+      var added = fresh.children.length;
+      if (following && added && selecting()) {
+        follow(false);
+      }
+      // No line is removed above what the person reads, so these would be
+      // too many; or the answer, full, may have left some out.
+      left = !following && added > 0 && (added >= most || lines.children.length + added > 3 * most);
+      if (left) {
+        tellBelow();
+        return false;
+      }
+      lines.setAttribute("data-runs-after", fresh.getAttribute("data-runs-after"));
+      if (!added) {
+        return false;
+      }
+      var none = document.getElementById("runs-log-none");
+      if (none) {
+        none.remove();
+      }
+      sync.enhance(fresh);
+      lines.append.apply(lines, Array.from(fresh.children));
+      if (following) {
+        showEnd();
+      } else {
+        below += added;
+        tellBelow();
+      }
+      return true;
+    }
+
+    sync.quiet(jump, true); // here, or the line's words would be taken for its reason
+    box.scrollTop = box.scrollHeight;
+    box.addEventListener("scroll", function () {
+      if (atEnd() !== following) {
+        follow(atEnd());
+      }
+    });
+    jump.addEventListener("click", function () {
+      if (!following) {
+        window.getSelection().removeAllRanges();
+        follow(true);
+      }
+    });
+    var again = sync.passive({
+      region: "runs-log",
+      address: function () {
+        return "?after=" + lines.getAttribute("data-runs-after");
+      },
+      answered: add,
+      trouble: function (words) {
+        trouble = words;
+        tell();
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", initLog);
   document.addEventListener("DOMContentLoaded", count);
   document.addEventListener("parishkit:drawn", count);
   window.setInterval(count, 1000);

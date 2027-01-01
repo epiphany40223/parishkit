@@ -29,7 +29,7 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 7 | `pr/sync-jobs-drain` | The update drain and its setting | 6 | none | no | 900 |
 | 7a | `pr/sync-jobs-pause` | A job that crashes three times in a row is paused until a person turns it back on | 7 | none | no | 700 |
 | 8a | `pr/sync-jobs-live` | The Runs page: Run now, Cancel, the live run | 7a, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,100 |
-| 8b | `pr/sync-jobs-tail` | The live log below it | 8a | none | no | 700 |
+| 8b | `pr/sync-jobs-log` | The live log below it | 8a | none | no | 700 |
 | 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8b | `references.broken(uses)` (4.1) | no | 1,300 |
 | 9 | `pr/sync-jobs-preview` | Preview | 10 | the Preview include (4.3) | no | 1,200 |
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
@@ -271,19 +271,19 @@ Only a Linux test can show these:
   - [x] **7a.4** Tests (any machine), in `test_jobs_pause.py`, and beside each file's own.
     _Spec: spec.md#paused-after-three-crashes_
 
-- [ ] **8** Run now, Cancel and the live view (`pr/sync-jobs-live`, Refs #2214; after #2460)
+- [x] **8** Run now, Cancel and the live view (`pr/sync-jobs-live`, then the log on `pr/sync-jobs-log`, Refs #2214; after #2460)
   - [x] **8.1** The progress read: each step's state, phase, counts, memory and CPU; a queued run's place and reason. Passive (UI-S-003).
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **8.2** The Runs page's jobs table (a job that makes a dataset has no next run: it says "Runs when another job needs its data", where the prototype shows the download every hour) with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancel requested", using #2460's polling.
+  - [x] **8.2** The Runs page's jobs table (a job that makes a dataset has no next run: it says "Runs when its data is needed", where the prototype shows the download every hour) with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancel requested", using #2460's polling.
     - The live run has two [self-updating regions](../ui/spec.md#self-updating-regions). The first, in the section's header, holds Cancel run and the links to each step's logs, so that nobody loses focus on a link at each read, and nothing that grows moves a button under the pointer. The second, below it, holds what changes every 2 s: every step's state, phase, progress, memory, CPU and changes, and the time each step started, from which the browser counts its elapsed time. The prototype has Cancel run in the header, but each link inside its step; move the links there too.
     - The jobs table is one region, Run now included: it changes only as a job starts or ends, and a button and its reason must change together.
-    - A job that is [paused](spec.md#paused-after-three-crashes) says "Paused after three crashes" in place of its next run, with a Turn back on button (`queue.turn_on`) beside Run now.
+    - A job that is [paused](spec.md#paused-after-three-crashes) says "Paused", "after three crashes", in place of its next run, with a Turn back on button (`queue.turn_on`) after Run now.
     - During an update the pages go on, with the barrier's notice and the reason that nothing new starts: in the queue (`queue.line`), at Run now and at Preview. The barrier's refusal of changes leaves out Cancel for a run that has started, and the page says that it lets the update go on sooner.
     - After Cancel, the page says "Cancel requested", where the prototype has "Cancelling…", and never that the run was cancelled before its state says so: a step that ends well just then still counts as `succeeded`, and so may the run.
     - First, before the log tail: a way for a page script to make passive reads of its own, in `sync.js` (`ParishKitSync`), because the tail is appended to and is no region. Take it out of the regions' engine, which then uses it too, rather than write a second one. A reader has an address, asked for afresh before each read, and a function that is given each answer. It reads only while the session lasts, the tab is shown and no request of the page is out; drops a read when any of those changes, so that nothing is appended from it; has one timer or one request, never two; slows down, fails and recovers as the regions do; and goes through `send`, so that another account's lines are never shown and the page ends. The tail's next address starts after the last line it appended, so a dropped read loses none and shows none twice.
     _Spec: ../ui/spec.md#runs_
   - [x] **8.3** Run now and Cancel are audited with the administrator. What the scheduler does by itself is audited as `schedule`, and the Audit page's actor filter gains "Sync (on a schedule or the host)", matching that and the host's actors; the test that pins its absence goes. Scheduled runs are in the run history, not the audit trail.
-  - [ ] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype. (Done for 8a. Open in 8.2 and here: the log tail, 8b.)
+  - [x] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype.
 
 - [ ] **9** Preview (`pr/sync-jobs-preview`, Refs #2214)
   - [ ] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:

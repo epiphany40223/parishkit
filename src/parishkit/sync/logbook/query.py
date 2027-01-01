@@ -465,6 +465,31 @@ def tail(
         return list(found.filter(id__gt=after_id).order_by("id")[:limit])
 
 
+def of_runs(
+    after_id: int | None, since: datetime | None, limit: int
+) -> tuple[list, int]:
+    """The newest ``limit`` records of job runs, oldest first, at Info and
+    above: those after ``after_id``, or else from ``since`` on (``None``:
+    none). With them, the id to ask after next time.
+
+    That is the log's newest id, whoever's record it is, so what was looked
+    through once is not again: a read every 2 s costs what has been logged
+    since the last. One short read, so nothing is between the two.
+    """
+    table = model(LOGS).objects
+    with short_read():
+        newest = table.aggregate(top=Max("id"))["top"] or 0
+        if after_id is None:
+            if since is None:
+                return [], newest
+            # Where its time begins: ids rise with time.
+            first = table.filter(at__gte=since).order_by("at", "id").first()
+            after_id = first.id - 1 if first else newest
+        found = table.filter(id__gt=after_id, level__gte=LEVELS["info"])
+        rows = list(found.exclude(run="").order_by("-id")[:limit])
+    return rows[::-1], newest
+
+
 def export(
     filters: Filters, *, using: str = "default", now=None
 ) -> tuple[int, Iterator[list]]:

@@ -2,6 +2,7 @@
 what its buttons do, and that nothing jumps (UI-R-011, UI-R-012). No job runs:
 ``runs_states`` writes the rows, and a made-up scheduler cancels in them."""
 
+import itertools
 import re
 from datetime import timedelta
 
@@ -11,11 +12,11 @@ from playwright.sync_api import expect
 
 from parishkit.sync import scheduler
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.jobs import catalog
+from parishkit.sync.jobs import catalog, views
 from parishkit.sync.jobs.models import JobCrashes, Run
 
-from ..planned_jobs import CONTACTS, GROUPS, ROSTERS
-from ..runs_states import PAT, STATES, FakeLoop, failed_download, run_of
+from ..planned_jobs import CONTACTS, DOWNLOAD, GROUPS, ROSTERS
+from ..runs_states import PAT, STATES, FakeLoop, failed_download, logged, run_of
 from .conftest import ENGINES, axe_violations, visit, where
 
 pytestmark = [
@@ -371,3 +372,174 @@ def test_during_an_update(page, runs):
     started.refresh_from_db()
     waits.refresh_from_db()
     assert started.cancel_at is not None and waits.cancel_at is None
+
+
+# ---- The log -----------------------------------------------------------------
+
+LOG_LINE = "#runs-log-line"
+BELOW = "#runs-log-below"
+JUMP = "#runs-log-jump"
+NUMBERS = """[...document.querySelectorAll('.runs-log-words')]
+  .map((el) => el.textContent.match(/^Line (\\d+)$/)).filter(Boolean)
+  .map((found) => Number(found[1]))"""
+AT_END = """() => {
+  const box = document.getElementById("runs-log");
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 2;
+}"""
+SCROLLED = "document.getElementById('runs-log').scrollTop"
+
+
+@pytest.fixture
+def log(page, runs, monkeypatch):
+    """The page with a run under way that has logged lines 0 to 39, of which
+    it keeps 50; gives a function that logs the next ones."""
+    monkeypatch.setattr(views, "LOG_LINES", 50)
+    run = runs("running")
+    count = itertools.count()
+
+    def more(number):
+        """Log that many more lines."""
+        logged(run, *(f"Line {next(count)}" for _ in range(number)), step=2)
+
+    more(40)
+    visit(page, page.url)
+    return more
+
+
+def last_line(page, number):
+    """Wait until the newest line on the page is this one."""
+    expect(page.locator(".runs-log-words").last).to_have_text(
+        f"Line {number}", timeout=15_000
+    )
+
+
+@pytest.mark.parametrize("width", [1440, 320])
+def test_the_log_follows_its_newest_line(page, log, width):
+    """It opens at its end and stays there. Only its own box scrolls, and
+    nothing below it moves."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.reload()
+    page.wait_for_function(AT_END)
+    before = where(page, [*still(), "#runs-log", "#runs-waiting-h"])
+    log(3)
+    last_line(page, 42)
+    assert page.evaluate(AT_END)
+    assert page.evaluate("window.scrollY") == 0
+    assert where(page, [*still(), "#runs-log", "#runs-waiting-h"]) == before
+    expect(page.locator(LOG_LINE)).to_have_text("Following the latest lines.")
+    expect(page.locator(JUMP)).to_have_attribute("aria-disabled", "true")
+
+
+def test_scrolled_up_the_log_stays_where_it_is(page, log):
+    """The person reads on. The line says so, and how many lines came; Jump
+    to latest shows them and keeps the focus."""
+    page.evaluate("document.getElementById('runs-log').scrollTop = 100")
+    expect(page.locator(LOG_LINE)).to_have_text("Paused while you read earlier lines.")
+    before = where(page, ["#runs-log", "#runs-waiting-h", JUMP])
+    log(1)
+    expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
+    log(2)
+    expect(page.locator(BELOW)).to_have_text("3 new lines below.", timeout=15_000)
+    assert page.evaluate(SCROLLED) == 100
+    assert where(page, ["#runs-log", "#runs-waiting-h", JUMP]) == before
+    page.locator(JUMP).click()
+    page.wait_for_function(AT_END)
+    expect(page.locator(BELOW)).to_have_text("")
+    expect(page.locator(LOG_LINE)).to_have_text("Following the latest lines.")
+    assert page.evaluate(FOCUSED) == JUMP[1:]
+
+
+def test_scrolling_back_to_the_end_follows_again(page, log):
+    """Without the button."""
+    page.locator("#runs-log").focus()
+    page.keyboard.press("Home")
+    expect(page.locator(LOG_LINE)).to_contain_text("Paused")
+    page.keyboard.press("End")
+    expect(page.locator(LOG_LINE)).to_contain_text("Following")
+    log(1)
+    last_line(page, 40)
+    page.wait_for_function(AT_END)
+
+
+def test_selected_text_stays_in_the_log(page, log):
+    """A line is being copied: it isn't scrolled away or removed."""
+    page.evaluate(
+        """() => window.getSelection().selectAllChildren(
+          document.querySelector(".runs-log-words"))"""
+    )
+    log(12)
+    expect(page.locator(BELOW)).to_have_text("12 new lines below.", timeout=15_000)
+    assert page.evaluate("String(window.getSelection())")
+
+
+def test_the_log_keeps_a_limited_number_of_lines(page, log):
+    """Following, the newest. Nothing is taken from above what a person reads,
+    so then it stops before there are too many, and Jump to latest shows what
+    is newest by then."""
+    log(30)
+    last_line(page, 69)
+    assert page.evaluate(NUMBERS) == list(range(20, 70))
+    page.evaluate("document.getElementById('runs-log').scrollTop = 0")
+    expect(page.locator(LOG_LINE)).to_contain_text("Paused")
+    for lines in (40, 40):
+        below = page.locator(BELOW).inner_text()
+        log(lines)
+        expect(page.locator(BELOW)).not_to_have_text(below, timeout=15_000)
+    expect(page.locator(BELOW)).to_have_text("80 new lines below.")
+    log(40)
+    many = "Many new lines: Jump to latest shows them."
+    expect(page.locator(BELOW)).to_have_text(many, timeout=15_000)
+    assert page.evaluate(NUMBERS) == list(range(20, 150))
+    assert page.evaluate(SCROLLED) == 0
+    page.locator(JUMP).click()
+    last_line(page, 189)
+    assert page.evaluate(NUMBERS) == list(range(140, 190))
+
+
+def test_each_line_is_shown_once_whatever_drops_a_read(page, log):
+    """An action, and a tab that is hidden and shown, each drop the read that
+    is out."""
+    for key in (DOWNLOAD, CONTACTS):
+        log(2)
+        page.locator(run_button(key)).click()
+        log(1)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(page.locator(run_button(key))).to_have_attribute("aria-disabled", "true")
+    last_line(page, 45)
+    assert page.evaluate(NUMBERS) == list(range(0, 46))
+
+
+def test_reads_of_the_log_that_fail(page, log):
+    """Its own line says so after the third, and no longer once one succeeds."""
+
+    def fail(route):
+        """Only the log's reads fail."""
+        if route.request.headers.get("x-parishkit-region") == "runs-log":
+            route.fulfill(status=200, body="A proxy's page.")
+        else:
+            route.fallback()
+
+    page.route("**/runs/?after=*", fail)
+    log(1)
+    expect(page.locator(LOG_LINE)).to_contain_text(
+        "Couldn't check for updates", timeout=20_000
+    )
+    expect(page.locator(LINE)).to_have_text("")
+    page.unroute("**/runs/?after=*", fail)
+    expect(page.locator(LOG_LINE)).to_have_text(
+        "Following the latest lines.", timeout=20_000
+    )
+    last_line(page, 40)
+
+
+def test_a_first_run_fills_the_empty_log(page, runs):
+    """And "Open in Logs" then leads to that run's log."""
+    runs("nothing")
+    expect(page.locator("#runs-log")).to_contain_text("No lines yet.")
+    run = run_of((GROUPS, "running", 0, {}), actor=PAT)
+    logged(run, "Line 1")
+    last_line(page, 1)
+    expect(page.locator("#runs-log-none")).to_have_count(0)
+    expect(page.locator("#runs-log-whole")).to_have_attribute(
+        "href", f"/logs/?run={run.pk}&range=all"
+    )

@@ -161,6 +161,10 @@ shared link. These query-string names are used:
   same records through the page itself (the region `logs-newer`, with
   `after=ID`), as table rows rendered like the page's own, so the rows are
   built and escaped in one place.
+- **The Runs page's log** (`GET /runs/?after=ID` for `runs-log`) has the
+  newest 200 records with a run after `ID`, at Info and above, oldest first
+  (`query.of_runs`). It goes on from the log's newest `id`, whoever's record
+  that is, so each read looks only at what was logged since the last.
 
 ### Search syntax
 

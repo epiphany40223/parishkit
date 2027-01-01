@@ -1,0 +1,22 @@
+{% load static %}{% comment %}
+What the runs have logged, as it is logged (runs.js). It is not read out line
+by line. The line under it says whether it follows the newest lines; how many
+are below is beside that, where it isn't announced. Its height never changes,
+so nothing below it moves.
+{% endcomment %}<section class="panel runs-log-panel" aria-labelledby="runs-log-h" data-lines-declared>
+  <div class="panel-header">
+    <h3 id="runs-log-h">Latest log lines</h3>
+    <div class="actions">
+      <a class="small" id="runs-log-whole" href="{{ log.whole }}">Open in Logs</a>
+      <button class="btn btn-sm" type="button" id="runs-log-jump" aria-disabled="true" aria-describedby="runs-log-line runs-log-below"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-sort-down"/></svg>Jump to latest</button>
+    </div>
+  </div>
+  <div class="runs-log" id="runs-log" tabindex="0" role="log" aria-live="off" aria-labelledby="runs-log-h" data-runs-most="{{ log_lines }}">
+    {% if not log.lines %}<p class="muted runs-log-none" id="runs-log-none">No lines yet. What a job logs is shown here as it runs.</p>{% endif %}
+    {% include "sync/jobs/log_lines.html" with lines=log.lines newest=log.newest whole=log.whole only %}
+  </div>
+  <div class="panel-footer runs-log-foot">
+    <p class="status-line" id="runs-log-line" data-line-parts><span class="status-words"><span id="runs-log-line-outcome" data-line-part="outcome" role="status">Following the latest lines.</span><span id="runs-log-line-reason" data-line-part="reason"></span></span></p>
+    <span id="runs-log-below"></span>
+  </div>
+</section>
