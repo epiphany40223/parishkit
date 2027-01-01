@@ -6,6 +6,7 @@ import argparse
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import shlex
@@ -135,7 +136,8 @@ class JobResult:
 
     ``timed_out`` distinguishes a job killed for exceeding its timeout from one
     that merely returned a non-zero exit code, since the two are reported and
-    exit-coded differently. ``finished`` is False when the runner cannot
+    exit-coded differently. ``stopped`` says why the runner stopped a job, a
+    timeout included. ``finished`` is False when the runner cannot
     vouch that a stopped job's group ended. ``started`` is False when the job
     never ran. ``problems`` carries the stop and start reports a caller must
     keep, since the module logger may not reach the caller's own log.
@@ -160,20 +162,36 @@ class JobResult:
     # refused or failed group signal, a leader reaped outside the runner, a
     # group that survived KILL, or why the job did not start (PS-R-015).
     problems: tuple[str, ...] = ()
+    # Why the runner stopped the job: "timeout", "output" (it passed
+    # ``output_limit``) or the reason ``watch`` gave. None when the job ended
+    # by itself, also when members it left behind were then stopped.
+    stopped: str | None = None
+    # True when the job wrote more than ``output_limit``, also when it ended by
+    # itself before it could be stopped for that.
+    output_exceeded: bool = False
 
     @property
     def ok(self) -> bool:
-        """Return True only if the job exited 0 and did not time out."""
-        return self.returncode == 0 and not self.timed_out
+        """Return True only if the job ended by itself, whole, with status 0.
+
+        One that wrote more than ``output_limit`` is not ok.
+        """
+        return (
+            self.returncode == 0
+            and not self.timed_out
+            and self.stopped is None
+            and not self.output_exceeded
+            and self.finished
+        )
 
     @property
     def end_signal(self) -> int | None:
         """Return the signal that ended the job's leader, if one did.
 
-        None for an exit status, and for a timeout, whose stop signals are
-        the runner's own (``timed_out`` says so).
+        None for an exit status, and for a job the runner stopped, whose
+        signals are the runner's own (``timed_out`` and ``stopped`` say so).
         """
-        if self.timed_out or self.returncode >= 0:
+        if self.timed_out or self.stopped is not None or self.returncode >= 0:
             return None
         return -self.returncode
 
@@ -739,11 +757,91 @@ def _record_timeout(on_timeout: TimeoutRecorder | None, record: TimeoutRecord) -
             )
 
 
+# The runner's own reasons for a stop; ``watch`` may not use them.
+STOP_TIMEOUT = "timeout"
+STOP_OUTPUT = "output"
+# In a StopRecord only, never in ``JobResult.stopped``: members a job left
+# behind, and an exception that ended the supervision.
+STOP_LEFTOVERS = "leftovers"
+STOP_ERROR = "error"
+_RUNNER_REASONS = {STOP_TIMEOUT, STOP_OUTPUT, STOP_LEFTOVERS, STOP_ERROR}
+
+
+def _check_seconds(name: str, value: Any) -> None:
+    """Refuse a limit that is not a number of seconds in bounds (PS-R-012)."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+        or not 0 <= value <= MAX_JOB_TIMEOUT
+    ):
+        raise ValueError(f"{name} must be from 0 to {MAX_JOB_TIMEOUT:g} seconds")
+
+
+@dataclass(frozen=True)
+class Stop:
+    """A caller's request, from ``watch``, to stop its job.
+
+    ``reason`` becomes ``JobResult.stopped``. ``grace`` is the seconds
+    between TERM and KILL.
+    """
+
+    reason: str
+    grace: float
+
+    def __post_init__(self) -> None:
+        """Refuse an empty reason, one of the runner's own, or a bad grace."""
+        if not isinstance(self.reason, str) or not self.reason:
+            raise ValueError("a stop needs a reason")
+        if self.reason in _RUNNER_REASONS:
+            raise ValueError(f"the stop reason {self.reason!r} is the runner's own")
+        _check_seconds("grace", self.grace)
+
+
+@dataclass(frozen=True)
+class StopRecord:
+    """What a stop is about to end, and why, for ``on_stop`` (PS-R-014).
+
+    ``reason`` is ``JobResult.stopped``'s, or ``"leftovers"`` or ``"error"``.
+    ``limit`` is the limit that was passed: seconds for a timeout, bytes for
+    ``"output"``, None for the rest (the caller knows its own). ``elapsed``
+    and ``pgid`` are as in ``TimeoutRecord``.
+    """
+
+    job: str
+    reason: str
+    limit: float | None
+    elapsed: float
+    pgid: int
+
+
+StopRecorder = Callable[[StopRecord], None]
+Watch = Callable[[], Stop | None]
+
+
+def _stop_line(record: StopRecord) -> str:
+    """Return the one-line text of a stop record."""
+    unit = " bytes" if record.reason == STOP_OUTPUT else "s"
+    limit = "" if record.limit is None else f"limit {record.limit:.15g}{unit}, "
+    return (
+        f"job {record.job} is being stopped ({record.reason}): {limit}"
+        f"elapsed {record.elapsed:.1f}s; stopping its process group {record.pgid}"
+    )
+
+
 def run_job(
     job: JobConfig,
     *,
     base_env: Mapping[str, str],
     on_timeout: TimeoutRecorder | None = None,
+    on_start: Callable[[int], None] | None = None,
+    watch: Watch | None = None,
+    stop_grace: float | None = None,
+    reap_limit: float | None = None,
+    pass_fds: Sequence[int] = (),
+    output_limit: int | None = None,
+    stop_leftovers: bool = False,
+    on_stop: StopRecorder | None = None,
 ) -> JobResult:
     """Run one job to completion and capture its result.
 
@@ -764,7 +862,38 @@ def run_job(
 
     This call blocks until the job's result is known. A job's ``Popen`` must
     be stopped only by the thread running ``run_job``; another thread's stop
-    would race this one's reap.
+    would race this one's reap. To cancel, another thread leaves a request
+    that ``watch`` finds.
+
+    The other arguments are for a caller that supervises its job (#2723).
+    Left out, each keeps the behavior above. All are called on this thread,
+    and must bound their own work, since they delay a stop:
+
+    - ``on_start(pid)`` is called once the job runs.
+    - ``watch()`` is called at once, then about every ``WATCH_SECONDS``, also
+      during a stop's grace. It returns None, or a ``Stop``. One returned
+      during a grace can only shorten what is left of it; the first reason
+      stands.
+    - ``stop_grace`` and ``reap_limit`` replace ``STOP_GRACE_SECONDS`` and
+      ``REAP_LIMIT_SECONDS`` in every stop, except that a ``Stop`` brings its
+      own grace.
+    - ``pass_fds`` are open in the job under the same numbers.
+    - ``output_limit`` stops the job once it has written more bytes than that
+      to standard output and error together. One that ends by itself first is
+      not ``ok`` either (``output_exceeded``). Output then comes through
+      pipes read while the job runs; the result holds as much of it as without
+      the limit.
+    - ``stop_leftovers`` stops members of the group still running after the
+      leader has ended. The job's own result stands. When none is seen, the
+      group still gets KILL before the leader is reaped, for a member that
+      hid by forking while it was looked for; ``on_stop`` is not called then.
+    - ``on_stop(record)`` is given a ``StopRecord`` before the first signal
+      of every stop, a timeout's too (then instead of ``on_timeout``). One
+      that raises never changes the outcome.
+
+    With ``watch``, ``output_limit`` or ``stop_leftovers`` the job is refused
+    where its leader's end cannot be seen without reaping it (PS-R-009), and
+    with ``stop_leftovers`` also where ``/proc`` is missing.
 
     Returns a ``JobResult`` for every outcome of the job, with ``elapsed``
     set: a refused or failed spawn yields ``EXIT_JOB_FAILED`` with
@@ -774,9 +903,16 @@ def run_job(
     given a ``TimeoutRecord`` and the group is stopped. Stop reports are in
     ``problems``. An exception raised into the runner itself while the job
     runs (``KeyboardInterrupt``, a caller's handler raising ``SystemExit``,
-    ``MemoryError``) first stops and reaps the job's group, then propagates,
-    so the job never outlives its supervisor (PS-R-013).
+    ``MemoryError``, one from ``on_start`` or ``watch``) first stops and reaps
+    the job's group, then propagates, so the job never outlives its
+    supervisor (PS-R-013). It carries ``job_finished``, which is False when
+    the group may still be running, as ``JobResult.finished`` would be.
     """
+    for name, seconds in (("stop_grace", stop_grace), ("reap_limit", reap_limit)):
+        if seconds is not None:
+            _check_seconds(name, seconds)
+    if output_limit is not None and (type(output_limit) is not int or output_limit < 1):
+        raise ValueError("output_limit must be a whole number of bytes above 0")
     if signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
         return _not_started(
             job,
@@ -784,12 +920,30 @@ def run_job(
             "lost; refusing to start it",
             0.0,
         )
+    polled = watch is not None or output_limit is not None or stop_leftovers
+    if polled and not hasattr(os, "waitid"):
+        return _not_started(
+            job,
+            "this Python has no os.waitid, so the job's end could not be seen "
+            "without reaping it; refusing to start it",
+            0.0,
+        )
+    if stop_leftovers and not _members_visible():
+        return _not_started(
+            job,
+            "there is no /proc, so processes the job leaves behind could not "
+            "be seen; refusing to start it",
+            0.0,
+        )
     env = {**base_env, **job.env}
     with ExitStack() as stack:
         started = _now()
         try:
-            stdout_file = stack.enter_context(tempfile.TemporaryFile())
-            stderr_file = stack.enter_context(tempfile.TemporaryFile())
+            if output_limit is None:
+                stdout_file = stack.enter_context(tempfile.TemporaryFile())
+                stderr_file = stack.enter_context(tempfile.TemporaryFile())
+            else:
+                stdout_file = stderr_file = subprocess.PIPE
             # start_child: the job starts with an empty signal mask and every
             # signal at its default, whatever this process inherited (PS-R-003,
             # #2671 H10). Only when something would leak does it start through
@@ -803,50 +957,369 @@ def run_job(
                 stdout=stdout_file,
                 stderr=stderr_file,
                 start_new_session=True,
+                **({"pass_fds": tuple(pass_fds)} if pass_fds else {}),
             )
         except OSError as exc:
             # No output file, or the command could not be launched at all
             # (e.g. missing executable or cwd).
             return _not_started(job, str(exc), _now() - started)
-        # Track the live process so signal handlers can tear it down on shutdown.
-        _ACTIVE_PROCESSES.append(process)
-        problems: list[str] = []
-        timed_out = False
-        finished = True
+        run = None
         try:
-            try:
-                process.wait(timeout=job.timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                # Record the timeout before stopping anything, so the record
-                # exists even if the runner is stopped meanwhile (PS-R-014).
-                _record_timeout(
-                    on_timeout,
-                    TimeoutRecord(job.name, job.timeout, _now() - started, process.pid),
-                )
-                # Stop the whole group: TERM, grace, KILL, then a bounded
-                # reap (PS-R-013, PS-R-015).
-                finished = _terminate_process(process, problems)
-        except BaseException:
+            # Track the live process so signal handlers can tear it down on
+            # shutdown.
+            _ACTIVE_PROCESSES.append(process)
+            run = _Run(
+                job,
+                process,
+                started,
+                on_timeout=on_timeout,
+                on_stop=on_stop,
+                watch=watch,
+                stop_grace=stop_grace,
+                reap_limit=reap_limit,
+            )
+            if output_limit is not None:
+                run.output = stack.enter_context(_PipedOutput(process, output_limit))
+            if on_start is not None:
+                on_start(process.pid)
+            if polled:
+                run.wait_without_reaping(stop_leftovers)
+            else:
+                run.wait()
+            if run.output is not None:
+                stdout, stderr = run.output.finish()
+        except BaseException as exc:
             # Anything else leaving the wait or the stop: stop and reap the
             # group before it propagates, so the job does not outlive its
             # supervisor (PS-R-013). A no-op once the leader is reaped, as it
             # is when the CLI's signal handler has already stopped the job.
-            _terminate_process(process)
+            if run is None:
+                finished = _terminate_process(process, grace=stop_grace)
+            else:
+                finished = run.stop_after_error()
+            # The caller gets no result, so the exception says it (PS-R-015).
+            exc.job_finished = finished
             raise
         finally:
             if process in _ACTIVE_PROCESSES:
                 _ACTIVE_PROCESSES.remove(process)
+        if run.output is None:
+            stdout = _read_captured_output(stdout_file)
+            stderr = _read_captured_output(stderr_file)
         return JobResult(
             name=job.name,
-            returncode=EXIT_TIMEOUT if timed_out else process.returncode,
-            stdout=_read_captured_output(stdout_file),
-            stderr=_read_captured_output(stderr_file),
-            timed_out=timed_out,
-            finished=finished,
+            returncode=run.returncode(),
+            stdout=stdout,
+            stderr=stderr,
+            timed_out=run.stopped == STOP_TIMEOUT,
+            finished=run.finished,
             elapsed=_now() - started,
-            problems=tuple(problems),
+            problems=tuple(run.problems),
+            stopped=run.stopped,
+            output_exceeded=run.output is not None and run.output.exceeded,
         )
+
+
+class _Run:
+    """One started job, as the thread running ``run_job`` supervises it.
+
+    Only that thread uses it, and only it signals the job, so a stop cannot
+    race the reap (PS-R-009).
+    """
+
+    def __init__(
+        self,
+        job: JobConfig,
+        process: subprocess.Popen[bytes],
+        started: float,
+        *,
+        on_timeout: TimeoutRecorder | None,
+        on_stop: StopRecorder | None,
+        watch: Watch | None,
+        stop_grace: float | None,
+        reap_limit: float | None,
+    ) -> None:
+        """Keep ``run_job``'s arguments; ``started`` is its clock reading."""
+        self.job = job
+        self.process = process
+        self.started = started
+        self.on_timeout = on_timeout
+        self.on_stop = on_stop
+        self.watch = watch
+        self.stop_grace = stop_grace
+        self.reap_limit = reap_limit
+        self.output: _PipedOutput | None = None
+        self.problems: list[str] = []
+        self.stopped: str | None = None
+        self.finished = True
+        self._next_watch = -math.inf
+        self._recorded = False
+        self._grace_error: Exception | None = None
+
+    def wait(self) -> None:
+        """Wait for the leader and reap it, or stop the job at its limit."""
+        try:
+            self.process.wait(timeout=self.job.timeout)
+        except subprocess.TimeoutExpired:
+            self._stop(STOP_TIMEOUT, limit=self.job.timeout)
+
+    def wait_without_reaping(self, stop_leftovers: bool) -> None:
+        """Wait for the leader's end while reading output and asking ``watch``.
+
+        The leader stays unreaped until nothing more will be signalled, so a
+        stop decided as it ends still reaches only this job's group
+        (PS-R-009). A job found ended is never stopped for its limits.
+        """
+        deadline = _now() + self.job.timeout
+        while True:
+            self._read_output()
+            try:
+                ended = _leader_exited(self.process.pid)
+            except ChildProcessError:
+                self.finished = _reaped_elsewhere(self.process, self.problems)
+                return
+            if ended:
+                break
+            if _now() >= deadline:
+                return self._stop(STOP_TIMEOUT, limit=self.job.timeout)
+            if self.output is not None and self.output.exceeded:
+                return self._stop(STOP_OUTPUT, limit=self.output.limit)
+            stop = self._ask_watch()
+            if stop is not None:
+                return self._stop(stop.reason, grace=stop.grace)
+            if (remaining := deadline - _now()) > 0:
+                _sleep(min(_POLL_SECONDS, remaining))
+        if stop_leftovers:
+            self._stop_leftovers()
+        else:
+            self.process.wait(timeout=REAP_LIMIT_SECONDS)
+
+    def _stop_leftovers(self) -> None:
+        """Stop what an ended job left running in its group, and reap it.
+
+        A member that forks and exits while ``/proc`` is read can hide its
+        child, so a group that looks empty gets KILL too. That costs nothing:
+        the leader is unreaped, so the group is still this job's (PS-R-009).
+        """
+        members = _group_members(self.process.pid)
+        if members == []:
+            self.finished = _terminate_process(
+                self.process,
+                self.problems,
+                grace=0,
+                reap_limit=self.reap_limit,
+                tick=self._report_hidden,
+            )
+            return
+        self._report_leftovers(members)
+        self._stop(STOP_LEFTOVERS)
+
+    def _report_hidden(self) -> None:
+        """Name a hidden member that the stop's own look at the group shows,
+        unless it has ended since."""
+        members = _group_members(self.process.pid)
+        if members != []:
+            self._report_leftovers(members)
+
+    def _report_leftovers(self, members: list[int] | None) -> None:
+        """Say that the job left ``members`` running, and that they are stopped."""
+        who = ", ".join(map(str, members)) if members else "which cannot be listed"
+        _report(
+            self.problems,
+            logging.WARNING,
+            f"job {self.job.name} ended but left processes running in its "
+            f"process group {self.process.pid}: {who}; stopping them",
+        )
+
+    def stop_after_error(self) -> bool:
+        """Stop the group because an exception is leaving the supervision.
+
+        ``watch`` may be what failed, so it is not asked again. Nothing is
+        recorded or sent once the job has been reaped or given up. Returns
+        whether the job finished.
+        """
+        self.watch = None
+        if self.process.returncode is None:
+            given_up = self.process in _UNFINISHED
+            # Without on_stop such a stop has no record, only the exception.
+            if self.on_stop is not None and not self._recorded and not given_up:
+                self._record(STOP_ERROR, None)
+            self.finished = self._terminate(self.stop_grace)
+        return self.finished
+
+    def returncode(self) -> int:
+        """Return the job's status for its result.
+
+        The leader's own, read without reaping when its group did not finish;
+        ``EXIT_TIMEOUT`` for a timeout, and ``EXIT_JOB_FAILED`` when the
+        status cannot be known.
+        """
+        if self.stopped == STOP_TIMEOUT:
+            return EXIT_TIMEOUT
+        if self.finished:
+            return self.process.returncode
+        if self.process.returncode is not None:
+            # Reaped elsewhere: Popen's 0 means only that the status is lost.
+            return EXIT_JOB_FAILED
+        status = _unreaped_status(self.process.pid)
+        return EXIT_JOB_FAILED if status is None else status
+
+    def _stop(
+        self, reason: str, *, limit: float | None = None, grace: float | None = None
+    ) -> None:
+        """Record a stop, then do it: TERM, grace, KILL, a bounded reap.
+
+        The record comes first, so it exists even if the runner is stopped
+        meanwhile (PS-R-013, PS-R-014, PS-R-015).
+        """
+        if reason != STOP_LEFTOVERS:
+            self.stopped = reason
+        self._record(reason, limit)
+        self._end_group(self.stop_grace if grace is None else grace)
+
+    def _end_group(self, grace: float | None) -> None:
+        """Run the stop sequence; raise an error met in its grace only once
+        it is complete."""
+        self.finished = self._terminate(grace)
+        if self._grace_error is not None:
+            raise self._grace_error
+
+    def _terminate(self, grace: float | None) -> bool:
+        """Run the stop sequence with this job's limits."""
+        return _terminate_process(
+            self.process,
+            self.problems,
+            grace=grace,
+            reap_limit=self.reap_limit,
+            tick=self._grace_tick,
+        )
+
+    def _grace_tick(self) -> float | None:
+        """Do one pass of a grace; return a shorter grace ``watch`` asks for.
+
+        No error here may keep the group from its KILL: the first one is kept
+        for ``_end_group``. ``watch`` is not asked again after it fails, while
+        output is still read, since the job may be blocked on a full pipe.
+        """
+        try:
+            self._read_output()
+        except Exception as exc:  # any failure, a lack of memory included
+            self._grace_error = self._grace_error or exc
+        try:
+            stop = self._ask_watch()
+            return None if stop is None else stop.grace
+        except Exception as exc:  # any failure: the stop goes on without watch
+            self._grace_error = self._grace_error or exc
+            self.watch = None
+            return None
+
+    def _read_output(self) -> None:
+        """Take what the job has written, when it writes to pipes."""
+        if self.output is not None:
+            self.output.read()
+
+    def _ask_watch(self) -> Stop | None:
+        """Call ``watch`` when it is due."""
+        if self.watch is None or _now() < self._next_watch:
+            return None
+        self._next_watch = _now() + WATCH_SECONDS
+        return self.watch()
+
+    def _record(self, reason: str, limit: float | None) -> None:
+        """Hand the stop's record to the caller's recorder, or log it.
+
+        A recorder that raises does not change the job's outcome; the stop is
+        then still reported on standard error (PS-R-014).
+        """
+        self._recorded = True
+        elapsed = _now() - self.started
+        pgid = self.process.pid
+        if self.on_stop is None and reason == STOP_TIMEOUT:
+            _record_timeout(
+                self.on_timeout,
+                TimeoutRecord(self.job.name, self.job.timeout, elapsed, pgid),
+            )
+            return
+        record = StopRecord(self.job.name, reason, limit, elapsed, pgid)
+        if self.on_stop is None:
+            logging.getLogger(_LOGGER_NAME).warning("%s", _stop_line(record))
+            return
+        try:
+            self.on_stop(record)
+        except Exception as exc:  # any failure: the record must not mask the stop
+            with suppress(OSError, ValueError):
+                print(
+                    f"pk-cron-runner: {_stop_line(record)} (stop record failed: {exc})",
+                    file=sys.stderr,
+                )
+
+
+class _PipedOutput:
+    """A job's standard output and error, read from pipes as it runs.
+
+    Reads never wait, and each pass is bounded, so neither a silent job nor
+    one that writes in a tight loop can hold up its supervisor. Each stream
+    keeps only its last ``MAX_CAPTURED_OUTPUT_BYTES``, whatever the limit, so
+    memory stays bounded too.
+    """
+
+    def __init__(self, process: subprocess.Popen[bytes], limit: int) -> None:
+        """Take over the pipes ``process`` was started with."""
+        self.limit = limit
+        self.total = 0
+        self._pipes = [process.stdout, process.stderr]
+        self._open = [0, 1]
+        self._kept = [bytearray(), bytearray()]
+        self._cut = [False, False]
+        for pipe in self._pipes:
+            os.set_blocking(pipe.fileno(), False)
+
+    def __enter__(self) -> _PipedOutput:
+        """Return itself; leaving the context closes the pipes."""
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        """Close both pipes, whoever still holds their other ends."""
+        for pipe in self._pipes:
+            pipe.close()
+
+    @property
+    def exceeded(self) -> bool:
+        """Whether the job has written more than its limit."""
+        return self.total > self.limit
+
+    def read(self) -> None:
+        """Read what each pipe holds now, up to ``_PASS_BYTES`` of each."""
+        for index in list(self._open):
+            kept = self._kept[index]
+            taken = 0
+            while taken < _PASS_BYTES:
+                try:
+                    data = os.read(self._pipes[index].fileno(), _READ_BYTES)
+                except BlockingIOError:
+                    break
+                if not data:
+                    self._open.remove(index)
+                    break
+                taken += len(data)
+                kept += data
+                if len(kept) > MAX_CAPTURED_OUTPUT_BYTES:
+                    del kept[:-MAX_CAPTURED_OUTPUT_BYTES]
+                    self._cut[index] = True
+            self.total += taken
+
+    def finish(self) -> tuple[str, str]:
+        """Read once more without waiting; return the text of both streams.
+
+        One pass takes all a pipe can hold, so a process outside the group
+        that goes on writing cannot prolong it.
+        """
+        self.read()
+        stdout, stderr = (
+            _output_text(bytes(kept), cut)
+            for kept, cut in zip(self._kept, self._cut, strict=True)
+        )
+        return stdout, stderr
 
 
 def _not_started(job: JobConfig, reason: str, elapsed: float) -> JobResult:
@@ -877,10 +1350,13 @@ def _read_captured_output(output_file: Any) -> str:
         data = output_file.read()
     except OSError as exc:
         return f"... output could not be read: {exc} ..."
+    return _output_text(data, start > 0)
+
+
+def _output_text(data: bytes, truncated: bool) -> str:
+    """Decode captured output, saying so when its start is missing."""
     text = data.decode("utf-8", errors="replace")
-    if start:
-        return "... output truncated ...\n" + text
-    return text
+    return "... output truncated ...\n" + text if truncated else text
 
 
 def run_jobs(
@@ -1280,7 +1756,13 @@ _ACTIVE_PROCESSES: list[subprocess.Popen[bytes]] = []
 # shorten them.
 STOP_GRACE_SECONDS = 5.0
 REAP_LIMIT_SECONDS = 5.0
+# How often ``run_job`` calls its caller's ``watch``.
+WATCH_SECONDS = 0.25
 _POLL_SECONDS = 0.05
+# One read from an output pipe, and the most one pass takes from it: as much
+# as a pipe can hold (Linux's default maximum, 1 MiB).
+_READ_BYTES = 65_536
+_PASS_BYTES = 1_048_576
 _PROC = Path("/proc")
 # Jobs whose group KILL did not empty (PS-R-015). Each leader stays unreaped,
 # so its number cannot be reused, and its Popen is kept here for the life of
@@ -1381,6 +1863,20 @@ def _leader_exited(pid: int) -> bool:
         return False
     flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
     return waitid(os.P_PID, pid, flags) is not None
+
+
+def _unreaped_status(pid: int) -> int | None:
+    """Return an ended leader's status, as Popen gives it, without reaping it.
+
+    None while it runs, or when it was reaped elsewhere.
+    """
+    try:
+        ended = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return None
+    if ended is None:
+        return None
+    return ended.si_status if ended.si_code == os.CLD_EXITED else -ended.si_status
 
 
 def _members_visible() -> bool:
@@ -1492,20 +1988,27 @@ def _reap_ended_group(process: subprocess.Popen[bytes], limit: float) -> bool:
 
 
 def _terminate_process(
-    process: subprocess.Popen[bytes], problems: list[str] | None = None
+    process: subprocess.Popen[bytes],
+    problems: list[str] | None = None,
+    *,
+    grace: float | None = None,
+    reap_limit: float | None = None,
+    tick: Callable[[], float | None] | None = None,
 ) -> bool:
     """Stop a job's whole process group and reap its leader (PS-R-013).
 
-    Sends TERM to the group, then gives the group up to
-    ``STOP_GRACE_SECONDS`` to end, watching the leader *without reaping it*,
+    Sends TERM to the group, then gives the group up to ``grace`` (default
+    ``STOP_GRACE_SECONDS``) to end, watching the leader *without reaping it*,
     so the group stays this job's and a member that ignores TERM can still be
     reached. The grace ends early only when the leader has exited and no
     other live process is left in the group (where that can be told); a
     member still cleaning up after TERM gets the whole grace even when the
-    leader is already gone. Then it sends KILL to the group, which reaches
-    nothing when the group has emptied. Finally it waits at most
-    ``REAP_LIMIT_SECONDS`` for the group to be empty, and only then reaps the
-    leader (PS-R-015).
+    leader is already gone. ``tick`` is called on each pass of the grace and
+    may return a number of seconds, which can only shorten what is left. Then
+    it sends KILL to the group, which reaches nothing when the group has
+    emptied. Finally it waits at most ``reap_limit`` (default
+    ``REAP_LIMIT_SECONDS``) for the group to be empty, and only then reaps
+    the leader (PS-R-015).
 
     Returns True once the runner has reaped the leader (or it was already).
     Returns False when the group may still be running: something in it is
@@ -1520,8 +2023,12 @@ def _terminate_process(
         return True
     if process in _UNFINISHED:
         return False
+    if grace is None:
+        grace = STOP_GRACE_SECONDS
+    if reap_limit is None:
+        reap_limit = REAP_LIMIT_SECONDS
     _signal_group(process, signal.SIGTERM, problems)
-    deadline = _now() + STOP_GRACE_SECONDS
+    deadline = _now() + grace
     leader_exited = False
     while True:
         try:
@@ -1530,19 +2037,22 @@ def _terminate_process(
             return _reaped_elsewhere(process, problems)
         if leader_exited and not _group_has_members(process.pid):
             break
+        shorter = tick() if tick is not None else None
+        if shorter is not None:
+            deadline = min(deadline, _now() + shorter)
         remaining = deadline - _now()
         if remaining <= 0:
             break
         _sleep(min(_POLL_SECONDS, remaining))
     _signal_group(process, signal.SIGKILL, problems)
-    if _reap_ended_group(process, REAP_LIMIT_SECONDS):
+    if _reap_ended_group(process, reap_limit):
         return True
     _UNFINISHED.append(process)
     _report(
         problems,
         logging.ERROR,
         f"process group {process.pid} is still running "
-        f"{REAP_LIMIT_SECONDS:g}s after SIGKILL; its leader is left "
+        f"{reap_limit:g}s after SIGKILL; its leader is left "
         "unreaped and the job did not finish",
     )
     return False

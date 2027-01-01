@@ -162,6 +162,8 @@ class ContainerOnlyGate:
         "stewardship/test_worker_fatal_exit.py",
         # smoke.sh runs the real timeout with a kill after it (#2838).
         "sync/test_smoke_script.py",
+        # Stops real process groups through run_job (#2723).
+        "test_runner_processes.py",
     )
     # Files the maintainers' standing safety rule names container-only (the
     # Sync install-script tests, 2026-12-03) that do not exist now. One added

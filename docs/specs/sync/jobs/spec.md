@@ -356,8 +356,8 @@ worker faults prove common in production.
   `/health` reports how many steps are running (`steps_running`), so the
   updater can wait for none. A stuck step is not counted there, since no wait
   ends it, but on its own (`steps_stuck`). The updater itself signals no step.
-- The stop comes from `pk_cron_runner.run_job`, extended for a caller that
-  cancels ([#2723](https://github.com/epiphany40223/parishkit/issues/2723)).
+- The stop comes from `pk_cron_runner.run_job`, through its arguments for
+  [a caller that supervises its job](../../pk-cron-runner/spec.md#a-caller-that-supervises-its-job).
 
 ## Visibility
 

@@ -68,11 +68,13 @@ class FakeJob:
         members_exit_on,
         stuck=False,
         members_cleanup=0.0,
+        ends_at=None,
     ):
         """Register with ``harness`` as a running leader and group.
 
         ``members_cleanup`` makes the members take that many seconds to end
-        after TERM, like a program that cleans up first.
+        after TERM, like a program that cleans up first. ``ends_at`` is the
+        clock time at which the leader exits by itself with status 0.
         """
         self.harness = harness
         self.pid = FAKE_PID
@@ -87,6 +89,8 @@ class FakeJob:
         self.members_cleanup = members_cleanup
         self.members_done_at = None
         self.members_ended_by = None
+        self.ends_at = ends_at
+        self.stdout = self.stderr = None
 
     def deliver(self, signum):
         """Apply a signal sent to this job's group."""
@@ -128,12 +132,18 @@ class Harness:
         self.clock = 0.0
         self.job = None
         self.spawned = []
+        self.probes = 0
         # False stands for a system without /proc (macOS).
         self.visible = True
+        # Write ends of the pipes of a job started with an output limit.
+        self.writers = []
         monkeypatch.setattr(os, "killpg", self.killpg)
+        # Present on every platform, and never called for a fake PID.
+        monkeypatch.setattr(os, "waitid", self.no_waitid, raising=False)
         monkeypatch.setattr(runner, "_now", lambda: self.clock)
         monkeypatch.setattr(runner, "_sleep", self.sleep)
         monkeypatch.setattr(runner, "_leader_exited", self.leader_exited)
+        monkeypatch.setattr(runner, "_unreaped_status", self.unreaped_status)
         monkeypatch.setattr(runner, "_members_visible", lambda: self.visible)
         monkeypatch.setattr(runner, "_group_members", self.group_members)
 
@@ -144,6 +154,7 @@ class Harness:
         members_exit_on=(TERM, KILL),
         stuck=False,
         members_cleanup=0.0,
+        ends_at=None,
     ):
         """Create the fake job this harness signals."""
         self.job = FakeJob(
@@ -152,8 +163,13 @@ class Harness:
             members_exit_on=members_exit_on,
             stuck=stuck,
             members_cleanup=members_cleanup,
+            ends_at=ends_at,
         )
         return self.job
+
+    def no_waitid(self, *args):
+        """Fail a real probe: every one a test needs is faked."""
+        raise AssertionError(f"unexpected real waitid: {args}")
 
     def killpg(self, pgid, signum):
         """Record a group signal; refuse any target this test did not create."""
@@ -169,7 +185,17 @@ class Harness:
     def leader_exited(self, pid):
         """Report the fake leader's state without reaping it."""
         assert pid == self.job.pid
-        return not self.job.leader_running
+        self.probes += 1
+        job = self.job
+        ended = job.ends_at is not None and self.clock >= job.ends_at
+        if job.leader_running and ended:
+            job.leader_running, job.status = False, 0
+        return not job.leader_running
+
+    def unreaped_status(self, pid):
+        """Report the fake leader's status without reaping it."""
+        assert pid == self.job.pid
+        return None if self.job.leader_running else self.job.status
 
     def group_members(self, pgid):
         """List the fake member while it is still running (read-only)."""
@@ -181,15 +207,24 @@ class Harness:
         return [pgid + 1] if job.members_running else []
 
     def popen(self, argv, **kwargs):
-        """Stand in for subprocess.Popen: hand back the fake job."""
+        """Stand in for subprocess.Popen: hand back the fake job, with real
+        pipes when it was asked for them."""
         self.spawned.append((argv, kwargs))
+        if kwargs["stdout"] == subprocess.PIPE:
+            for name in ("stdout", "stderr"):
+                reader, writer = os.pipe()
+                setattr(self.job, name, os.fdopen(reader, "rb", buffering=0))
+                self.writers.append(writer)
         return self.job
 
 
 @pytest.fixture
 def harness(monkeypatch):
     """A fresh fake-process harness for one test."""
-    return Harness(monkeypatch)
+    harness = Harness(monkeypatch)
+    yield harness
+    for writer in harness.writers:
+        os.close(writer)
 
 
 def _signals_in(events):
@@ -1014,3 +1049,728 @@ def test_proc_that_cannot_be_looked_at_is_still_there(monkeypatch):
     assert runner._members_visible() is True
     error = FileNotFoundError
     assert runner._members_visible() is False
+
+
+# --- A caller that supervises its job (#2723) ---
+
+
+@pytest.fixture
+def supervised(harness, monkeypatch):
+    """Call ``run_job`` on the harness's job with a caller's arguments."""
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    def call(timeout=100, **options):
+        return run_job(
+            JobConfig("step", ["step-job"], timeout=timeout), base_env={}, **options
+        )
+
+    return call
+
+
+def test_defaults_start_and_wait_as_before(harness, supervised):
+    """Without the new arguments nothing new reaches the start, the leader is
+    waited for and not polled, and the result says it ended by itself."""
+    job = harness.make_job()
+    job.leader_running, job.status = False, 0
+
+    result = supervised()
+
+    [(_argv, options)] = harness.spawned
+    assert set(options) == {
+        "cwd",
+        "env",
+        "stdin",
+        "stdout",
+        "stderr",
+        "start_new_session",
+    }
+    assert options["stdout"] != subprocess.PIPE
+    assert harness.probes == 0
+    assert job.events == [("reap", 0.0)]
+    assert result.ok
+    assert result.stopped is None
+
+
+def test_on_start_and_pass_fds(harness, supervised):
+    """``on_start`` gets the running job's PID before the wait, and the job
+    gets the descriptors its caller named."""
+    job = harness.make_job()
+    job.leader_running, job.status = False, 0
+    seen = []
+
+    result = supervised(
+        on_start=lambda pid: seen.append((pid, list(job.events))), pass_fds=[7, 9]
+    )
+
+    assert result.ok
+    assert seen == [(FAKE_PID, [])]
+    assert harness.spawned[0][1]["pass_fds"] == (7, 9)
+
+
+def test_watch_cancels_with_its_own_reason_and_grace(harness, supervised):
+    """PS-R-013: a ``Stop`` from ``watch`` ends the group with TERM, its own
+    grace, KILL and a reap; the result carries the reason."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    asked = []
+
+    def watch():
+        asked.append(harness.clock)
+        return runner.Stop("cancelled", 30) if harness.clock >= 10 else None
+
+    result = supervised(watch=watch, stop_grace=3)
+
+    when = dict(job.events)
+    assert when["SIGTERM"] == pytest.approx(10, abs=0.3)
+    assert when["SIGKILL"] - when["SIGTERM"] == pytest.approx(30)
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert result.stopped == "cancelled"
+    assert result.finished
+    assert not result.timed_out
+    assert not result.ok
+    assert result.returncode == -KILL
+    assert result.end_signal is None
+    # At once, then about every 0.25 s, the grace included.
+    assert asked[0] == 0.0
+    gaps = [later - earlier for earlier, later in zip(asked, asked[1:], strict=False)]
+    assert all(0.24 < gap < 0.31 for gap in gaps)
+    assert asked[-1] > 39
+
+
+def test_cancel_as_the_leader_ends_sends_nothing_after_the_reap(harness, supervised):
+    """PS-R-009: the leader ends while ``watch`` decides to cancel. It is not
+    reaped yet, so the signals reach its own group, and none follows the
+    reap."""
+    job = harness.make_job()
+
+    def watch():
+        job.leader_running, job.status = False, 0
+        job.members_running = False
+        return runner.Stop("cancelled", 30)
+
+    result = supervised(watch=watch)
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert result.stopped == "cancelled"
+    assert result.returncode == 0
+    assert not result.ok
+
+
+def test_a_job_found_ended_is_not_stopped(harness, supervised):
+    """PS-R-009: once the leader is seen to have ended, a cancel is not even
+    asked for, and the job's own result stands."""
+    job = harness.make_job(ends_at=5)
+
+    def watch():
+        return runner.Stop("cancelled", 30) if harness.clock >= 5 else None
+
+    result = supervised(watch=watch)
+
+    assert [event for event, _when in job.events] == ["reap"]
+    assert result.ok
+    assert result.stopped is None
+
+
+def test_a_second_stop_only_shortens_the_grace(harness, supervised):
+    """A shutdown during a cancel's grace cuts it; a longer one does not
+    extend it, and the first reason stands."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+
+    def watch():
+        if harness.clock < 10:
+            return runner.Stop("cancelled", 30)
+        if harness.clock < 12:
+            return runner.Stop("interrupted", 5)
+        return runner.Stop("cancelled", 300)
+
+    result = supervised(watch=watch)
+
+    when = dict(job.events)
+    assert when["SIGTERM"] == 0.0
+    assert when["SIGKILL"] == pytest.approx(15, abs=0.1)
+    assert result.stopped == "cancelled"
+
+
+@pytest.mark.parametrize("culprit", ["watch", "on_start"])
+def test_a_callback_that_fails_stops_the_group_first(harness, supervised, culprit):
+    """PS-R-013: an error from a callback propagates only after the group has
+    been stopped with the caller's grace and reaped, and ``on_stop`` hears
+    of it first."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    records = []
+
+    def broken(*_args):
+        raise RuntimeError("callback failed")
+
+    with pytest.raises(RuntimeError, match="callback failed"):
+        supervised(
+            stop_grace=8,
+            on_stop=lambda record: records.append((record.reason, list(job.events))),
+            **{culprit: broken},
+        )
+
+    assert records == [("error", [])]
+    assert job.events == [
+        ("SIGTERM", 0.0),
+        ("SIGKILL", pytest.approx(8)),
+        ("reap", pytest.approx(8)),
+    ]
+    assert runner._ACTIVE_PROCESSES == []
+
+
+def test_a_watch_that_fails_in_the_grace_does_not_restart_the_stop(harness, supervised):
+    """PS-R-013: the stop under way is completed once, then the error is
+    raised."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    records = []
+
+    def watch():
+        if job.events:
+            raise RuntimeError("watch failed")
+        return runner.Stop("cancelled", 20)
+
+    with pytest.raises(RuntimeError, match="watch failed"):
+        supervised(watch=watch, on_stop=lambda record: records.append(record.reason))
+
+    assert records == ["cancelled"]
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert dict(job.events)["SIGKILL"] == pytest.approx(20)
+
+
+@pytest.mark.parametrize("watched", [False, True])
+def test_the_longest_timeout_has_its_own_grace(
+    harness, supervised, monkeypatch, watched
+):
+    """PS-R-012, PS-R-013: a job at the 86,400 s maximum is stopped there,
+    with the caller's grace, whichever way it is waited for."""
+    # Fewer passes of the fake clock.
+    monkeypatch.setattr(runner, "_POLL_SECONDS", 10)
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    options = {"watch": lambda: None} if watched else {}
+
+    result = supervised(timeout=runner.MAX_JOB_TIMEOUT, stop_grace=30, **options)
+
+    when = dict(job.events)
+    assert when["SIGTERM"] == 86_400
+    assert when["SIGKILL"] == 86_430
+    assert result.timed_out
+    assert result.stopped == "timeout"
+    assert result.returncode == EXIT_TIMEOUT
+
+
+def test_reap_limit_replaces_the_default(harness, supervised):
+    """PS-R-015: the caller's limit bounds the wait after KILL and is the one
+    reported."""
+    harness.make_job(members_exit_on=())
+
+    result = supervised(stop_grace=1, reap_limit=2)
+
+    assert harness.clock == pytest.approx(103)
+    assert "is still running 2s after SIGKILL" in result.problems[0]
+
+
+def test_on_stop_hears_of_every_stop_before_its_first_signal(harness, supervised):
+    """PS-R-014: the record has the reason, the limit, the elapsed time and
+    the group, and replaces ``on_timeout``."""
+    records = []
+
+    def on_stop(record):
+        records.append(record)
+        assert _signals(harness.job) == []
+
+    def never(_record):
+        raise AssertionError("on_timeout is not used beside on_stop")
+
+    harness.make_job()
+    supervised(timeout=30, on_stop=on_stop, on_timeout=never)
+    assert records.pop() == runner.StopRecord("step", "timeout", 30, 30.0, FAKE_PID)
+
+    harness.clock = 0.0
+    harness.make_job()
+    supervised(watch=lambda: runner.Stop("stalled", 1), on_stop=on_stop)
+    assert records.pop() == runner.StopRecord("step", "stalled", None, 0.0, FAKE_PID)
+
+    harness.make_job(ends_at=0)
+    supervised(stop_leftovers=True, on_stop=on_stop)
+    assert records.pop() == runner.StopRecord("step", "leftovers", None, 0.0, FAKE_PID)
+    assert records == []
+
+
+def test_an_on_stop_that_fails_changes_nothing(harness, supervised, capsys):
+    """PS-R-014: the stop goes on, and is reported on standard error."""
+    job = harness.make_job()
+
+    def broken(_record):
+        raise OSError("log is not writable")
+
+    result = supervised(timeout=30, on_stop=broken)
+
+    assert result.timed_out
+    assert result.finished
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    err = capsys.readouterr().err
+    assert "job step is being stopped (timeout): limit 30s, elapsed 30.0s" in err
+    assert "log is not writable" in err
+
+
+def test_a_stop_without_on_stop_is_logged(harness, supervised, caplog):
+    """PS-R-014: a caller that gives no recorder still gets a log line."""
+    harness.make_job()
+
+    with caplog.at_level(logging.WARNING, logger="parishkit.pk_cron_runner"):
+        supervised(watch=lambda: runner.Stop("cancelled", 1))
+
+    assert (
+        "job step is being stopped (cancelled): elapsed 0.0s; stopping its "
+        f"process group {FAKE_PID}"
+    ) in caplog.text
+
+
+def test_output_past_its_limit_stops_the_job(harness, supervised, monkeypatch):
+    """Both streams count together; the result keeps the last bytes of each,
+    those written during the grace included."""
+    monkeypatch.setattr(runner, "MAX_CAPTURED_OUTPUT_BYTES", 10)
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    records = []
+
+    def watch():
+        out, err = harness.writers
+        if not job.events:
+            os.write(out, b"a" * 6)
+            os.write(err, b"b" * 6)
+        elif harness.clock < 2:
+            os.write(out, b"last words")
+        return None
+
+    result = supervised(
+        watch=watch, output_limit=10, stop_grace=4, on_stop=records.append
+    )
+
+    assert records == [
+        runner.StopRecord("step", "output", 10, pytest.approx(0.05), FAKE_PID)
+    ]
+    assert result.stopped == "output"
+    assert result.output_exceeded
+    assert not result.ok
+    assert result.stdout == "... output truncated ...\nlast words"
+    assert result.stderr == "b" * 6
+    assert job.stdout.closed and job.stderr.closed
+
+
+def test_output_within_its_limit_is_kept_whole(harness, supervised):
+    """Output at the limit stops nothing, and what the job wrote just before
+    it ended is read without waiting, though the pipes' other ends are still
+    held open."""
+    job = harness.make_job()
+
+    def watch():
+        os.write(harness.writers[0], b"x" * 10)
+        job.leader_running, job.status = False, 0
+        return None
+
+    result = supervised(watch=watch, output_limit=10)
+
+    assert result.ok
+    assert not result.output_exceeded
+    assert (result.stdout, result.stderr) == ("x" * 10, "")
+    assert harness.spawned[0][1]["stderr"] == subprocess.PIPE
+
+
+def test_leftovers_are_stopped_before_the_reap(harness, supervised):
+    """PS-R-009, PS-R-013: members still running after a clean end are
+    stopped while the leader is unreaped; the job's status stands and
+    ``problems`` names them."""
+    job = harness.make_job(members_exit_on=(KILL,), ends_at=5)
+
+    result = supervised(stop_leftovers=True, stop_grace=6)
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert dict(job.events)["SIGKILL"] == pytest.approx(11, abs=0.1)
+    assert result.ok
+    assert result.stopped is None
+    [problem] = result.problems
+    assert f"left processes running in its process group {FAKE_PID}" in problem
+    assert str(FAKE_PID + 1) in problem
+
+
+def test_leftovers_that_survive_keep_the_exit_status(harness, supervised):
+    """PS-R-015: the job ended with status 0, read without reaping, but it is
+    neither finished nor ok."""
+    job = harness.make_job(members_exit_on=(), ends_at=5)
+
+    result = supervised(stop_leftovers=True)
+
+    assert job.returncode is None
+    assert [job] == runner._UNFINISHED
+    assert result.returncode == 0
+    assert not result.finished
+    assert not result.ok
+    assert len(result.problems) == 2
+
+
+def test_a_group_that_looks_empty_still_gets_kill(harness, supervised):
+    """PS-R-009: a member can hide from one look at /proc by forking, so KILL
+    goes to the group before the reap, at once. It is no stop to record."""
+    job = harness.make_job(ends_at=5)
+    job.members_running = False
+    records = []
+
+    result = supervised(stop_leftovers=True, on_stop=records.append)
+
+    names = [event for event, _when in job.events]
+    assert names == ["SIGTERM", "SIGKILL", "reap"]
+    assert len({when for _event, when in job.events}) == 1
+    assert result.ok
+    assert result.problems == ()
+    assert records == []
+
+
+def test_a_hidden_member_seen_later_is_named(harness, supervised, monkeypatch):
+    """PS-R-009: one that the first look missed gets no grace, but when the
+    stop itself sees it, ``problems`` names it."""
+    job = harness.make_job(members_exit_on=(KILL,), ends_at=5)
+    looks = []
+
+    def group_members(pgid):
+        looks.append(pgid)
+        return harness.group_members(pgid) if len(looks) > 1 else []
+
+    monkeypatch.setattr(runner, "_group_members", group_members)
+
+    result = supervised(stop_leftovers=True)
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert len({when for _event, when in job.events}) == 1
+    assert result.ok
+    [problem] = result.problems
+    assert f"process group {FAKE_PID}: {FAKE_PID + 1}; stopping them" in problem
+
+
+def test_a_hidden_member_that_ends_meanwhile_is_not_reported(
+    harness, supervised, monkeypatch
+):
+    """Seen by the stop's look and gone by the next: nothing is left to name,
+    which is not the same as a group that cannot be listed."""
+    harness.make_job(ends_at=5)
+    looks = iter([[], [FAKE_PID + 1]])
+    monkeypatch.setattr(runner, "_group_members", lambda _pgid: next(looks, []))
+
+    result = supervised(stop_leftovers=True)
+
+    assert result.ok
+    assert not result.problems
+
+
+def test_leftovers_that_cannot_be_listed_are_stopped(harness, supervised, monkeypatch):
+    """PS-R-015: when /proc cannot be read, nobody can say that nothing is
+    left: the job is stopped and reported as not finished."""
+    job = harness.make_job(ends_at=5)
+    monkeypatch.setattr(runner, "_group_members", lambda _pgid: None)
+
+    result = supervised(stop_leftovers=True)
+
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+    assert not result.finished
+    assert "which cannot be listed" in result.problems[0]
+
+
+def test_a_cancelled_job_that_cannot_be_killed_has_a_status(harness, supervised):
+    """PS-R-015: a leader still running after KILL has no status of its own,
+    so the result says the job failed."""
+    harness.make_job(stuck=True)
+
+    result = supervised(watch=lambda: runner.Stop("cancelled", 1))
+
+    assert result.returncode == runner.EXIT_JOB_FAILED
+    assert not result.finished
+
+
+def test_leader_reaped_elsewhere_while_polled(harness, supervised, monkeypatch):
+    """PS-R-009: nothing is sent to a group whose leader something else
+    reaped; its lost status is not taken for success."""
+    job = harness.make_job()
+    job.poll = lambda: setattr(job, "returncode", 0)
+    monkeypatch.setattr(runner, "_leader_exited", _reaped_elsewhere)
+
+    result = supervised(watch=lambda: None)
+
+    assert job.events == []
+    assert not result.finished
+    assert result.returncode == runner.EXIT_JOB_FAILED
+    assert "was reaped outside the runner" in result.problems[0]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"watch": lambda: None}, {"output_limit": 10}, {"stop_leftovers": True}],
+)
+def test_polling_is_refused_without_waitid(harness, supervised, monkeypatch, options):
+    """PS-R-009: where the leader's end cannot be seen without reaping it,
+    such a job is not started; one without these arguments still is."""
+    job = harness.make_job()
+    job.leader_running, job.status = False, 0
+    monkeypatch.delattr(os, "waitid")
+
+    result = supervised(**options)
+
+    assert harness.spawned == []
+    assert not result.started
+    assert "os.waitid" in result.stderr
+    assert supervised(stop_grace=1, on_stop=print).ok
+
+
+def test_stopping_leftovers_is_refused_without_proc(harness, supervised):
+    """Where members cannot be seen, a promise to stop them is not made."""
+    harness.visible = False
+    harness.make_job()
+
+    result = supervised(stop_leftovers=True)
+
+    assert harness.spawned == []
+    assert not result.started
+    assert "/proc" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"stop_grace": -1},
+        {"stop_grace": float("nan")},
+        {"stop_grace": True},
+        {"stop_grace": "5"},
+        {"reap_limit": runner.MAX_JOB_TIMEOUT + 1},
+        {"output_limit": 0},
+        {"output_limit": 1.5},
+    ],
+)
+def test_bad_limits_are_refused_before_the_start(harness, supervised, options):
+    """PS-R-012: a limit is checked against its bounds before it is used."""
+    harness.make_job()
+
+    with pytest.raises(ValueError, match=next(iter(options))):
+        supervised(**options)
+
+    assert harness.spawned == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("", 5), ("timeout", 5), ("error", 5), ("cancelled", -1), ("cancelled", None)],
+)
+def test_bad_stops_are_refused(arguments):
+    """PS-R-012: a stop needs a reason that is not the runner's own, and a
+    grace within bounds."""
+    with pytest.raises(ValueError):
+        runner.Stop(*arguments)
+
+
+def test_output_past_its_limit_by_itself_is_not_ok(harness, supervised):
+    """A job that ends by itself after writing too much was not stopped, and
+    is not ok either. What it wrote after the last pass is read once more."""
+    job = harness.make_job(ends_at=0)
+    fake_wait = job.wait
+
+    def wait(timeout=None):
+        os.write(harness.writers[0], b"x" * 11)
+        return fake_wait(timeout)
+
+    job.wait = wait
+
+    result = supervised(output_limit=10)
+
+    assert result.stdout == "x" * 11
+    assert result.returncode == 0
+    assert result.stopped is None
+    assert result.output_exceeded
+    assert not result.ok
+
+
+def test_one_pass_reads_a_bounded_amount(harness, supervised, monkeypatch):
+    """A job that writes as fast as it is read cannot hold up its
+    supervisor: a pass takes at most 1 MiB of each stream, and keeps no more
+    of it than a job without a limit does."""
+    job = harness.make_job()
+    harness.popen([], stdout=subprocess.PIPE)
+    taken = []
+
+    def read(_descriptor, size):
+        taken.append(size)
+        assert sum(taken) <= 2 * 1_048_576, "the pass does not end"
+        return b"y" * size
+
+    with runner._PipedOutput(job, 5) as output, monkeypatch.context() as patch:
+        patch.setattr(os, "read", read)
+        output.read()
+
+    assert output.total == 2 * 1_048_576
+    assert [len(kept) for kept in output._kept] == [200_000, 200_000]
+
+
+def test_a_job_that_ends_at_its_time_limit_has_not_timed_out(harness, supervised):
+    """PS-R-009: its end is looked for before its limit."""
+    job = harness.make_job(ends_at=30)
+
+    result = supervised(timeout=30, watch=lambda: None)
+
+    assert harness.clock == pytest.approx(30)
+    assert _signals(job) == []
+    assert result.ok
+
+
+def test_both_limits_at_once_is_a_timeout(harness, supervised, monkeypatch):
+    """The time limit is looked at first, so the reason does not depend on
+    what the job wrote in its last moment."""
+    harness.make_job()
+
+    def sleep(seconds):
+        harness.sleep(seconds)
+        if harness.clock >= 30 and harness.job.leader_running:
+            os.write(harness.writers[0], b"x" * 11)
+
+    monkeypatch.setattr(runner, "_sleep", sleep)
+
+    result = supervised(timeout=30, output_limit=10)
+
+    assert result.stopped == "timeout"
+    assert result.returncode == EXIT_TIMEOUT
+
+
+def test_a_watch_that_failed_is_not_asked_again(harness, supervised):
+    """PS-R-013: it may fail slowly, so the rest of the grace goes without."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    failures = []
+
+    def watch():
+        if not job.events:
+            return runner.Stop("cancelled", 20)
+        failures.append(RuntimeError("watch failed"))
+        raise failures[-1]
+
+    with pytest.raises(RuntimeError) as raised:
+        supervised(watch=watch)
+
+    assert failures == [raised.value]
+    assert raised.value.job_finished is True
+
+
+def test_a_watch_that_failed_in_the_wait_is_not_asked_in_the_stop(harness, supervised):
+    """PS-R-013: nor is it asked during the stop that its own failure
+    caused."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    failures = []
+
+    def watch():
+        failures.append(RuntimeError("watch failed"))
+        raise failures[-1]
+
+    with pytest.raises(RuntimeError) as raised:
+        supervised(watch=watch, stop_grace=8)
+
+    assert dict(job.events)["SIGKILL"] == pytest.approx(8)
+    assert failures == [raised.value]
+
+
+def test_an_interrupted_stop_is_recorded_once(harness, supervised, monkeypatch):
+    """PS-R-014: a Ctrl-C in a recorded stop's grace starts the stop again,
+    and it is still the same stop."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    records, interrupts = [], [KeyboardInterrupt()]
+
+    def sleep(seconds):
+        harness.sleep(seconds)
+        if job.events and interrupts:
+            raise interrupts.pop()
+
+    monkeypatch.setattr(runner, "_sleep", sleep)
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        supervised(
+            watch=lambda: runner.Stop("cancelled", 20),
+            on_stop=lambda record: records.append(record.reason),
+        )
+
+    assert records == ["cancelled"]
+    assert _signals(job) == ["SIGTERM", "SIGTERM", "SIGKILL"]
+    assert raised.value.job_finished is True
+
+
+@pytest.mark.parametrize("error", [MemoryError, OSError(errno.EIO, "unreadable")])
+def test_unreadable_output_never_prevents_kill(harness, supervised, monkeypatch, error):
+    """PS-R-013: an error from reading output during the grace is raised only
+    once the group has had its whole grace and KILL, in one stop."""
+    job = harness.make_job(leader_exits_on=(KILL,), members_exit_on=(KILL,))
+    real_read = os.read
+
+    def read(descriptor, size):
+        if job.events:
+            raise error
+        return real_read(descriptor, size)
+
+    monkeypatch.setattr(os, "read", read)
+    expected = error if isinstance(error, type) else type(error)
+
+    with pytest.raises(expected) as raised:
+        supervised(watch=lambda: runner.Stop("cancelled", 20), output_limit=10)
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert dict(job.events)["SIGKILL"] == pytest.approx(20)
+    assert raised.value.job_finished is True
+
+
+@pytest.mark.parametrize("culprit", ["watch", "watch in the grace", "on_start"])
+def test_an_exception_says_whether_the_job_finished(harness, supervised, culprit):
+    """PS-R-015: the caller gets no result, so the exception tells it that
+    the group is still running."""
+    job = harness.make_job(members_exit_on=())
+
+    def broken(*_args):
+        if culprit == "watch in the grace" and not job.events:
+            return runner.Stop("cancelled", 1)
+        raise RuntimeError("callback failed")
+
+    with pytest.raises(RuntimeError) as raised:
+        supervised(**{"on_start" if culprit == "on_start" else "watch": broken})
+
+    assert raised.value.job_finished is False
+    assert [job] == runner._UNFINISHED
+
+
+def test_an_interrupt_before_the_supervision_stops_the_job(
+    harness, supervised, monkeypatch
+):
+    """PS-R-013: a Ctrl-C right after the start does not leave the job
+    running."""
+    job = harness.make_job()
+
+    def interrupted(*_args, **_options):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "_Run", interrupted)
+
+    with pytest.raises(KeyboardInterrupt) as raised:
+        supervised()
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert raised.value.job_finished is True
+    assert runner._ACTIVE_PROCESSES == []
+
+
+def test_unreaped_status_is_what_popen_would_give(monkeypatch):
+    """A signal is negative, an exit status is not, and a leader that runs or
+    was reaped elsewhere has none."""
+    for name in ("P_PID", "WEXITED", "WNOHANG", "WNOWAIT"):
+        monkeypatch.setattr(os, name, 0, raising=False)
+    monkeypatch.setattr(os, "CLD_EXITED", 1, raising=False)
+    answers = [
+        SimpleNamespace(si_code=2, si_status=9),
+        SimpleNamespace(si_code=1, si_status=3),
+        None,
+    ]
+    monkeypatch.setattr(os, "waitid", lambda *_args: answers.pop(0), raising=False)
+    assert [runner._unreaped_status(FAKE_PID) for _ in range(3)] == [-9, 3, None]
+    monkeypatch.setattr(os, "waitid", _reaped_elsewhere_by_waitid)
+    assert runner._unreaped_status(FAKE_PID) is None
+
+
+def _reaped_elsewhere_by_waitid(*_args):
+    """Stand in for ``os.waitid`` when the child is no longer ours."""
+    raise ChildProcessError("no child")
