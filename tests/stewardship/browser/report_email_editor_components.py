@@ -231,10 +231,10 @@ def _page(context, admin, saved, data=None, campaign=CAMPAIGN, start=None):
             "block_templates": _block_templates(campaign),
             "base_digest": "0" * 64,
             "campaign_zone": CAMPAIGN["timezone"],
-            "post_url": "/admin/mail/report-emails/new/",
-            "list_url": "/admin/mail/report-emails/",
-            "cancel_url": "/admin/mail/report-emails/",
-            "preview_url": "/admin/mail/report-emails/schedule-preview/",
+            "post_url": "/admin/reports/report-emails/new/",
+            "list_url": "/admin/reports/report-emails/",
+            "cancel_url": "/admin/reports/report-emails/",
+            "preview_url": "/admin/reports/report-emails/schedule-preview/",
             "drawn_at": moment.isoformat() if moment else None,
             # Edit's Next sends table takes boxes for Skip and Send selected
             # sends; no send has Production work here.

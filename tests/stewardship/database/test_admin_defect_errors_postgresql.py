@@ -49,8 +49,8 @@ VIEWS = [
     (branding_views, f"/admin/parish/logos/assets/{uuid4()}.png"),
     (schedule_views, "/admin/campaign/schedules/"),
     (past_campaign_views, "/admin/parish/past-campaigns/"),
-    (report_email_views, "/admin/mail/report-emails/"),
-    (report_email_editor_views, "/admin/mail/report-emails/new/"),
+    (report_email_views, "/admin/reports/report-emails/"),
+    (report_email_editor_views, "/admin/reports/report-emails/new/"),
 ]
 
 
@@ -128,7 +128,7 @@ def test_unknown_addresses_are_still_unavailable(auth_service, google):
         codes = [item["code"] for item in response.json()["errors"]]
         assert codes == ["unavailable"], path
     # An unknown report email is Django's own 404 (Http404), unchanged.
-    assert browser.get(f"/admin/mail/report-emails/{uuid4()}/").status_code == 404
+    assert browser.get(f"/admin/reports/report-emails/{uuid4()}/").status_code == 404
     # A deliberate UserFacingMissing keeps its explanation as well.
     missing = browser.get(f"/admin/campaign/schedules/{uuid4()}/")
     assert missing.status_code == 404

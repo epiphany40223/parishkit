@@ -51,7 +51,9 @@ Administrator's sign-off. Each is referred to below by its number.
 1. **Page.** A new **Mail › Report emails** page (New, Edit, Preview, Send a
    test to me, Send now, Pause and Resume, Delete, past sends). It replaces
    Reports › Emailed reports. Dates and mail schedules keeps Family mail
-   only; the Campaign calendar still shows report sends.
+   only; the Campaign calendar still shows report sends. (Moved to Reports
+   and queries in the menu by #4526; see
+   [Report emails page](#report-emails-page).)
 2. **Recipients.** Portal users, the groups All Administrators and All
    Staff, and outside email addresses. Outside addresses are allowed and may
    receive any block, including the Family-level additional information
@@ -1272,11 +1274,14 @@ report](#sending-only-when-there-is-content).
 
 ## Report emails page
 
-**Report emails** (`/admin/mail/report-emails/`) is in the **Mail and
-Family portal** menu group, after Sent mail. Administrators and Staff may
-open it; Staff see a read-only page. It is unavailable (greyed in the menu)
-while there is no current campaign
-([unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages)).
+**Report emails** (`/admin/reports/report-emails/`) is the last entry of the
+**Reports and queries** menu group (the Administrator, January 1, 2027,
+[#4526](https://github.com/epiphany40223/parishkit/issues/4526); it was in
+Mail and Family portal before, at `/admin/mail/report-emails/`, which is gone
+with no redirect, so [links in emails made before](#saved-copies) the move no
+longer open). Administrators and Staff may open it; Staff see a read-only
+page. It is unavailable (greyed in the menu) while there is no current
+campaign ([unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages)).
 For an archived campaign it is read-only for everyone: its past sends stay
 listed and no action is offered. It replaces Reports › Emailed reports and
 the Send a weekly report now page, which are removed with no redirect
@@ -1424,8 +1429,8 @@ New report email and no links to Edit; each report's
 
 ### New and Edit report email
 
-**New report email** (`/admin/mail/report-emails/new/`) and **Edit report
-email** (`/admin/mail/report-emails/<report>/`) are one Administrator page.
+**New report email** (`/admin/reports/report-emails/new/`) and **Edit report
+email** (`/admin/reports/report-emails/<report>/`) are one Administrator page.
 New first offers **Start from**: Blank, Daily report or Weekly report (the
 [starting points](#campaign-wizard-starting-points)); choosing one fills the
 form in place and changes nothing saved. Start from:
@@ -2064,7 +2069,7 @@ saved copies.
 ### Saved copies
 
 Every send that made an email has a **saved copy**, its report page at
-`/admin/mail/report-emails/sends/<send>/`, drawn from its snapshot: the
+`/admin/reports/report-emails/sends/<send>/`, drawn from its snapshot: the
 same blocks in the same order, as web components (the funnel as a table,
 the charts through the chart engine, the totals as
 [stat tiles](../ui-conventions/spec.md#stat-tiles), the requests with links
@@ -2075,6 +2080,15 @@ recorded when the email was made, how it was sent (scheduled, manual or
 recovery; a test send has no saved copy) and its recipients by kind (names for users
 and groups; outside addresses only to Administrators). Its access is
 audited (`report_email_viewed`).
+
+The email's links to its saved copy are made when the email is made and kept
+with it. An email made before the pages moved
+([#4526](https://github.com/epiphany40223/parishkit/issues/4526)) links the
+old address, which answers 404; the Administrator accepted that for emails
+already sent. One made before the move but sent after it has the old links
+too. Its saved copy is still listed on Report emails; there, "Show the email
+as it was sent" draws the kept email, so the links in it go to the old
+address as well, while the rest of the page links the new one.
 
 The page is drawn only from the send's snapshot: each block's kept data
 (`{block, version, data}`) through the block's saved copy renderer, and,
@@ -2442,7 +2456,7 @@ byte-identical:
   requests that are still open."; an edited introduction is kept.
 
 The converted Weekly's report and request links open the send's saved
-copy (`/admin/mail/report-emails/sends/<send>/`) in place of the weekly
+copy (`/admin/reports/report-emails/sends/<send>/`) in place of the weekly
 digest's pages, as every report email's do ([saved copies](#saved-copies));
 a request link opens that request on Additional information.
 

@@ -2,7 +2,7 @@
 
 The report-emails spec ("New and Edit report email", "Review and Apply",
 "Skip one send", "Delete a report email"). One Administrator page at
-``/admin/mail/report-emails/new/`` and ``/admin/mail/report-emails/<report>/``:
+``/admin/reports/report-emails/new/`` and ``/admin/reports/report-emails/<report>/``:
 
 - GET draws the editor (``report_email_editor.EditorForm``), New blank (with
   Start from's starting points, ``report_email_editor.starting_points``), or

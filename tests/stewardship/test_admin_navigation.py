@@ -183,6 +183,32 @@ def test_current_item_and_section_follow_the_page_chain():
     assert trail[2]["url"] == reverse("admin:content_catalog") + "?tab=emails"
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "report_emails",
+        "report_email_new",
+        "report_email_edit",
+        "report_email_send",
+        "report_email_send_item",
+        "daily_digest_snapshot",
+        "weekly_digest_snapshot",
+        "weekly_digest_item",
+    ],
+)
+def test_report_emails_pages_open_reports_and_queries(name):
+    """The menu's open group and the trail agree, whatever the address (#4526)."""
+    arguments = _arguments(name)
+    match = SimpleNamespace(
+        url_name=name, namespace=navigation.NAMESPACE, kwargs=arguments
+    )
+    sections, trail = navigation.build(match, _items(arguments))
+    [current] = [section for section in sections if section["current"]]
+    assert current["label"] == trail[1]["label"] == "Reports and queries"
+    marked = [item["name"] for item in current["items"] if item["current"]]
+    assert marked == ["report_emails"]
+
+
 def test_sections_without_visible_entries_are_omitted():
     """Capability filtering happens upstream: an unlisted section never appears."""
     match = SimpleNamespace(url_name="reports", namespace="admin", kwargs={})
@@ -645,6 +671,7 @@ REPORTS = [
     "question_answers",
     "family_directory",
     "memberships_to_renew",
+    "report_emails",
 ]
 # The Administrator's menu in the spec's order (admin-portal spec, "Menu
 # groups"), written out so that reordering MENU fails here. Entries for pages
@@ -665,7 +692,6 @@ SPEC_ORDER = [
     "mail_queue",
     "family_email_sends",
     "deliveries",
-    "report_emails",
     "family_portal",
     "presence",
     # Review work
@@ -682,6 +708,7 @@ SPEC_ORDER = [
     "question_answers",
     "family_directory",
     "memberships_to_renew",
+    "report_emails",
     # Parish data
     "parish_settings",
     "branding_settings",
@@ -703,13 +730,12 @@ SPEC_ORDER = [
 ]
 SHAPES = {
     "administrator": SPEC_ORDER,
-    # Staff see Parish data with its one entry for them (#1011).
-    # and Mail with Report emails alone, read-only (#1786).
-    "designated": ["report_emails", *REPORTS, "parishsoft_fixes"],
+    # Staff see Parish data with its one entry for them (#1011), and nothing
+    # of Mail and Family portal (#4526).
+    "designated": [*REPORTS, "parishsoft_fixes"],
     # Without the Family pledges designation, no Pledges (#3018); Financial
     # stewardship stays, for its totals and charts.
     "staff": [
-        "report_emails",
         *(name for name in REPORTS if name != "pledges_to_enter"),
         "parishsoft_fixes",
     ],

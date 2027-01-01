@@ -30,7 +30,7 @@ from parishkit.stewardship.web.stat_tiles import UNKNOWN
 from .participation_samples import document as participation
 
 TEMPLATES = Path(__file__).parents[2] / "src/parishkit/stewardship/accounts/templates"
-SEND = "/admin/mail/report-emails/sends/5d1e0c63-55a5-4b8f-9d36-1d8f0fdf2a11/"
+SEND = "/admin/reports/report-emails/sends/5d1e0c63-55a5-4b8f-9d36-1d8f0fdf2a11/"
 RESPONDED = "Families that have responded"
 FIRST = "First submissions that day"
 PLEDGES = "Cumulative annual pledges (USD)"

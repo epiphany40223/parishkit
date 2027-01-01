@@ -226,12 +226,6 @@ PAGES = {
     "delivery_refusals": Page("mail", _("Refused addresses"), "deliveries"),
     "delivery_refusal": Page("mail", _("Refused address"), "delivery_refusals"),
     "family_portal": Page("mail", _("Family portal availability")),
-    # Report emails (#1786), after Sent mail in the menu: the campaign's
-    # report emails, their sends and each send's saved copy.
-    "report_emails": Page("mail", _("Report emails")),
-    # Its editor (#1786, delivery plan item 6), returning to the list.
-    "report_email_new": Page("mail", _("New report email"), "report_emails"),
-    "report_email_edit": Page("mail", _("Edit report email"), "report_emails"),
     "presence": Page("mail", _("Families on the form now")),
     # Held emails a restore left undecided at release (#757). Not a menu
     # entry: it matters only after a restore, so Home links to it while any
@@ -259,21 +253,25 @@ PAGES = {
     "information_queue": Page("review", _("Additional information")),
     "information_item": Page("review", _("Information request"), "information_queue"),
     "report_export": Page("reports", _("Report export"), "reports"),
+    # Report emails (#1786): the campaign's report emails, their sends and
+    # each send's saved copy. In this group, by menu and address, since #4526.
+    "report_emails": Page("reports", _("Report emails")),
+    # Its editor (#1786, delivery plan item 6), returning to the list.
+    "report_email_new": Page("reports", _("New report email"), "report_emails"),
+    "report_email_edit": Page("reports", _("Edit report email"), "report_emails"),
     # The daily and weekly reports emailed before report emails replaced
     # them (#1786), listed with their report on Report emails.
-    # Their addresses stay under Reports, so links in emails already sent
-    # still open; their trail leads to Report emails.
-    "weekly_digest_snapshot": Page("mail", _("Weekly report"), "report_emails"),
+    "weekly_digest_snapshot": Page("reports", _("Weekly report"), "report_emails"),
     "weekly_digest_item": Page(
-        "mail", _("Weekly report item"), "weekly_digest_snapshot"
+        "reports", _("Weekly report item"), "weekly_digest_snapshot"
     ),
-    "daily_digest_snapshot": Page("mail", _("Daily report"), "report_emails"),
+    "daily_digest_snapshot": Page("reports", _("Daily report"), "report_emails"),
     # A report send's saved copy (#1786), named by its subject, listed with
     # its report on Report emails.
-    "report_email_send": Page("mail", _("Report email"), "report_emails"),
+    "report_email_send": Page("reports", _("Report email"), "report_emails"),
     # One request a send listed (#1946), under its saved copy, which the
     # view names by its report and date in the trail.
-    "report_email_send_item": Page("mail", _("Saved request"), "report_email_send"),
+    "report_email_send_item": Page("reports", _("Saved request"), "report_email_send"),
     # Ministry requests is the follow-up queue (#1133); Ministry follow-up,
     # once a page of its own, was merged into it.
     "ministry_report": Page("review", _("Ministry requests")),
@@ -630,8 +628,6 @@ MENU = (
     Entry("mail_queue", _ADMIN),
     Entry("family_email_sends", _ADMIN, _campaign),
     Entry("deliveries", _ADMIN),
-    # Staff open it read-only, to reach the saved copies (#1786).
-    Entry("report_emails", Capability.CAMPAIGN_REPORT, _campaign),
     Entry("family_portal", _ADMIN),
     Entry("presence", _ADMIN),
     # Review work, in the Administrator's order (R39 finding 1). Review one
@@ -668,6 +664,8 @@ MENU = (
     # Administrators and Staff, while the campaign asks about Ministries
     # (#3361).
     Entry("memberships_to_renew", Capability.CAMPAIGN_REPORT, MINISTRY),
+    # Staff open it read-only, to reach the saved copies (#1786).
+    Entry("report_emails", Capability.CAMPAIGN_REPORT, _campaign),
     # Parish data
     Entry("parish_settings", _ADMIN),
     Entry("branding_settings", _ADMIN),

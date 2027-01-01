@@ -1,4 +1,4 @@
-"""Mail › Report emails: the list, its row actions and past sends (#1786).
+"""Report emails: the list, its row actions and past sends (#1786).
 
 The report-emails spec ("Report emails page", "Report list", delivery plan
 item 5). The page lists the current campaign's report emails with their

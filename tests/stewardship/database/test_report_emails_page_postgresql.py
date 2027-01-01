@@ -1,4 +1,4 @@
-"""Mail › Report emails on the restricted web login (#1786, delivery item 5).
+"""Report emails on the restricted web login (#1786, delivery item 5).
 
 The page lists the current campaign's report emails with their status,
 next and last send and row actions; Staff read it without recipients or
@@ -169,7 +169,8 @@ def test_past_sends_page_with_their_navigator(live_response_service, google):
         assert f'id="{prefix[:-1]}-table"' in html
         assert "Showing 1–1 of 1" in html
         assert (
-            f'data-refresh-url="/admin/mail/report-emails/?{prefix}page=4&amp;' in html
+            f'data-refresh-url="/admin/reports/report-emails/?{prefix}page=4&amp;'
+            in html
         )
         assert reverse("admin:report_email_send", args=[preparation.pk]) in html
         assert read(admin, f"?{prefix}size=7").status_code == 400

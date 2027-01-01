@@ -131,6 +131,11 @@ def test_each_group_is_a_heading_that_names_its_list(page, component_origin):
     ]
     mail = sidebar.get_by_role("list", name="Mail and Family portal")
     visible(mail.get_by_role("link", name="Sent mail"))
+    # Report emails ends Reports and queries, and is in no other group (#4526).
+    reports = sidebar.get_by_role("list", name="Reports and queries")
+    visible(reports.get_by_role("link").last)
+    assert reports.get_by_role("link").last.inner_text() == "Report emails"
+    assert sidebar.get_by_role("link", name="Report emails").count() == 1
     visible(sidebar.locator('a[aria-current="page"]'))
 
 

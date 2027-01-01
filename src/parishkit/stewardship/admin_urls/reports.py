@@ -40,6 +40,11 @@ from ..reports import (
     question_views,
     refused_refresh,
     renewal_views,
+    report_email_copy_views,
+    report_email_editor_views,
+    report_email_preview_views,
+    report_email_test_views,
+    report_email_views,
     review_wizard_views,
     timeline_views,
     weekly_views,
@@ -267,9 +272,79 @@ patterns = [
         {"action": "download"},
         name="report_export_download",
     ),
+    # Report emails (#1786): the list, its row actions' form actions (Pause,
+    # Resume and Delete as changes; Send now as a manual send), and each
+    # send's saved copy, the address every report email links. Their
+    # addresses under mail/ are gone, with no redirect (#4526).
+    path(
+        "reports/report-emails/",
+        report_email_views.report_emails,
+        name="report_emails",
+    ),
+    _page(
+        "reports/report-emails/changes/",
+        report_email_views.report_email_changes,
+        "report_email_changes",
+    ),
+    _page(
+        "reports/report-emails/manual-sends/",
+        report_email_views.report_email_send_now,
+        "report_email_send_now",
+    ),
+    # Preview of a saved report email, the row action's dialog, and the
+    # dialog's chart images, drawn again from a signed recipe (#2035).
+    _page(
+        "reports/report-emails/previews/",
+        report_email_preview_views.report_email_render,
+        "report_email_render",
+    ),
+    _page(
+        "reports/report-emails/previews/<str:token>/<str:name>.png",
+        report_email_preview_views.report_email_preview_image,
+        "report_email_preview_image",
+    ),
+    # Send a test to me of a saved report email, the row action (#2036).
+    _page(
+        "reports/report-emails/tests/",
+        report_email_test_views.report_email_test,
+        "report_email_test",
+    ),
+    # New and Edit report email (#1786, delivery plan item 6), and the
+    # editor's live schedule preview, a POST its script reads. "new/" and
+    # "schedule-preview/" come before the report's own address, a UUID.
+    _page(
+        "reports/report-emails/new/",
+        report_email_editor_views.report_email_new,
+        "report_email_new",
+    ),
+    _page(
+        "reports/report-emails/schedule-preview/",
+        report_email_editor_views.schedule_preview,
+        "report_email_schedule_preview",
+    ),
+    _page(
+        "reports/report-emails/<uuid:report_id>/",
+        report_email_editor_views.report_email_edit,
+        "report_email_edit",
+    ),
+    path(
+        "reports/report-emails/sends/<uuid:send_id>/",
+        report_email_copy_views.saved_copy,
+        name="report_email_send",
+    ),
+    path(
+        "reports/report-emails/sends/<uuid:send_id>/images/<str:name>.png",
+        report_email_copy_views.saved_image,
+        name="report_email_send_image",
+    ),
+    path(
+        "reports/report-emails/sends/<uuid:send_id>/items/<uuid:item_id>/",
+        report_email_copy_views.saved_item,
+        name="report_email_send_item",
+    ),
     # The daily and weekly reports sent by email before report emails
-    # replaced them (#1786); their list moved to Mail › Report emails, which
-    # links each one, and Send a weekly report now became a report's Send now.
+    # replaced them (#1786); their list moved to Report emails, which links
+    # each one, and Send a weekly report now became a report's Send now.
     path(
         "reports/emailed/weekly/<uuid:snapshot_id>/",
         weekly_views.snapshot,

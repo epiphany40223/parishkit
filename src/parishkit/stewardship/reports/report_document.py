@@ -53,11 +53,10 @@ class OpenRequest(WeeklyInformation):
 def send_path(send_id):
     """A send's saved copy: the one place the report emails name its address.
 
-    The page itself ships with the Report emails page (spec, "Saved
-    copies"); the address is fixed here so the emails compiled before then
-    already link it.
+    The snapshot keeps the compiled email, so a send compiled before the
+    address moved (#4526) still links the old one.
     """
-    return f"/admin/mail/report-emails/sends/{UUID(str(send_id))}/"
+    return f"/admin/reports/report-emails/sends/{UUID(str(send_id))}/"
 
 
 @dataclass(frozen=True, repr=False)

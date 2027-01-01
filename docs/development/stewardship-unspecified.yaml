@@ -21,13 +21,6 @@ not_yet_specified:
     - /admin/content/plain-text
     - /admin/critical-events/acknowledge
     - /admin/mail/refusals/<>/clearance/
-    - /admin/mail/report-emails/changes/
-    - /admin/mail/report-emails/manual-sends/
-    - /admin/mail/report-emails/previews/
-    - /admin/mail/report-emails/previews/<>/<>.png
-    - /admin/mail/report-emails/schedule-preview/
-    - /admin/mail/report-emails/sends/<>/images/<>.png
-    - /admin/mail/report-emails/tests/
     - /admin/mail/sent/<>/bounce-report/
     - /admin/mail/sent/<>/resolution/
     - /admin/oauth/start
@@ -57,6 +50,13 @@ not_yet_specified:
     - /admin/reports/ministries/follow-up/<>/record/
     - /admin/reports/ministries/follow-up/<>/roster/
     - /admin/reports/ministries/follow-up/exports/
+    - /admin/reports/report-emails/changes/
+    - /admin/reports/report-emails/manual-sends/
+    - /admin/reports/report-emails/previews/
+    - /admin/reports/report-emails/previews/<>/<>.png
+    - /admin/reports/report-emails/schedule-preview/
+    - /admin/reports/report-emails/sends/<>/images/<>.png
+    - /admin/reports/report-emails/tests/
     - /admin/reports/responses/exports/
     - /admin/reports/responses/status/
     - /admin/security-events/<>/acknowledge

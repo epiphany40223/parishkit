@@ -460,7 +460,7 @@ def test_edit_links_carry_the_month_shown(page, component_origin):
     # sent on November 1 reports on October 31.
     report = cell(page, 1).get_by_role("link", name="4:00 AM Daily report")
     href = report.get_attribute("href")
-    assert href.startswith("/admin/mail/report-emails/")
+    assert href.startswith("/admin/reports/report-emails/")
     assert href.endswith("/?send=2054-10-31&calendar=2054-11")
 
 

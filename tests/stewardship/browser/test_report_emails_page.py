@@ -1,4 +1,4 @@
-"""Mail › Report emails in the browser (#1786, delivery plan item 5).
+"""Report emails in the browser (#1786, delivery plan item 5).
 
 The table fits a 320 px phone without a page scroll, in light and dark; a
 Paused status stands out in the Warning look (#1966); its
@@ -401,7 +401,7 @@ def test_each_dialog_posts_its_rows_form_once(
         posted.append(request_route.request.post_data or "")
         request_route.fulfill(status=409, body=REFUSED, content_type="application/json")
 
-    page.route(component_origin + "/admin/mail/report-emails/**", answer)
+    page.route(component_origin + "/admin/reports/report-emails/**", answer)
     page.goto(component_origin + address)
     page.evaluate("window.parishNoReload = true")
     page.get_by_role("button", name=name, exact=True).click()

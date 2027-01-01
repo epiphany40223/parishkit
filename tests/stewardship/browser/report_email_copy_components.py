@@ -42,7 +42,7 @@ ITEM = "/report-email-copy-item"
 # their own section, as pages whose panel went into it (#3196).
 HELP_PAGE = "/page-help/report-email-copy"
 HELP_ITEM = "/page-help/report-email-copy-item"
-SEND = "/admin/mail/report-emails/sends/00000000-0000-0000-0000-000000000007/"
+SEND = "/admin/reports/report-emails/sends/00000000-0000-0000-0000-000000000007/"
 MADE = datetime(2054, 10, 9, 11, 0, tzinfo=UTC)
 LONG = (
     "We would like to help with the parish picnic next summer, and our two "

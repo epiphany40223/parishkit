@@ -233,7 +233,7 @@ def test_the_editor_previews_the_form_as_it_is(
         posted.append(route.request.post_data or "")
         route.fulfill(status=200, body=preview_answer(), content_type="text/html")
 
-    page.route(component_origin + "/admin/mail/report-emails/" + "*/", answer)
+    page.route(component_origin + "/admin/reports/report-emails/" + "*/", answer)
     page.route(
         component_origin + PREVIEW_IMAGE,
         lambda route: route.fulfill(status=200, body=_png(), content_type="image/png"),

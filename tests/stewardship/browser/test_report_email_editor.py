@@ -297,7 +297,7 @@ def test_the_after_campaign_tick_holds_apply(page, component_origin):
         """Answer the form's Review with the after-campaign question."""
         route.fulfill(status=200, body=answer, content_type="text/html")
 
-    page.route(component_origin + "/admin/mail/report-emails/new/", review)
+    page.route(component_origin + "/admin/reports/report-emails/new/", review)
     page.goto(component_origin + NEW)
     dialog = open_review(page)
     apply = dialog.locator("[data-confirm-accept]")
@@ -355,7 +355,7 @@ def test_words_wrap_only_between_words(page, component_origin, width, change):
     page still never scrolls sideways."""
     answer = review_answer(WEEKLY if change else None)
     page.route(
-        component_origin + "/admin/mail/report-emails/new/",
+        component_origin + "/admin/reports/report-emails/new/",
         lambda route: route.fulfill(status=200, body=answer, content_type="text/html"),
     )
     page.set_viewport_size({"width": width, "height": 900})
@@ -504,7 +504,7 @@ def test_a_time_refused_again_is_said_in_the_same_line(page, component_origin, w
     describes the box once a refusal answered in place clears."""
     answer = page.request.get(component_origin + NEW_REFUSED).text()
     page.route(
-        component_origin + "/admin/mail/report-emails/new/",
+        component_origin + "/admin/reports/report-emails/new/",
         lambda route: route.fulfill(status=400, body=answer, content_type="text/html"),
     )
     page.set_viewport_size({"width": width, "height": 900})
@@ -619,7 +619,7 @@ def test_selected_sends_open_one_review(page, component_origin, kind):
             content_type="text/html",
         )
 
-    page.route(component_origin + "/admin/mail/report-emails/new/", review)
+    page.route(component_origin + "/admin/reports/report-emails/new/", review)
     page.goto(component_origin + EDIT_SKIPPED)
     keys = page_slots(page)[2:4] if kind == "skip" else [page_slots(page)[1]]
     for key in keys:
@@ -649,7 +649,7 @@ def test_a_changed_schedule_holds_the_boxes(page, component_origin):
         route.fulfill(status=200, body=answer, content_type="text/html")
 
     page.route(
-        component_origin + "/admin/mail/report-emails/schedule-preview/", preview
+        component_origin + "/admin/reports/report-emails/schedule-preview/", preview
     )
     page.goto(component_origin + EDIT)
     page.get_by_label("Time", exact=True).fill("9:00 AM")

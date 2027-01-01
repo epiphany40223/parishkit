@@ -143,7 +143,7 @@ def test_the_editor_tests_the_form_as_it_is(page, component_origin, axe_source, 
     )
     route(
         page,
-        component_origin + "/admin/mail/report-emails/*/",
+        component_origin + "/admin/reports/report-emails/*/",
         [(200, QUEUED), (400, refused)],
         posted,
     )
@@ -189,7 +189,7 @@ def test_the_editor_tests_the_form_as_it_is(page, component_origin, axe_source, 
         ),
         (
             EDIT,
-            "/admin/mail/report-emails/*/",
+            "/admin/reports/report-emails/*/",
             "Send a test to me",
             "#report-test-status",
             "#report-complete-hint",

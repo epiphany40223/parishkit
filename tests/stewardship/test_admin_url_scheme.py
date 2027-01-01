@@ -109,9 +109,7 @@ def test_moved_routes_follow_the_scheme(pattern):
 )
 def test_every_moved_page_reverses_under_its_group(name):
     """Each page's URL is /admin/<segment>/…/ for its menu group: Review work
-    shares Reports and queries' ``reports`` segment (R39 finding 4). The
-    daily and weekly reports saved before report emails moved to Mail keep
-    their Reports addresses, which emails already sent link (#1786)."""
+    shares Reports and queries' ``reports`` segment (R39 finding 4)."""
     # A review wizard page's position is its one number (#2123).
     values = {"target": "parishsoft", "position": 1}
     arguments = {
@@ -120,18 +118,8 @@ def test_every_moved_page_reverses_under_its_group(name):
     }
     url = reverse(f"admin:{name}", kwargs=arguments)
     segment = navigation.SECTION_PATHS[navigation.PAGES[name].section]
-    if name in SAVED_DIGESTS:
-        segment = "reports"
     assert url.startswith(f"/admin/{segment}/")
     assert url.endswith("/")
-
-
-# The digest pages kept at their address under Reports (#1786).
-SAVED_DIGESTS = {
-    "daily_digest_snapshot",
-    "weekly_digest_snapshot",
-    "weekly_digest_item",
-}
 
 
 # Admin form actions that still name a campaign in their address (#865).
@@ -261,10 +249,6 @@ SLASHLESS_EXPECTED = {
     "/admin/mail/queue": "/admin/mail/queue/",
     "/admin/mail/family-history": "/admin/mail/family-history/",
     "/admin/mail/sent": "/admin/mail/sent/",
-    f"/admin/mail/report-emails/sends/{T}": f"/admin/mail/report-emails/sends/{T}/",
-    f"/admin/mail/report-emails/sends/{T}/items/{T}": (
-        f"/admin/mail/report-emails/sends/{T}/items/{T}/"
-    ),
     f"/admin/mail/sent/{T}": f"/admin/mail/sent/{T}/",
     "/admin/mail/refusals": "/admin/mail/refusals/",
     f"/admin/mail/refusals/{T}": f"/admin/mail/refusals/{T}/",
@@ -307,9 +291,16 @@ SLASHLESS_EXPECTED = {
     f"/admin/reports/families/{T}": f"/admin/reports/families/{T}/",
     # Exports and emailed reports (NAV-12).
     f"/admin/reports/exports/{T}": f"/admin/reports/exports/{T}/",
-    "/admin/mail/report-emails": "/admin/mail/report-emails/",
-    "/admin/mail/report-emails/new": "/admin/mail/report-emails/new/",
-    f"/admin/mail/report-emails/{T}": f"/admin/mail/report-emails/{T}/",
+    # Report emails, moved here from Mail (#4526).
+    "/admin/reports/report-emails": "/admin/reports/report-emails/",
+    "/admin/reports/report-emails/new": "/admin/reports/report-emails/new/",
+    f"/admin/reports/report-emails/{T}": f"/admin/reports/report-emails/{T}/",
+    f"/admin/reports/report-emails/sends/{T}": (
+        f"/admin/reports/report-emails/sends/{T}/"
+    ),
+    f"/admin/reports/report-emails/sends/{T}/items/{T}": (
+        f"/admin/reports/report-emails/sends/{T}/items/{T}/"
+    ),
     f"/admin/reports/emailed/weekly/{T}": f"/admin/reports/emailed/weekly/{T}/",
     f"/admin/reports/emailed/weekly/{T}/items/{T}": (
         f"/admin/reports/emailed/weekly/{T}/items/{T}/"
@@ -348,6 +339,22 @@ OLD_ADDRESSES = (
     f"/admin/deliveries/{T}/resolve",
     "/admin/deliveries/family-sends",
     "/admin/family-portal",
+    # Report emails, moved to Reports and queries (#4526), though report
+    # emails already sent link the saved copies here.
+    "/admin/mail/report-emails/",
+    "/admin/mail/report-emails",
+    "/admin/mail/report-emails/new/",
+    f"/admin/mail/report-emails/{T}/",
+    "/admin/mail/report-emails/changes/",
+    "/admin/mail/report-emails/manual-sends/",
+    "/admin/mail/report-emails/previews/",
+    "/admin/mail/report-emails/previews/token/participation.png",
+    "/admin/mail/report-emails/tests/",
+    "/admin/mail/report-emails/schedule-preview/",
+    f"/admin/mail/report-emails/sends/{T}/",
+    f"/admin/mail/report-emails/sends/{T}",
+    f"/admin/mail/report-emails/sends/{T}/images/participation.png",
+    f"/admin/mail/report-emails/sends/{T}/items/{T}/",
     # Old addresses that named a campaign (NAV-9 to NAV-11).
     f"/admin/campaign/{T}/delivery",
     f"/admin/campaign/{T}/settings",
@@ -604,6 +611,27 @@ def test_report_actions_and_records_resolve_to_their_own_routes():
         (f"/admin/reports/ministries/follow-up/{T}/", "ministry_followup_item"),
         (f"/admin/reports/exports/{T}/", "report_export"),
         (f"/admin/reports/exports/{T}/download/", "report_export_download"),
+        ("/admin/reports/report-emails/", "report_emails"),
+        ("/admin/reports/report-emails/changes/", "report_email_changes"),
+        ("/admin/reports/report-emails/manual-sends/", "report_email_send_now"),
+        ("/admin/reports/report-emails/previews/", "report_email_render"),
+        ("/admin/reports/report-emails/previews/t/p.png", "report_email_preview_image"),
+        ("/admin/reports/report-emails/tests/", "report_email_test"),
+        ("/admin/reports/report-emails/new/", "report_email_new"),
+        (
+            "/admin/reports/report-emails/schedule-preview/",
+            "report_email_schedule_preview",
+        ),
+        (f"/admin/reports/report-emails/{T}/", "report_email_edit"),
+        (f"/admin/reports/report-emails/sends/{T}/", "report_email_send"),
+        (
+            f"/admin/reports/report-emails/sends/{T}/images/p.png",
+            "report_email_send_image",
+        ),
+        (
+            f"/admin/reports/report-emails/sends/{T}/items/{T}/",
+            "report_email_send_item",
+        ),
         (f"/admin/reports/emailed/weekly/{T}/", "weekly_digest_snapshot"),
         (f"/admin/reports/emailed/daily/{T}/", "daily_digest_snapshot"),
         (f"/admin/reports/emailed/daily/{T}/chart.png", "daily_digest_chart"),
