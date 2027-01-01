@@ -1073,10 +1073,11 @@ One more has the Administrator's 2026-12-01 approval
   the bar's reserved line), and the summary appears after the control
   that was used, as UI-R-011 allows.
 
-One more was asked for in the review of
-[#2217](https://github.com/epiphany40223/parishkit/issues/2217):
+One more (*Proposed*) waits for the Administrator's approval
+([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
 
-- **On a phone a long message may move a collection table**, against
+- **On a phone a long message may move a collection table** (*Proposed*),
+  against
   [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). In a column
   narrower than 34rem, Check now's line and the bulk bar's line keep room for
   two lines, which the usual messages need. Room for the longest would leave

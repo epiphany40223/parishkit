@@ -29,6 +29,7 @@ import requests
 from google.auth import exceptions as google_errors
 from google.oauth2 import service_account
 from requests.adapters import HTTPAdapter
+from urllib3.util.connection import create_connection
 
 from .lookups import Answer, Failed, TimedOut
 from .names import Found
@@ -86,6 +87,33 @@ class Reply(NamedTuple):
     content: bytes
 
 
+class Watched:
+    """What makes a pool's connections ones that their ``session`` can end."""
+
+    session: "Session"
+
+    def _new_conn(self) -> socket.socket:
+        """Connect, before any TLS or proxy is spoken, to the first of the
+        name's addresses that answers. urllib3 would give each of them the
+        whole timeout; here they share the time that is left."""
+        failed = OSError("The name has no address.")
+        for *_, address in socket.getaddrinfo(
+            self._dns_host, self.port, type=socket.SOCK_STREAM
+        ):
+            try:
+                made = create_connection(
+                    address[:2],
+                    min(self.timeout, self.session.left()),
+                    socket_options=self.socket_options,
+                )
+            except OSError as error:
+                failed = error
+            else:
+                self.session.watch(made)
+                return made
+        raise failed
+
+
 class Adapter(HTTPAdapter):
     """Shows a ``Session`` every connection that is made for it."""
 
@@ -96,18 +124,11 @@ class Adapter(HTTPAdapter):
     def get_connection_with_tls_context(self, *args, **kwargs):
         """The pool a request takes its connection from."""
         pool = super().get_connection_with_tls_context(*args, **kwargs)
-        session = self.session
-
-        class Watched(pool.ConnectionCls):
-            """A connection the session can end."""
-
-            def _new_conn(self):
-                """Connect, before any TLS or proxy is spoken."""
-                made = super()._new_conn()
-                session.watch(made)
-                return made
-
-        pool.ConnectionCls = Watched
+        made = pool.ConnectionCls
+        if not issubclass(made, Watched):  # the pool serves several requests
+            pool.ConnectionCls = type(
+                made.__name__, (Watched, made), {"session": self.session}
+            )
         return pool
 
 
@@ -120,7 +141,10 @@ class Session(requests.Session):
     A timeout of ``requests`` starts anew with every byte that comes, so a
     peer that sends one now and then could hold the thread for ever. So a
     timer ends every connection when the time is over, whatever is waited
-    for then: TLS, headers or the body. ``last`` is the newest answer."""
+    for then: TLS, headers or the body. Connecting, which comes before, takes
+    no more than the time left either, however many addresses a name has
+    (``Watched``). Only finding those (DNS) has no limit of Sync's own.
+    ``last`` is the newest answer."""
 
     def __init__(self, ends: float):
         super().__init__()

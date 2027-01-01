@@ -60,11 +60,12 @@ class Google:
     def __init__(self):
         self.answers = {TOKEN: (200, SIGNED_IN), LIST: (200, {"items": []})}
         self.asked = []
-        self.timeouts = []
+        self.timeouts, self.streamed = [], []
 
     def send(self, adapter, request, **options):
         """One request, in place of ``HTTPAdapter.send``."""
         self.timeouts.append(options["timeout"])
+        self.streamed.append(options["stream"])
         parts = urlsplit(request.url)
         address = f"{parts.scheme}://{parts.netloc}{parts.path}"
         name = unquote(address.removeprefix(API + "/"))
@@ -292,9 +293,11 @@ def test_a_list_without_an_end_is_left(google, credential):
 
 
 def test_every_request_has_a_timeout(google, credential):
-    """To connect, and to wait for a byte: never more than is left."""
+    """To connect, and to wait for a byte: never more than is left. Its
+    answer is streamed: else it would be read whole, however large."""
     google.answers[f"calendars/{ROOM}"] = error(404, "notFound")
     ask(credential, ROOM, seconds=20)
+    assert google.streamed == [True] * 3
     assert len(google.timeouts) == 3
     for connect, wait in google.timeouts:
         assert 0 < connect <= google_calendar.CONNECT and 0 < wait <= 20

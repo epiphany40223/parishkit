@@ -16,6 +16,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import requests
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -28,6 +29,30 @@ from .test_google_calendar import PRIVATE, ROOM, credential  # noqa: F401
 SECONDS = 1.0
 OK = b"HTTP/1.1 200 OK\r\n"
 TOKEN = json.dumps({"access_token": "made-up", "expires_in": 3600}).encode()
+NAME = "google.example.org"
+LIMIT = 10  # seconds: the most that a test waits for what should be over
+
+
+def timed_out(credential):  # noqa: F811
+    """How long a read took that had ``SECONDS`` and ran out of them. In a
+    thread of its own: where nothing ends it, the test fails soon."""
+    ended = []
+
+    def work():
+        """Read, and note how it ended."""
+        try:
+            ended.append(google_calendar.read(credential, [ROOM], began + SECONDS))
+        except Exception as error:
+            ended.append(error)
+
+    began = time.monotonic()
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(SECONDS * 4)
+    took = time.monotonic() - began
+    assert not thread.is_alive(), "nothing ended the read"
+    assert isinstance(ended[0], TimedOut), ended
+    return took
 
 
 class Peer:
@@ -182,10 +207,7 @@ def test_no_peer_holds_a_lookup_longer_than_its_time(
 ):
     """However it sends, and inside TLS too."""
     peer(answer, certified if tls else None)
-    began = time.monotonic()
-    with pytest.raises(TimedOut):
-        google_calendar.read(credential, [ROOM], began + SECONDS)
-    assert SECONDS <= time.monotonic() - began < SECONDS * 2
+    assert SECONDS <= timed_out(credential) < SECONDS * 2
 
 
 def test_a_peer_that_never_speaks_tls_is_left(peer, credential):  # noqa: F811
@@ -193,10 +215,99 @@ def test_a_peer_that_never_speaks_tls_is_left(peer, credential):  # noqa: F811
     one = peer(silent)
     address = one.address.replace("http:", "https:")
     google_calendar.TOKEN = f"{address}/token"  # the fixture puts it back
-    began = time.monotonic()
-    with pytest.raises(TimedOut):
-        google_calendar.read(credential, [ROOM], began + SECONDS)
-    assert time.monotonic() - began < SECONDS * 2
+    assert timed_out(credential) < SECONDS * 2
+
+
+@pytest.fixture
+def resolved(monkeypatch):
+    """Give ``NAME`` addresses, and put it in Google's place."""
+    real = socket.getaddrinfo
+    monkeypatch.setattr(google_calendar, "TOKEN", f"http://{NAME}/token")
+    monkeypatch.setattr(google_calendar, "API", f"http://{NAME}/calendar")
+    monkeypatch.setenv("NO_PROXY", NAME)
+
+    def give(*addresses):
+        """The name's addresses from now on."""
+        found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", a) for a in addresses]
+
+        def look(host, *args, **kwargs):
+            """Any other name or number as ever."""
+            return found if host == NAME else real(host, *args, **kwargs)
+
+        monkeypatch.setattr(socket, "getaddrinfo", look)
+
+    return give
+
+
+def test_silent_addresses_share_the_time(
+    resolved,
+    credential,  # noqa: F811
+    monkeypatch,
+):
+    """A name may have many, and each would get a whole timeout."""
+    resolved(*[(f"192.0.2.{number}", 443) for number in range(8)])
+    waits = []
+
+    def connect(address, timeout, **_):
+        """No answer, for as long as is waited."""
+        waits.append(timeout)
+        time.sleep(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(google_calendar, "create_connection", connect)
+    monkeypatch.setattr(google_calendar, "CONNECT", SECONDS * 0.4)
+    assert SECONDS <= timed_out(credential) < SECONDS * 1.5
+    assert len(waits) < 8 and sum(waits) <= SECONDS
+
+
+def test_the_next_address_is_tried(
+    resolved,
+    peer,
+    credential,  # noqa: F811
+    monkeypatch,
+):
+    """Where the first one refuses; and a name without any is unreachable."""
+
+    def answer(peer, connection):
+        """A token."""
+        connection.sendall(OK + b"Connection: close\r\n\r\n" + TOKEN)
+
+    one = peer(answer)
+    google_calendar.TOKEN = f"http://{NAME}/token"  # the fixtures put it back
+    monkeypatch.setenv("NO_PROXY", NAME)
+    nobody = ("127.0.0.1", 0)  # nothing can listen there
+    resolved(nobody, one.listener.getsockname())
+    with google_calendar.Session(time.monotonic() + LIMIT) as session:
+        assert google_calendar.token(session, credential) == "made-up"
+    for addresses in ([nobody], []):
+        resolved(*addresses)
+        with (
+            google_calendar.Session(time.monotonic() + LIMIT) as session,
+            pytest.raises(Failed, match="couldn't reach Google Calendar"),
+        ):
+            session.request("GET", google_calendar.TOKEN)
+
+
+def test_a_connection_made_too_late_is_ended_at_once():
+    """Its timer has been and gone."""
+    here, there = socket.socketpair()
+    with here, there, google_calendar.Session(time.monotonic() + LIMIT) as session:
+        there.settimeout(LIMIT)
+        session.ends = time.monotonic()
+        session.watch(here)
+        assert there.recv(1) == b""
+
+
+def test_a_pool_keeps_one_class_of_connections():
+    """Not one more around it with each request."""
+    request = requests.Request("GET", google_calendar.TOKEN).prepare()
+    with google_calendar.Session(time.monotonic() + LIMIT) as session:
+        adapter = session.get_adapter(request.url)
+        first, second = (
+            adapter.get_connection_with_tls_context(request, True).ConnectionCls
+            for _ in range(2)
+        )
+    assert first is second and issubclass(first, google_calendar.Watched)
 
 
 def test_a_lookup_in_time_lets_everything_go(peer, credential):  # noqa: F811

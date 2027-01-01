@@ -151,7 +151,7 @@ def start(
     ``AGAIN`` seconds ago, so that nobody can flood a service, or when too
     many threads still wait for an answer. ``credential`` is called only if
     a lookup really starts, as each opening counts as a use; what it raises
-    is passed on, and no lookup began then.
+    is passed on, and whoever joined meanwhile is told that it can't be used.
     """
     global _threads
     with _lock:
@@ -176,7 +176,14 @@ def start(
     except Exception:
         with _lock:
             _threads -= 1
-            _lookups.pop(lookup.id, None)
+            # Kept for whoever joined it meanwhile. Nothing was asked, so the
+            # next one needn't wait.
+            settle(
+                lookup,
+                FAILED,
+                f"The credential for {lookup.where} can't be used now.",
+            )
+            lookup.began -= AGAIN
         raise
     try:
         begin(lookup, frozenset(ids), value)
@@ -277,7 +284,10 @@ def quiet():
     address holds an entity's ID, and a warning may quote an answer. Other
     threads' records pass. The root's handlers, which every record of a
     library comes to, are asked (each gets the filter once): a library can
-    make a logger at any time, and a filter on one above it isn't asked."""
+    make a logger at any time, and a filter on one above it isn't asked.
+
+    A handler that is added to the root while the block runs isn't asked, and
+    so logs what a library says then. Sync adds none after its start."""
     for handler in logging.getLogger().handlers:
         handler.addFilter(heard)
     _quiet.on = True

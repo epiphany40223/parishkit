@@ -24,6 +24,7 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 
+from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.modules import (
     lookups,
     names,
@@ -32,6 +33,7 @@ from parishkit.sync.modules import (
     schema,
     storage,
     table,
+    views,
 )
 from parishkit.sync.modules.lookups import Answer, Failed, Refused
 from parishkit.sync.modules.manifest import ManifestError, check
@@ -166,6 +168,15 @@ def message(response):
             {"credentials": {"google": slots.Slot(("api_key",), "Key")}},
             "can't be used to look up 'calendar'",
         ),
+        (  # another kind could fill the slot, which the reader can't use
+            CALENDARS,
+            {
+                "credentials": {
+                    "google": slots.Slot(("google_service_account", "api_key"), "Key")
+                }
+            },
+            "can't be used to look up 'calendar'",
+        ),
         (
             GROUPS,
             {"lookups": {"google_group": "google", "ps_ministry": "google"}},
@@ -210,6 +221,13 @@ def test_a_lookup_gets_the_credential_of_a_module_that_is_off(
             slots.value_for_lookup(user, MODULE, "google")
     with pytest.raises(slots.UnknownSlot):
         slots.value_for_lookup(administrator, MODULE, "nothing")
+
+
+def test_an_address_that_never_signed_in_lets_nobody_in(db):
+    """Its entry has no user, and neither has someone who isn't signed in."""
+    AllowlistEntry.objects.create(address="new@example.org")
+    with pytest.raises(PermissionError):
+        slots.value_for_lookup(AnonymousUser(), MODULE, "google")
 
 
 def test_only_the_pages_use_value_for_lookup():
@@ -403,6 +421,24 @@ def test_the_credential_is_opened_only_if_a_lookup_starts(asked, clock, monkeypa
         lookups.start(MODULE, "calendar", [ROOM.id], fail)
     assert lookups._threads == 1 and len(asked) == 1
     assert ask() is not first and len(asked) == 2
+
+
+def test_who_joined_a_lookup_without_a_credential_is_told_why(asked, clock):
+    """It was joined while the credential was opened, which failed."""
+    joined = []
+
+    def fail():
+        """Someone else presses meanwhile."""
+        joined.append(begin())
+        raise slots.SlotUnavailable(MODULE, "google")
+
+    with pytest.raises(slots.SlotUnavailable):
+        lookups.start(MODULE, "calendar", [ROOM.id], fail)
+    found = lookups.find(MODULE, joined[0].id)
+    assert found.state == lookups.FAILED
+    assert found.words == "The credential for Google Calendar can't be used now."
+    assert asked == [] and lookups._threads == 0
+    assert begin().state == lookups.RUNNING  # at once
 
 
 def test_the_libraries_are_silent_in_a_lookups_thread_alone(asked, caplog, monkeypatch):
@@ -639,6 +675,25 @@ def test_a_poll_starts_nothing(signed_in, asked):
     assert signed_in.get(CHECK, headers=POLL).status_code == 302
     assert signed_in.get(f"{CHECK}?id=nothing").headers["Location"] == PAGE
     assert asked == []
+
+
+def test_a_poll_asks_about_a_few_lookups_at_most(signed_in, monkeypatch):
+    """However many its address names."""
+    found = []
+    monkeypatch.setattr(lookups, "find", lambda name, each: found.append(each))
+    named = "&".join(f"id={number}" for number in range(views.MOST_LOOKUPS + 5))
+    assert signed_in.get(f"{CHECK}?{named}", headers=POLL).status_code == 200
+    assert found == [str(number) for number in range(views.MOST_LOOKUPS)]
+
+
+def test_a_check_asks_about_all_that_the_module_uses(signed_in, asked, settings):
+    """As whoever asks from another of its tables joins it."""
+    settings.SYNC_MODULES = ["sync.fake_module.planned.TWO_TABLES"]
+    connect()
+    add(MODULE, "calendars", calendar=ROOM.id)
+    add(MODULE, "halls", calendar=HALL.id)
+    assert press(signed_in).status_code == 200
+    assert [ids for _, ids, _ in asked] == [{ROOM.id, HALL.id}]
 
 
 def test_a_check_that_cant_start_says_why(signed_in, asked):

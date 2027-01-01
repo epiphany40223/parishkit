@@ -599,8 +599,10 @@ uses it, and until then its table has no Check now.
   thread doesn't hold up the next lookup, and past three of them no lookup
   starts, with the reason. The thread ends then too, however slowly the
   service sends: a client library's timeout starts anew with every byte, so a
-  timer ends the lookup's connections when its time is over. Only finding the
-  service's address (DNS) is outside it, which the system itself bounds.
+  timer ends the lookup's connections when its time is over, and connecting,
+  to however many addresses, gets no more than the time left. Only finding
+  the service's addresses (DNS) is outside both, which the system itself
+  bounds.
 - **Who may:** any signed-in administrator, as Sync has no lesser role.
 - **How often:** one lookup of a module's kind runs at a time, and whoever
   asks meanwhile joins it. The next may begin 30 seconds after the last one
