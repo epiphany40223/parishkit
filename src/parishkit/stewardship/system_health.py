@@ -615,11 +615,15 @@ class MailSummary:
 # The Mail tile's Working summaries, in the order the first that holds is
 # named (admin-portal spec, "Why sends are waiting"): a deliberate wait
 # says why nothing is sent before Sending does, an Administrator's pause
-# first because it holds everything else back.
+# first because it holds everything else back. A stopped scheduler comes next:
+# nothing goes on at the time a limit names without it. A stopped worker holds
+# back no prepared email, so a limit's time still holds (#4494).
 MAIL_SUMMARIES = (
     "paused",
+    "scheduler",
     "daily_limit",
     "gmail_held",
+    "worker",
     "links_missing",
     "preparation_failed",
     "planning_held",
@@ -1298,6 +1302,31 @@ class SystemHealth:
                 for line in self.senders
             )
             or "mail-dispatch" in self.missing_services
+            or self.stopped_parts
+        )
+
+    @property
+    def stopped_parts(self):
+        """Those of the scheduler and the background worker that Family email
+        waits for, each as ``(service, whether it ever reported)`` (#4494).
+
+        The scheduler plans invitations and reminders and is the only part
+        that wakes the others, so confirmation emails wait for it too. The
+        worker prepares invitations and reminders; a confirmation is queued by
+        the submit itself and never waits for it. The worker's second process
+        only refreshes from ParishSoft. The lines are the ones
+        ``find_problems`` lists, so this names a part exactly while the
+        problems do.
+        """
+        stopped = {
+            line.service
+            for line in self.processes
+            if line.process == "main" and not line.running
+        }
+        return tuple(
+            (service, service in stopped)
+            for service in ("scheduler", "worker")
+            if service in stopped or service in self.missing_services
         )
 
     @property
@@ -1362,6 +1391,9 @@ class SystemHealth:
         }
         if self.delivery_paused:
             return MailSummary("paused", self.paused_at)
+        stopped = [service for service, _ in self.stopped_parts]
+        if "scheduler" in stopped:
+            return MailSummary("scheduler")
         if held["daily_limit"]:
             return MailSummary("daily_limit", self.daily_resume_at)
         if held["gmail_held"]:
@@ -1369,6 +1401,8 @@ class SystemHealth:
                 line.sender_until for line in held["gmail_held"] if line.sender_until
             ]
             return MailSummary("gmail_held", min(times, default=None))
+        if "worker" in stopped:
+            return MailSummary("worker")
         if self.links_missing:
             return MailSummary("links_missing")
         if self.preparation_failed:

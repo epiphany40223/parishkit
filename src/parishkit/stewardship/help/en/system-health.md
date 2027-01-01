@@ -69,6 +69,11 @@ refused for now is tried again by itself at the time shown.
 An invitation or reminder still waiting when the campaign closes won't be sent:
 it is cancelled by itself, and the tile says so.
 
+While the scheduler or the background worker isn't running, the tile says which
+emails may wait for it. Once it runs again, those that still apply go on by
+themselves: don't send them again. The Error itself is in the tile Version and
+services.
+
 A pause after a mail outage is a Warning. A halted or stopped mail sender, an
 open alert "Email sending failed", preparation that failed at go-live, or a
 refused address that could not be set aside is an Error.
