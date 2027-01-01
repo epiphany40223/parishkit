@@ -9,6 +9,16 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``container exists NAME``: 0 if it exists, 1 if not;
 - ``volume exists NAME``: 0 if the volume exists, 1 if not;
 - ``image exists IMAGE``: 0 if the image is there, 1 if not;
+- ``pull --quiet IMAGE``: 0 once the image, one of ``registry``, is there;
+  125 for a digest that the registry does not know;
+- ``image inspect IMAGE``: a JSON array of the one object, with what
+  ``registry`` says of it; 125 if it is not there;
+- ``create`` with the options the tools use: a container that never runs;
+- ``cp NAME:SOURCE TARGET``: what ``ships`` says the image has at ``SOURCE``, a
+  file, or, for a source that ends in ``/.``, every file in that directory,
+  put below ``TARGET`` in the fake host's ``/run``; 125 for a source that is not
+  there. What it puts there is on the disk at once: a working directory is the
+  next run's to remove, whatever a power cut left of it;
 - ``ps --all --filter name=REGEX --format {{.Names}}``: each name the
   pattern finds (a search, as Podman's), one a line;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
@@ -30,12 +40,16 @@ it to the package's rules, so it reaches nothing of the real machine,
 and the guard holds every test that uses it to starting nothing.
 """
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 
 from hosttools.fakeprogram import Outcome as Ending
 from hosttools.fakeprogram import ended
+
+from parishkit.sync.host import paths
 
 
 @dataclass
@@ -81,6 +95,13 @@ class FakePodman:
     containers: dict = field(default_factory=dict)
     images: set = field(default_factory=set)
     volumes: set = field(default_factory=set)
+    # What a registry has: each image's architecture and labels.
+    registry: dict = field(default_factory=dict)
+    # What each image ships: by path, what ``plant`` is given for it.
+    ships: dict = field(default_factory=dict)
+    # How a file is put on the fake host (its ``plant`` and ``plant_link``).
+    plant: Callable | None = None
+    plant_link: Callable | None = None
     outcomes: list = field(default_factory=list)
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
@@ -103,6 +124,14 @@ class FakePodman:
         if arguments[:2] == ("image", "exists") and len(arguments) == 3:
             found = arguments[2] in self.images
             return ended(Outcome(0 if found else ABSENT), call)
+        if arguments[:2] == ("pull", "--quiet") and len(arguments) == 3:
+            return ended(self._pull(arguments[2]), call)
+        if arguments[:2] == ("image", "inspect") and len(arguments) == 3:
+            return ended(self._inspect(arguments[2]), call)
+        if command == "create":
+            return self._run(arguments[1:], call, starts=False)
+        if command == "cp" and len(arguments) == 3:
+            return ended(self._cp(*arguments[1:]), call)
         if command == "ps":
             return self._ps(arguments, call)
         if command == "rm" and arguments[1:2] == ("--force",) and len(arguments) == 3:
@@ -133,8 +162,48 @@ class FakePodman:
             return ended(Outcome(ABSENT, said.encode()), call)
         return ended(Outcome(0, f"{name}\n".encode()), call)
 
-    def _run(self, arguments, call):
-        """Run a container: its options, then its image and command."""
+    def _pull(self, image):
+        """Have an image the registry knows by its digest."""
+        if image not in self.registry:
+            said = f"Error: initializing source docker://{image}: manifest unknown\n"
+            return Outcome(FAILED, said.encode())
+        self.images.add(image)
+        return Outcome(0, b"0" * 64 + b"\n")
+
+    def _inspect(self, image):
+        """What an image that is there says of itself."""
+        if image not in self.images:
+            return Outcome(FAILED, f"[]\nError: {image}: image not known\n".encode())
+        machine, labels = self.registry[image]
+        said = {"Architecture": machine, "Config": {"Labels": labels}}
+        return Outcome(0, json.dumps([said]).encode() + b"\n")
+
+    def _cp(self, source, target):
+        """Copy files out of a container to the fake host."""
+        name, _, path = source.partition(":")
+        shipped = self.ships.get(self.containers[name].image, {})
+        whole = path == paths.IMAGE_HOST_CONTENTS
+        directory = path.removesuffix(".")
+        found = {
+            at: made
+            for at, made in shipped.items()
+            if (at.startswith(directory) if whole else at == path)
+        }
+        if not found:
+            said = f'Error: "{path}" could not be found on container {name}\n'
+            return Outcome(FAILED, said.encode())
+        for at, made in found.items():
+            name = at.removeprefix(directory)
+            where = PurePosixPath(target) / name if whole else target
+            if isinstance(made, str):
+                self.plant_link(where, made)
+            else:
+                self.plant(where, **{"mode": 0o644, **made})
+        return Outcome(0)
+
+    def _run(self, arguments, call, starts=True):
+        """Run a container: its options, then its image and command; or only
+        create it."""
         options = {}
         at = 0
         while at < len(arguments) and arguments[at].startswith("-"):
@@ -162,8 +231,10 @@ class FakePodman:
             return ended(
                 Outcome(FAILED, f"Error: {image}: image not known\n".encode()), call
             )
+        self.containers[name] = Container(image, running=starts)
+        if not starts:
+            return ended(Outcome(0, b"0" * 64 + b"\n"), call)
         self.started.append((name, image, options, command, call.terminal))
-        self.containers[name] = Container(image)
         outcome = self.outcomes.pop(0) if self.outcomes else Outcome()
         if outcome.acts is not None:
             outcome.acts(options, command)

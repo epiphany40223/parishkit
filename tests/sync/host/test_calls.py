@@ -32,6 +32,10 @@ GIVEN = {
     "image": IMAGE,
     "pinned": CADDY,
     "reason": "Updating to 0.0.2",
+    "copied": str(paths.UPDATE_WORK_DIR / calls.COPIED),
+    "updater": str(paths.WORK_DIR / calls.UPDATER),
+    "units": str(paths.WORK_DIR / calls.UNITS),
+    "zipapp": f"{paths.IMAGE_SHARE}/parishkit-sync-update",
 }
 
 
@@ -79,12 +83,22 @@ def test_nothing_near_a_call_is_held(name):
         ("migrate", {"name": GIVEN["name"], "image": CADDY}),
         ("remove", {"name": "parishkit-sync"}),
         ("remove", {"name": "--all"}),
+        ("copy files", {"copied": "/etc"}),
+        ("dry run", {"units": str(paths.QUADLET_DIR)}),
+        ("copy updater", {"updater": GIVEN["updater"], "zipapp": "/etc/shadow"}),
+        (
+            "copy updater",
+            {"updater": GIVEN["updater"], "zipapp": f"{paths.IMAGE_SHARE}/../x"},
+        ),
+        # Opened from Sync's own image alone, by digest.
+        ("create", {"image": CADDY}),
     ],
 )
 def test_a_value_out_of_its_form_is_never_written_or_held(name, fields):
     with pytest.raises(ValueError, match="not a valid"):
         calls.argv(name, **fields)
     near = {key: value or "" for key, value in fields.items()}
+    near = {**GIVEN, **near}
     words = (calls.FIELD.sub(lambda f: near[f[1]], word) for word in calls.CALLS[name])
     assert not calls.holds(tuple(words))
 
@@ -163,7 +177,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     # Long-lived: a later updater asks these of this release, as the
     # deployment spec's table has them.
     asked = {}
-    for name in calls.CALLS:
+    for name in calls.CALLS.keys() - {"create"}:  # It runs nothing.
         fields = {"reason": "[REASON]"} if name == "maintenance on" else {}
         if calls.CONTAINER in calls.CALLS[name] or "<image>" in calls.CALLS[name]:
             words = calls.inside(name, **fields)
@@ -334,6 +348,8 @@ def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
         (*oneoff.READING, "/x", "/usr/bin/true"),
         (*oneoff.READING, "/x", "/usr/bin/podman", "run", IMAGE),
         (*oneoff.READING, "/x", "/tmp/podman", "ps"),
+        (*oneoff.DRY_RUN, "/usr/bin/true", "/x"),
+        (*oneoff.DRY_RUN, str(paths.GENERATOR), "/x", "more"),
         ("/bin/bash", *oneoff.READING[1:], "/x", "/usr/bin/podman", "ps"),
     ],
 )

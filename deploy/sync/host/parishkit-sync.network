@@ -11,5 +11,12 @@
 # /usr/local/share/parishkit-sync/host/. The installer and the updater
 # (#2226) copy them out of the verified image: the quadlets into
 # /etc/containers/systemd/, the Caddyfile into /etc/parishkit-sync/.
+#
+# An update, and the installer run again, replace each of them, changes made on
+# the server too, and say so. To change what a unit does, leave it as it is and
+# add a systemd drop-in for its service, which they never touch, such as
+# /etc/systemd/system/parishkit-sync.service.d/10-local.conf. It can change the
+# service ([Unit], [Service]), not the container: Podman reads drop-ins of its
+# own only from version 5, and Ubuntu 24.04 has 4.9.
 [Network]
 NetworkName=parishkit-sync

@@ -27,6 +27,20 @@ CONTAINER = "parishkit-sync"
 # release that does not know the command or the event.
 NOT_YET = 3
 UNKNOWN = 4
+# The one container that files are copied out of, never started and always by
+# this name, so that the next run finds what a killed one left (R-PROC-11); no
+# one-off's name, which a run refuses to start beside.
+EXTRACT = "parishkit-sync-extract"
+# The tools' working directories, and what ``hostfiles`` makes in one: the
+# image's host files as copied, its updater, and the units for the dry run.
+WORK_DIRS = (paths.WORK_DIR, paths.UPDATE_WORK_DIR)
+COPIED, UPDATER, UNITS = "host", "updater", "units"
+
+
+def _one_of(*places):
+    """The pattern of any one of these paths."""
+    return "|".join(re.escape(str(place)) for place in places)
+
 
 FIELDS = {
     "name": oneoff.NAME.pattern,
@@ -38,6 +52,11 @@ FIELDS = {
     # Why maintenance is on: printable ASCII, as the image would cut it, and
     # nothing that could be read as an option.
     "reason": r"[!-,.-~][ -~]{0,199}",
+    "copied": _one_of(*(work / COPIED for work in WORK_DIRS)),
+    "updater": _one_of(*(work / UPDATER for work in WORK_DIRS)),
+    "units": _one_of(*(work / UNITS for work in WORK_DIRS)),
+    # Where a release's record may say its updater is in the image.
+    "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
 }
 FIELD = re.compile("<([a-z]+)>")
 
@@ -71,6 +90,20 @@ CALLS = {
     # By digest alone. Quiet, since its progress is no answer.
     "image exists": (_PODMAN, "image", "exists", "<pinned>"),
     "pull": (_PODMAN, "pull", "--quiet", "<pinned>"),
+    # What an image is, before a file of it is used; then the files, copied
+    # out of a container that is never started.
+    "inspect": (_PODMAN, "image", "inspect", "<pinned>"),
+    "create": (
+        *(_PODMAN, "create", *oneoff.REQUIRED["create"], "--pull=never"),
+        *("--name", EXTRACT, "--network", "none", "<image>"),
+    ),
+    "copy files": (
+        *(_PODMAN, "cp", f"{EXTRACT}:{paths.IMAGE_HOST_CONTENTS}", "<copied>"),
+    ),
+    "copy updater": (_PODMAN, "cp", f"{EXTRACT}:<zipapp>", "<updater>"),
+    "discard": (_PODMAN, "rm", "--force", EXTRACT),
+    "dry run": (*oneoff.DRY_RUN, str(paths.GENERATOR), "<units>"),
+    "reload": (str(paths.SYSTEMCTL), "daemon-reload"),
     "migrate": _one_off("migrate"),
     # Without --noinput Django asks before it writes into a directory that is
     # not empty, as it is at every update, and a held call has no input.
@@ -90,7 +123,7 @@ CALLS = {
 # "The time limits of the hooks that wait" adds them up.
 LIMITS = {"pull": 3600.0, **dict.fromkeys(("migrate", "collectstatic"), 1800.0)}
 # The programs of these calls (``hooks.Module.programs``).
-PROGRAMS = (paths.PODMAN, paths.BASH)
+PROGRAMS = (paths.PODMAN, paths.BASH, paths.SYSTEMCTL)
 
 
 def pattern(arguments):

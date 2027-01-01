@@ -23,7 +23,7 @@ HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = {
     f"{HARNESS_NAME}.{name}": HARNESS
-    for name in words("fakegetent fakepodman fakesystemctl synchost")
+    for name in words("fakegetent fakepodman fakequadlet fakesystemctl synchost")
 }
 
 # What each of Sync's modules may use, as exact names, by its short name.
@@ -65,6 +65,15 @@ TABLE = {
     "preflight": set(
         words("import:ipaddress ipaddress.ip_address import:stat stat.S_ISREG")
     ),
+    # The images and host files: pure logic over durable and the run it is
+    # given; hashlib and ipaddress read what it is given too.
+    "hostfiles": set(
+        words(
+            "contextlib.contextmanager contextlib.suppress import:contextlib "
+            "import:ipaddress ipaddress.ip_network "
+            "pathlib.PurePosixPath import:stat stat.S_IMODE stat.S_ISDIR stat.S_ISREG"
+        )
+    ),
     # Sync's state files, through durable: it only looks at a file's type.
     "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
 }
@@ -77,15 +86,25 @@ HARNESS_TABLE = {
             "hosttools.fakehost.FakeHost hosttools.fakehost.HARNESS_ONLY "
             "relative1:fakepodman.Container relative1:fakepodman.FakePodman "
             "relative1:fakegetent.FakeGetent "
+            "relative1:fakequadlet.FakeQuadlet "
             "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign"
         )
     ),
     # Sync's fake programs, which end their calls as the shared ones do.
     "fakepodman": set(
-        words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
+        words(
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "pathlib.PurePosixPath"
+        )
     ),
     "fakegetent": set(
         words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
+    ),
+    "fakequadlet": set(
+        words(
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "pathlib.PurePosixPath"
+        )
     ),
     "fakesystemctl": set(
         words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
