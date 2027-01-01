@@ -1,8 +1,9 @@
-"""Two administrators turning on the same failed module at once (#2216).
+"""Two administrators turning on the same failed module at once (#2216), and
+two answers of a service stored at once (#2217).
 
 Runs on a real SQLite database file, with one connection per thread, so
-the upgrade's write transaction (``transaction_mode=IMMEDIATE``) really
-serializes the two retries. Not marked ``django_db``: the in-memory test
+the write transactions (``transaction_mode=IMMEDIATE``) really serialize
+the two. Not marked ``django_db``: the in-memory test
 database is not used at all.
 """
 
@@ -12,10 +13,12 @@ import threading
 import pytest
 from django.core.management import call_command
 from django.db import connections
+from django.utils import timezone
 
 from parishkit.sync import runtime
-from parishkit.sync.modules import storage, upgrades
+from parishkit.sync.modules import names, references, storage, upgrades
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
+from parishkit.sync.modules.names import Found
 from parishkit.sync.settings.base import sqlite_database
 
 from .revisions import plant_revision, rewrite_revisions
@@ -76,6 +79,61 @@ def failed_then_fixed(fake_module):
     rewrite_revisions(NAME, document={**old, "retries": 3})
 
 
+def at_once(*calls):
+    """Make each call in a thread and on a connection of its own; none may
+    fail or hang."""
+    errors = []
+
+    def run(call):
+        """One of them."""
+        try:
+            call()
+        except Exception as error:  # reported by the assertion below
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in threads)
+    assert errors == []
+
+
+def test_two_answers_at_once_log_a_rename_once(file_database, monkeypatch, caplog):
+    """A lookup and a job bring the same new name. The first holds the write
+    lock from its read on, so the second finds the name already stored."""
+    lectors = references.Use("ps_ministry", 4417)
+    names.register({lectors})
+    names.saw(
+        "ps_ministry", {4417: Found("Lectors")}, asked=timezone.now(), complete=False
+    )
+    at = timezone.now()
+    meeting = threading.Barrier(2, timeout=MEETING_TIMEOUT)
+    real = names.notice_found
+
+    def meet_then_notice(*args):
+        """Wait for the other answer to have read the old name, if it can."""
+        with contextlib.suppress(threading.BrokenBarrierError):
+            meeting.wait()
+        return real(*args)
+
+    monkeypatch.setattr(names, "notice_found", meet_then_notice)
+
+    def store():
+        """One of the two answers."""
+        names.saw("ps_ministry", {4417: Found("Readers")}, asked=at, complete=False)
+
+    with caplog.at_level("INFO", logger=names.__name__):
+        at_once(store, store)
+    assert [record.getMessage() for record in caplog.records] == [
+        "Ministry 4417 renamed 'Lectors' to 'Readers'."
+    ]
+    assert names.rows_of({lectors})[lectors].previous_name == "Lectors"
+
+
 def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monkeypatch):
     """Both threads find the failure recorded and retry the upgrade. The
     first holds the write lock from its read to its new revision, so the
@@ -94,27 +152,10 @@ def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monke
         return real(*args)
 
     monkeypatch.setattr(storage, "upgrade_document", meet_then_upgrade)
-    errors = []
-
-    def turn_on(actor):
-        """One administrator's request, on its own connection."""
-        try:
-            storage.set_module_enabled(NAME, True, actor=actor)
-        except Exception as error:  # reported by the assertion below
-            errors.append(error)
-        finally:
-            connections.close_all()
-
-    threads = [
-        threading.Thread(target=turn_on, args=(actor,))
-        for actor in ("a@example.org", "b@example.org")
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=30)
-    assert not any(thread.is_alive() for thread in threads)
-    assert errors == []
+    at_once(
+        lambda: storage.set_module_enabled(NAME, True, actor="a@example.org"),
+        lambda: storage.set_module_enabled(NAME, True, actor="b@example.org"),
+    )
     kinds = list(
         ConfigRevision.objects.filter(module=NAME).values_list("kind", flat=True)
     )

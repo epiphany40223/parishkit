@@ -13,11 +13,12 @@ ID alone: a number for ParishSoft, text for the others. An ID is never
 looked up when it is saved, so a record whose reference has gone missing
 upstream can still be edited.
 
-What #2217 (pickers and the current-names table) must change:
+``names`` and ``broken`` read the current-names table (``names.py``). An
+entity that no service has shown yet goes by its kind and ID ("Ministry
+4417").
 
-* ``names``, the current names of many IDs at once; until then none is
-  known, and an ID is shown by its kind ("Ministry 4417");
-* ``broken``, which IDs no longer exist upstream; until then nobody knows;
+What #2217's pickers must change:
+
 * ``forms.editable``, false for a reference, so the form reads none;
 * ``forms.is_reference``, which today gives a field its reason
   (``PICKERS``) and its template;
@@ -31,6 +32,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, NamedTuple
 
 from pydantic import AfterValidator, Field
@@ -115,11 +117,13 @@ PICKERS = (
 
 
 def names(uses: Iterable[Use]) -> Mapping[Use, str]:
-    """The current names of ``uses``, leaving out any not known: none,
-    until #2217. Asked once for all that a page or a change shows
-    (``naming``), some of them while a save holds the database, so it must
-    read what is stored and never ask the service."""
-    return {}
+    """The current names of ``uses``, leaving out any not known. Asked once
+    for all that a page or a change shows (``naming``), some of them while
+    a save holds the database, so it reads what is stored and never asks
+    the service."""
+    from . import names as table  # needs the models, which need Django
+
+    return table.current(uses)
 
 
 # The names known to what is being drawn (``naming``).
@@ -155,8 +159,25 @@ def numbered(use: Use) -> str:
     return f"{KINDS[use.kind].title} {use.id}"
 
 
-def broken(uses: Iterable[Use]) -> frozenset[Use] | None:
-    """Which of ``uses`` no longer exist upstream, or ``None`` while nobody
-    knows, as until #2217: the pages then offer no Broken filter, rather
-    than say that nothing is broken. Asked once for a whole table."""
-    return None
+class Checked(NamedTuple):
+    """What is known of some uses: those ``missing`` upstream, those
+    ``unchecked``, for which no service has answered yet, and when the
+    oldest of the answers that this rests on was asked for (``as_of``;
+    ``None`` without an answer)."""
+
+    missing: frozenset[Use] = frozenset()
+    unchecked: frozenset[Use] = frozenset()
+    as_of: datetime | None = None
+
+
+def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> Checked | None:
+    """Which of ``uses`` Sync can no longer find upstream and which it
+    hasn't checked, or ``None`` while nobody knows anything: no service has
+    answered yet for any entity of these kinds. The pages then offer no
+    Broken filter, rather than say that nothing is broken. Asked once for a
+    whole table, with the ``kinds`` its records can hold, so that deleting
+    the last record that uses one doesn't look like not knowing."""
+    from . import names as table
+
+    uses = set(uses)
+    return table.checked(uses, {use.kind for use in uses} | set(kinds))

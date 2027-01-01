@@ -722,9 +722,7 @@ def collection_table(
             "the notice above explains."
         )
     else:
-        rows = table.rows_of(
-            name, key, node, loaded.document, touches, who, broken or frozenset()
-        )
+        rows = table.rows_of(name, key, node, loaded.document, touches, who, broken)
     matched = table.matching(rows, view)
     page = table.paged(table.sorted_rows(matched, view), view)
     view.page = page.page
@@ -770,7 +768,7 @@ def collection_table(
         if len(offered) > 1
         else [],
         # None when nobody can tell yet what is broken (``references``).
-        "broken": table.broken_notice(rows, noun)
+        "broken": table.broken_notice(rows, noun, broken.as_of)
         if table.BROKEN in offered and not unlisted
         else None,
         "showing": showing,
@@ -869,10 +867,16 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "values in its columns.",
             "action": ("search", "Clear search"),
         }
+    if view.status == table.BROKEN and any(row.unchecked for row in rows):
+        return {
+            "title": f"No {nouns} are known to be broken",
+            "text": f"{total} {table.broken_notice(rows, noun)['text']}",
+            "action": ("filter", f"Show all {nouns}"),
+        }
     if view.status == table.BROKEN:
         return {
             "title": f"No {nouns} are broken",
-            "text": f"{total} Everything they use still exists.",
+            "text": f"{total} None uses anything that Sync can no longer find.",
             "action": ("filter", f"Show all {nouns}"),
         }
     return {

@@ -546,11 +546,10 @@ minutes at most.
   or a saved change shows, never once for each.
 - **A missing reference never stops a save:** nothing is looked up when
   config is saved. [The run fails instead](#missing-references).
-- **Until [#2217](https://github.com/epiphany40223/parishkit/issues/2217)**
-  a reference shows its kind and ID ("Ministry 4417"), and its Change
-  button is unavailable with the reason. The pages can't tell yet which
-  references are broken, so they say nothing about it, and the Broken
-  filter and notice are not drawn.
+- **Until the [pickers](#pickers) exist**
+  ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
+  reference is shown by its name, or its kind and ID ("Ministry 4417") while
+  the name isn't known, and its Change button is unavailable with the reason.
 
 ### Pickers
 
@@ -572,20 +571,79 @@ Single-reference fields use the same picker with single selection.
 
 ### Current-names table
 
-- Stores the latest name of each **configured** reference only, updated by
-  runs and picker lookups.
-- The UI always shows the current name.
-- Renames are logged (for example "Ministry 123 renamed 'A' to 'B'") and may
-  notify.
-- This is the one deliberate exception to
-  [No cached upstream data](../spec.md#no-cached-upstream-data).
+The names of what the config refers to, so that the pages can show them. This
+is the one deliberate exception to
+[No cached upstream data](../spec.md#no-cached-upstream-data).
+
+- **What it holds:** one row for each entity that the config, or a revision
+  kept in its history, references: its name, a second line where one helps (a
+  Google Group goes by its address, with its name as the second line), the
+  name before and when it changed, when the service was last asked about it
+  and last showed it, and since when it is [missing](#missing-references).
+- **Names of things:** ministries, workgroups, groups, lists, calendars and
+  files. Sync never reads members' names for this table. But a thing's own
+  name, second line or ID may name a person: a personal calendar's ID is an
+  email address, and a group can bear a person's name.
+- *Proposed:* **a name is kept after the last rule stopped using it,** as
+  History still shows the revisions that did ("Lectors", not "Ministry
+  4417"). It is kept, with the previous name and the dates, for as long as
+  the history references the entity. When the history of a config goes, the
+  names that nothing else references go with it. Today no revision is ever
+  deleted.
+- **Who writes it:**
+  - Every saved revision gives each entity it references its row, so nothing
+    else is ever stored. A field that becomes a reference in a module's new
+    version needs a new `config_version`: its upgrade saves a revision, which
+    gives the entities of the newest config their rows. Older revisions, read
+    before the field was one, go on showing IDs.
+  - What a service answered is stored by one function, `names.saw`, which
+    picker lookups call, and jobs through `ctx` alone. A Preview
+    [stores nothing](../jobs/spec.md#what-a-preview-may-not-do).
+- **An older answer never overrides a newer one.** An answer counts from when
+  the service was asked, not from when it is stored, which can be much later
+  for a download. So it changes nothing about an entity for which the service
+  was asked again since, and makes none missing that the config references
+  only since then. All it may do is fill a name that is still empty. Of two
+  answers asked for at the same time, the one that shows the entity counts.
+  A time later than now, which a clock that was ahead has left behind, is
+  ignored when stored and refused when new.
+- **The pages show the current name,** in comparisons of older revisions too.
+  Only a revision's summary keeps the name of the day it was saved.
+- **A rename is logged once,** for example "Ministry 123 renamed 'A' to 'B'".
+  A name that swings back and forth is logged each time.
+  *Proposed:* a rename sends no message, and a note beside the reference
+  shows it for 30 days.
+- A name is kept as one line without control characters, at most 500 long. An
+  empty one replaces none.
 
 ### Missing references
 
-If a referenced ID no longer exists upstream, the rule that uses it **fails
-loudly** and the administrator is notified. It is never treated as an empty
-source, which could, for example, remove everyone from a Google Group. The UI
-flags broken references and offers a picker to fix them.
+If Sync can no longer find a referenced ID upstream, the rule that uses it
+**fails loudly** and the administrator is notified. It is never treated as an
+empty source, which could, for example, remove everyone from a Google Group.
+The UI flags broken references and offers a picker to fix them.
+
+- **An entity becomes missing in two ways only:** a complete list from the
+  service doesn't have it, or the service itself says that it has no such ID.
+  A list that was cut short, filtered or refused makes nothing missing.
+  Neither does a complete one with nothing in it, which is likelier a fault.
+- **Missing doesn't mean deleted.** An account that loses access gets a
+  complete but shorter list, and Sync can't tell the two apart. So the words
+  are "no longer found in ParishSoft, or no longer shared with Sync's
+  account", or "Sync can no longer find" where there is less room, never
+  "deleted".
+- **Nothing is ever removed upstream because of it.**
+- It keeps its last name and the time it was last seen, and is no longer
+  missing as soon as the service shows it again. Both changes are logged once.
+- **Until a service has answered for a kind of entity** that a table's
+  records can hold, the table has no Broken filter and no notice, rather than
+  say that nothing is broken. After that, the notice says so only when every
+  reference in the table was checked and none is missing, with the time of
+  the oldest answer that this rests on. If any is missing, it says how many
+  records use one. Only if none is, but some weren't checked, does it say how
+  many records use something that Sync hasn't checked yet.
+- *Proposed:* one message when an entity that the config uses is first found
+  missing, and a Dashboard alert until the rule is fixed.
 
 ### No name patterns in stored config
 

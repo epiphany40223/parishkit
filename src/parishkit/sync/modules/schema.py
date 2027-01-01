@@ -504,12 +504,13 @@ def collections(tree: Node) -> dict[str, Node]:
 # ---- References ----------------------------------------------------------------
 
 
-def holds_references(node: Node) -> bool:
-    """Whether ``node`` can hold a reference, however deep."""
+def reference_kinds(node: Node) -> frozenset[str]:
+    """The kinds of reference that ``node`` can hold, however deep."""
     inside = [*node.children, *node.variants.values()]
     if node.item is not None:
         inside.append(node.item)
-    return node.kind == "reference" or any(map(holds_references, inside))
+    own = {node.reference} if node.kind == "reference" else set()
+    return frozenset(own.union(*map(reference_kinds, inside)))
 
 
 def references_in(value, node: Node) -> Iterator[references.Use]:

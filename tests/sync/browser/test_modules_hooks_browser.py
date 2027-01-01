@@ -12,7 +12,16 @@ from playwright.sync_api import expect
 from parishkit.sync.modules import references, runs, storage
 
 from ..fake_module.planned import PATHS
-from ..test_modules_hooks import GROUPS, LEADERS, MINISTRY, PAGE, SOURCES, gone, rule
+from ..test_modules_hooks import (
+    GROUPS,
+    LEADERS,
+    MINISTRY,
+    PAGE,
+    SOURCES,
+    called,
+    gone,
+    rule,
+)
 from .conftest import ENGINES, STILL, axe_violations, description, visit
 from .test_modules_browser import SCHEMES, WIDTHS
 
@@ -86,11 +95,34 @@ def test_deleting_the_last_broken_rule_never_moves_the_table(
         page.locator("#ct-delete-rules").click()
         page.locator("#ct-dialog-go-rules").click()
         expect(page.locator("#ct-broken-rules")).to_contain_text(
-            "No rule uses anything that no longer exists."
+            "No rule uses anything that Sync can no longer find."
         )
         expect(page.locator("#ct-broken-show-rules")).to_be_hidden()
         expect(page.locator("#ct-count-broken-rules")).to_have_text("0")
         assert tops(page) == pytest.approx(before, abs=0.5)
+    finally:
+        context.close()
+
+
+def test_a_rule_that_lost_ten_ministries_still_fits_a_phone(
+    browser_engine, app, monkeypatch
+):
+    """The sentence once and five names, not a screenful for each."""
+    lost = [references.Use("ps_ministry", number) for number in range(1, 11)]
+    gone(monkeypatch, *lost)
+    called(monkeypatch, {use: f"Ministers of Care, team {use.id}" for use in lost})
+    rule(sources=[{"type": "ministries", "ministries": [use.id for use in lost]}])
+    context = browser_engine.new_context(viewport={"width": 320, "height": 900})
+    app.sign_in(context)
+    page = context.new_page()
+    try:
+        visit(page, app.url(PAGE))
+        expect(page.locator("#ct-rules .cell-error")).to_contain_text("and 5 more.")
+        height = page.locator("#ct-rules th[scope=row]").bounding_box()["height"]
+        assert height < 600, height
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        )
     finally:
         context.close()
 

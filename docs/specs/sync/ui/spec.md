@@ -504,7 +504,9 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
 - **Alerts:** one notice per problem, most severe first, each linking to
   where it is fixed. The catalogue covers:
   - a failed run;
-  - rules that use a reference no longer in ParishSoft;
+  - rules that use a reference Sync can no longer find, in
+    [the words for it](../modules/spec.md#missing-references), not the
+    prototype's "no longer in ParishSoft";
   - a job skipped three times in a row, with the reason
     ([jobs](../jobs/spec.md#datasets));
   - a stopped run that may still be running, so its job stays locked
@@ -617,16 +619,23 @@ example.
   - sortable headings;
   - row actions (Edit, Duplicate, Delete);
   - a pager with 25, 50, 100 or All rows.
-- **Broken records** are those with a reference that no longer exists. The
+- **Broken records** are those with a reference that Sync can no longer find
+  ([missing references](../modules/spec.md#missing-references)). The
   notice counts them and its button sets the Show filter to Broken, without
-  a search. Each says what is missing under its name ("Ministry 4417 is no
-  longer in ParishSoft."). The notice is always drawn, in its success colour
-  at zero, so the table never moves
-  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
-  the notice nor the choice is drawn for records that can't hold a
-  reference, or until
-  [#2217](https://github.com/epiphany40223/parishkit/issues/2217) can tell
-  which are broken. Off is offered only for records that turn on and off.
+  a search. Each says what is missing under its name ("No longer found in
+  ParishSoft, or no longer shared with Sync's account: Lectors; Ushers."),
+  which replaces the prototype's "no longer in ParishSoft": the sentence once
+  for each service, then at most five names and "and 3 more". A name that two
+  of the record's references bear comes with its kind and ID ("Lectors
+  (Ministry 4417)"). The notice is always drawn, at zero too, so the table
+  never moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  It is in its success colour only when every reference in the table was
+  checked and none is missing. If none is missing but some weren't checked,
+  it says how many records use one of those, in the neutral colour.
+  Otherwise a second line says "As of" and the time of the oldest answer
+  that the notice rests on. Neither the notice nor the choice is drawn for
+  records that can't hold a reference, or until a service has answered for
+  what they can hold. Off is offered only for records that turn on and off.
 - **Bulk actions save at once.** Turn on, Turn off and Delete each save as
   one revision and offer Undo, so the table never holds unsaved changes.
   Preview stays on the rule's own page.
@@ -700,9 +709,10 @@ its module's schema. The example's fields are illustrative; the
   panel), so nothing above the list moves under the pointer.
 - **Keyboard:** the list is one Tab stop; arrow keys, Home and End move
   inside it, and Space ticks.
-- **Missing reference:** shown as a red chip, "Ministry 4417 — no longer
-  in ParishSoft" (or its last known name), with Remove. Nothing is dropped
-  silently.
+- **Missing reference:** shown as a red chip with its last known name (or
+  "Ministry 4417") and Remove, in
+  [the words for it](../modules/spec.md#missing-references) rather than the
+  prototype's "no longer in ParishSoft". Nothing is dropped silently.
 - **Renamed entries** show the current name, with a note.
 - **Single-select variant:** a native radio group.
 
@@ -1094,7 +1104,8 @@ Administrator's agreement.
 - **References
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):**
   missing references keep their last known name and date, and rename notes
-  come from the current-names table.
+  come from the current-names table (specified: the modules spec's
+  [Current-names table](../modules/spec.md#current-names-table)).
 - **ParishSoft
   ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)):**
   Check connection on the setup step, refusing a save for the wrong parish.
