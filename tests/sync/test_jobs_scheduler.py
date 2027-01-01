@@ -1560,13 +1560,15 @@ def test_a_lock_held_by_another_connection_only_delays_it(
         until(lambda: troubles() == 1)
         assert play.threads == []
         other.execute("COMMIT")
-        until(lambda: play.loop.steps() == (1, 0) and play.threads)
+        # Once that pass has ended: in the middle of it, the lock would only
+        # have it fail as the last one did, which isn't said again.
+        until(lambda: play.threads and not play.loop.failing())
         other.execute("BEGIN IMMEDIATE")
         play.threads[0].end()
         until(lambda: troubles() == 2)
         assert play.loop.steps()[0] >= 1
         other.execute("COMMIT")
-        until(lambda: len(play.threads) == 2 and play.threads[1].begun)
+        until(lambda: len(play.threads) == 2 and not play.loop.failing())
         other.execute("BEGIN IMMEDIATE")
         play.up = False
         play.threads[1].end(State.INTERRUPTED, reason="Sync was stopped.")
