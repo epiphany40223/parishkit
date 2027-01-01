@@ -172,6 +172,11 @@ def test_a_pause_says_that_the_planned_mail_waits(scheduled):
     # (#4479); one that was due already is among the emails due at once.
     assert planned(confirmed_at=due - hour)["held"] == "preparing"
     assert planned(confirmed_at=due) is None
+    # A pause after its time takes neither answer away (#4493), only the reason: it
+    # goes out once mail is resumed.
+    late = partial(planned, paused_at=due + hour / 2)
+    assert late(confirmed_at=due - hour)["held"] == "overdue"
+    assert late(confirmed_at=due) is None
 
 
 def test_a_stopped_invitation_does_not_wait_for_the_resume(scheduled):

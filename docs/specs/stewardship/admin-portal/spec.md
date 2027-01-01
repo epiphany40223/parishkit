@@ -9602,7 +9602,10 @@ outcome.
      Confirm, its planned send follows, as below. Once that time passes while the
      preparation is unfinished, the line stays: "The invitation to Families was
      planned for …. It goes out once this preparation is done."
-     ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)).
+     ([#4479](https://github.com/epiphany40223/parishkit/issues/4479)). It stays
+     too when mail is paused after that time, and then says what it says while
+     mail is paused, as below
+     ([#4493](https://github.com/epiphany40223/parishkit/issues/4493)).
      The preview compared with the preparation outcomes stays in a disclosure
      under the boxes.
    - **Scheduled.** "Scheduled to start Sat, Nov 7, 9:00 AM. Emails follow

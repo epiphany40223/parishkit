@@ -23,7 +23,7 @@ import pytest
 from django.urls import reverse
 
 from parishkit.automation.document import validate
-from parishkit.stewardship.accounts import go_live_prepare
+from parishkit.stewardship.accounts import confirmation_progress, go_live_prepare
 from parishkit.stewardship.accounts.authentication import runtime
 from parishkit.stewardship.accounts.automation_models import AutomationNotice
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -403,6 +403,15 @@ def test_an_invitation_that_comes_due_during_the_preparation(request, monkeypatc
     assert page.context["invitation_held"] == "preparing"
     assert b"The invitation to Families was planned for" in page.content
     assert b"It goes out once this preparation is done." in page.content
+    # Mail paused after that time: the line stays and says so (#4493).
+    later_pause = due + timedelta(seconds=30)
+    monkeypatch.setattr(confirmation_progress, "held_since", lambda _: later_pause)
+    with campaign_clock(due + timedelta(minutes=1)), web_login():
+        page = browser.get(state.path)
+    assert page.status_code == 200, page.content
+    assert page.context["invitation_at"] == due
+    assert page.context["invitation_held"] == "overdue"
+    assert b"Mail is paused, so it goes out only once mail is resumed." in page.content
 
 
 def test_retry_failed_mail_preparation(request, monkeypatch, tmp_path):

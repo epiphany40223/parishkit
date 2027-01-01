@@ -74,7 +74,8 @@ def next_family_mail(
     before any reminder, due or not, paused or not (#4479).
 
     ``confirmed_at`` is when going live was confirmed, while its preparation is
-    unfinished: a send that was still ahead then stays the next one once due.
+    unfinished: a send that was still ahead then stays the next one once due, also
+    when a pause began only after its time (#4493).
 
     Returns ``{"kind", "due_at", "held"}``; ``held`` is None without a pause,
     else "ahead" or, once the send is due, "overdue"; for that invitation it is
@@ -86,7 +87,10 @@ def next_family_mail(
     )
     fields = ["kind", "due_at"]
     if paused_at:
-        ahead = Q(~Exists(_stops()), due_at__gte=paused_at)
+        ahead = Q(due_at__gte=paused_at)
+        if confirmed_at:
+            ahead |= Q(due_at__gt=confirmed_at)
+        ahead &= ~Exists(_stops())
     elif unsent:
         # The one invitation is always before the reminders, so it is first.
         ahead = Q(due_at__gt=now) | Q(kind="initial")
