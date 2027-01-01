@@ -194,7 +194,7 @@ class FakeSystemctl:
             said = "".join(f"{each}\n" for each in down)
             return ended(Outcome(0, said.encode()), call)
         waits = {"idle": self._idle, "down": self._down, "up": self._up}
-        waits["healthy"] = self._healthy
+        waits |= {"clear": self._clear, "healthy": self._healthy}
         for name in waits:
             if known == oneoff.WAITS[name]:
                 return ended(waits[name](services), call)
@@ -213,9 +213,22 @@ class FakeSystemctl:
         busy = {job[1] for job in self.jobs}
         return self._waited([each for each in services if each in busy])
 
+    def _running(self):
+        """The containers that have a process."""
+        return {name for name, each in self.podman.containers.items() if each.running}
+
+    def _clear(self, services):
+        """No container of one that is down runs."""
+        down = [each for each in services if each not in self.active | self.looping]
+        names = {each: each.removesuffix(".service") for each in down}
+        running = self._running()
+        return self._waited(
+            [f"{each}={name}" for each, name in names.items() if name in running]
+        )
+
     def _down(self, services):
         """Not active, and no container of theirs runs."""
-        running = self.podman.containers
+        running = self._running()
         left = []
         for each in services:
             name = each.removesuffix(".service")

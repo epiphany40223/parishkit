@@ -99,6 +99,12 @@ NONE = {SYNC: [""], "name=^(systemd-)?parishkit-sync-caddy$": [""]}
             NONE | {SYNC: ["exited a\nstopping parishkit-sync\n", "exited a\n"]},
             f"{LEFT}\n",
         ),
+        # The look before the hold: what is up, or about to start again, is no
+        # fault, and nor is one that is down with no container.
+        ("clear", [UP], NONE, ""),
+        ("clear", [CRASHED], NONE, ""),
+        ("clear", [FAILED], NONE, ""),
+        ("clear", [DOWN], NONE | {SYNC: ["running parishkit-sync\n", ""]}, f"{LEFT}\n"),
         # One that only its record is left of is down.
         ("down", [DOWN], NONE | {SYNC: ["exited a\nstopped b\ncreated c\n"]}, ""),
         ("up", [UP], {}, ""),

@@ -128,6 +128,7 @@ CALLS = {
     "start": _every("start"),
     "restart network": (*_SYSTEMCTL, "restart", state.service(NETWORK_UNIT)),
     "wait idle": (*oneoff.WAITS["idle"], "<services>"),
+    "wait clear": (*oneoff.WAITS["clear"], "<services>"),
     "wait down": (*oneoff.WAITS["down"], "<services>"),
     "wait up": (*oneoff.WAITS["up"], "<services>"),
     "wait healthy": (*oneoff.WAITS["healthy"], "<services>"),

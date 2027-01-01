@@ -255,6 +255,7 @@ structural tests enforce.
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the recovery tool (14.5; see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
+| `install_setup` | the installer's `fetch` and `setup`, whole, and every call that its hooks hold ([Fetching, and setting Sync up](#fetching-and-setting-sync-up)) |
 | `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the sweep and the volume's look before them ([The server itself](#the-server-itself)) |
 | `install_config` | `setup`'s keyring with its first key, and the portal's name in `sync.yaml` ([The keyring and the settings](#the-keyring-and-the-settings)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
@@ -1116,9 +1117,15 @@ value in it, before Sync starts: the subnet of Podman's network in `trusted_prox
   it in the meantime. A record that is damaged or missing by now is refused too:
   `install` has just written it, and to write it here would make it a good one
   that names no file.
-- **Mode and owner.** It is root's, 0644, and each run puts that right: Sync's
-  container, which is not root, must read it, and only root may change what Sync
-  trusts (R-OTH-10). It holds no secret.
+- **Mode and owner.** It is root's, 0644: Sync's container, which is not root, must
+  read it, and only root may change what Sync trusts (R-OTH-10). It holds no
+  secret. A repair puts a mode or group that only keeps Sync from reading it right,
+  before it has the image read the file, and says so (`readable_yaml`). A file of
+  another account's, or one that others may change, is refused with the exact
+  commands, since somebody must look at what is in it first.
+- **Changed by hand.** No tool can tell whether a Sync that runs has read the file
+  since. So each advice to change it ends with the command that restarts Sync
+  (`RESTART`).
 
 ## Locks
 
@@ -1300,9 +1307,10 @@ cleanup has run.
 ## The hooks' calls
 
 Every call that Sync's installer and updater hooks hold is in one table,
-`calls.CALLS`, each with its whole argument list. (The installer's `setup` has two
-small tables more, `install_server.CALLS` and `install_config.CALLS`, which the
-updater's holder does not take.) A value that varies has a form of its own
+`calls.CALLS`, each with its whole argument list. (The installer's `setup` has three
+small tables more, `install_server.CALLS`, `install_config.CALLS` and
+`install_setup.CALLS`, which the updater's holder does not take. The installer's
+takes all four: `install_setup.holds`.) A value that varies has a form of its own
 (`calls.FIELDS`): a one-off's name, Sync's image by digest,
 either image of a release by digest (Sync's or Caddy's, each from its one
 repository), and the reason for maintenance, in printable ASCII and not
@@ -1346,6 +1354,8 @@ narrower check (`command.flow_holds`).
   included, is from before. No answer fails the wait. What it waited for is
   its output, so a wait that passes its limit names it:
   - `idle`: no job;
+  - `clear`: no service that is inactive or failed has a container with a process.
+    One that is up, or that systemd is about to start again, is right as it is;
   - `down`: inactive or failed, and no container of its name has a process
     (running, paused or stopping), since one may outlive its service. Podman is
     asked with `--sync`, so that it looks again at a state that it saved. A
@@ -1361,10 +1371,15 @@ narrower check (`command.flow_holds`).
 Each line is done, and flushed where it writes, before the next:
 
 1. **`hold_and_stop`:** systemd has no job for Sync's container units, at most
-   60 s; the hold is written and flushed, also over an earlier run's; they are
-   stopped, and the wait for `down` ends. **Going back** (`going_back`) it does
-   not wait for a job, but holds and stops at once: the start that failed may
-   have left Caddy's start job running, for up to 300 s, and a stop cancels it.
+   60 s; none of them that is down has a container that runs on, at most 60 s
+   more; the hold is written and flushed, also over an earlier run's; they are
+   stopped, and the wait for `down` ends. A container that outlived its service
+   would fail that last wait, with Sync held. So it is refused before, with
+   nothing changed and the command that removes it. **Going back**
+   (`going_back`) it looks for neither, but holds and stops at once: the start
+   that failed may have left Caddy's start job running, for up to 300 s, and a
+   stop cancels it. Sync must not start there, so the hold comes first, and it is
+   the wait for `down` that finds such a container and fails.
 2. The caller changes files and the database.
 3. **`network`:** refused without the hold, and until Sync is down. A
    `daemon-reload` that is owed is made. The network's service is then
@@ -1806,14 +1821,14 @@ sign-in provider first.
   (`paths.COSIGN_HOME`, 7.2-Q6), root's and 0700, so every directory
   under the working directory is root's alone and no file of the host's
   is read for cosign's settings.
-- **A release published again** (`release.compare`, for 14.2). The
-  release's Sync image is compared by release, whatever the options: with
-  the record's `to_image` when the record goes to this release, and with
-  `state.json`'s `sync_image` when `state.json` names it (7.2-Q16). Either
+- **A release published again** (`release.compare`, in `fetch`). On a repair
+  each of the release's two images is compared with the one that `state.json`
+  has for that very release (7.2-Q16; an older one may lack Caddy's). A
   difference means the release was published again with another image, and
-  refuses, naming both, with no override, pointing at the issues page (the
-  release's side is issue
-  [#2959](https://github.com/epiphany40223/parishkit/issues/2959)).
+  refuses before anything is pulled, naming both, with no override, pointing
+  at the issues page (the release's side is issue
+  [#2959](https://github.com/epiphany40223/parishkit/issues/2959)). Beside an
+  update that has not finished the shared installer refuses anyway.
 
 The fakes encode what these programs answer, and task 15.6 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
@@ -1867,6 +1882,55 @@ loopback address among its lines, and a name under `.invalid`: status
 network) and from one that says there is no such name (CI's job,
 which has one) alike (a public name that resolves is 15.6's). systemctl
 needs a running systemd.
+
+### Fetching, and setting Sync up
+
+`install_setup` has the two hooks between the questions and the first start.
+
+**`fetch`** changes nothing that a running Sync uses. It refuses a release that was
+published again with another image (above), pulls the release's two images, each only
+if it is not there, and holds what each says it is to the verified record (R-OTH-6).
+The host files, for the portal's name, and the updater then come out of Sync's image
+into the working directory. The shared installer checks the updater once more and
+installs it later.
+
+**`setup`** has three parts, in this order:
+
+1. **What only looks.** After [the sweep](#the-server-itself): Podman's data volume,
+   the host files, read and checked again from the working directory (two hooks share
+   nothing else), the keyring, and `sync.yaml`. Sync's own image reads that file
+   whenever it is there, since with a right name and a right subnet nothing else
+   would before Sync starts; and if the name changes or the file is missing, it also
+   reads the new one. Then comes Sync's network, if Podman has it: that Sync can use
+   it, also if `sync.yaml` is missing, and that the file trusts its subnet. Whatever
+   can be refused is refused here, and Sync runs on as it did. One thing is written
+   here: a mode of `sync.yaml` that keeps Sync from reading it is put right first.
+2. **[The server itself](#the-server-itself)**, which a running Sync does not notice.
+3. **Behind the hold** (`units.hold_and_stop`): the keyring, the host files, the
+   portal's name. The last needs the record that the second writes.
+
+A first install is always held. **A repair stops Sync only for a reason**, and says
+it:
+
+| The reason | |
+|---|---|
+| An earlier run did not finish | the hold is there, or something is pending |
+| The files differ | a unit or the `Caddyfile`. The host command and the record are put right beside a running Sync |
+| `sync.yaml` is missing, or the portal's name in it changes | |
+| Sync's network has another subnet than `sync.yaml` trusts | the first start writes it (`hostfiles.trusted_proxies`) |
+| Sync is down or not healthy | both services active, and Podman calls both containers `healthy`. One that is still starting counts as not healthy |
+
+A systemd or a Podman that does not answer is no reason but a refusal, so that a
+passing fault stops no healthy Sync. A network that somebody removed is no reason
+either: the containers that run keep theirs, and the next start makes it again.
+Without a reason nothing is stopped, and every step that runs goes on.
+
+`setup` ends with Sync held, or never stopped, and has no fields for `state.json`.
+It undoes nothing: each part looks at what is there, so the next run finishes what a
+cut left. **A cut before the hold** leaves Sync as it was, with its own files; one
+after it leaves it held. A test does this at every operation and every call, by a
+failure, a signal, a kill and a power cut, for a first install and a repair, and then
+lets the next run finish.
 
 ### The server itself
 
@@ -2033,8 +2097,9 @@ on:
   the old file's `database` or `data_dir`, `migrate` makes a new, empty database, and
   the portal looks new while the old data is still there. Then come `bind`, other
   names and other proxies. It says to put a copy back instead, if there is one.
-- **A name that is right already** means that nothing reads the file here. So `setup`
-  has the image read it before it stops anything (14.2c).
+- **Asked first.** `setup` has the image read the file before it stops anything, also
+  where the name is right already, and the new one too where it is not
+  (`prove_name`). The work behind the hold reads both again.
 
 The record must be good by then, as for `trusted_proxies`, so `hostfiles.install`
 comes first. Whether the sign-in provider knows a new name is not checked: the

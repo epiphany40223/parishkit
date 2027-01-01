@@ -249,10 +249,10 @@ SYNC_MOUNTS=(
     -v "$TAG-static:/parishkit/sync/static"
     -v "$WORK/sync.yaml:/parishkit/config/sync.yaml:ro"
 )
-# What an update asks the image: asked CALL [FIELD=VALUE]... sets WORDS to the
-# words that the installer's and updater's own table of calls has for it
-# (parishkit.sync.host.calls, standard library alone), or the installer's own for
-# the first key has for it, so the two never differ.
+# What the installer and the updater ask the image: asked CALL [FIELD=VALUE]...
+# sets WORDS to the words that their own tables of calls have for it, so the two
+# never differ: parishkit.sync.host.calls, and for the first key, which only the
+# installer makes, install_config (both use the standard library alone).
 WORDS=()
 asked() {
     PYTHONPATH="$HERE/../../src" PYTHONDONTWRITEBYTECODE=1 python3 -c '

@@ -83,6 +83,12 @@ def bootstrap(host, tmp_path=None):
         (mounted,) = options["--volume"]
         source, where, how = mounted.split(":")
         assert (where, how) == (str(paths.IMAGE_SYNC_YAML), "ro")
+        if host.read(source) is None:
+            return Outcome(125, f"Error: statfs {source}: no such file".encode())
+        _, mode, owner, _ = host.stat(source)
+        if not mode & (0o400 if owner == USER else 0o004):
+            # The container's user is Sync's, not root.
+            return Outcome(1, f"{where} cannot be read: Permission denied".encode())
         place = tmp_path / "sync.yaml"
         place.write_bytes(host.read(source))
         try:
@@ -681,7 +687,7 @@ def test_what_the_installer_refuses_is_never_advised_as_the_name(host, value):
         install_config.name_differs(Hook(host, installed=True), NAME)
     assert refused.value.advice == (
         f"That cannot be the portal's own name. Write {NAME} before it in that list. "
-        "Then run the installer again."
+        f"Then run the installer again. {hostfiles.RESTART}"
     )
 
 

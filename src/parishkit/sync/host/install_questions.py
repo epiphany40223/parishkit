@@ -10,7 +10,7 @@ from parishkit.hosttools import names
 from parishkit.hosttools.install_steps import REPAIR
 from parishkit.hosttools.questions import Checked, Question, Wrong
 
-from . import paths, preflight, state
+from . import install_config, paths, preflight, state
 
 # Letters that the DNS may have in another form than Python gives: a sharp s, a
 # sigma at the end of a word (a capital does not say which sigma it is), and the
@@ -36,7 +36,8 @@ def questions(context, kind, saved):
         lambda given: _name(given, context.run, kept),
         default=before,
     )
-    return (question,), lambda answers: summary(kind, before, answers[NAME])
+    warning = install_config.missing(context)
+    return (question,), lambda answers: summary(kind, before, answers[NAME], warning)
 
 
 def _name(given, look, kept):
@@ -107,11 +108,14 @@ def _not_public(given):
     )
 
 
-def summary(kind, before, answer):
+def summary(kind, before, answer, warning=None):
     """What the run will change on the server, for the confirmation. ``before`` is
-    the name saved so far, and ``answer`` the one to use."""
+    the name saved so far, and ``answer`` the one to use; ``warning`` is that of a
+    repair without ``sync.yaml``."""
     lines = [f"- The portal's public name: {answer.shown}"]
     if kind == REPAIR:
+        if warning:
+            lines.append(f"- {warning}")
         if before is not None and answer.value != before:
             lines.append(
                 f"- Warning: the name changes from {before}, and that address stops "

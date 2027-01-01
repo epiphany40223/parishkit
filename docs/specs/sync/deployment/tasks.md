@@ -1131,9 +1131,9 @@ gets no answer fails; only the answer "not yet" goes round again.
 
 ### The drain and the shared time limits
 
-The [jobs spec](../jobs/spec.md#job-control) lets steps in flight finish for a
-drain limit (10 minutes, proposed there as its
-[Q4](../jobs/tasks.md#open-questions)). `/health` has `steps_running` and
+The [jobs spec](../jobs/spec.md#during-an-update) lets runs in flight finish for a
+drain limit. That is a setting, from 600 to 7,200 s and 3,600 by default, which
+`/health` gives as `drain_limit`. `/health` has `steps_running` and
 `steps_stuck` from the first release on, both 0 until the jobs plan's [tasks
 6.2 and 7.2](../jobs/tasks.md#tasks) fill them, so no task here waits for
 those. A missing count is an error, never 0 ([the
@@ -1141,13 +1141,24 @@ contract](spec.md#the-images-commands-for-the-host)). In the engine:
 
 - **The wait is `quiesce`'s**, not `busy`'s. `busy` changes nothing, so it
   has 300 s in all, less than the drain; `quiesce` declares its own limit.
-- **`quiesce`'s limit is 900 s:** the drain's 600 s, a minute for the
-  scheduler to see the barrier, 35 s to stop a step that overran it, up to
-  45 s for each container to stop (Podman's 30 s, then the unit), and a
-  margin. The 30 s, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the
-  pull request of the job runner that also gives gunicorn its
-  `graceful_timeout = 20`. Whichever of 13.2 and jobs task 7 comes second adds a test that
-  computes the limit from the jobs' constants.
+- **`quiesce` takes at most the drain limit and 555 s more**, each call counted with
+  its 10 s grace as in [the limits below](#the-time-limits-of-the-hooks-that-wait):
+
+  | Part | Seconds |
+  |---|---|
+  | `drain_limit` read from `/health` | 70 |
+  | The wait for `steps_running` to be 0, beyond the drain limit: 60 for the scheduler to see the barrier, 35 to stop a step that overran the limit, 10 to end the wait itself | 105 |
+  | One-offs looked for again | 70 |
+  | `units.hold_and_stop`: systemd's jobs, containers that outlived their service, the stop (70 each), and the wait until the pair is down (90 and 10) | 310 |
+
+  That makes 4,155 s with the default, and 7,755 with the longest setting. A hook's
+  limit is a constant, which cannot follow a setting. So **13.2 declares 7,900 s**,
+  for the longest, with a margin of 145; what ends the wait for a shorter setting
+  is the wait's own limit. Podman's 30 s in the pair's stop,
+  `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
+  job runner that also gives gunicorn its `graceful_timeout = 20`. Whichever of
+  13.2 and jobs task 7 comes second adds a test that computes the limit from the
+  jobs' constants.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
   (`TimeoutStartSec=infinity`), and the update window is asked for the last
   time before the barrier. The portal stays up, in maintenance mode, while
@@ -1183,6 +1194,8 @@ today's values, in seconds:
 
 | Hook | Made of | Sum | Declared |
 |---|---|---|---|
+| `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
+| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,432 | 2,600 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag | 5,640 | 5,700 |
@@ -1190,8 +1203,9 @@ today's values, in seconds:
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first three sums are a
-test's, which makes the calls and adds them up (`test_units.py`); the others are
+Each call counts at its limit and its 10 s grace. The first five sums are two
+tests', which make the calls and add them up (`test_install_setup.py` and
+`test_units.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1213,7 +1227,8 @@ compares before it writes:
 
 - **Nothing differs and Sync is healthy:** nothing is stopped, and running
   steps go on.
-- **Something differs, a restart is pending, or Sync is held or down:** the
+- **Something differs that Sync reads, a restart is pending, or Sync is held or
+  down** ([every reason](../host-tooling/spec.md#fetching-and-setting-sync-up)): the
   hold is placed, the pair stopped, the files put in place, `migrate` (which
   has nothing to do in the same release) and `collectstatic` run, the hold
   lifted and the pair started. The summary before the confirmation says that
@@ -1445,7 +1460,7 @@ also use; it merges outside the nightly release cutoff.
   - Swap that the filesystem refuses is a warning, and adds no line.
   - A repair makes the swapfile again if no swap is in use, and its summary says
     so. It does not touch `multipathd`, which also stays on where a disk uses it.
-  - No tool carries these parts yet: 14.2c puts them into `setup`.
+  - 14.2c puts these parts into `setup`.
 - [x] 14.2b **The keyring and the settings** (about 900; needs 14.2a;
   `Refs #2225`). `install_config` (new): the keyring with its first key, and the
   portal's name in `sync.yaml`. The host-tooling spec's [The keyring and the
@@ -1465,31 +1480,36 @@ also use; it merges outside the nightly release cutoff.
     `install_config`.
   - A new name that Google does not have yet is the summary's to say. `setup` does
     no more about it.
-- [ ] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
-  `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused before any
-  pull when the release's record names another image than `state.json` (#2959).
-  `setup`: first what only looks and may refuse, then 14.2a's parts, then the hold
-  and what goes behind it: the keyring, `sync.yaml` and the host files. It ends with
-  Sync held. On a repair, before it stops anything, it has the image read
-  `sync.yaml` (`read_bootstrap`), since a name and a proxy that are right already
-  mean that nothing else does; and it asks `hostfiles.edited` whether
-  `trusted_proxies` could do its work, if the network is there. It skips both when
-  `sync.yaml` is missing, as `read_yaml` refuses that, and the summary has
-  `install_config.missing`'s warning. [The limits](#the-time-limits-of-the-hooks-that-wait)
-  get a row for `setup`: 14.2a's part is 1,042, and 14.2b's at most about 560.
-  **`hold_and_stop` looks for a container that outlived its service**, Sync's own
-  and Caddy's, between "wait idle" and `place_hold`, so that it refuses with nothing
-  changed. 14.1's checks let such a container pass, since it is Sync's own; today
-  the hold is then placed, and the wait for `down` fails on it. A test holds that
-  neither the hold nor a stop comes before that refusal. **Going back to the old
-  release is the other way round:** the hold first, then the look and the failure,
-  since Sync must not start there. The sums of [the
-  limits](#the-time-limits-of-the-hooks-that-wait) count the look: with it, a
-  rollback's is over the limit it declares, which this task raises. It returns no
-  fields for `state.json` (an empty object), so neither `host` nor `verified_by`:
-  the name is in `sync.yaml`, the shared tools verify a release in one way only,
-  and nothing reads either field (11.1). Each step is safe to repeat. R-OTH-6, 18.
-  Tier L.
+- [x] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
+  `Refs #2225`). `install_setup` (new): the installer's `fetch` and `setup`. The
+  host-tooling spec's [Fetching, and setting Sync
+  up](../host-tooling/spec.md#fetching-and-setting-sync-up) has the order, the
+  reasons for which a repair stops Sync, and what a cut leaves. R-OTH-6, 18. Tier L,
+  and the wait's loop in tier P and the Podman tests. Decided:
+  - **`hold_and_stop` looks for a container that outlived its service**, before the
+    hold, so that it refuses with nothing changed. 14.1's checks let such a
+    container pass, since it is Sync's own. **Going back to the old release is the
+    other way round:** the hold first, since Sync must not start there. The wait for
+    `down` after the stop is then the look and the failure. So a rollback needs no
+    call more, and its limit stays.
+  - `setup` has no fields for `state.json`, so neither `host` nor `verified_by`: the
+    name is in `sync.yaml`, the shared tools verify a release in one way only, and
+    nothing reads either field (11.1).
+
+  What the next tasks need to know:
+  - **14.3: `first_start` is called on every run**, also after a `setup` that stopped
+    nothing. It must then do nothing: start Sync only if it is held or something is
+    pending.
+  - **14.3:** `INSTALL` takes `install_setup.fetch`, `setup`, `holds`, `PROGRAMS` and
+    `LIMITS`.
+  - **14.3: `first_start` records the subnet of Sync's network**, also when it starts
+    nothing (`hostfiles.trusted_proxies`), with a test there. After a repair of a
+    healthy Sync whose record was damaged or lost, the new record has no subnet.
+    Once the network had another one, every run would then refuse `sync.yaml`, as
+    nothing says which entry is Sync's.
+  - **13.2, 13.3:** `hold_and_stop` has one short call more, 70 s, in the sum of every
+    hook that calls it without `going_back`. [`quiesce`'s](#the-drain-and-the-shared-time-limits)
+    has it.
 - [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
   `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
   the pair started), `health`, `page` and its advice. `handoff` prints the

@@ -36,7 +36,13 @@ from pathlib import Path  # noqa: E402
 import pytest  # noqa: E402
 
 from parishkit.hosttools.supervise import Ended, Result  # noqa: E402
-from parishkit.sync.host import calls, oneoff, paths, preflight  # noqa: E402
+from parishkit.sync.host import (  # noqa: E402
+    calls,
+    install_setup,
+    oneoff,
+    paths,
+    preflight,
+)
 
 from .spawn import IMAGE, PODMAN  # noqa: E402
 from .test_installer_facts import call, image  # noqa: E402, F401 (a fixture)
@@ -139,6 +145,7 @@ def test_the_waits_read_a_real_container_from_held_to_healthy_to_down(
     done(SYSTEMCTL, "--no-block", "start", service)
     assert waited("healthy", service, hold)[0] == 0
     assert done(PODMAN, *filters).strip()
+    assert waited("clear", service) == (0, "")  # It is up, as it should be.
     assert waited("healthy", service, tmp_path) == (1, f"{tmp_path} is there again")
     done(SYSTEMCTL, "--no-block", "stop", service)
     assert waited("down", service)[0] == 0
@@ -146,11 +153,16 @@ def test_the_waits_read_a_real_container_from_held_to_healthy_to_down(
     # A container of that name with no service: the wait goes on, and names it.
     run = ("run", "--detach", "--pull=never", "--stop-timeout=1", "--name", name)
     done(PODMAN, *run, IMAGE, "sleep", "600")
-    argv = (*oneoff.WAITS["down"][:-1], str(hold), service)
-    status, output, errors = call("/usr/bin/timeout", "6", *argv)
-    assert (status, output) == (124, f"Waiting for {service}={name}\n"), errors
+    for wait in ("clear", "down"):
+        argv = (*oneoff.WAITS[wait][:-1], str(hold), service)
+        status, output, errors = call("/usr/bin/timeout", "6", *argv)
+        assert (status, output) == (124, f"Waiting for {service}={name}\n"), errors
     done(PODMAN, "rm", "--force", name)
-    assert waited("down", service) == (0, "")
+    assert waited("clear", service) == waited("down", service) == (0, "")
+    # The installer tells one that is not there from a Podman that fails by this.
+    asked = ("container", "inspect", "--format", "{{.State.Health.Status}}", name)
+    status, output, errors = call(PODMAN, *asked)
+    assert status and install_setup.NO_CONTAINER.decode() in output + errors
 
 
 def look(asked):
