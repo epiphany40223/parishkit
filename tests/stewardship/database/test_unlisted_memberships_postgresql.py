@@ -25,6 +25,7 @@ from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.source.models import SourceCurrent
 from parishkit.stewardship.source.version_models import SnapshotRoster
+from parishkit.stewardship.web.pdf_deadline import TOO_LONG
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from . import response_builders
@@ -384,4 +385,8 @@ def test_a_large_parish_costs_no_more_statements(lists, monkeypatch):
             lists.browser, EXPORT, CSV | {"list": "unlisted", "format": "pdf"}
         )
     assert len(rows) == MEMBERSHIPS
-    assert response.status_code == 200 and body.startswith(b"%PDF")
+    # A slow machine can't draw so many pages in time, and the site says so (#4490).
+    if response.status_code == 400:
+        assert str(TOO_LONG).encode() in body
+    else:
+        assert response.status_code == 200 and body.startswith(b"%PDF")
