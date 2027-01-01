@@ -59,7 +59,16 @@ from parishkit.stewardship.host import (
 from ..test_update_health import DAY, watched
 from ..test_update_health import FAILED as UPDATE_FAILED
 from ..test_update_health import STOPPED as UPDATE_CHECKS_STOPPED
-from .fakedocker import CHECKED, COMPOSE, FAILED, GOOD, PROJECT, SCRIPTS, Image
+from .fakedocker import (
+    CHECKED,
+    COMPOSE,
+    FAILED,
+    GOOD,
+    PROJECT,
+    SCHEMA,
+    SCRIPTS,
+    Image,
+)
 from .test_before import (
     NEXT,
     OWN,
@@ -183,7 +192,7 @@ def compared(host):
     return [each for each in found if "The database against" in each]
 
 
-ONLY_SAID = "For now this is only reported: it does not stop an update."
+GOES_ON = "This does not stop an update."
 
 
 def went_on(host):
@@ -195,21 +204,130 @@ def went_on(host):
     return host.stat(paths.WORK_DIR) is None and not host._handles
 
 
-def test_a_schema_that_differs_is_named_and_the_update_goes_on(host):
-    host.docker.schema = {"columns": {"stewardship_a.id": "9" * 64}}
+CHANGED = {"columns": {"stewardship_a.id": "9" * 64}}
+NAMED = (
+    f"Different in the database: column stewardship_a.id (expected {'1' * 64}, "
+    f"found {'9' * 64})."
+)
+
+
+def differs(tag):
+    """How the log begins to say that the database is ``CHANGED``."""
+    found = "3 differences, named in the update log. "
+    return f"The database against {tag}'s fingerprint: {found}"
+
+
+def refused_as_different(host):
+    """Whether the last run was refused for that, with nothing stopped or
+    changed."""
+    end = ended(host)
+    assert (end["outcome"], end["step"]) == ("refused", "schema_read")
+    assert end["message"].startswith(differs(RUNNING.tag) + published.REPORT_IT)
+    assert {"compose stop", "host half"}.isdisjoint(host.docker.done)
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+    assert host.read(paths.FILES.changing) is None and host.docker.notices == []
+    return "failed" not in read(host, paths.FILES.state)
+
+
+def test_a_database_that_differs_is_refused_with_the_site_up(host):
+    host.docker.schema = CHANGED
+    status, out, _ = started(host, "--now")
+    assert status == 1 and refused_as_different(host)
+    assert NAMED in out and NAMED in [each["message"] for each in events(host)]
+    way = f"sudo parishkit-stewardship-update --now --to {TARGET.tag} "
+    way += "--despite-schema"
+    assert ended(host)["message"].endswith(f"all the same: {way}")
+    # What it gives works, and says both comparisons all the same.
+    status, out, _ = started(host, *way.split()[2:])
+    assert status == 0 and went_on(host)
+    before, after = compared(host)
+    assert before.startswith(differs(RUNNING.tag)) and "Going on all" in before
+    assert after.startswith(differs(TARGET.tag)) and "only reported" in after
+
+
+def test_the_timer_is_refused_too_and_tells_it_once(host):
+    host.docker.schema = CHANGED
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now = night.timestamp()
+    for _ in range(2):
+        assert started(host, "--timer")[0] == 1 and refused_as_different(host)
+        host.wall.now += 900
+    assert said(host, "step").count("notify begins.") == 1
+    assert read(host, paths.FILES.status)["notified"]["cause"] == "schema"
+
+
+def test_a_database_that_differs_only_after_the_change_is_reported(host):
+    real = host.docker.fingerprint
+
+    def reads(words, path):
+        """The change left something out."""
+        host.docker.schema = CHANGED if host.docker.read_by else host.docker.schema
+        return real(words, path)
+
+    host.docker.fingerprint = reads
+    assert started(host, "--now")[0] == 0 and went_on(host)
+    assert compared(host)[1].endswith(
+        "The update is done: for now this is only reported. While it lasts, the "
+        "next update is refused before anything stops."
+    )
+
+
+# The first difference of BY_HAND, as a release would accept it.
+BY_HAND = SCHEMA | {"indexes": {"by_hand": "9" * 64}}
+ENTRY = {"release": RUNNING.tag, "kind": "indexes", "name": "by_hand"}
+ENTRY |= {"expected": None, "live": "9" * 64, "issue": 7}
+
+
+def accepting(host, *entries):
+    """Publish the target anew, its record listing ``entries``."""
+    upgrade = {"min_from_version": "1.0.0", "manual_prerequisites": []}
+    upgrade["accepted_schema_differences"] = list(entries)
+    release_of(host, "1.61.0", NEXT, upgrade=upgrade)
+
+
+def test_a_difference_the_target_accepts_does_not_refuse_it(host):
+    host.docker.schema = BY_HAND
+    accepting(host, ENTRY, ENTRY | {"release": TARGET.tag})
     status, out, _ = started(host, "--now")
     assert status == 0 and went_on(host)
-    assert compared(host) == [
-        f"The database against {tag}'s fingerprint: 3 differences, named before "
-        f"this. {ONLY_SAID}"
-        for tag in (RUNNING.tag, TARGET.tag)
-    ]
-    line = (
-        f"Different in the database: column stewardship_a.id (expected {'1' * 64}, "
-        f"found {'9' * 64})."
+    assert "Accepted, issue #7. In the database only: index by_hand (found 9" in out
+    before, after = compared(host)
+    assert before.endswith(
+        f"it matches (3 objects, but for 1 difference that {TARGET.tag} accepts)."
     )
-    assert sum(line == each["message"] for each in events(host)) == 2
-    assert line in out
+    # Nothing is accepted after the change, not even for itself (HT-R-043).
+    assert "1 difference, named in the update log" in after
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"release": "stewardship-v1.59.0"},
+        {"live": "8" * 64},
+        {"expected": "8" * 64},
+        {"expected": "9" * 64, "live": None},
+        {"kind": "columns"},
+        {"name": "by_hand2"},
+        {"issue": "7"},
+    ],
+)
+def test_an_entry_that_is_not_exactly_the_difference_accepts_nothing(host, other):
+    host.docker.schema = BY_HAND
+    accepting(host, ENTRY | other)
+    status, out, _ = started(host, "--now")
+    assert status == 1 and ended(host)["step"] == "schema_read"
+    # A list in another form is dropped whole, which the log says.
+    dropped = f"{TARGET.tag}'s list of accepted differences is not in a form this"
+    assert (dropped in out) == ("issue" in other)
+
+
+def test_an_accepted_difference_hides_no_other(host):
+    host.docker.schema = BY_HAND | {"rules": {"another": "9" * 64}}
+    accepting(host, ENTRY)
+    assert started(host, "--now")[0] == 1
+    assert (
+        "fingerprint: 1 difference, named in the update log" in ended(host)["message"]
+    )
 
 
 # How a reading fails, and what the log says of it.
@@ -237,7 +355,7 @@ def test_a_schema_that_cannot_be_read_never_stops_the_update(host, how, why):
     assert len(said_of) == 2
     for each in said_of:
         assert "not compared: the live schema was not read: " in each
-        assert why in each and each.endswith(ONLY_SAID)
+        assert why in each and each.endswith(GOES_ON)
     # The one-off is removed again after each, since its client's end may
     # have left it running, and once more just before anything stops.
     done = host.docker.done
@@ -318,7 +436,7 @@ def test_a_release_whose_fingerprint_is_not_there_or_not_its_own(host):
     first, second = compared(host)
     assert "not compared: " in first and "with its schema-finger" in first
     assert "schema-fingerprint.json of stewardship-v1.61.0 is not verified" in second
-    assert first.endswith(ONLY_SAID) and second.endswith(ONLY_SAID)
+    assert first.endswith(GOES_ON) and second.endswith(GOES_ON)
 
 
 def test_a_signal_during_the_first_reading_stops_the_run(host):
@@ -1274,6 +1392,20 @@ def test_a_resume_runs_the_host_half_again_whole_to_the_same_target(host):
     assert "failed change's migrations began" in out
     assert done.count("host half") == 1
     assert not read(host, paths.FILES.status)["held_for_person"]
+
+
+@pytest.mark.parametrize("migrations", ["none", "partial", "finished"])
+def test_a_resume_is_never_refused_for_a_database_between_two_releases(
+    host, migrations
+):
+    kept = failed_once(host) | {"migrations": migrations}
+    statefiles.write_changing(host.durable(), paths.FILES, kept)
+    host.docker.schema = CHANGED
+    # Any other run is held by the record before it compares anything.
+    assert started(host, "--now")[0] == 1
+    assert "the site is held" in ended(host)["message"] and compared(host)[1:] == []
+    assert started(host, "--resume")[0] == 0 and ended(host)["outcome"] == "done"
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
 
 
 def test_a_resume_that_fails_again_keeps_the_record_failed(host):

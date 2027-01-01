@@ -83,6 +83,9 @@ CHECK = {"--check": updater.Mode(lambda host, supervisor: 0, "say what it would 
         (["--now"], (None, True, None)),
         (["--now", "--to", "example-v1.1.0"], (None, True, "example-v1.1.0")),
         (["--to", "example-v1.1.0", "--now"], (None, True, "example-v1.1.0")),
+        # #3591: the engine reads it from the run's arguments.
+        (["--now", "--despite-schema"], (None, True, None)),
+        (["--despite-schema", "--to", "x", "--now"], (None, True, "x")),
         (["--check"], ("--check", False, None)),
         # #3577's runs: a resume takes --to and --now; --record-running
         # is given alone.
@@ -107,6 +110,15 @@ def test_an_update_runs_arguments_are_its_options(arguments, found):
     "arguments",
     [
         ["--now", "--now"],
+        # #3591: for a new update by a person alone, never the timer's.
+        ["--despite-schema"],
+        ["--timer", "--despite-schema"],
+        ["--despite-schema", "--timer"],
+        ["--resume", "--despite-schema"],
+        ["--now", "--resume", "--despite-schema"],
+        ["--record-running", "--despite-schema"],
+        ["--despite-schema", "--to", "x"],
+        ["--now", "--despite-schema", "--despite-schema"],
         ["--to"],
         ["--to", ""],
         ["--to", "a", "--to", "b"],
@@ -155,7 +167,7 @@ def test_any_other_arguments_are_refused(arguments):
     "option",
     [
         *("--now", "--to", "--timer", "--help", "-h", "hold", "check"),
-        *("--resume", "--record-running", "--install-self"),
+        *("--resume", "--record-running", "--install-self", "--despite-schema"),
     ],
 )
 def test_a_mode_cannot_take_the_update_runs_own_options(machine, option):
@@ -176,7 +188,8 @@ def test_a_usage_mistake_is_said_with_the_usage_and_touches_nothing(
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err.startswith("parishkit-example-update: ")
-    assert "usage: parishkit-example-update --now [--to TAG]\n" in said.err
+    usage = "usage: parishkit-example-update --now [--to TAG] [--despite-schema]\n"
+    assert usage in said.err
     assert machine.built == ["start"]
     assert machine.host.read(EXAMPLE.log) is None
     assert machine.host.read(FILES.status) is None
@@ -188,7 +201,7 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
     said = capsys.readouterr()
     assert said.err == ""
     assert said.out == (
-        "usage: parishkit-example-update --now [--to TAG]\n"
+        "usage: parishkit-example-update --now [--to TAG] [--despite-schema]\n"
         "       parishkit-example-update --resume [--to TAG]\n"
         "       parishkit-example-update --record-running\n"
         "       parishkit-example-update --install-self\n"
@@ -200,6 +213,9 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
         "  --now             a run by hand: wait briefly for another install or "
         "update, then refuse\n"
         "  --to TAG          update to the release TAG, not the eligible one\n"
+        "  --despite-schema  with --now, for this run alone, update although the "
+        "database differs from what the release that runs says it should be; each "
+        "difference is still named\n"
         "  --resume          by hand, go on with a change marked failed, to its "
         "target or with --to to that or a newer release, running its change "
         "again; without --to, only its last checks if nothing else is left of it\n"

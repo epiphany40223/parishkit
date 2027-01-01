@@ -124,14 +124,15 @@ CHECK_SCHEMA_HELP = (
     "updater's own copy of cosign and its log"
 )
 DIFFERS = 3
-# What to do about a difference, and after an update that did not finish.
-REPORT_IT = (
-    f"Report the lines above at {release.REPORT}. That page is public: look "
-    "first, and leave out any name that a person at your parish made."
+# What a difference means for the next update, after what to do about it
+# (``published.REPORT_IT``); and what to do after one that did not finish.
+WILL_REFUSE = (
+    "While they differ, an update is refused with the site up, unless the release "
+    "it installs accepts this; its last line says how to make it all the same."
 )
 UNFINISHED = (
-    "Finish that update first (the deployment runbook, On a server with the "
-    "updater), then run this again."
+    "Do not change the database yourself. Finish that update first (the "
+    "deployment runbook, On a server with the updater), then run this again."
 )
 # Stewardship's update policy file (P-9), with its campaign hold (P-17).
 # Its directory and it are root's or the account's the portal runs as, each
@@ -142,7 +143,9 @@ UNITS = docker.UNITS
 # What the check does not do yet, said with what it would install.
 NOT_YET = (
     "This check does not yet apply the update policy's deferral or the "
-    "releases marked failed on this host, which an update will."
+    "releases marked failed on this host, which an update will. Nor does it "
+    "compare the database with its release, which may refuse the update: "
+    "--check-schema does."
 )
 
 
@@ -365,7 +368,7 @@ class CheckSchema(Updater):
             f"Comparing the database's schema with the one {running.tag}, which "
             "runs, says it should have. This changes nothing."
         )
-        ending = REPORT_IT
+        ending = f"{published.REPORT_IT} {WILL_REFUSE}"
         if records.present(self.store, paths.FILES.changing):
             self.say(
                 "An update of this server did not finish, so a difference may be "
@@ -384,7 +387,7 @@ class CheckSchema(Updater):
         self.say(
             f"The database differs from {running.tag}: "
             f"{published.counted(differences)}, named above. This changed nothing. "
-            f"Do not change the database yourself. {ending}"
+            f"{ending}"
         )
         return DIFFERS
 

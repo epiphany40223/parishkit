@@ -255,7 +255,9 @@ def test_the_newest_release_that_fits_is_verified_and_would_be_installed():
         f"its release record and its image {image('1.52.0')} are verified as "
         "signed by its release workflow for stewardship-v1.52.0. This check "
         "does not yet apply the update policy's deferral or the releases "
-        "marked failed on this host, which an update will.",
+        "marked failed on this host, which an update will. Nor does it compare "
+        "the database with its release, which may refuse the update: "
+        "--check-schema does.",
     ]
     assert left_clean(host)
     # Both records were verified, oldest first, each for its own tag;
