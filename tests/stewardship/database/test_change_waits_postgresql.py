@@ -302,7 +302,7 @@ def test_a_second_correction_is_told_before_it_is_confirmed(family_mail, google)
             "the page from the menu."
         ) in page
         # By the menu, not by a reload: a corrected email has a new address.
-        assert browser.get(path).status_code == 404
+        assert browser.get(path).status_code == 409
 
 
 def test_another_administrators_waiting_change_is_told_for_every_kind(

@@ -918,6 +918,8 @@ FAMILY_SEARCH = (
 # back whole: it runs again whole, last of all, after its functions are dropped.
 # 0309 (#4488) creates nothing: it replaces 0306's alert words and comparison, whose
 # rerun brings both back older, so it runs again last.
+# 0310 (#4493) creates nothing: it replaces 0309's alert words and comparison, whose
+# rerun brings both back older, so it runs again last.
 CHANGE_GUARD_PARTS = tuple(
     f"public.{name}({types})" for name, types in DERIVED_PARTS.items()
 )
@@ -3836,6 +3838,13 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0067_cleanup_alert")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0310 (#4493): 0309's rerun knows the older words alone.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0068_it_person")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

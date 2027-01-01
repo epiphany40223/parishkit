@@ -7,7 +7,8 @@ Each row says a question in words, and Edit opens its fields under it
 (page-question-row.html), so a parish adds, changes, orders and deletes as many as it
 likes and reviews them once, with every other change of the tab. question-editor-v1.js
 opens, adds, moves and takes out rows; it saves nothing. This panel's Save is the form's own,
-as the other two; its name is for pk-admin.
+as the other two; its name is for pk-admin. The line under the panel says what it
+applied (data-review-outcome).
 
 The header's note is the count, and from the fifth question on what each one costs. Both
 have the same place, so neither moves a control (UI-R-011). At ten it is also why Add a
@@ -21,4 +22,5 @@ Once the campaign is scheduled or live the rows only show, with the reason.
 <ol class="page-order-rows question-rows" role="list" aria-labelledby="questions-title"{% if not questions.locked %} data-reorder data-list-rows{% endif %}>{% for row, page_name in questions.rows %}{% include "stewardship/page-question-row.html" with place=forloop.counter %}{% endfor %}{% if not questions.locked %}{% include "stewardship/page-question-row.html" with row=questions.spare spare=True page_name="" place=questions.count|add:1 %}{% endif %}</ol>
 {% if not questions.locked %}<div class="question-empty"><p>{% translate "You have no questions of your own yet." %}</p><p>{% translate "A question can be a tick box, a choice of one answer, or a short text. For example: “How do you come to Mass?” with the choices “By car” and “On foot”. Families answer it on the page you choose." %}</p></div>
 <p class="status-line" role="status" data-question-said></p>{% endif %}</div>
-{% if not questions.locked %}<div class="panel-footer form-footer"><p>{% button type="submit" name="save" value="questions" autocomplete="off" %}{% translate "Save" %}{% endbutton %} <span class="help form-boxes-hint">{% translate "Move a page, or change a box or a question, to save." %}</span></p></div>{% endif %}</div>
+{% if not questions.locked %}<div class="panel-footer form-footer"><p>{% button type="submit" name="save" value="questions" autocomplete="off" data-review-outcome="page-questions-outcome" %}{% translate "Save" %}{% endbutton %} <span class="help form-boxes-hint">{% translate "Move a page, or change a box or a question, to save." %}</span></p></div>{% endif %}</div>{% if not questions.locked %}
+{% include "stewardship/components/review-outcome.html" with outcome_id="page-questions-outcome" %}{% endif %}

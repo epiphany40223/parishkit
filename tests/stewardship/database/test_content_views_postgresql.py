@@ -19,6 +19,7 @@ from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.web.presentation import instant
 
 from ..content_factory import content
+from ..error_page_ways import ways
 from ..policy_factory import address
 from ..test_content_forms import fields
 from .auth_builders import signed_in, unguarded
@@ -179,7 +180,7 @@ def test_email_edit_reconciles_subject_and_preserves_unrelated_templates(
     assert snapshot.content_versions.count() == 2
     assert snapshot.schedule_revisions.get().values["subject"] == "Revised invitation"
     assert snapshot.content_versions.filter(record_id=other["id"]).exists()
-    assert browser.get(path).status_code == 404
+    assert browser.get(path).status_code == 409
 
 
 def test_email_review_works_in_a_campaign_with_a_report_email(auth_service, google):
@@ -480,7 +481,94 @@ def test_receipt_template_edits_one_selection_and_retains_old_revision(
     )
     assert current.content_versions.get(slot="confirmation").subject == "After"
     assert before.content_versions.get(record_id=row["id"]).subject == "Before"
-    assert browser.get(path + row["id"] + "/").status_code == 404
+    assert browser.get(path + row["id"] + "/").status_code == 409
+
+
+def test_an_emails_earlier_address_says_that_it_was_changed(auth_service, google):
+    """Back after a save, and after two (#4493): the page says so, with the way to the
+    email, to an Administrator alone. A deleted email, one that never was and an
+    address of another type stay unknown."""
+    store = auth_service.store
+    campaign, catalog, _ = setup(store)
+    owner = str(campaign.pk)
+
+    def email(subject, slot="reminder"):
+        """One new text of an email."""
+        return content(owner, kind="email", slot=slot, subject=subject)
+
+    def page(row, slot="reminder"):
+        """What the address of ``row`` answers, as a browser reads it."""
+        return browser.get(
+            f"{catalog}email/{slot}/{row['id']}/", HTTP_ACCEPT="text/html"
+        )
+
+    first, other, receipt = email("First"), email("Other"), email("R", "confirmation")
+    added(store, campaign, first)
+    added(store, campaign, other, receipt)
+    edits = [first, email("Second"), email("Third")]
+    for old, new in zip(edits, edits[1:], strict=False):
+        patch = [
+            {"operation": "remove", "section": "content", "id": old["id"]},
+            {"operation": "add", "section": "content", **new},
+        ]
+        assert change(store, store.active(), uuid4(), patch).state == "applied"
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB):
+        assert page(edits[2]).status_code == 200
+        for old in edits[:2]:
+            answer = page(old)
+            assert answer.status_code == 409
+            html = unescape(answer.content.decode())
+            assert "This email was changed since." in html
+            assert "Open it again from Pages and emails." in html
+            assert f'href="{catalog}{EMAILS}"' in html
+            assert "not found" not in html
+            # A script reads the same words, and that the page is out of date.
+            refusal = browser.get(f"{catalog}email/reminder/{old['id']}/").json()
+            assert refusal["refusal"]["link"]["url"] == catalog + EMAILS
+            # So does the email's test page. Neither leads back to the other, whose
+            # address is gone too; another page is still the way back.
+            editor, test = (
+                f"{catalog}{kind}/{old['id']}/" for kind in ("email/reminder", "test")
+            )
+            here = answer.wsgi_request.build_absolute_uri("/").rstrip("/")
+            only = [("primary", catalog + EMAILS, "Pages and emails")]
+            for path, came in ((editor, test), (test, editor)):
+                answer = browser.get(
+                    path, HTTP_ACCEPT="text/html", HTTP_REFERER=here + came
+                )
+                assert answer.status_code == 409
+                html = answer.content.decode()
+                assert "This email was changed since." in html
+                assert ways(html) == only
+            logs = "/admin/system/logs/"
+            answer = browser.get(
+                editor, HTTP_ACCEPT="text/html", HTTP_REFERER=here + logs
+            )
+            assert ways(answer.content.decode())[0][1] == logs
+        # Another type's address, and an ID that no applied text had.
+        for slot in ("initial", "confirmation"):
+            assert page(first, slot).status_code == 404
+        assert page(receipt).status_code == 404
+        unknown = page(email("Never applied"))
+        assert unknown.status_code == 404
+        assert b"This item was not found." in unknown.content
+        assert browser.get(f"{catalog}test/{uuid4()}/").status_code == 404
+    # Once the email is deleted, none of its addresses leads to it.
+    patch = [{"operation": "remove", "section": "content", "id": edits[2]["id"]}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    for old in edits:
+        assert page(old).status_code == 404
+        assert browser.get(f"{catalog}test/{old['id']}/").status_code == 404
+    assert page(other).status_code == 200
+    # Who may not edit emails learns nothing of them.
+    staff = address("staff@example.org", roles=("staff",))
+    patch = [{"operation": "add", "section": "login_rules", **staff}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    google[0]["email"] = "staff@example.org"
+    browser, _ = signed_in()
+    assert page(first).status_code == 403
+    assert browser.get(f"{catalog}test/{first['id']}/").status_code == 403
 
 
 def test_staff_cannot_read_or_edit_content(auth_service, google):

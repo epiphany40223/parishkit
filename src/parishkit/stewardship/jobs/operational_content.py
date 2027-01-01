@@ -265,7 +265,7 @@ INSTRUCTIONS = MappingProxyType(
             "This does not stop the Family form: the work is done behind the scenes, "
             "such as updating the report figures. Open Background work, which lists "
             "the failed tasks, newest first. The page of the task says where to find "
-            "the cause. If it has no Retry button, ask your server operator."
+            "the cause. If it has no Retry button, ask your IT person."
         ),
         # "May": a refused key fails again, and unusable settings plan no refresh.
         # Families' emails come first, as Help says. The last sentence is true at
@@ -424,7 +424,7 @@ INSTRUCTIONS = MappingProxyType(
             "The site could not prepare the mail that was already due when the "
             "campaign went live. No invitation, reminder or report email goes out "
             "until that is done. Open Production activation and choose Retry, if "
-            "nobody has yet. If it fails again, ask your server operator."
+            "nobody has yet. If it fails again, ask your IT person."
         ),
         # "Invitation email", as the page says: letters may have gone out. By the
         # site's records it is always true: only a draft in Testing mode is cleaned,
@@ -446,7 +446,7 @@ INSTRUCTIONS = MappingProxyType(
             "page says why. One that could not be prepared is not listed there: open "
             "Background work, show the failed tasks, open its task and retry it there. "
             "If mail is paused, resume it first. If many failed, or one fails again, "
-            "ask your server operator. Once the cause is fixed, you can try many again "
+            "ask your IT person. Once the cause is fixed, you can try many again "
             "at once: on Sent mail, choose Failed (before it was sent) under Delivery, "
             "select the emails and choose Try again now. This alert comes again once a "
             "day while such an email is left."

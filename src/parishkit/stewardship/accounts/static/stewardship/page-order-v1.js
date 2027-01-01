@@ -81,6 +81,18 @@
     page.disabled = !form.querySelector("[name=box][value=cannot_attend]").checked;
     form.dispatchEvent(new Event("change", {bubbles: true}));
   });
+  // Enter in a field of the boxes or the questions presses that panel's Save. The
+  // browser would press the first one, and what was applied would then be said under
+  // the list, out of sight (#4493).
+  document.addEventListener("keydown", (event) => {
+    const field = event.target;
+    if (event.key !== "Enter" || event.isComposing || event.defaultPrevented
+      || !(field instanceof HTMLInputElement) || !field.form?.matches("[data-page-order]")) return;
+    const save = field.closest(".panel")?.querySelector("button[name=save]");
+    if (!save) return;
+    event.preventDefault();
+    save.click();
+  });
   document.addEventListener("parishkit:reorder", (event) => {
     const form = event.target.closest("form[data-page-order]");
     if (form && event.target.matches("[data-page]")) moved(form, event.target);

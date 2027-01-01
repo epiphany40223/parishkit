@@ -1,8 +1,11 @@
 """Pages and emails' tabs: which one lists a page or an email, and its address
 (#1063). The drawn page is in the database and browser tests."""
 
+import re
+
 import pytest
 from django.http import QueryDict
+from django.template.loader import get_template
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import admin_navigation
@@ -11,10 +14,12 @@ from parishkit.stewardship.accounts.content_editor import SIGNED_OUT_PAGES
 from parishkit.stewardship.accounts.content_forms import EMAIL_LABELS, PAGE_LABELS
 from parishkit.stewardship.accounts.content_tabs import (
     OUTSIDE,
+    TABS,
     catalog_url,
     content_tabs,
     item_tab,
     origin_tab,
+    outcome_id,
     patch_tab,
     tab_of,
 )
@@ -49,6 +54,21 @@ def test_the_address_names_the_tab(query, chosen):
     assert tabs.chosen.href.endswith(f"?tab={chosen}")
     assert reverse("admin:content_catalog") == PATH
     assert catalog_url(tab="emails") == PATH + "?tab=emails"
+
+
+def test_every_tab_starts_with_the_line_of_an_editors_change():
+    """It is the first thing that each tab draws, so it is in view when the tab opens
+    again (#4493); Add a page ends there too."""
+    include = '{% include "stewardship/components/review-outcome.html"'
+    for key, _label, template in TABS:
+        assert outcome_id(key) == f"content-outcome-{key}"
+        source = get_template(template).template.source
+        drawn = re.sub(r"{% comment %}.*?{% endcomment %}", "", source, flags=re.S)
+        assert f"{include} with outcome_id=outcome_id %}}" in drawn
+        assert drawn.index(include) < drawn.index("<h2"), template
+        assert 'class="panel"' not in drawn[: drawn.index(include)], template
+    added = get_template("stewardship/own-page-add.html").template.source
+    assert "return_url=catalog_url outcome_id=outcome_id" in added
 
 
 def test_a_kept_item_and_a_saved_change_name_their_tab():

@@ -144,7 +144,7 @@ reminder or report email goes out until this is done:
 
 1. Open [Production activation](page:production_progress) and choose
    **Retry**.
-2. If it fails again, ask the server operator.
+2. If it fails again, ask your IT person.
 
 The alert comes again once a day until the preparation is done.
 
@@ -158,9 +158,9 @@ reminder or report email. It holds back no other Family's email:
 3. An email that couldn't be prepared isn't on Sent mail. Open
    [Background work](page:background), show the failed tasks, open its task
    and choose "Retry preparation" or "Retry report work".
-4. If it fails again, ask the server operator.
+4. If it fails again, ask your IT person.
 
-If many failed, ask the server operator for the cause first. If many couldn't
+If many failed, ask your IT person for the cause first. If many couldn't
 even be prepared and the [Mail queue](page:mail_queue) offers **Stop this
 send**, that and **Send to the rest** are quicker than retrying each task.
 

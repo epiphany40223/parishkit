@@ -59,6 +59,15 @@
 .content-page .page-order .notice { margin-bottom: var(--s4); }
 .page-order > .panel > .panel-body { container: page-order / inline-size; }
 .page-order > .panel + .panel { margin-top: var(--s4); }
+/* The line at the head says what an editor applied, and the page then scrolls to the
+   row of that text, which can be a screen below it (#4493). With words in it, the
+   line stays at the top of the window, under the shell's sticky top bar, while the
+   tab scrolls. It keeps its place in the page, so nothing moves (UI-R-011), and its
+   shadow only hides what scrolls by around it, over the panel's whole width. What
+   takes focus stops clear of it, and of the window's lower edge (UI-A-005). */
+#content-outcome-form:not(:empty) { position: sticky; top: var(--s2); z-index: 3; max-width: none; background: var(--surface); box-shadow: 0 0 0 var(--s2) var(--surface); }
+#content-outcome-form:not(:empty) ~ .page-order :is(a, button, select, input, textarea, li[tabindex]) { scroll-margin-block: 3.25rem var(--s2); }
+@media (max-width: 59.99rem) { #content-outcome-form:not(:empty) { top: calc(var(--topbar-h) + var(--s2)); } }
 .page-order-head, .page-order-row { display: grid; grid-template-columns: 7.75rem 15rem minmax(0, 1fr) 8rem; column-gap: var(--s4); }
 .page-order-head, .form-boxes-head { padding-bottom: var(--s2); border-bottom: 1px solid var(--border); font-size: var(--text-md); font-weight: 600; }
 .page-order-rows, .form-boxes-rows { margin: 0; padding: 0; list-style: none; }

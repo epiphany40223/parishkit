@@ -478,6 +478,17 @@ def _back_path(request, status):
     return back
 
 
+def _same_revision(request, back):
+    """Whether ``back`` is another page of the email whose address was refused.
+
+    An email's editor and its test page both have its revision in their address, so
+    once that is an earlier one (``content_views.earlier_refusal``) both are gone.
+    """
+    match = request.resolver_match
+    refused = match and match.kwargs.get("revision_id")
+    return bool(refused) and str(refused) in back.partition("?")[0].split("/")
+
+
 def _advice(request, response, code, back):
     """The next step for ``code``, true for the ways on the page offers (#3417).
 
@@ -619,6 +630,15 @@ def error_page(request, response, *, live=None, way_back=True):
     # explanation, fix and link (see web.refusals); still never raw text.
     refusal = getattr(response, "stewardship_refusal", None)
     signed_out = admin and refusal is not None and refusal.signed_out
+    if (
+        back
+        and refusal is not None
+        and refusal.reason == "stale_page"
+        and refusal.link
+        and _same_revision(request, back)
+    ):
+        # That page would be refused too, so the fix is the one way on (#4493).
+        back = refusal.link
     # A signed-in reader is never told to sign in again (#2165). The check
     # runs even for a signed-out refusal, so that a principal admitted
     # earlier but no longer live leaves no menu behind (#2172).

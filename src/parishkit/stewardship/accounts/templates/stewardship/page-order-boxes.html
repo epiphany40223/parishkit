@@ -8,7 +8,8 @@ module is off has no row, and the server keeps its value. The switches save noth
 by themselves (UI-R-016). This panel's Save is the form's own, as the others:
 each reviews every change of the tab, and says the same while there is none. So
 somebody who only orders pages finds Save at the list, and nothing unsaved is lost.
-Its name is only for pk-admin, which has to say which Save. The hint beside it follows
+Its name is only for pk-admin, which has to say which Save. The line under the panel
+says what this Save applied (data-review-outcome). The hint beside it follows
 the form's data-holds-change, which ui-v1.js sets. page-order-v1.js holds the menu
 while its box is off, and its row says so all along, so nothing moves (UI-R-014).
 
@@ -24,4 +25,5 @@ Once the campaign is scheduled or live, the same rows are greyed, with the reaso
 <li class="form-boxes-row">{% if not boxes.locked %}<input type="hidden" name="box_offered" value="{{ box.key }}">{% endif %}{% blocktranslate asvar spoken with name=box.name %}{{ name }}, on the form{% endblocktranslate %}<label class="check"><input type="checkbox" name="box" value="{{ box.key }}" id="form-box-{{ box.key }}" aria-label="{{ spoken }}" aria-describedby="{% if boxes.locked %}form-boxes-locked{% else %}form-box-note-{{ box.key }}{% endif %}"{% if box.on %} checked{% endif %}{% if boxes.locked %} disabled{% endif %}><span>{{ box.name }}</span></label>
 <div class="form-boxes-page"><span class="form-boxes-word" aria-hidden="true">{% translate "Page:" %} </span>{% if box.page %}<span class="visually-hidden">{% translate "Page:" %} </span>{{ box.page }}{% else %}<label class="visually-hidden" for="form-box-page">{% blocktranslate with name=box.name %}Page of {{ name }}{% endblocktranslate %}</label><select class="select" name="attend_page" id="form-box-page" aria-describedby="{% if boxes.locked %}form-boxes-locked{% else %}form-box-note-{{ box.key }}{% endif %}"{% if boxes.locked or not box.on %} disabled{% endif %}>{% for page in boxes.pages %}<option value="{{ page.slot }}"{% if page.chosen %} selected{% endif %}>{{ page.name }}</option>{% endfor %}</select>{% endif %}</div>
 <p class="help" id="form-box-note-{{ box.key }}">{{ box.note }}</p></li>{% endfor %}</ul></div>
-{% if not boxes.locked %}<div class="panel-footer form-footer"><p>{% button type="submit" name="save" value="boxes" autocomplete="off" %}{% translate "Save" %}{% endbutton %} <span class="help form-boxes-hint">{% translate "Move a page, or change a box or a question, to save." %}</span></p></div>{% endif %}</div>
+{% if not boxes.locked %}<div class="panel-footer form-footer"><p>{% button type="submit" name="save" value="boxes" autocomplete="off" data-review-outcome="page-boxes-outcome" %}{% translate "Save" %}{% endbutton %} <span class="help form-boxes-hint">{% translate "Move a page, or change a box or a question, to save." %}</span></p></div>{% endif %}</div>{% if not boxes.locked %}
+{% include "stewardship/components/review-outcome.html" with outcome_id="page-boxes-outcome" %}{% endif %}

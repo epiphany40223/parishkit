@@ -79,20 +79,24 @@ CREATE FUNCTION public.stewardship_ops_render_matches_v1(proposed jsonb, notice 
     configuration uuid, address text, deployment_mode text)
 RETURNS boolean LANGUAGE plpgsql STABLE SET search_path TO pg_catalog,public,pg_temp AS $$
 DECLARE email jsonb; content jsonb; candidate jsonb; about text; ended boolean;
-    said text; before text; older text; earlier text;
+    said text; named text; before text; older text; earlier text;
 BEGIN
     SELECT settings INTO email FROM stewardship_applied_integration
       WHERE configuration_id=configuration AND kind='email';
     IF email IS NULL OR address IS NULL THEN RETURN false; END IF;
     content:=stewardship_ops_content_v2(notice,deployment_mode,configuration);
-    -- A release before 0309, 0306, 0305, 0299 or 0297 has other words. Its start
-    -- check refuses this schema; should it ever run here, take its sentence for
-    -- this very notice, and nothing else, in place of the one said now.
+    -- A release before 0310, 0309, 0306, 0305, 0299 or 0297 has other words. Its
+    -- start check refuses this schema; should it ever run here, take its sentence
+    -- for this very notice, and nothing else, in place of the one said now.
     IF proposed->>'text' IS DISTINCT FROM content->>'text' THEN
       SELECT incident.kind,n.phase='resolved' INTO STRICT about,ended
         FROM stewardship_ops_notice n
         JOIN stewardship_ops_incident incident ON incident.id=n.incident_id WHERE n.id=$2;
       said:=split_part(content->>'text',E'\n\n',2);
+      -- Whom 0310 names otherwise; every release before it has those words.
+      named:=CASE WHEN NOT ended AND about IN ('mail_preparation_failed','send_emails_failed',
+          'task_failed')
+        THEN replace(said,'ask your IT person.','ask your server operator.') ELSE said END;
       -- What 0309 replaced; what 0306 added; what 0305 replaced, the same since
       -- before 0297; what 0299 did.
       before:=CASE WHEN NOT ended AND about='production_cleanup_failed'
@@ -102,7 +106,7 @@ BEGIN
         WHEN ended AND about='mail_provider_unavailable'
         THEN 'The mail service answers, but email to Families may still be stopped. Open System health: its Mail tile says whether it is, and what to do.'
         WHEN NOT ended AND about='send_emails_failed'
-        THEN replace(said,'Open Sent mail: Failed (before it was sent) lists each one that was prepared.',
+        THEN replace(named,'Open Sent mail: Failed (before it was sent) lists each one that was prepared.',
           'Open Sent mail: Needs attention lists each one that was prepared.')
         WHEN ended AND about IN ('scheduler_lag','limiter_unavailable',
           'limiter_state_lost','admin_abuse','family_abuse')
@@ -111,7 +115,7 @@ BEGIN
           'limiter_state_lost','admin_abuse','family_abuse','storage_integrity')
         THEN 'Administrator attention is required. Open System logs for details.'
         WHEN NOT ended AND about='web_unhealthy' THEN 'The web server has not answered three health checks in a row, a minute apart, so the Admin and Family portals may not be loading. Docker restarts web only if it stops running. Ask the server operator to restart web from the Compose directory of the deployment (docker compose ... restart web) and to check its log.'
-        ELSE said END;
+        ELSE named END;
       -- What 0297 replaced.
       older:=CASE WHEN before LIKE 'This condition has recovered. Open %'
           OR ended AND about='backup_offsite_failed'
@@ -124,7 +128,8 @@ BEGIN
             'backup_rpo_breach','backup_offsite_failed')
         THEN 'Administrator attention is required. Review the operational log for details.'
         ELSE before END;
-      FOREACH earlier IN ARRAY ARRAY[before,older] LOOP
+      FOREACH earlier IN ARRAY CASE WHEN named=said THEN ARRAY[before,older]
+          ELSE ARRAY[named,before,older] END LOOP
         -- The words are plain text, the same in the subject, the HTML and the text.
         candidate:=replace(replace(content::text,said,earlier),'Report figures did not verify',
           'Storage integrity requires attention')::jsonb;

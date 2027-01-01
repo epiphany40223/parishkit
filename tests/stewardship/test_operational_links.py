@@ -303,12 +303,36 @@ def test_a_failed_cleanup_says_what_to_do_and_what_has_not_gone_out():
     assert "Retry" not in said(mail(), kind, AlertPhase.RESOLVED)
 
 
+def test_mail_that_waits_for_a_person_names_whom_its_page_names():
+    """One name for one person, on the page or in its help (#4493). System health's
+    help on both alerts has it too."""
+    topics = Path(navigation.__file__).parents[1] / "help/en"
+    named = {
+        IncidentKind.MAIL_PREPARATION_FAILED: TEMPLATES / "production-progress.html",
+        IncidentKind.SEND_EMAILS_FAILED: topics / "sent-mail.md",
+    }
+    assert set(named) == set(ACTED_ON)
+    for kind, page in named.items():
+        for phase in (AlertPhase.OPENED, AlertPhase.REPEATED):
+            words = said(mail(), kind, phase)
+            assert "fails again, ask your IT person." in words
+            assert "operator" not in words
+        source = page.read_text(encoding="utf-8")
+        assert "your IT person" in source and "operator" not in source
+    topic = (topics / "system-health.md").read_text(encoding="utf-8")
+    section = topic.split("{#mail-waits}")[1].split("\n## ")[0]
+    assert section.count("your IT person") == 3 and "operator" not in section
+
+
 def test_a_failed_task_links_the_list_that_shows_it():
     """Unfiltered, Background work lists only tasks not finished yet."""
     path, _, query = PAGES[IncidentKind.TASK_FAILED][1].partition("?")
     assert path == reverse("admin:background") and query == "state=failed"
     assert "failed" in TASK_STATES and "failed" not in NONTERMINAL_STATES
     assert parse_window(QueryDict(query), listing=True)[1] == "failed"
+    # That page and the task's name nobody, so the alert says it as other pages (#4493).
+    words = said(mail(), IncidentKind.TASK_FAILED, AlertPhase.OPENED)
+    assert words.endswith("If it has no Retry button, ask your IT person.")
 
 
 @pytest.mark.parametrize(

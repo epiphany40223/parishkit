@@ -29,6 +29,7 @@ from parishkit.stewardship.campaigns.family_pages import KEY, own_pages
 from parishkit.stewardship.campaigns.models import CampaignConfiguration
 
 from .content_models import ContentVersion
+from .email_order import first_written
 
 # The path from a text's row to the activation of the configuration that holds it.
 _APPLIED = "configuration__configurationactivation__"
@@ -162,6 +163,26 @@ def texts_of(versions, places):
             kept[-1] = replace(last, replaced_at=version.applied_at)
         kept.append(version)
     return texts
+
+
+def changed_since(version_id, campaign_id, slot, record_id, current):
+    """Whether ``record_id`` is an earlier text of an email the campaign still has.
+
+    ``version_id`` is the applied configuration being read, and ``current`` the IDs
+    of its emails of the type ``slot``. An ID that was never applied for this
+    campaign as such an email, or whose email was deleted, is none (#4493). The
+    history is read only for an ID the campaign knew.
+    """
+    record_id = str(record_id)
+    if not ContentVersion.objects.filter(
+        campaign_id=campaign_id, kind="email", slot=slot, record_id=record_id
+    ).exists():
+        return False
+    places = first_written(version_id, campaign_id)
+    key = text_key("email", slot, record_id, places)
+    return record_id in places and any(
+        text_key("email", slot, other, places) == key for other in current
+    )
 
 
 def version_values(campaign_id, version):

@@ -130,8 +130,8 @@ def test_the_outbox_takes_both_releases_words_and_no_others(
     routing,  # noqa: F811
     older_code,
 ):
-    """Only the one text has older words, only whole and only as it opens; no
-    other kind of alert takes them."""
+    """Older words are taken only whole and only as the alert opens, and no other
+    kind of alert takes these."""
     configuration = routing[0].active().version_id
     changed = set()
     for kind in IncidentKind:
@@ -164,7 +164,13 @@ def test_the_outbox_takes_both_releases_words_and_no_others(
                 old | {"subject": "private"},
             ):
                 assert not takes(notice, mixed, configuration)
-    assert changed == {(CLEANUP, "opened")}
+    # The other three have changed since, by 0310 (#4493).
+    assert changed == {
+        (CLEANUP, "opened"),
+        (IncidentKind.MAIL_PREPARATION_FAILED, "opened"),
+        (IncidentKind.SEND_EMAILS_FAILED, "opened"),
+        (IncidentKind.TASK_FAILED, "opened"),
+    }
 
 
 def test_an_upgraded_site_ends_as_a_fresh_install():

@@ -219,7 +219,7 @@ def test_the_outbox_takes_three_releases_words_and_no_others(
     phases = {(kind, phase) for kind in KINDS for phase in ("opened", "repeated")}
     phases |= {(kind, "resolved") for kind in KINDS}
     phases -= {(IncidentKind.WEB_UNHEALTHY, "resolved")}
-    # Changed since, by 0305 (#4433), 0306 (#4457) and 0309 (#4488).
+    # Changed since, by 0305 (#4433), 0306 (#4457), 0309 (#4488) and 0310 (#4493).
     phases |= {(IncidentKind.MAIL_PROVIDER_UNAVAILABLE, "resolved")}
     phases |= {
         (kind, phase)
@@ -227,6 +227,8 @@ def test_the_outbox_takes_three_releases_words_and_no_others(
             IncidentKind.SEND_EMAILS_FAILED,
             IncidentKind.SOURCE_REFRESH_FAILED,
             IncidentKind.PRODUCTION_CLEANUP_FAILED,
+            IncidentKind.MAIL_PREPARATION_FAILED,
+            IncidentKind.TASK_FAILED,
         )
         for phase in ("opened", "repeated")
     }

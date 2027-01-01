@@ -8282,7 +8282,9 @@
   // a page whose panes share one dialog (Campaign images' slots) gives each
   // pane its own line, so the status shows next to the control that caused
   // it and the page never scrolls to a line elsewhere (UX conventions,
-  // "Review dialog"). A line inside a redrawn region is written after the
+  // "Review dialog"). One form of several panels, each with a Save, names
+  // each panel's line on that button, which comes first (Pages and emails'
+  // Family form, #4493). A line inside a redrawn region is written after the
   // redraw, so the redraw never wipes it. Across a page change that line's text waits in sessionStorage,
   // for that address only and for a minute: it is the review's short
   // sentence and a time, never an answer, a value or a credential.
@@ -8355,7 +8357,7 @@
   // grow above the controls that changed it: a slot's first image opens
   // above its file field. Hold the status line ``id`` in it (holdPlace), so
   // the line, the controls round it and all that follows stay where they were
-  // on the screen (UI-R-011). The page's sheet leaves such a region out of
+  // on the screen (UI-R-011). Campaign images' sheet leaves its regions out of
   // the browser's own scroll anchoring, which would add a second correction
   // (stewardship-options.css). Anywhere else this does nothing.
   const holdOutcome = (id) => holdPlace(() => {
@@ -8953,6 +8955,7 @@
     const own = review.back && sameOrigin(review.back) ? review.back : "";
     const back = own || dialog.dataset.reviewReturn;
     const outcome = review.step?.outcome || (own && review.backOutcome)
+      || state.opener?.dataset.reviewOutcome
       || state.form.dataset.reviewOutcome || dialog.dataset.reviewOutcome || "";
     if (back) {
       const target = new URL(back, document.baseURI);
