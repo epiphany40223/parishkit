@@ -19,32 +19,97 @@ drain limit passed).
 
 ## Scheduling
 
-- Each job has a schedule (a default from the manifest, adjustable by the
-  administrator) and can be disabled.
+- Each job can be disabled, and each but those that make a dataset has a
+  schedule (a default from the manifest, adjustable by the administrator).
+- **A job that makes a dataset has no schedule**, and can't be given one. It
+  runs only when a job that needs its data is due or asked for, or when a
+  person presses Run now. On a schedule of its own it would make data that is
+  thrown away.
+  - This goes by what its module declares, not by who is installed: any
+    `produces` means no schedule.
+  - Work that needs a schedule belongs in a job of another module, which
+    consumes the dataset, because a module that produces has exactly one job.
+  - Small work that goes with making the data stays in the producer, and is
+    done whenever it runs. Of the planned modules only the
+    [ParishSoft download](../parishsoft-download/spec.md) produces anything,
+    and its updates to the current names are such work.
 - *Proposed ([Q1](tasks.md#open-questions)):* a schedule is one of four plain
   forms: every so many minutes, every so many hours, daily at a time, or
-  weekly on a day at a time, in the parish's time zone.
+  weekly on a day at a time, in the parish's time zone. They are written
+  `every 30m` (1 to 59), `every 4h` (1 to 23), `daily 07:00` and
+  `weekly mon 06:00`.
+  - An interval is counted from the start of the parish's day, in real
+    minutes. So jobs with different intervals fall due together and share
+    their producers, and a clock change neither repeats nor drops a turn.
+    The day's last turn is shorter when the interval doesn't divide the day.
+  - A time the clocks skip is due at the next minute that exists. One they
+    repeat is due once, the first time.
 - *Proposed ([Q2](tasks.md#open-questions)):* a job whose time passed while
   Sync was down runs once when it is back, however many times it missed.
+  - A job that is new, was turned on, or was given another schedule missed
+    nothing: it counts from that moment.
+  - When the parish's time zone changes, the next time is counted from the
+    job's last turn. No day is lost, but the day of the change can have two
+    runs.
+  - When the server's clock is put back by up to an hour, no time runs
+    twice: a job waits until the clock passes its last turn again. When it is
+    put back further, it was wrong before: the job counts from now, so a time
+    that it has already run for can run again.
+  - When the server doesn't know the saved time zone (an update's zone data
+    can drop a name), no job is due, rather than run at the wrong time. One
+    alert says to choose the zone again. Then each job that missed a time
+    runs once. Run now works throughout.
 - On each tick the scheduler collects the jobs that are due, then adds the
   producer jobs whose datasets they consume.
 - A job never overlaps itself; a due job whose previous run is still active
-  is skipped and logged. This rule covers scheduled and Run now runs only.
+  is skipped and logged. A previous run that still waits to start is active
+  too, or a busy server's queue would grow without end. This rule covers
+  scheduled and Run now runs only. A producer is not skipped by it: its step
+  waits (see [Datasets](#datasets)).
   [Preview runs](#preview-runs) neither hold nor check it: they write
   nothing upstream and use their own datasets, so a Preview never causes a
   scheduled run to be skipped (it can only make one wait for a concurrency
   slot).
+- **Run now** is refused with the same reason instead of being recorded as
+  skipped, since the person is there to be told.
+- **Jobs due together** run in one fixed order: a producer before its
+  consumers, and otherwise as `SYNC_MODULES` and each manifest list them.
+- **A job or module that is off** doesn't run, not as another's producer
+  either: its consumers are skipped, and say so. A queued step whose job was
+  turned off, or is no longer installed, is skipped when its turn comes. A
+  Preview runs whether or not its module and producers are on.
+- **A module that is no longer installed** keeps its jobs' settings, in case
+  it comes back, and its runs stay in the history. It missed nothing
+  meanwhile.
+- **A run's outcome** is the worst end among its steps: failed, timed out,
+  stalled, interrupted, cancelled, then succeeded. It is skipped only when
+  every step was.
 
 ## Datasets
 
 - Manifests declare datasets they **produce** and **consume** (for example
   `parishsoft.core`).
-- A producer runs **once per run** for all due consumers. A consumer whose
-  producer failed, or whose producer was skipped because a previous run of
-  it was still active, is also `skipped`, and the log names the reason. The
-  consumer runs again on its next tick. A job skipped on three consecutive
-  ticks raises an alert, so a slow producer can never silently starve its
-  consumers.
+- A producer runs **once per run** for all its consumers in that run. One
+  that waits or runs in another run is no reason to skip anything: its step
+  is queued, waits for the other to end, and then makes this run's own data.
+  So a job due at 2:05 is not lost because the 2:00 download still runs.
+- A consumer is `skipped`, and the log names the reason, when a producer it
+  needs is off, ended in this run without succeeding, or is
+  [stuck](#never-twice-at-once), so that waiting could have no end. The
+  consumer runs again when it is next due.
+- **The queue stays bounded.** A job that is due or asked for has at most one
+  scheduled or Run now step active, as it is skipped while it has one. Each
+  such job adds at most one step of each producer it needs.
+- A job skipped three times in a row when it was due raises an alert, but at
+  most one in 24 hours for each job. The next one says how often the job was
+  skipped since. Any reason counts, and the job's next start ends the row; a
+  start or a changed schedule does not bring the next alert forward. A slow
+  producer only
+  delays its consumers, so what the alert catches is:
+  - a job whose runs, the wait in the queue included, take longer than three
+    of its turns: its schedule asks for more than the server can do;
+  - a producer that is off, or that fails run after run;
+  - a stuck step, its own or a producer's.
 - Datasets are written to a per-run temporary directory (tmpfs) in a
   streaming format and deleted when the run ends. Nothing persists between
   runs (see [No cached upstream data](../spec.md#no-cached-upstream-data)).
@@ -59,6 +124,8 @@ drain limit passed).
   [Footprint](../spec.md#footprint)).
 - On a 1 GB VM it can be raised to 2–3, so independent consumers run in
   parallel once their producer finishes.
+- **First in, first out:** the earliest run's first step that can start takes
+  a free slot. Steps behind one that has to wait may go ahead.
 - The setting never means one module per VM; every module runs on the same
   VM.
 
@@ -69,8 +136,8 @@ drain limit passed).
   fork.
 - Why a process: memory returns to the OS when the child exits, a hung call
   can be killed, and a crashing module cannot take down the web UI.
-- The child reads its step context from the database: module, job, config
-  revision (or preview document, below), credential bindings, input dataset
+- The child reads its step context from the database: module, job, the number
+  of the config revision to read (or preview document, below), credential bindings, input dataset
   paths, Preview flag and the record a Preview is of. Its environment is
   built for it and holds no secret (PS-R-002). Sync adds a rule of its own: neither do its arguments, which
   are only the step, the bootstrap paths, its parent's number and its pipe's.
@@ -159,6 +226,10 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 A heartbeat is sent by working code (a page fetched, a request answered),
 never by a timer, which would hide a hung call from the stall timeout. A step
 succeeds only when it sent a successful `result` and exited with status 0.
+
+The summary of a `result`, its reason when it failed, and a `progress` message
+hold no personal data, such as a person's name or address. They stay with the
+run history, and a reason is copied to other steps, the log and alerts.
 
 The parent:
 
@@ -284,6 +355,8 @@ left. It sends **no signal**: those processes are gone.
 - The notification and the run's page say that such a step **may have
   finished**, and to check before running it again: it may already have sent
   its mail or made its changes.
+- A run that had started but had no step running, as Sync ended between two
+  of them, is settled in the same way: its steps left are `interrupted`.
 - A run that had not started any step stays queued. A queued Preview does
   not: it is `interrupted` and its document deleted.
 - All leftover dataset directories are deleted.
@@ -298,23 +371,28 @@ A job's scheduled and Run now runs never overlap, by four checks:
    file in the data volume while it lives, which the kernel drops when it
    ends. A second container on the same volume fails to start and says so,
    rather than run without a scheduler.
-3. **One running step per job.** The queue skips a job that is already
-   running. Behind it, the database refuses a second row (a unique index over
-   the running, non-Preview steps of a job), so a mistake there cannot start
-   one.
+3. **One running step per job.** The queue never starts a step whose job is
+   already running: it waits, or is skipped if that one is stuck. Behind it,
+   the database refuses a second row (a unique index over the running,
+   non-Preview steps of a job), so a mistake there cannot start one.
 4. **A job is released only when its whole group is gone.** The step's
    process is reaped only after nothing else runs in its group. Members it
    left behind are stopped first. A process that had left the group would not
    be seen until the container ends, which is why module code may not start
    one.
 
-**A group that KILL does not empty** (a process stuck in the kernel) keeps
-its job locked, and an alert says so, naming the job, the limit and the
-elapsed time. Other jobs go on. The whole group is checked after KILL, not
-only its leader, which may be gone while a member is stuck. The leader is left
-unreaped, its handle is kept so that Python does not reap it later, and
-nothing signals the group again. This is the exception PS-R-015 allows, named
-here for the job runner, as R-PROC-19 names it for the
+**A group that KILL does not empty** (a process stuck in the kernel) keeps its
+step `running` and its job locked, and an alert says so, naming the job, the
+limit and the elapsed time. Other jobs go on, and so does the rest of its run:
+the jobs that need its data are skipped, and in a cancelled run every step left
+is cancelled. A step that reported success counts as failed then, with the
+reason that something it started could not be stopped, as that may still be
+changing the data the next steps would read. The run has no end and no outcome
+until the next start of Sync marks the step `interrupted`. The whole group is
+checked after KILL, not only its leader, which may be gone while a member is
+stuck. The leader is left unreaped, its handle is kept so that Python does not
+reap it later, and nothing signals the group again. This is the exception
+PS-R-015 allows, named here for the job runner, as R-PROC-19 names it for the
 [host tools](../host-tooling/spec.md#process-and-signal-safety).
 
 Such a process also keeps the container from ending. Restarting Sync may then
