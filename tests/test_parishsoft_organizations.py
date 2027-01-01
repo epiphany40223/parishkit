@@ -228,12 +228,12 @@ def test_tools_select_the_configured_organization_by_id(tmp_path):
         [
             Response(REACHES_TWO),
             Response(
-                {
-                    "data": [
+                page(
+                    [
                         {"id": 1, "organizationId": 5},
                         {"id": 2, "organizationId": 6},
                     ]
-                }
+                )
             ),
         ],
         organization_id=OURS,
@@ -281,7 +281,7 @@ def test_a_single_organization_tool_key_is_unchanged(tmp_path):
         tmp_path,
         [
             Response([{"organizationID": 7, "organizationReportName": "Parish"}]),
-            Response({"data": [{"id": 1}]}),
+            Response(page([{"id": 1}])),
         ],
     )
     assert ps.validate_organization() == 7
@@ -327,12 +327,12 @@ def test_the_tools_cache_never_holds_another_organizations_records(tmp_path):
         [
             Response(REACHES_TWO),
             Response(
-                {
-                    "data": [
+                page(
+                    [
                         {"id": 1, "organizationId": 5},
                         {"id": 2, "organizationId": 6},
                     ]
-                }
+                )
             ),
         ],
         organization_id=OURS,

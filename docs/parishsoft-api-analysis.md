@@ -364,9 +364,11 @@ The same contract check confirms heterogeneous full-load pagination:
 Member search/contact positions default to zero but are described as page
 numbers. The opt-in `CoherentParishSoftClient` therefore probes continuity rather
 than assuming their origin or offset semantics. It also checks exact totals,
-ordinals and unique identities before shared loaders index records. Existing
-`ParishSoftClient` callers retain their previous behavior; bounded source loads
-disable caches and enforce aggregate request/byte/time limits.
+ordinals and unique identities before shared loaders index records. The
+`ParishSoftClient` of the command-line tools reads from page 1 and checks
+totals and identities, with the rules in the
+[ParishSoft data layer](specs/intro/spec.md#parishsoft-data-layer). Bounded
+source loads also disable caches and enforce aggregate request/byte/time limits.
 
 The findings above were derived from the published OpenAPI specs:
 
@@ -410,7 +412,7 @@ makes rosters incremental.
 
 Two client layers read v2. The legacy `ParishSoftClient`
 (`src/parishkit/parishsoft.py`) serves the CLI tools and the Sync download
-(caller-named paging fields, default `Limit` 100). The
+(each endpoint's published size field, page size 500). The
 `CoherentParishSoftClient` (`parishsoft_source.py`, `parishsoft_pagination.py`)
 serves Stewardship's refresh, setup final load and provider checks with the
 published contract per endpoint, page size 500, and exact total, ordinal,
@@ -460,16 +462,20 @@ section 4 is therefore history, not a current consumer.
 
 ### 7.5 Note for the Sync PM: Limit versus pageSize
 
-The legacy loaders send `Limit` where the published contract names `pageSize`
+Until [#2729](https://github.com/epiphany40223/parishkit/issues/2729), the
+legacy loaders sent `Limit` where the published contract names `pageSize`
 (`families/search`) or `PageSize` (family and member WorkGroup lists and
-rosters, ministry types and rosters), so ParishSoft applies its own default
-page size and the legacy and Sync call counts are unknown. Not every loader is affected: `load_pledges` and
-`load_contribution_details` already send `PageSize`, `load_members` sends
-`maximumRows`, and the contact list sends `Limit` for its real `limit` field. The coherent client already
-translates these fields. This belongs to the Sync download
-([#2219](https://github.com/epiphany40223/parishkit/issues/2219)), and
-fixing it would cut requests without any new endpoint. Loading only the
-WorkGroup and Ministry rosters that consumers reference would cut more.
+rosters, ministry types and rosters), so ParishSoft applied its own default
+page size, which is not known. They now send the published names and ask for
+500 rows, as the coherent client does. The Member
+contact list still sends `Limit`, its real `limit` field, as names match
+without regard to case. No loader depends on the size being honoured: see
+"End of a collection" in the
+[ParishSoft data layer](specs/intro/spec.md#parishsoft-data-layer).
+
+Loading only the WorkGroup and Ministry rosters that consumers reference
+would cut more requests. That belongs to the Sync download
+([#2219](https://github.com/epiphany40223/parishkit/issues/2219)).
 
 ### 7.6 Follow-ups
 
