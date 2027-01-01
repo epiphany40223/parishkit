@@ -818,25 +818,32 @@ def test_a_record_out_of_form_is_refused_naming_the_way_out(record, why):
         state.read_record(store)
     assert str(raised.value) == (
         f"{paths.CHANGING} cannot be used: {why}. It records a change of "
-        "release that did not finish, so nothing was changed. To go on: move "
-        f"it aside (sudo mv {paths.CHANGING} {paths.CHANGING}.bad), then run "
-        f"again the command that stopped, which {paths.UPDATE_LOG} names."
+        "release that did not finish, so Sync's database may be the newer "
+        f"release's already, though {paths.STATE} names the older. Nothing was "
+        "changed. Do not move or remove that file: without it the older release "
+        "could be started on the newer database. Stop here and ask for help: "
+        f"{state.HELP}. Have ready: {state.COLLECT}"
     )
 
 
-def test_the_way_out_of_a_damaged_record_keeps_the_snapshot_first():
-    # R-DUR-11 keeps an unfinished change's snapshot; the run that goes on
-    # once the record is aside no longer knows, and may replace it.
+def test_a_damaged_record_is_never_to_be_moved_aside():
+    # Without it, the hold and state.json look like a repair cut short, and a
+    # repair starts the release that state.json names, the older one.
     host, store = machine()
+    write_current(store)
     host.plant(paths.SNAPSHOT, b"SQLite format 3\x00")
     host.plant(paths.CHANGING, b"")
+    state.place_hold(store)
     with pytest.raises(state.Refused) as raised:
-        state.read_record(store)
-    assert (
-        "To go on: first keep the snapshot, which that run may replace "
-        f"(sudo cp -p {paths.SNAPSHOT} {paths.SNAPSHOT}.kept); then move it "
-        f"aside (sudo mv {paths.CHANGING} {paths.CHANGING}.bad)"
-    ) in str(raised.value)
+        state.unfinished(store)
+    said = str(raised.value)
+    assert "sudo mv" not in said and "installer" not in said
+    assert "Do not move or remove that file" in said and state.HELP in said
+    # What who helps needs holds no secret.
+    asked = said.split("Have ready: ")[1]
+    for secret in (paths.KEYRING, paths.SYNC_YAML, paths.FILES.answers):
+        assert str(secret) not in asked
+    assert "Never send a key" in asked
 
 
 @pytest.mark.parametrize(("content", "why"), BAD_FILES)

@@ -247,6 +247,7 @@ structural tests enforce.
 | `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
+| `units` | Sync held, stopped and started ([Holding, stopping and starting Sync](#holding-stopping-and-starting-sync)) |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
 | `https` | the site asked for one page through its own proxy, until it answers or a limit ([HT-R-027](../../host-tooling/spec.md#snapshots-and-rollback)); Sync's tools do not use it |
@@ -1244,8 +1245,10 @@ host command does not parse Sync's arguments. Django's other common
 options (`--verbosity`, `--traceback`, `--no-color`, `--force-color`,
 `--skip-checks`) choose no code and still pass.
 
-A run takes its locks (R-LCK-5, R-LCK-16), then checks, in order: a
-restart pending or Sync held (R-REF-11), `state.json` as the installer
+A run takes its locks (R-LCK-5, R-LCK-16; a refusal because a killed run's
+call still holds one says how long that can last), then checks, in order: an
+install, a repair or an update that has not finished (`state.unfinished`,
+R-REF-11), `state.json` as the installer
 reads it (R-REF-1, R-REF-2; with no installation it refuses), any one-off
 (`podman ps --all` filtered on the one-offs' prefix, R-LCK-12, R-LCK-16:
 any found is a leftover, named with its removal, and never removed), and
@@ -1315,7 +1318,92 @@ narrower check (`command.flow_holds`).
   before it changes anything.
 - **A one-off that reads a file** (`host-event`): a held call has no input, so
   `bash` opens the file and becomes Podman (`oneoff.READ`). The run-time check
-  reads the Podman call inside, and refuses any other use of bash.
+  reads the Podman call inside, and refuses any other use of bash but the
+  quadlet generator's dry run and the calls below.
+- **Several services at once.** `systemctl --no-block start` or `stop`, and
+  which of them are not active, run through `bash` with the services in one
+  argument, which the table takes only in the form of Sync's own units' names,
+  at most 32 (`calls.MOST_SERVICES`).
+- **The waits** (`oneoff.WAITS`) are `bash` loops that ask, and sleep for 2 s
+  while the answer is "not yet" ([How the hooks
+  wait](../deployment/tasks.md#how-the-hooks-wait)). Each looks at all its
+  services each time round and ends with 0 only if one look found every one
+  right. A job of systemd's for a service, queued or running, is always "not
+  yet": what systemd says of the service until then, its count of restarts
+  included, is from before. No answer fails the wait. What it waited for is
+  its output, so a wait that passes its limit names it:
+  - `idle`: no job;
+  - `down`: inactive or failed, and no container of its name runs, since one may
+    outlive its service;
+  - `up`: active; a service that systemd restarted has failed;
+  - `healthy`: as `up`, with the hold gone and Podman calling the container
+    `healthy`. `starting` is "not yet", and anything else has failed.
+
+## Holding, stopping and starting Sync
+
+`units` is the one way that the hooks do it (R-DUR-4, 6, 16, 17, R-PROC-20).
+Each line is done, and flushed where it writes, before the next:
+
+1. **`hold_and_stop`:** systemd has no job for Sync's container units, at most
+   60 s; the hold is written and flushed, also over an earlier run's; they are
+   stopped, and the wait for `down` ends.
+2. The caller changes files and the database.
+3. **`network`:** refused without the hold, and until Sync is down. A
+   `daemon-reload` that is owed is made. The network's service is then
+   restarted, never started: systemd calls it active once it has made the network,
+   also if somebody removed the network since, and a start would do nothing. A
+   restart would restart the containers that need it, so they must be down. The
+   caller then has `hostfiles.trusted_proxies` read the subnet.
+4. **`start`:** a reload still owed is made; `restart` joins `pending`; the
+   R-DUR-6 set is flushed (with the `changing` record, `state.json` or the
+   saved answers, whichever there is: they say which release this is); the hold
+   is lifted; the units are started; the wait for `healthy` ends; and `restart`
+   is cleared.
+
+**A cut**, be it a kill, a power cut or a failure, leaves:
+
+| Cut | The host | After a boot |
+|---|---|---|
+| before the hold is on the disk | Sync runs as it did | the same |
+| from the hold until it is lifted | held; the stop may still be going on | nothing of Sync's runs |
+| from there until the units are started | down, with no hold; `restart` is pending | Sync starts, with files and a database that belong together |
+| until `restart` is cleared | starting or running; `restart` is pending | the same |
+
+The third is right for a first install too, where no older release exists: its
+files and its database are the only ones there, and the mark in `answers.json`
+still says that it has not finished. In each, the next run does the whole
+sequence again.
+
+**Every installed container unit** is stopped and started, not the pair by name,
+so that one which a later release adds cannot be forgotten. That takes in a unit
+with a name of this form that Sync did not install (neither `paths.UNITS` nor
+`host-files.json` names it), since it may use Sync's data. If it does not stop,
+the stop fails before any file or the database is changed, and Sync stays held;
+the words name it. If it does not start, a line says so and nothing fails. Sync
+cannot give it the hold's condition, so a boot during a change may start it.
+
+**What a held host is told** is `state.unfinished`'s to say, for the hooks and
+the host command alike, by what is there, the first that applies:
+
+| There | What ends it |
+|---|---|
+| `state.json` lost or damaged, or a damaged `changing` record | Help: R-REF-2, R-REF-3 |
+| a first install's mark, and no `state.json` | Run the installer again |
+| a `changing` record marked failed, whose new release `state.json` does not name | `sudo parishkit-sync-update --resume` |
+| any other `changing` record | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
+| the hold, or a pending list | The installer of the release that `state.json` names |
+
+The `changing` record comes before the hold and the pending list because an
+update starts its new release before `state.json` names it: killed there, it
+may leave neither. During an update, a hook that fails says only what failed,
+because the updater goes on to undo the change, and then says what to do. The
+recovery tool joins the table with the task that writes it (14.5).
+
+**A tool that is killed** leaves its call, which holds the locks until it ends:
+for at most 16 minutes if it waits for Sync to start, and 61 if it pulls an
+image (`oneoff.minutes`: the limit and the grace). The host command's refusal
+says so, and `start` says it before it waits. The shared tools' own refusals do
+not yet say how long.
 
 ## The installer
 
@@ -2065,6 +2153,12 @@ and its fake programs (Sync's is `SyncHost`, in `tests/sync/host`):
    standard error, and prints the unit's `---NAME.service---` header on
    standard output, the only parts of its output the installer's dry run
    reads. A runner without the generator fails the job.
+   It proves the [waits](#the-hooks-calls) too, with the runner's own systemd:
+   what each loop reads of a real unit and container, from held to healthy to
+   down, and that restarting a network's service makes again a network that
+   somebody removed, where starting it does not. For these it installs one
+   network and one container unit in `/run/containers/systemd`, named for the
+   run, and stops and removes each by exact name.
    Sync's release evidence does not require the job, so a run
    in which it was skipped or is missing still counts; one in which it
    failed does not, as for any failed Sync job: a red fact means the
@@ -2281,9 +2375,11 @@ makes unnecessary, kept so its number is not reused.
   (on a first install, before any unit is installed), removed only after
   R-DUR-6 right before Sync starts, or when a stop or snapshot fails while
   nothing of the new release is installed (the old release then starts
-  again). A failed run leaves it.
+  again). A failed run leaves it. Every container unit that Sync ships has
+  its condition, which a test holds over all of them.
 - **R-DUR-17** After starting Sync, the tool checks that the hold is gone
-  and Sync is active and healthy, never the start's status alone.
+  and every container unit of Sync's that is installed is active and healthy,
+  never the start's status alone.
 - **R-DUR-18** Host files are installed only when content, mode or owner
   differs; a failure leaves the installed file intact; a retry after a
   power cut writes emptied files whole again.
@@ -2459,9 +2555,13 @@ The `PS-R-…` rules cited are ParishKit's
   record, anything in `rollback/`, or `rollback/` itself if it is not a
   directory that can be listed) holds no installation: that installer is
   run again.
-- **R-REF-3** A damaged `changing` record is refused, naming the way out;
-  with a snapshot there, the way out keeps a copy of it first, since the
-  run that goes on no longer knows the change was unfinished (R-DUR-11).
+- **R-REF-3** A damaged `changing` record is refused: nothing is changed, and
+  the words say to stop and ask for help
+  ([#2579](https://github.com/epiphany40223/parishkit/issues/2579)), with what
+  to have ready, none of it secret. **They never say to move the record aside,
+  and no later text may:** without it, the hold and `state.json` look like a
+  repair cut short. A repair would then start the release that `state.json`
+  names, the older one, perhaps on a database that the newer one has migrated.
   With `state.json` missing too, R-REF-2 decides: only an update writes a
   record, so even a damaged one marks an installation.
 - **R-REF-4** While a change is unfinished, only the run that finishes it
@@ -2481,14 +2581,15 @@ The `PS-R-…` rules cited are ParishKit's
   anything else (see [Runtime](#runtime)).
 - **R-REF-10** A lookup answers "absent" only by the program's documented
   absent status; anything else refuses.
-- **R-REF-11** A host command refuses while a restart is pending or Sync
-  is held, telling the administrator to run the installer again. *On the
-  shared tools* it also refuses while a `changing` record exists, since
-  `state.json` may then name an older release than the database's.
+- **R-REF-11** A host command refuses while a restart is pending, Sync is
+  held or a `changing` record exists, naming the command that ends it. The
+  record alone is enough, since `state.json` may then name an older release
+  than the database's.
 - **R-REF-12** Every refusal comes before any change of the run's own and
   says "nothing was changed" only when true.
 - **R-REF-13** While Sync is held, every failure under the locks names
-  the ways out, but for the installer's refusal of a state directory
+  a command that exists and ends it ([Holding, stopping and starting
+  Sync](#holding-stopping-and-starting-sync)), but for the installer's refusal of a state directory
   that is not trusted ([The installer](#the-installer)); before the
   locks nothing is known of the hold.
 - **R-REF-14** Limits are bounded; only root runs the tools; an account or

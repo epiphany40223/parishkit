@@ -26,7 +26,7 @@ from hosttools.fakecosign import FakeCosign
 from hosttools.fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
 from hosttools.fakehost import FakeHost
 
-from parishkit.sync.host import oneoff, paths
+from parishkit.sync.host import oneoff, paths, state
 
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
@@ -46,8 +46,12 @@ class SyncHost(FakeHost):
         super().__init__(uid, call_check)
         self.podman = FakePodman(plant=self.plant, plant_link=self.plant_link)
         self.getent = FakeGetent()
-        self.systemctl = FakeSystemctl()
         self.quadlet = FakeQuadlet(self.names, self.read)
+        self.systemctl = FakeSystemctl(
+            generate=self._services,
+            there=lambda path: self.stat(path) is not None,
+            podman=self.podman,
+        )
         self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
         self.programs.update(
             {
@@ -55,9 +59,26 @@ class SyncHost(FakeHost):
                 str(paths.GETENT): self.getent,
                 str(paths.SYSTEMCTL): self.systemctl,
                 str(paths.COSIGN): self.cosign,
-                str(paths.BASH): self.quadlet,
+                str(paths.BASH): self._bash,
             }
         )
+
+    def _bash(self, argv, call):
+        """Bash, which becomes the quadlet generator, or asks systemctl."""
+        asks_systemctl = str(paths.SYSTEMCTL) in argv
+        return (self.systemctl.through_bash if asks_systemctl else self.quadlet)(
+            argv, call
+        )
+
+    def _services(self):
+        """The text of each installed unit, by its service's name."""
+        if self.stat(paths.QUADLET_DIR) is None:
+            return {}
+        return {
+            state.service(name): self.read(paths.QUADLET_DIR / name).decode()
+            for name in sorted(self.names(paths.QUADLET_DIR))
+            if state.is_unit(name)
+        }
 
     def _kept(self, rebooted):
         """Carry over to ``rebooted`` Podman's images, volumes and

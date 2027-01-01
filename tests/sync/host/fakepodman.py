@@ -149,6 +149,11 @@ class FakePodman:
             return self._run(arguments[1:], call)
         raise AssertionError(f"the fake Podman does not model: podman {arguments}")
 
+    def run_unit(self, name, lines):
+        """Run the container of the service ``name``, whose unit has ``lines``."""
+        (image,) = [line[6:] for line in lines if line.startswith("Image=")]
+        self.containers[name] = Container(image)
+
     def _ps(self, arguments, call):
         """List every container whose name the filter's pattern finds."""
         prefix = ("ps", "--all", "--filter")

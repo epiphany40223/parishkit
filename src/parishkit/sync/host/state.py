@@ -81,6 +81,16 @@ PENDING_ITEMS = ("daemon-reload", "restart")
 HOLD_TEXT = b"Sync is held stopped until a change of release finishes.\n"
 # Where a host held with state.json lost is sent (R-REF-2).
 HELP = "https://github.com/epiphany40223/parishkit/issues/2579"
+# The updater, as an administrator runs it.
+UPDATE = "sudo parishkit-sync-update"
+# What who helps needs to see. None of it holds a secret: the tools' log has
+# each one taken out, and these state files have none.
+COLLECT = (
+    f"this message; the files {paths.CHANGING} and {paths.STATE}; the end of "
+    f'{paths.UPDATE_LOG}; and what "sudo ls -l {paths.STATE_DIR} '
+    f'{paths.QUADLET_DIR}" and "sudo podman ps --all" print. Never send a key, '
+    "a backup or the database."
+)
 # The mark of a first install in the shared installer's saved answers, from
 # before its first change until ``state.json`` is written
 # (``install_steps.MARK``, which a test holds this to).
@@ -295,32 +305,70 @@ def _never_first(store):
     return found
 
 
+def unfinished(store):
+    """What a host is told that an install, a repair or an update left
+    unfinished, or None: what is unfinished, and the command that ends it
+    (R-REF-11, R-REF-13). The hooks and the host command both take it from here.
+
+    It goes by what is there, the first that applies. A ``state.json`` that is
+    lost or damaged, and a damaged record, are refused (``Refused``) in their own
+    words. A record says so also with no hold and nothing pending: an update
+    starts the new release, on its new database, before ``state.json`` names it.
+    """
+    installed = installed_state(store)
+    if installed is None:
+        if not began(store):
+            return None
+        return (
+            "Sync's installation on this host has not finished",
+            "Run the installer again.",
+        )
+    record, release = read_record(store), installed["release"]
+    if record is not None:
+        change = f"{paths.CHANGING} records an update to {record['to_release']} that"
+        if record["failed"] and record["to_release"] != release:
+            return f"{change} failed", f"Go on with it: {UPDATE} --resume."
+        # As the shared installer says it (``install.Installer.look``): ``--to``
+        # the installed release, so that it goes on to no other.
+        return (
+            f"{change} was cut short",
+            "The updater's next run ends it, or says what to do. To run it now: "
+            f"{UPDATE} --now --to {release}.",
+        )
+    if held(store):
+        what = f"Sync is held stopped ({paths.HOLD})"
+    elif read_pending(store):
+        what = "a restart of Sync is still pending"
+    else:
+        return None
+    # No other release's installer repairs this one.
+    return (
+        f"An install or repair has not finished: {what}",
+        f"Run the installer of {release} again.",
+    )
+
+
 def read_record(store):
     """The unfinished update's record, in the shared form, or None if there
-    is none; a damaged one is refused, naming the way out (R-REF-3).
+    is none; a damaged one is refused, and nothing goes on from it (R-REF-3).
 
-    The way out moves the record aside and runs the command that stopped
-    again. That run no longer knows the change was unfinished, so it may
-    replace the snapshot R-DUR-11 keeps for it: when there is one, the
-    words say to keep a copy first.
+    Never have anybody move it aside. What then is left, the hold and
+    ``state.json``, looks like a repair cut short, and a repair would start the
+    release that ``state.json`` names, the older one, maybe on a database that
+    the newer one has migrated.
     """
     try:
         return statefiles.read_changing(store, paths.FILES)
     except FileNotFoundError:
         return None
     except ValueError as error:
-        kept = ""
-        if present(store, paths.SNAPSHOT):
-            kept = (
-                "first keep the snapshot, which that run may replace "
-                f"(sudo cp -p {paths.SNAPSHOT} {paths.SNAPSHOT}.kept); then "
-            )
         raise OwnWays(
             f"{paths.CHANGING} cannot be used: {error}. It records a change "
-            "of release that did not finish, so nothing was changed. To go "
-            f"on: {kept}move it aside (sudo mv {paths.CHANGING} "
-            f"{paths.CHANGING}.bad), then run again the command that stopped, "
-            f"which {paths.UPDATE_LOG} names."
+            "of release that did not finish, so Sync's database may be the newer "
+            f"release's already, though {paths.STATE} names the older. Nothing was "
+            "changed. Do not move or remove that file: without it the older release "
+            f"could be started on the newer database. Stop here and ask for help: "
+            f"{HELP}. Have ready: {COLLECT}"
         ) from None
 
 

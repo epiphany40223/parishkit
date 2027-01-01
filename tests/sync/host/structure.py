@@ -74,6 +74,8 @@ TABLE = {
             "pathlib.PurePosixPath import:stat stat.S_IMODE stat.S_ISDIR stat.S_ISREG"
         )
     ),
+    # Sync held, stopped and started: pure logic over durable and the run.
+    "units": set(),
     # Sync's state files, through durable: it only looks at a file's type.
     "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
 }

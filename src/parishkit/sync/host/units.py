@@ -1,0 +1,220 @@
+"""Sync held, stopped and started: the one way the hooks do each.
+
+**The hold** (R-DUR-16, ``state``) keeps every container of Sync's from
+starting: each of its container units has ``ConditionPathExists=!`` of it, so
+neither a boot, nor Caddy's unit, which wants Sync's, nor a restart after a
+crash starts one. A run that is killed or that fails leaves it, until a run ends
+the work. In this order, each step flushed before the next:
+
+- ``hold_and_stop``: systemd has no job left for Sync's units (R-PROC-20); the
+  hold, also an earlier run's, is written and flushed (R-DUR-4); the services are
+  stopped; and the call returns once they are down and no container of theirs
+  runs. From then on the caller may change files and the database.
+- ``network``: still behind the hold. Podman's network is there for
+  ``hostfiles.trusted_proxies``, which the caller calls next.
+- ``start``: ``restart`` joins the pending list; what the next boot will run, and
+  what says which release that is, is flushed (R-DUR-6); the hold is lifted; the
+  services are started; and the call returns once the hold is gone and each is
+  active and healthy (R-DUR-17). ``restart`` is then cleared.
+
+A cut before the hold is lifted leaves Sync held. One after it leaves files and a
+database that belong together, so a boot then starts what is right, on a first
+install too, and ``restart`` still says that the work has not ended.
+
+**Every container unit that is installed** is stopped and started, not the pair
+by name: a release may have another. One with a name like Sync's that is not
+Sync's (``hostfiles``' record does not name it) is too, since it may use Sync's
+data: one that does not stop fails the stop. But whether it starts well is not
+Sync's to judge, so only a line says that it did not.
+
+Each function takes a hook's ``hooks.Context`` and uses its ``run``, ``store``
+and ``note``. Every wait is one held call (the deployment plan's "How the hooks
+wait"), which goes on for at most its limit if its tool is killed.
+"""
+
+from parishkit.hosttools import durable
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.output import shown
+from parishkit.hosttools.records import present
+from parishkit.hosttools.supervise import said, status
+
+from . import calls, hostfiles, oneoff, paths, state
+
+# The limits of the hooks that start Sync, which a test adds up from every call
+# in them (the plan's "The time limits of the hooks that wait").
+LIMITS = {"start": 2000.0, "barrier_off": 1500.0, "first_start": 5600.0}
+# What a wait's line begins with, before the services it waits for.
+WAITING = "Waiting for "
+# What says which release runs, whichever of them is there.
+RECORDS = (paths.CHANGING, paths.STATE, paths.FILES.answers)
+NEEDED = (paths.CADDYFILE, paths.SYNC_YAML, paths.HOST_COMMAND)
+
+
+def failure(store, reason):
+    """The ``HookFailed`` of a step that failed for ``reason``, with what to do
+    now by what is there (``state.unfinished``, R-REF-13). During an update it
+    says nothing of that: the update goes on to undo itself, and then says it."""
+    if present(store, paths.CHANGING):
+        return HookFailed(reason)
+    try:
+        found = state.unfinished(store)
+    except state.Refused as refused:
+        return HookFailed(reason, advice=str(refused))
+    return HookFailed(reason, advice=found[1] if found else "")
+
+
+def containers(store):
+    """The services of the installed container units: Sync's own, and the others
+    that have a name of its units' form."""
+    found = state.installed_units(store)
+    if paths.QUADLET_DIR in found:
+        raise failure(store, f"{paths.QUADLET_DIR} cannot be read, or is no directory")
+    found = [path for path in found if path.suffix == ".container"]
+    if len(found) > calls.MOST_SERVICES:
+        raise failure(
+            store,
+            f"{paths.QUADLET_DIR} has more than {calls.MOST_SERVICES} containers "
+            f"with names that start with {state.UNIT_PREFIX}",
+        )
+    ours = {*map(str, paths.UNITS), *hostfiles.read_record(store)[0]["files"]}
+    return tuple(
+        [state.service(path.name) for path in found if (str(path) in ours) is own]
+        for own in (True, False)
+    )
+
+
+def ask(context, name, what, services):
+    """Make the call ``name`` about ``services`` and return how it ended."""
+    return calls.result(context.run, name, what, services=" ".join(services))
+
+
+def wait(context, name, what, services):
+    """Make the wait ``name`` for ``services``. Return nothing once it has ended
+    well; else why not, in which ``what`` is what a service has not done."""
+    ended = ask(context, name, f"waiting for {' '.join(services)}", services)
+    if status(ended) == 0:
+        return ""
+    wrote = (ended.output or b"").decode("utf-8", "replace").strip()
+    line = wrote.rpartition("\n")[2]  # What it still waited for, or why it gave up.
+    if not ended.ended.timed_out:
+        return shown(line, 600) if line else said(ended, "the wait")
+    slow = line.removeprefix(WAITING) if line.startswith(WAITING) else ""
+    slow = shown(slow or " ".join(services), 600)
+    return f"{slow} {what} within {calls.limit(name):.0f} s"
+
+
+def must(context, name, what, services):
+    """Make the wait ``name``, which fails the hook if it does not end well."""
+    if why := wait(context, name, what, services):
+        raise failure(context.store, why)
+
+
+def stop(context, services):
+    """Stop ``services`` and wait until they are down, and no container of theirs
+    runs; ``hostfiles.install``'s ``stop`` too. systemctl's own status decides
+    nothing: a unit that systemd never read cannot be stopped, and is down."""
+    if not services:
+        return
+    began = ask(context, "stop", f"stopping {' '.join(services)}", services)
+    why = wait(context, "wait down", "did not stop", services)
+    if not why:
+        return
+    if status(began) != 0:
+        why += f". {said(began, 'systemctl')}"
+    others = containers(context.store)[1]
+    if theirs := [each for each in others if each in why.split()]:
+        why += (
+            f". Sync's record does not name {', '.join(theirs)}, but something of "
+            "that name may use Sync's data. Stop it, and see why it does not stop "
+            "when it is asked to"
+        )
+    raise failure(context.store, why)
+
+
+def hold_and_stop(context):
+    """Have Sync held and down. On a first install, before any unit is there,
+    it only places the hold."""
+    store = context.store
+    ours, others = containers(store)
+    if ours or others:
+        must(context, "wait idle", "still had a job of systemd's", [*ours, *others])
+    try:
+        state.place_hold(store)
+    except state.Refused as refused:
+        raise HookFailed(str(refused)) from None
+    stop(context, [*ours, *others])
+
+
+def do(context, name, what):
+    """Have systemctl do the call ``name``, which fails the hook if it fails."""
+    ended = calls.result(context.run, name, what)
+    if status(ended) != 0:
+        raise failure(context.store, f"{what} failed: {said(ended, 'systemctl')}")
+
+
+def reload(context):
+    """Have systemd read the units again, if that is still owed."""
+    if "daemon-reload" in state.read_pending(context.store):
+        do(context, "reload", "having systemd read the units again")
+        state.clear_pending(context.store, "daemon-reload")
+
+
+def network(context):
+    """Have Podman's network up, behind the hold and with Sync down.
+
+    Its service is restarted: systemd calls one active that made the network
+    once, also if somebody removed the network since, and starting it then does
+    nothing. Restarting it restarts what needs it, so Sync must be down."""
+    store = context.store
+    if not state.held(store):
+        raise failure(store, "Sync is not held, so its network is left as it is")
+    ours, others = containers(store)
+    if ours or others:
+        must(context, "wait down", "did not stop", [*ours, *others])
+    reload(context)
+    do(context, "restart network", "starting Sync's network")
+    service = state.service(calls.NETWORK_UNIT)
+    must(context, "wait up", "did not start", [service])
+
+
+def start(context):
+    """Lift the hold, and have Sync running and healthy."""
+    store = context.store
+    ours, others = containers(store)
+    for unit in hostfiles.CONTAINERS:
+        if state.service(unit) not in ours:
+            raise failure(store, f"{paths.QUADLET_DIR / unit} is not installed")
+    reload(context)
+    state.record_pending(store, {*state.read_pending(store), "restart"})
+    record = hostfiles.read_record(store)[0]["files"]
+    known = {*map(str, paths.UNITS), *record}
+    units = [path for path in state.installed_units(store) if str(path) in known]
+    there = [path for path in RECORDS if present(store, path)]
+    places = [*there, *units, *NEEDED]
+    try:
+        store.flush(
+            "lifting the hold", [*places, *dict.fromkeys(p.parent for p in places)]
+        )
+        state.lift_hold(store)
+    except (durable.NotFlushed, state.Refused) as error:
+        raise failure(store, f"Sync stays held: {error}") from None
+    every = [*ours, *others]
+    context.note(
+        "Starting Sync and waiting until it is healthy, for at most "
+        f"{oneoff.minutes(oneoff.START_LIMIT)} minutes. If this run is killed "
+        "meanwhile, the wait goes on without it, and no other run can begin until it "
+        "ends."
+    )
+    began = ask(context, "start", f"starting {' '.join(every)}", every)
+    if why := wait(context, "wait healthy", "was not up and healthy", ours):
+        if status(began) != 0:
+            why += f". {said(began, 'systemctl')}"
+        raise failure(store, why)
+    if others:
+        ended = ask(context, "not active", "looking at the other units", others)
+        for each in (ended.output or b"").decode("utf-8", "replace").split():
+            context.note(
+                f"{shown(each)} is not active. It is not from Sync as its record has "
+                "it, so this stops nothing."
+            )
+    state.clear_pending(store, "restart")

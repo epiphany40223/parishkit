@@ -108,6 +108,7 @@ SYNC_DOCS_READERS = {
         "docs/specs/sync/deployment/tasks.md",
     ],
     "tests/sync/host/test_state.py": ["docs/specs/sync/host-tooling/spec.md"],
+    "tests/sync/host/test_units.py": ["docs/specs/sync/deployment/tasks.md"],
     "tests/sync/test_prototype_family_layer.py": [
         "docs/specs/sync/ui/prototypes/static/parishkit.css"
     ],

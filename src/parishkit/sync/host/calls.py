@@ -18,7 +18,7 @@ import re
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished, status
 
-from . import oneoff, paths, release
+from . import oneoff, paths, release, state
 
 # Sync's container, as its unit names it (deploy/sync/host).
 CONTAINER = "parishkit-sync"
@@ -43,6 +43,10 @@ def _one_of(*places):
     return "|".join(re.escape(str(place)) for place in places)
 
 
+# One service of a unit of Sync's (``state.service``), and the most in a call.
+SERVICE = state.UNIT_PREFIX + r"[a-z0-9-]*\.service"
+MOST_SERVICES = 32
+
 FIELDS = {
     "name": oneoff.NAME.pattern,
     # Sync's own image, from the one repository its releases are signed for.
@@ -58,6 +62,8 @@ FIELDS = {
     "units": _one_of(*(work / UNITS for work in WORK_DIRS)),
     # The bootstrap file a one-off reads: the one installed, or the new one.
     "yaml": _one_of(paths.SYNC_YAML, *(work / YAML for work in WORK_DIRS)),
+    # Services of Sync's units, in one argument: a wait looks at all of them.
+    "services": f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}",
     # Where a release's record may say its updater is in the image.
     "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
 }
@@ -82,6 +88,16 @@ def _one_off(*arguments, options=(), mounts=_MOUNTS):
         *(*oneoff.HARDENED, *options, "--network", "none"),
         *(*mounts, "<image>", *arguments),
     )
+
+
+_SYSTEMCTL = (str(paths.SYSTEMCTL), "--no-block")
+NETWORK_UNIT = f"{oneoff.NETWORK}.network"
+
+
+def _every(verb):
+    """systemctl's ``verb`` of several services in one call, without waiting,
+    so that systemd orders them: bash makes them separate arguments."""
+    return (*oneoff.SYSTEMCTL_ALL, verb, "<services>")
 
 
 CALLS = {
@@ -109,6 +125,16 @@ CALLS = {
     "discard": (_PODMAN, "rm", "--force", EXTRACT),
     "dry run": (*oneoff.DRY_RUN, str(paths.GENERATOR), "<units>"),
     "reload": (str(paths.SYSTEMCTL), "daemon-reload"),
+    # Starting and stopping (``units``): none waits for systemd itself, and each
+    # wait is a loop that asks.
+    "stop": _every("stop"),
+    "start": _every("start"),
+    "restart network": (*_SYSTEMCTL, "restart", state.service(NETWORK_UNIT)),
+    "wait idle": (*oneoff.WAITS["idle"], "<services>"),
+    "wait down": (*oneoff.WAITS["down"], "<services>"),
+    "wait up": (*oneoff.WAITS["up"], "<services>"),
+    "wait healthy": (*oneoff.WAITS["healthy"], "<services>"),
+    "not active": (*oneoff.NOT_ACTIVE, "<services>"),
     "network": (_PODMAN, "network", "inspect", oneoff.NETWORK),
     # It reads the one file it is given, so it has no volume.
     "bootstrap": _one_off(
@@ -131,7 +157,20 @@ CALLS = {
 }
 # Each call's limit in seconds, if not a short call's: the deployment plan's
 # "The time limits of the hooks that wait" adds them up.
-LIMITS = {"pull": 3600.0, **dict.fromkeys(("migrate", "collectstatic"), 1800.0)}
+LIMITS = {
+    "pull": oneoff.PULL_LIMIT,
+    **dict.fromkeys(("migrate", "collectstatic"), 1800.0),
+    # Each container of the pair has 45 s to stop.
+    "wait down": 90.0,
+    "wait healthy": oneoff.START_LIMIT,
+}
+
+
+def limit(name):
+    """The call ``name``'s limit, in seconds."""
+    return LIMITS.get(name, oneoff.CALL_LIMIT)
+
+
 # The programs of these calls (``hooks.Module.programs``).
 PROGRAMS = (paths.PODMAN, paths.BASH, paths.SYSTEMCTL)
 
@@ -189,8 +228,7 @@ def inside(name, /, **fields):
 def result(run, name, what, /, **fields):
     """Make the call ``name`` through ``run`` (``hooks.Context.run``),
     called ``what`` in messages, and return how it ended."""
-    limit = LIMITS.get(name, oneoff.CALL_LIMIT)
-    return run(Call(what, argv(name, **fields), limit, oneoff.GRACE))
+    return run(Call(what, argv(name, **fields), limit(name), oneoff.GRACE))
 
 
 class OneOffs:

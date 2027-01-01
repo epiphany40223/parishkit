@@ -19,12 +19,17 @@
 # Administrator's acceptance of Caddy findings may rely on. Restarts back
 # off as Sync's do (see parishkit-sync.container).
 #
+# The start hold (see parishkit-sync.container) holds Caddy too: one that a
+# reboot had started under the hold would go on with the old unit and image,
+# since starting a unit that is active does nothing.
+#
 # An update replaces this file: to change its service, use a drop-in (see
 # parishkit-sync.network).
 [Unit]
 Description=Caddy in front of ParishKit Sync
 Wants=network-online.target parishkit-sync.service
 After=network-online.target parishkit-sync.service
+ConditionPathExists=!/var/lib/parishkit-sync/hold
 
 [Container]
 ContainerName=parishkit-sync-caddy
