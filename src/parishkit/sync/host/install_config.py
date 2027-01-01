@@ -305,7 +305,8 @@ def _named(text, recorded, name):
         raise HookFailed(
             f"{path} has no line for allowed_hosts that this tool can change",
             advice="Write that setting once, on one line, as a list of names in "
-            f'brackets, the portal\'s own first: "allowed_hosts: [{name}]". {THEN}',
+            f'brackets, the portal\'s own first: "allowed_hosts: [{name}]". {THEN} '
+            f"{hostfiles.RESTART}",
         )
     names = [entry[2] for entry in bare]
     was = names[0] if names else ""
@@ -328,7 +329,7 @@ def _named(text, recorded, name):
         raise HookFailed(
             f"{path} has {shown(was)} as the portal's name, {whose}, and this run was "
             f"given {name}",
-            advice=f"{right} {THEN}",
+            advice=f"{right} {THEN} {hostfiles.RESTART}",
         )
     others = [
         (each, entry)
@@ -373,6 +374,17 @@ def name_differs(context, name):
     store = context.store
     text, changed, *_ = _wanted(store, hostfiles.read_record(store)[0], name)
     return changed != text
+
+
+def prove_name(context, one_offs, work, image, name):
+    """Have Sync's own ``image`` read ``sync.yaml`` as it is, if it is there, and as
+    ``portal_name`` will write it. So what it refuses is refused before Sync stops."""
+    store = context.store
+    text, changed, names, _ = _wanted(store, hostfiles.read_record(store)[0], name)
+    hostfiles.prove_yaml(
+        *(store, context.run, one_offs, work, image),
+        *(text, changed, "allowed_hosts", names),
+    )
 
 
 def portal_name(context, one_offs, work, image, wanted):

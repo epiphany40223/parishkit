@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -61,6 +62,7 @@ OLD = paths.QUADLET_DIR / "parishkit-sync-old.container"
 MINE = paths.QUADLET_DIR / "parishkit-sync-mine.container"
 STATE = {"release": ONE.tag, "version": ONE.version, "sync_image": ONE.image}
 STATE |= {"caddy_image": CADDY}
+CODE = "/src/parishkit/"
 # The operations that change nothing on the disk.
 LOOKS = {f"fs_{name}" for name in ("open_read", "read", "list", "lstat", "close")}
 LOOKS |= {f"fs_{name}" for name in ("open_dir", "fstat", "pread", "stat_at")}
@@ -79,6 +81,20 @@ class Steps(SyncHost):
     it ``fails`` and does nothing."""
 
     at, how, signalled = None, "", False
+
+    # A list, for the lines of the code that lead to each operation from then on.
+    came_by = None
+
+    def _operation(self, name, *args):
+        if self.came_by is None:
+            return super()._operation(name, *args)
+        frame, lines = sys._getframe(1), []
+        while frame:
+            if CODE in frame.f_code.co_filename:
+                lines.append((frame.f_code.co_filename, frame.f_lineno))
+            frame = frame.f_back
+        self.came_by.append((name, *lines))
+        return super()._operation(name, *args)
 
     def run(self, call):
         hit = len(self.calls) == self.at
@@ -363,12 +379,19 @@ def fetched(host):
     """A run up to ``setup``; its hook, and every file of the server by then."""
     hook = Hook(host)
     install_setup.fetch(hook, given(), IMAGES)
-    return hook, host.snapshot()
+    return hook, files(host)
+
+
+def files(host):
+    """Every file of the server, without the one that the image reads on trial."""
+    if host.stat(WORK / calls.YAML):
+        host.fs_unlink(WORK / calls.YAML)
+    return host.snapshot()
 
 
 def untouched(host, before):
     """That Sync runs on, and no file of the server changed."""
-    assert host.snapshot() == before and stops(host) == []
+    assert files(host) == before and stops(host) == []
     assert running(host) == BOTH and not state.held(host.durable())
 
 
@@ -459,6 +482,18 @@ def test_a_new_name_is_everywhere_after_the_repair(host):
     assert OTHER.encode() in host.read(paths.QUADLET_DIR / hostfiles.CONTAINERS[1])
 
 
+@pytest.mark.parametrize(("mode", "gid"), [(0o600, 0), (0o640, 42), (0o644, 42)])
+def test_settings_with_another_mode_or_group_are_put_right_beside_sync(host, mode, gid):
+    text = host.read(paths.SYNC_YAML)
+    host.plant(paths.SYNC_YAML, text, mode=mode, gid=gid)
+    hook = install(host)
+    assert host.stat(paths.SYNC_YAML) == ("file", 0o644, 0, 0)
+    assert host.read(paths.SYNC_YAML) == text
+    assert f"had mode {mode:04o} and group {gid}" in hook.notes[0]
+    # Sync read it when it started, so nothing stops for that.
+    assert running(host) == BOTH and stops(host) == []
+
+
 def test_a_network_that_somebody_removed_is_made_as_sync_starts(host):
     # With nothing else to do, Sync runs in a network that is gone by name only.
     del host.podman.networks[oneoff.NETWORK]
@@ -495,17 +530,42 @@ def podman_fails(host):
     host.podman.scripted["network"] = [Outcome(125, b"no network for you")]
 
 
+def no_health(host):
+    host.podman.scripted["container"] = [Outcome(125, b"database is locked")]
+
+
+def owned(uid, mode):
+    """``sync.yaml`` as another account may have written it."""
+
+    def change(host):
+        host.plant(paths.SYNC_YAML, host.read(paths.SYNC_YAML), mode=mode, uid=uid)
+
+    return change
+
+
+def lost_and_two_subnets(host):
+    lost_yaml(host)
+    two_subnets(host)
+
+
+CHMOD = f"sudo chmod 0644 {paths.SYNC_YAML}"
+CHOWN = f"sudo chown root:root {paths.SYNC_YAML}"
 REFUSED = {
+    "another's settings": (owned(1000, 0o644), f'run "{CHOWN} && {CHMOD}"'),
+    "settings that all may change": (owned(0, 0o666), f'run "{CHMOD}"'),
+    "no settings, and a network of two subnets": (
+        lost_and_two_subnets,
+        "does not have one private IPv4",
+    ),
+    "a Podman that does not say how Sync is": (no_health, "database is locked"),
     "a file that Sync cannot read": (
         lambda host: yaml(host, "keyring_host_dir:", "no_such_setting:"),
         "Sync cannot read /etc/parishkit-sync/sync.yaml",
     ),
     "an image that does not say": (no_answer, "This says nothing of that file"),
     "proxies in another form": (
-        lambda host: yaml(
-            host, f"trusted_proxies: [{NEW_SUBNET}]", f'trusted_proxies: "{NEW_SUBNET}"'
-        ),
-        "trusted_proxies",
+        lambda host: yaml(host, f" [{NEW_SUBNET}]", f"\n- {NEW_SUBNET}"),
+        "has no line for trusted_proxies",
     ),
     "somebody's own name": (
         lambda host: yaml(host, f"[{NAME}]", "[their.example.org]"),
@@ -539,6 +599,74 @@ def test_a_healthy_container_without_its_service_is_not_a_sync_that_runs_well(ho
     untouched(host, before)
 
 
+def test_a_podman_that_fails_once_stops_no_healthy_sync(host):
+    no_health(host)  # And nothing else is to do.
+    hook, before = fetched(host)
+    with pytest.raises(HookFailed, match="database is locked"):
+        install_setup.setup(hook, given())
+    untouched(host, before)
+
+
+def test_a_systemd_that_does_not_answer_stops_no_healthy_sync(tmp_path):
+    host = repair(tmp_path, Steps)
+    hook, before = fetched(host)
+    settled(host)
+    install_setup.setup(hook, given())  # It does nothing, so the next asks the same.
+    asked = [call.argv[: len(oneoff.NOT_ACTIVE)] for call in settled_calls(host)]
+    host.at, host.how = asked.index(oneoff.NOT_ACTIVE), "fails"
+    with pytest.raises(HookFailed, match="looking at Sync's services failed"):
+        install_setup.setup(hook, given())
+    untouched(host, before)
+
+
+def settled_calls(host):
+    """The calls so far, which are then forgotten."""
+    made = [*host.calls]
+    settled(host)
+    return made
+
+
+def test_a_new_name_that_would_change_another_setting_is_refused_first(host):
+    # As the image would read a file whose lines depend on each other.
+    real = host.podman.answers["bootstrap"]
+
+    def answer(options, words):
+        said = real(options, words)
+        if str(WORK) not in options["--volume"][0]:
+            return said
+        found = json.loads(said.output)
+        found["bootstrap"]["bind"] = "another"
+        return Outcome(0, json.dumps(found).encode())
+
+    host.podman.answers["bootstrap"] = answer
+    hook = Hook(host)
+    install_setup.fetch(hook, given(OTHER), IMAGES)
+    with pytest.raises(HookFailed, match="would change another setting"):
+        install_setup.setup(hook, given(OTHER))
+    assert running(host) == BOTH and not state.held(host.durable())
+    assert stops(host) == [] and NAME.encode() in host.read(paths.SYNC_YAML)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda host: yaml(host, f"[{NEW_SUBNET}]", "[192.0.2.0/24]"),
+        lambda host: yaml(host, f"[{NEW_SUBNET}]", f'"{NEW_SUBNET}"'),
+        lambda host: yaml(host, f" [{NEW_SUBNET}]", f"\n- {NEW_SUBNET}"),
+        lambda host: yaml(host, f"[{NAME}]", "[their.example.org]"),
+        lambda host: yaml(host, f" [{NAME}]", f"\n- {NAME}\n- other.example.org"),
+    ],
+    ids=["a subnet", "no list", "proxies on lines", "a name", "names on lines"],
+)
+def test_who_is_to_change_the_settings_is_told_to_restart_sync(host, change):
+    change(host)
+    hook, _ = fetched(host)
+    with pytest.raises(HookFailed) as no:
+        install_setup.setup(hook, given())
+    last = "sudo systemctl restart parishkit-sync.service"
+    assert no.value.advice.endswith(last)
+
+
 def test_files_that_changed_since_they_were_fetched_are_checked_again(host):
     hook, _ = fetched(host)
     host.fs_unlink(WORK / calls.COPIED / "Caddyfile")
@@ -551,8 +679,9 @@ def test_files_that_changed_since_they_were_fetched_are_checked_again(host):
 # Cut at every step.
 
 
-SCENES = [(bare, NAME), (cut_install, OTHER), (damaged, OTHER)]
-SWEPT = pytest.mark.parametrize(("scene", "name"), SCENES, ids=["new", "cut", "repair"])
+# An install that was cut is what each next run on the new server starts from.
+SCENES = [(bare, NAME), (damaged, OTHER)]
+SWEPT = pytest.mark.parametrize(("scene", "name"), SCENES, ids=["new", "repair"])
 
 
 def as_it_was_or_held(found, before, had, up):
@@ -585,13 +714,17 @@ def again(host, name):
 def test_any_operation_that_is_cut_leaves_sync_as_it_was_or_held(
     tmp_path, scene, name, how
 ):
-    probe = scene(tmp_path)
-    begin = len(probe.operations)
+    probe = scene(tmp_path, Steps)
+    begin, probe.came_by = len(probe.operations), []
     install(probe, name)
-    held = set()
-    for index, (operation, *_) in enumerate(probe.operations[begin:], begin):
+    steps = zip(probe.operations[begin:], probe.came_by, strict=True)
+    held, tried = set(), set()
+    for index, ((operation, *_), lines) in enumerate(steps, begin):
         if how != "failure" and operation in LOOKS:
             continue  # The same server as at the next one.
+        if how == "failure" and lines in tried:
+            continue  # The same lines of the code meet it, as for another file.
+        tried.add(lines)
         host = scene(tmp_path, Steps)
         before, had, up = mine(host), keys(host), running(host)
         if how == "failure":
@@ -612,6 +745,12 @@ def test_any_operation_that_is_cut_leaves_sync_as_it_was_or_held(
             host.cut, host.cut_at = False, None
             after = [host]
         for found in after:
+            # After the same calls Podman has the same; a boot that also finds the
+            # same files is the same server again.
+            seen = (len(host.calls), found.snapshot())
+            if how == "power cut" and seen in tried:
+                continue
+            tried.add(seen)
             held.add(as_it_was_or_held(found, before, had, up))
             again(found, name)
     assert held == {False, True}

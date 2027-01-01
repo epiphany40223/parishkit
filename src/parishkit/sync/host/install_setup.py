@@ -38,7 +38,7 @@ from .install_questions import NAME
 
 # The limits of these two hooks, which a test adds up from every call in them (the
 # deployment plan's "The time limits of the hooks that wait").
-LIMITS = {"fetch": 8000.0, "setup": 2400.0}
+LIMITS = {"fetch": 8000.0, "setup": 2600.0}
 # The pair's containers, by their units' names.
 PAIR = tuple(unit.removesuffix(".container") for unit in hostfiles.CONTAINERS)
 
@@ -49,6 +49,8 @@ CALLS = {
         *("--format", "{{.State.Health.Status}}", *PAIR),
     ),
 }
+# Podman's words for a container that is not there. Its status is that of any failure.
+NO_CONTAINER = b"no such container"
 # What the installer's hooks hold, with ``holds``: the tables of its modules, of which
 # the updater takes the first alone.
 PROGRAMS = tuple(
@@ -105,6 +107,8 @@ def setup(context, answers):
     install_server.volume(context)
     files = hostfiles.taken(store, work, target, name)
     install_config.key_needed(context)
+    # Not a look: with another mode the image could not read it below.
+    hostfiles.readable_yaml(store, context.note)
     reasons = _reasons(context, one_offs, files, name)
     # The server itself.
     install_server.account(context)
@@ -137,11 +141,18 @@ def _reasons(context, one_offs, files, name):
         found.append("an earlier run did not finish")
     if hostfiles.differences(store, files).needs:
         found.append("its files differ from this release's")
+    # Sync's own image reads ``sync.yaml``, also where nothing in it changes: nothing
+    # else would before Sync starts.
+    image, there = context.target.image, present(store, paths.SYNC_YAML)
     renamed = install_config.name_differs(context, name)
-    if _subnet_differs(context, one_offs):
+    if renamed:
+        install_config.prove_name(context, one_offs, paths.WORK_DIR, image, name)
+    else:
+        what = f"reading {paths.SYNC_YAML} with Sync's own rules"
+        hostfiles.read_bootstrap(context.run, one_offs, image, paths.SYNC_YAML, what)
+    if _subnet_differs(context, there):
         found.append("its network has another subnet than its settings say")
     if renamed:
-        there = present(store, paths.SYNC_YAML)
         found.append(
             "the portal's name in its settings changes"
             if there
@@ -152,36 +163,43 @@ def _reasons(context, one_offs, files, name):
     return found
 
 
-def _subnet_differs(context, one_offs):
-    """Whether ``sync.yaml`` must be written for the subnet of Sync's network, once
-    the release's own image has read the file: where the name and the subnet are right
-    already, nothing else reads it before Sync starts.
-
-    A file that is missing is made later. A network that is missing is made behind the
-    hold, as Sync starts."""
+def _subnet_differs(context, there):
+    """Whether ``sync.yaml``, if it is ``there``, must be written for the subnet of
+    Sync's network. A network that Sync could not use is refused, also where the file
+    is missing and made later. A network that is missing is made behind the hold, as
+    Sync starts."""
     store, run = context.store, context.run
-    if not present(store, paths.SYNC_YAML):
-        return False
-    what = f"reading {paths.SYNC_YAML} with Sync's own rules"
-    image = context.target.image
-    hostfiles.read_bootstrap(run, one_offs, image, paths.SYNC_YAML, what)
     what = f"looking for the network {oneoff.NETWORK}"
     ended = _ask(context, "network exists", what)
     if status(ended) == oneoff.ABSENT:
         return False
     if status(ended) != oneoff.EXISTS:
         raise HookFailed(f"{what} failed: {said(ended, 'podman')}")
+    subnet = hostfiles.subnet(run)
+    if not there:
+        return False
     text = hostfiles.read_yaml(store)
     recorded = hostfiles.read_record(store)[0]["subnets"]
-    return hostfiles.edited(text, recorded, hostfiles.subnet(run))[0] != text
+    return hostfiles.edited(text, recorded, subnet)[0] != text
 
 
 def _well(context):
     """Whether the pair is active and healthy now. One that is still starting is
-    not: nobody knows yet whether it will be."""
+    not: nobody knows yet whether it will be. No answer is a refusal, so that a
+    passing fault of Podman's stops no Sync that runs well."""
     services = [state.service(unit) for unit in hostfiles.CONTAINERS]
-    down = units.ask(context, "not active", "looking at Sync's services", services)
-    if status(down) != 0 or (down.output or b"").split():
+    what = "looking at Sync's services"
+    down = units.ask(context, "not active", what, services)
+    if status(down) != 0:
+        raise HookFailed(f"{what} failed: {said(down, 'systemctl')}")
+    if (down.output or b"").split():
         return False
-    ended = _ask(context, "pair health", "asking whether Sync is healthy")
-    return status(ended) == 0 and (ended.output or b"").split() == [b"healthy"] * 2
+    what = "asking Podman whether Sync is healthy"
+    ended = _ask(context, "pair health", what)
+    if status(ended) == 0:
+        return (ended.output or b"").split() == [b"healthy"] * 2
+    if NO_CONTAINER in (ended.output or b""):
+        return False
+    raise HookFailed(
+        f"{what} failed: {said(ended, 'podman')}", advice=install_config.THEN
+    )

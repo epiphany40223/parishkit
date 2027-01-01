@@ -193,6 +193,15 @@ def test_a_container_that_outlives_its_service_is_not_down(host, left):
     assert sorted(each) == sorted(f"sudo podman rm --force {name}" for name in names)
 
 
+def test_a_container_of_a_unit_that_is_not_syncs_is_looked_for_too(host):
+    host.plant(MINE, b"[Container]\nImage=example.org/mine\n")
+    host.systemctl.boot()
+    host.systemctl.active.discard("parishkit-sync-mine.service")
+    with pytest.raises(HookFailed, match="podman rm --force parishkit-sync-mine"):
+        units.hold_and_stop(Hook(host))
+    assert not state.held(host.durable()) and host.systemctl.active >= PAIR
+
+
 def test_a_service_that_is_up_is_not_to_lose_its_container(host):
     host.systemctl.stubborn = {SYNC}
     with pytest.raises(HookFailed) as no:

@@ -81,6 +81,12 @@ PROXIES = re.compile(r"(trusted_proxies:[ \t]*\[)([^][{}#]*)(\][ \t]*(?:#.*)?)")
 KEY = re.compile(r"""[ \t]*["']?trusted_proxies\b""")
 ENTRY = re.compile(r"""(["']?)([0-9A-Fa-f.:]+(?:\x2f[0-9]+)?)\1""")
 THEN = "Then run this again."
+# For what somebody is to change in ``sync.yaml`` by hand: no tool can tell whether a
+# Sync that runs has read it since.
+RESTART = (
+    "At the end, so that a Sync that runs reads that file again: sudo systemctl "
+    "restart parishkit-sync.service"
+)
 # The image's own status for a file that it cannot start with (the contract). Any
 # other failure is Podman's, or that of an image without the command.
 REFUSED = 1
@@ -757,7 +763,7 @@ def edited(text, recorded, new):
             f"{paths.SYNC_YAML} has no line for trusted_proxies that this tool can "
             "change",
             advice="Write that setting once, on one line, as a list of networks in "
-            f'brackets: "trusted_proxies: [{new}]". {THEN}',
+            f'brackets: "trusted_proxies: [{new}]". {THEN} {RESTART}',
         )
     ours, wanted = {_network(each) for each in recorded}, _network(new)
     trusted = any(_holds(net, wanted) for net in nets)
@@ -768,7 +774,7 @@ def edited(text, recorded, new):
             "this tool cannot tell whether to replace one",
             advice=f"Add {new} to that list, and "
             "take out any earlier subnet of that network: leave only the proxies "
-            f"that you put there yourself. {THEN}",
+            f"that you put there yourself. {THEN} {RESTART}",
         )
     kept = {} if nets else {wanted: new}
     for net, entry in zip(nets, entries, strict=True):
@@ -796,12 +802,49 @@ def read_bootstrap(run, one_offs, image, where, what):
     if status(ended) == REFUSED:
         raise HookFailed(
             f"Sync cannot read {paths.SYNC_YAML}: {said(ended, 'podman')}",
-            advice=f"Put that file right. {THEN}",
+            advice=f"Put that file right. {THEN} {RESTART}",
         )
     found = parsed(ended.output or b"", what)
     if not isinstance(found, dict) or not isinstance(found.get("bootstrap"), dict):
         raise HookFailed(f"{what} gave no bootstrap file")
     return found["bootstrap"]
+
+
+def readable_yaml(store, note):
+    """Have ``sync.yaml``, if it is there, with the mode that lets Sync's container,
+    which is not root, read it; say so if it had another.
+
+    Only for a file that root alone can have written. One of another account's, or
+    that others may change, is refused with the commands: somebody must look at what
+    is in it. Anything else that is wrong is ``read_yaml``'s to refuse."""
+    path = paths.SYNC_YAML
+    try:
+        found = store.lstat(path)
+    except OSError:
+        return
+    if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1:
+        return
+    mode = stat.S_IMODE(found.st_mode)
+    wrong, commands = [], []
+    if found.st_uid != 0:
+        wrong.append(f"belongs to user {found.st_uid}, not to root")
+        commands.append(f"sudo chown root:root {path}")
+    if mode & 0o022:
+        wrong.append(f"has mode {mode:04o}, with which others may change it")
+    if wrong:
+        commands.append(f"sudo chmod {TEXT_MODE:04o} {path}")
+        raise HookFailed(
+            f"{path} {' and '.join(wrong)}, so another account may have written it",
+            advice="Look at whether what is in it is right. If it is, run "
+            f'"{" && ".join(commands)}". {THEN}',
+        )
+    if (mode, found.st_gid) == (TEXT_MODE, 0):
+        return
+    store.write(paths.SYNC_YAML, read_yaml(store).encode(), mode=TEXT_MODE)
+    note(
+        f"{path} had mode {mode:04o} and group {found.st_gid}. It is root's with mode "
+        f"{TEXT_MODE:04o} again, so that Sync can read it. Its content is the same."
+    )
 
 
 def read_yaml(store):

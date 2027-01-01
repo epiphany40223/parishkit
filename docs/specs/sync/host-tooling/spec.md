@@ -1117,9 +1117,15 @@ value in it, before Sync starts: the subnet of Podman's network in `trusted_prox
   it in the meantime. A record that is damaged or missing by now is refused too:
   `install` has just written it, and to write it here would make it a good one
   that names no file.
-- **Mode and owner.** It is root's, 0644, and each run puts that right: Sync's
-  container, which is not root, must read it, and only root may change what Sync
-  trusts (R-OTH-10). It holds no secret.
+- **Mode and owner.** It is root's, 0644: Sync's container, which is not root, must
+  read it, and only root may change what Sync trusts (R-OTH-10). It holds no
+  secret. A repair puts a mode or group that only keeps Sync from reading it right,
+  before it has the image read the file, and says so (`readable_yaml`). A file of
+  another account's, or one that others may change, is refused with the exact
+  commands, since somebody must look at what is in it first.
+- **Changed by hand.** No tool can tell whether a Sync that runs has read the file
+  since. So each advice to change it ends with the command that restarts Sync
+  (`RESTART`).
 
 ## Locks
 
@@ -1894,8 +1900,11 @@ installs it later.
    the host files, read and checked again from the working directory (two hooks share
    nothing else), the keyring, and `sync.yaml`. Sync's own image reads that file
    whenever it is there, since with a right name and a right subnet nothing else
-   would before Sync starts. Then come its name, and its subnet if Podman has Sync's
-   network. Whatever can be refused is refused here, and Sync runs on as it did.
+   would before Sync starts; and if the name changes or the file is missing, it also
+   reads the new one. Then comes Sync's network, if Podman has it: that Sync can use
+   it, also if `sync.yaml` is missing, and that the file trusts its subnet. Whatever
+   can be refused is refused here, and Sync runs on as it did. One thing is written
+   here: a mode of `sync.yaml` that keeps Sync from reading it is put right first.
 2. **[The server itself](#the-server-itself)**, which a running Sync does not notice.
 3. **Behind the hold** (`units.hold_and_stop`): the keyring, the host files, the
    portal's name. The last needs the record that the second writes.
@@ -1911,16 +1920,17 @@ it:
 | Sync's network has another subnet than `sync.yaml` trusts | the first start writes it (`hostfiles.trusted_proxies`) |
 | Sync is down or not healthy | both services active, and Podman calls both containers `healthy`. One that is still starting counts as not healthy |
 
-With none of them, nothing is stopped and every step that runs goes on. A network
-that somebody removed is no reason: the containers that run keep theirs, and the next
-start makes it again.
+A systemd or a Podman that does not answer is no reason but a refusal, so that a
+passing fault stops no healthy Sync. A network that somebody removed is no reason
+either: the containers that run keep theirs, and the next start makes it again.
+Without a reason nothing is stopped, and every step that runs goes on.
 
 `setup` ends with Sync held, or never stopped, and has no fields for `state.json`.
 It undoes nothing: each part looks at what is there, so the next run finishes what a
 cut left. **A cut before the hold** leaves Sync as it was, with its own files; one
 after it leaves it held. A test does this at every operation and every call, by a
-failure, a signal, a kill and a power cut, for a first install, one that was cut, and
-a repair.
+failure, a signal, a kill and a power cut, for a first install and a repair, and then
+lets the next run finish.
 
 ### The server itself
 
@@ -2087,8 +2097,9 @@ on:
   the old file's `database` or `data_dir`, `migrate` makes a new, empty database, and
   the portal looks new while the old data is still there. Then come `bind`, other
   names and other proxies. It says to put a copy back instead, if there is one.
-- **A name that is right already** means that nothing reads the file here. So `setup`
-  has the image read it before it stops anything.
+- **Asked first.** `setup` has the image read the file before it stops anything, also
+  where the name is right already, and the new one too where it is not
+  (`prove_name`). The work behind the hold reads both again.
 
 The record must be good by then, as for `trusted_proxies`, so `hostfiles.install`
 comes first. Whether the sign-in provider knows a new name is not checked: the
