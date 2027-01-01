@@ -5,7 +5,7 @@ Everything here is made up, and nothing asks a real service: a test says
 itself what one answered (``names.saw``).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from django.db import connection, transaction
@@ -169,7 +169,7 @@ def test_ids_that_name_the_same_entity_share_a_row(saw):
     add(ROOMS, "calendars", calendar=ROOM.id)
     saw("calendar", {"room-1@EXAMPLE.org": "Parish Hall"}, complete=True)
     assert references.name(ROOM) == "Parish Hall"
-    assert references.broken({ROOM}) == references.Checked()
+    assert references.broken({ROOM})[:2] == (set(), set())
     names.register({Use("drive_file", "1aB"), Use("drive_file", "1Ab")})
     saw("drive_file", {"1aB": "Roster"})
     assert references.names({Use("drive_file", "1Ab")}) == {}
@@ -202,11 +202,12 @@ def test_a_rename_is_logged_once_and_remembered(saw):
     assert row(MINISTRY).renamed_at is None
     assert saw("ps_ministry", {4417: "Lectors"}) == []
     renamed = [("INFO", "Ministry 4417 renamed 'Lectors' to 'Readers'.")]
-    assert saw("ps_ministry", {4417: "Readers"}) == renamed
+    at = timezone.now()
+    assert saw("ps_ministry", {4417: "Readers"}, asked=at) == renamed
     assert saw("ps_ministry", {4417: "Readers"}) == []
     held = row(MINISTRY)
     assert (held.name, held.previous_name) == ("Readers", "Lectors")
-    assert timezone.now() - held.renamed_at < timedelta(minutes=1)
+    assert held.renamed_at == at
 
 
 def test_a_rename_undone_is_not_logged(saw, caplog):
@@ -357,8 +358,9 @@ def test_a_list_older_than_the_rule_makes_nothing_missing(saw):
     rule(sources=SOURCES)
     assert saw("ps_ministry", {12: "Ushers"}, complete=True, asked=before) == []
     assert saw("ps_ministry", {}, gone=[4417], asked=before) == []
-    held = references.broken({MINISTRY, Use("ps_ministry", 12)})
-    assert held == references.Checked(unchecked=frozenset({MINISTRY}))
+    unregistered = Use("ps_ministry", 13)  # no row: not checked either
+    held = references.broken({MINISTRY, Use("ps_ministry", 12), unregistered})
+    assert held == (set(), {MINISTRY, unregistered}, before)
     saw("ps_ministry", {12: "Ushers"}, complete=True)
     assert missing(MINISTRY) == {MINISTRY}
 
@@ -378,6 +380,47 @@ def test_an_older_answer_changes_nothing_about_a_newer_one(saw):
     assert saw("ps_ministry", {4417: "Readers"}, asked=ago(5)) == []
     assert missing(MINISTRY) == {MINISTRY}
     assert row(MINISTRY).missing_since < ago(7)
+
+
+def test_an_older_answer_fills_an_empty_name_and_nothing_else(saw):
+    """The newer one said only that the entity is missing."""
+    rule(sources=SOURCES)
+    aged(MINISTRY, 60)
+    saw("ps_ministry", {}, gone=[4417], asked=ago(5))
+    before = EntityName.objects.filter(pk=row(MINISTRY).pk).values().get()
+    older = {4417: Found("Lectors", "Sundays")}
+    assert saw("ps_ministry", older, asked=ago(10)) == []
+    after = EntityName.objects.filter(pk=before["id"]).values().get()
+    assert after == {**before, "name": "Lectors"}
+
+
+def test_a_time_that_has_not_come_yet_is_ignored(saw):
+    """The server's clock was ahead, and was put back: what it stored then
+    keeps no answer out."""
+    rule(sources=SOURCES)
+    ahead = ago(-60)
+    times = {"registered_at": ahead, "answered_at": ahead}
+    held = EntityName.objects.filter(pk=row(MINISTRY).pk)
+    held.update(**times)
+    assert references.broken({MINISTRY}).as_of is None
+    saw("ps_ministry", {}, gone=[4417])
+    assert missing(MINISTRY) == {MINISTRY}
+    held.update(**times)
+    saw("ps_ministry", {4417: "Lectors"})
+    assert missing(MINISTRY) == set()
+
+
+@pytest.mark.parametrize(
+    ("asked", "why"),
+    [
+        (timezone.now() + timedelta(days=1), "is in the future"),
+        (datetime(2026, 12, 31, 12, 0), "needs a time zone"),
+    ],
+)
+def test_a_time_asked_that_cannot_be_is_refused(asked, why):
+    """It would keep out every later answer, or can't be compared."""
+    with pytest.raises(ValueError, match=why):
+        names.saw("ps_ministry", {}, asked=asked, complete=False)
 
 
 def test_a_name_older_than_the_rule_is_kept(saw):
@@ -456,13 +499,17 @@ def test_no_rule_is_called_sound_before_everything_was_checked(signed_in, saw):
     assert "No rules are known to be broken" in html
     assert "notice-success" not in html
     assert f"2 rules in all. {unchecked}" in html
-    saw("google_group", {"01abc": "a@example.org", "02b": "b@example.org"})
+    assert "As of" not in html
+    oldest = ago(90)
+    groups = {"01abc": "a@example.org", "02b": "b@example.org"}
+    saw("google_group", groups, asked=oldest)
     html = body(signed_in.get(PAGE))
     assert "1 rule uses something that Sync hasn't checked yet." in html
     saw("ps_member_workgroup", {88: "Leaders"})
     html = body(signed_in.get(PAGE))
     assert "No rule uses anything that Sync can no longer find." in html
     assert "notice-success" in html
+    assert f'As of <time datetime="{oldest.isoformat()}" data-local-time=' in html
 
 
 def test_deleting_the_last_broken_rule_is_not_forgetting(signed_in, saw):

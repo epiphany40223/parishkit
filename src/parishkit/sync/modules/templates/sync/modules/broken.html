@@ -3,5 +3,7 @@ How many of a table's records use something that Sync can no longer find
 upstream (table.broken_notice), and a button that shows only those
 (collection-table.js). At zero the button keeps its room, unseen and out
 of reach, so the table below never moves (UI-R-011). It is in the success
-colour only when every reference was checked and none is missing.
-{% endcomment %}<div class="notice notice-{% if table.broken.count %}warning{% elif table.broken.good %}success{% else %}info{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if table.broken.count %}link-broken{% elif table.broken.good %}ok{% else %}info{% endif %}"/></svg><div class="notice-body"><p>{{ table.broken.text }}</p></div><button class="btn btn-sm notice-action{% if not table.broken.count %} ct-held{% endif %}" type="button" id="ct-broken-show-{{ table.key }}" data-ct-broken>Show broken {{ table.nouns }}</button></div>
+colour only when every reference was checked and none is missing. The time
+is that of the oldest answer it rests on; its line keeps its room too.
+sync.js shows it in the browser's time zone, after a swap as well.
+{% endcomment %}<div class="notice notice-{% if table.broken.count %}warning{% elif table.broken.good %}success{% else %}info{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if table.broken.count %}link-broken{% elif table.broken.good %}ok{% else %}info{% endif %}"/></svg><div class="notice-body"><p>{{ table.broken.text }}</p>{% if table.broken.as_of %}<p>As of <time datetime="{{ table.broken.as_of|date:'c' }}" data-local-time="compact">{{ table.broken.as_of|date:"M j, g:i A" }}</time></p>{% else %}<p class="ct-held" aria-hidden="true">&nbsp;</p>{% endif %}</div><button class="btn btn-sm notice-action{% if not table.broken.count %} ct-held{% endif %}" type="button" id="ct-broken-show-{{ table.key }}" data-ct-broken>Show broken {{ table.nouns }}</button></div>

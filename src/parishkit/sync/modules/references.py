@@ -32,6 +32,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, NamedTuple
 
 from pydantic import AfterValidator, Field
@@ -159,11 +160,14 @@ def numbered(use: Use) -> str:
 
 
 class Checked(NamedTuple):
-    """What is known of some uses: those ``missing`` upstream, and those
-    ``unchecked``, for which no service has answered yet."""
+    """What is known of some uses: those ``missing`` upstream, those
+    ``unchecked``, for which no service has answered yet, and when the
+    oldest of the answers that this rests on was asked for (``as_of``;
+    ``None`` without an answer)."""
 
     missing: frozenset[Use] = frozenset()
     unchecked: frozenset[Use] = frozenset()
+    as_of: datetime | None = None
 
 
 def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> Checked | None:

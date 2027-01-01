@@ -29,6 +29,7 @@ record as its name does; then who changed it last and when, and its
 Status (On or Off) when records have an ``enabled`` field.
 """
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -218,11 +219,13 @@ def broken_uses(document, key: str, node: schema.Node) -> references.Checked | N
     )
 
 
-def broken_notice(rows: list[Row], noun: str) -> dict:
+def broken_notice(rows: list[Row], noun: str, as_of: datetime | None = None) -> dict:
     """The notice above a table whose references are known: how many
     records use one that Sync can no longer find; else how many use one not
     checked yet; and that none is broken only when all were checked
-    (``good``). It never says that one was deleted (``names``)."""
+    (``good``). It never says that one was deleted (``names``). ``as_of``
+    is when the oldest answer it rests on was asked for
+    (``references.Checked``); what wasn't checked has no such time."""
     count = sum(1 for row in rows if row.broken)
     unchecked = sum(1 for row in rows if row.unchecked)
     if count:
@@ -231,7 +234,13 @@ def broken_notice(rows: list[Row], noun: str) -> dict:
         text = f"{using(unchecked, noun)} something that Sync hasn't checked yet."
     else:
         text = f"No {noun} uses anything that Sync can no longer find."
-    return {"count": count, "text": text, "good": not count and not unchecked}
+    good = not count and not unchecked
+    return {
+        "count": count,
+        "text": text,
+        "good": good,
+        "as_of": as_of if count or good else None,
+    }
 
 
 def using(count: int, noun: str) -> str:
@@ -243,17 +252,28 @@ def using(count: int, noun: str) -> str:
 NAMED = 5
 
 
-def missing_words(uses: Iterable[references.Use]) -> str:
-    """What a row says of its missing references: for each service, the
+def missing_words(
+    missing: Iterable[references.Use], held: Iterable[references.Use]
+) -> str:
+    """What a row says of its ``missing`` references: for each service, the
     sentence once and then the names, the first ``NAMED`` of them, so that
-    a record that lost many still fits a phone."""
+    a record that lost many still fits a phone. A name that another of the
+    references it has ``held`` bears too is told apart by kind and ID:
+    "Lectors (Ministry 4417)"."""
+    bearers = Counter(references.name(use) for use in held)
+
+    def shown(use: references.Use) -> str:
+        """One missing reference."""
+        name = references.name(use)
+        return name if bearers[name] < 2 else f"{name} ({references.numbered(use)})"
+
     services: dict[str, list[references.Use]] = {}
-    for use in uses:
+    for use in missing:
         services.setdefault(names.words(use.kind), []).append(use)
     said = []
-    for words, held in services.items():
-        listed = ", ".join(references.name(use) for use in held[:NAMED])
-        more = f" and {len(held) - NAMED} more" if len(held) > NAMED else ""
+    for words, lost in services.items():
+        listed = "; ".join(shown(use) for use in lost[:NAMED])
+        more = f" and {len(lost) - NAMED} more" if len(lost) > NAMED else ""
         said.append(f"{words[0].upper()}{words[1:]}: {listed}{more}.")
     return " ".join(said)
 
@@ -317,7 +337,7 @@ def rows_of(
                 index=index,
                 search=" ".join([label] + [cell["text"] for cell in cells]).casefold(),
                 broken=gone,
-                missing=missing_words(gone),
+                missing=missing_words(gone, held),
                 unchecked=not checked.unchecked.isdisjoint(held),
             )
         )

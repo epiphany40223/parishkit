@@ -768,7 +768,7 @@ def collection_table(
         if len(offered) > 1
         else [],
         # None when nobody can tell yet what is broken (``references``).
-        "broken": table.broken_notice(rows, noun)
+        "broken": table.broken_notice(rows, noun, broken.as_of)
         if table.BROKEN in offered and not unlisted
         else None,
         "showing": showing,

@@ -198,9 +198,10 @@ Each is added to the spec in the pull request that implements it.
     - Lists stay in memory for 5 minutes. No list, filter text or credential reaches the disk or a log, nor do the shared clients' messages about them.
     - A lookup calls `names.saw`, and a save copies the names of newly chosen entities from the list in memory, each with the time at which the service was asked.
     - An account that loses everything gets a complete but empty list, which makes nothing missing. So after one, the lookup asks for each referenced ID by itself, and sends `names.saw` those that the service says it doesn't have (`gone`).
+    - Where a service can't be asked, the page says why, for example that its credential is missing, with a link to where that is fixed.
     - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers_
-  - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. Browser and axe tests.
+  - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. The record's own page marks a missing entry wherever it stands, a union's fields included. Browser and axe tests.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
     - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.
@@ -209,7 +210,7 @@ Each is added to the spec in the pull request that implements it.
     - Jobs reach `names.saw` only through a function of `ctx`, which does nothing in a Preview. A download sends the time at which it asked.
     - *Proposed:* one message when an entity in use is first found missing.
     _Spec: spec.md#missing-references_
-  - [ ] **5.5** The picker for several: chips, Select all shown, missing and renamed entries (*Proposed:* a rename's note shows for 30 days), and lists of hundreds. Browser and axe tests.
+  - [ ] **5.5** The picker for several: chips, Select all shown, missing and renamed entries (*Proposed:* a rename's note shows for 30 days), and lists of hundreds. The record's own page marks every missing entry, a union's fields included, as the table names only five ("and 5 more"). Browser and axe tests.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
     _Spec: spec.md#references_

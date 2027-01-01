@@ -623,17 +623,19 @@ example.
   ([missing references](../modules/spec.md#missing-references)). The
   notice counts them and its button sets the Show filter to Broken, without
   a search. Each says what is missing under its name ("No longer found in
-  ParishSoft, or no longer shared with Sync's account: Lectors, Ushers."),
+  ParishSoft, or no longer shared with Sync's account: Lectors; Ushers."),
   which replaces the prototype's "no longer in ParishSoft": the sentence once
-  for each service, then at most five names and "and 3 more". The notice is
-  always drawn, at zero too, so the table never moves
-  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). It is in
-  its success colour only when every reference in the table was checked and
-  none is missing; while some weren't, it says how many records use one,
-  in the neutral colour. Neither
-  the notice nor the choice is drawn for records that can't hold a
-  reference, or until a service has answered for what they can hold. Off is
-  offered only for records that turn on and off.
+  for each service, then at most five names and "and 3 more". A name that two
+  of the record's references bear comes with its kind and ID ("Lectors
+  (Ministry 4417)"). The notice is always drawn, at zero too, so the table
+  never moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  It is in its success colour only when every reference in the table was
+  checked and none is missing. If none is missing but some weren't checked,
+  it says how many records use one of those, in the neutral colour.
+  Otherwise a second line says "As of" and the time of the oldest answer
+  that the notice rests on. Neither the notice nor the choice is drawn for
+  records that can't hold a reference, or until a service has answered for
+  what they can hold. Off is offered only for records that turn on and off.
 - **Bulk actions save at once.** Turn on, Turn off and Delete each save as
   one revision and offer Undo, so the table never holds unsaved changes.
   Preview stays on the rule's own page.

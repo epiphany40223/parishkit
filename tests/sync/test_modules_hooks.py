@@ -9,6 +9,7 @@ The other tests hold whatever the hooks answer, which they set themselves.
 """
 
 import re
+from datetime import UTC, datetime
 
 import pytest
 from django.db import connection
@@ -43,6 +44,8 @@ MINISTRY = Use("ps_ministry", 4417)
 LEADERS = Use("ps_member_workgroup", 88)
 # As a page shows it, never as "deleted", which Sync can't know.
 MISSING = "No longer found in ParishSoft, or no longer shared with Sync's account:"
+# When the services were asked, where a test says itself what is missing.
+CHECKED = datetime(2026, 12, 31, 17, 5, tzinfo=UTC)
 
 pytestmark = pytest.mark.django_db
 
@@ -81,7 +84,7 @@ def gone(monkeypatch, *missing):
     def broken(uses, kinds=()):
         """Note the question and answer it."""
         asked.append(set(uses))
-        return references.Checked(frozenset(missing) & asked[-1])
+        return references.Checked(frozenset(missing) & asked[-1], as_of=CHECKED)
 
     monkeypatch.setattr(references, "broken", broken)
     return asked
@@ -482,7 +485,7 @@ def test_broken_rules_are_counted_marked_and_filtered(signed_in, three):
     html = body(signed_in.get(f"{PAGE}?status=broken"))
     assert names(html) == ["Google Group 01a", "Google Group 02b"]
     assert re.findall(r'<span class="cell-error">.*?<span>([^<]+)</span>', html) == [
-        f"{MISSING} Ministry 4417, Member workgroup 88.",
+        f"{MISSING} Ministry 4417; Member workgroup 88.",
         f"{MISSING} Member workgroup 88.",
     ]
 
@@ -536,7 +539,7 @@ def test_a_missing_reference_is_named_once(signed_in, monkeypatch):
 
 @pytest.mark.parametrize(
     ("count", "named"),
-    [(5, "1, 2, 3, 4, 5."), (6, "1, 2, 3, 4, 5 and 1 more.")],
+    [(5, "1; 2; 3; 4; 5."), (6, "1; 2; 3; 4; 5 and 1 more.")],
 )
 def test_a_row_names_five_missing_things_of_each_service(
     signed_in, monkeypatch, count, named
@@ -554,6 +557,20 @@ def test_a_row_names_five_missing_things_of_each_service(
         "account: Google Group 01abc."
     ) in html
     assert html.count("no longer shared with") == 2
+
+
+def test_names_that_read_the_same_are_told_apart(signed_in, monkeypatch):
+    """A ministry and a workgroup are both "Lectors", and the rule still has
+    a second "Ushers", which isn't missing."""
+    ushers = Use("ps_ministry", 12)
+    rule(sources=[*SOURCES, {"type": "ministries", "ministries": [13]}])
+    gone(monkeypatch, MINISTRY, LEADERS, ushers)
+    known = {MINISTRY: "Lectors", LEADERS: "Lectors", ushers: "Ushers"}
+    called(monkeypatch, {**known, Use("ps_ministry", 13): "Ushers"})
+    assert (
+        f"{MISSING} Lectors (Ministry 4417); Ushers (Ministry 12); "
+        "Lectors (Member workgroup 88).<"
+    ) in body(signed_in.get(PAGE))
 
 
 def test_a_table_that_lists_nothing_says_nothing_of_broken_rules(

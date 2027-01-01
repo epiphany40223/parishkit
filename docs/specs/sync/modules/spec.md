@@ -603,8 +603,10 @@ is the one deliberate exception to
   the service was asked, not from when it is stored, which can be much later
   for a download. So it changes nothing about an entity for which the service
   was asked again since, and makes none missing that the config references
-  only since then. Of two answers asked for at the same time, the one that
-  shows the entity counts.
+  only since then. All it may do is fill a name that is still empty. Of two
+  answers asked for at the same time, the one that shows the entity counts.
+  A time later than now, which a clock that was ahead has left behind, is
+  ignored when stored and refused when new.
 - **The pages show the current name,** in comparisons of older revisions too.
   Only a revision's summary keeps the name of the day it was saved.
 - **A rename is logged once,** for example "Ministry 123 renamed 'A' to 'B'".
@@ -636,7 +638,9 @@ The UI flags broken references and offers a picker to fix them.
 - **Until a service has answered for a kind of entity** that a table's
   records can hold, the table has no Broken filter and no notice, rather than
   say that nothing is broken. After that, the notice says so only when every
-  reference in the table was seen or found missing. Until then it says how
+  reference in the table was checked and none is missing, with the time of
+  the oldest answer that this rests on. If any is missing, it says how many
+  records use one. Only if none is, but some weren't checked, does it say how
   many records use something that Sync hasn't checked yet.
 - *Proposed:* one message when an entity that the config uses is first found
   missing, and a Dashboard alert until the rule is fixed.

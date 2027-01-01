@@ -114,9 +114,12 @@ def checked(
         return None
     uses = set(uses)
     rows = rows_of(uses)
+    now = timezone.now()
+    times = [time for row in rows.values() if (time := past(row.answered_at, now))]
     return references.Checked(
         frozenset(use for use, row in rows.items() if row.missing_since),
         frozenset(use for use in uses if use not in rows or not rows[use].answered_at),
+        min(times, default=None),
     )
 
 
@@ -133,11 +136,13 @@ def saw(
     ``asked`` is when the service was asked, taken before the request was
     sent: an answer can wait long before it is stored, as a download's
     does. An older answer never overrides a newer one, so a row is left
-    alone when an answer asked for later has been stored for it. Nor does
+    alone when an answer asked for later has been stored for it, but for an
+    empty name, which an older answer may fill. Nor does
     an entity become missing by an answer asked for before its row was made
     (``registered_at``): a ministry may be younger than the list. Of two
     answers asked for at the same time, one that shows an entity wins over
-    one that doesn't, and of two that show it, the one stored last.
+    one that doesn't, and of two that show it, the one stored last. A time
+    that is in the future or has no time zone is refused.
 
     ``found`` maps each ID to what the service calls it; those that no
     config refers to are left out. An entity becomes missing in two ways
@@ -156,21 +161,31 @@ def saw(
         for entity_id, one in found.items()
     }
     lost = {key_of(kind, entity_id) for entity_id in gone}
+    if timezone.is_naive(asked):
+        raise ValueError("The time asked needs a time zone")
+    if asked > timezone.now():
+        raise ValueError("The time asked is in the future")
     with transaction.atomic():
         # Read and written in one transaction, which holds the database's
         # write lock from its start: two callers never find the same rename.
         # Few entities change, so only those are written in full.
         changed, shown, absent = [], [], []
+        # Read under the lock, so no answer stored meanwhile is after it.
+        now = timezone.now()
         for row in EntityName.objects.filter(kind=kind):
+            answered = past(row.answered_at, now)
             if row.key in names:
-                if row.answered_at and row.answered_at > asked:
+                if answered and answered > asked:
+                    if not row.name and names[row.key].name:
+                        row.name = names[row.key].name
+                        changed.append(row)
                     continue
                 shown.append(row.pk)
                 if notice_found(row, names[row.key], asked):
                     changed.append(row)
             elif row.key in lost or (complete and names):
-                answered = row.answered_at or row.registered_at
-                if max(row.registered_at, answered) >= asked:
+                since = (answered, past(row.registered_at, now))
+                if any(time and time >= asked for time in since):
                     continue
                 absent.append(row.pk)
                 if not row.missing_since:
@@ -185,6 +200,13 @@ def saw(
         rows = EntityName.objects
         rows.filter(pk__in=shown).update(answered_at=asked, seen_at=asked)
         rows.filter(pk__in=absent).update(answered_at=asked)
+
+
+def past(time: datetime | None, now: datetime) -> datetime | None:
+    """A stored time, or ``None`` for one later than ``now``: the clock was
+    ahead when it was stored, and was put back since. Heeded, it would keep
+    out every answer until the clock has caught up with it."""
+    return time if time and time <= now else None
 
 
 def notice_found(row: EntityName, one: Found, asked: datetime) -> bool:
