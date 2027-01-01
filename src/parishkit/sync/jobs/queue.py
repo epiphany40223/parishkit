@@ -735,8 +735,9 @@ def stick(
         follow(step, state, now)
 
 
-def cancel(run: Run, actor: str, now: datetime) -> None:
-    """Save a person's request to cancel a run.
+def cancel(run: Run, actor: str, now: datetime) -> bool:
+    """Save a person's request to cancel a run, and return whether there was
+    anything to save. Pages use ``Loop.cancel``, which also stops the step.
 
     Nothing more of the run starts. While a step of it runs, ``finish`` or
     ``stick`` ends the rest. With none running, or only stuck ones, neither
@@ -744,14 +745,14 @@ def cancel(run: Run, actor: str, now: datetime) -> None:
     that has ended is left as it is.
     """
     with transaction.atomic():
-        Run.objects.filter(pk=run.pk, ended_at=None, cancel_at=None).update(
-            cancel_at=now, cancel_actor=actor
-        )
+        open_runs = Run.objects.filter(pk=run.pk, ended_at=None, cancel_at=None)
+        saved = open_runs.update(cancel_at=now, cancel_actor=actor)
         run.refresh_from_db()
         running = run.steps.filter(state=State.RUNNING, stuck=False)
         if run.ended_at is None and not running.exists():
             end_queued(run, State.CANCELLED, now)
             end_if_done(run, now)
+    return bool(saved)
 
 
 def follow(step: Step, state: State, now: datetime) -> None:

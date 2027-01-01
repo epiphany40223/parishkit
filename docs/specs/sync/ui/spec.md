@@ -759,7 +759,7 @@ its module's schema. The example's fields are illustrative; the
 - **History:** started, trigger, jobs, outcome, duration, changes, peak
   memory, and a link to the run's logs.
 - **Step states** match the [jobs spec](../jobs/spec.md#model), plus the
-  page-only state "Cancelling…".
+  page-only state "Cancel requested": a run may still succeed after that.
 
 ### Logs and Audit
 

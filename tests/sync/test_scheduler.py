@@ -1,0 +1,271 @@
+"""The scheduler's life in the web worker (jobs spec, How a step dies with its
+supervisor, Never twice at once; #2214 tasks 6.1 and 6.2). The same in a real
+container: ``image/test_job_lifetime.py``."""
+
+import fcntl
+import importlib
+import os
+import sys
+import threading
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+from gunicorn.errors import HaltServer
+
+from parishkit.sync import gunicorn_conf, logbook, runtime, scheduler
+from parishkit.sync.jobs import loop, queue
+from parishkit.sync.jobs.models import Run, State, Step
+
+from .planned_jobs import CALENDARS, EVERY, NOW, planted, setting, turn_on
+from .test_jobs_scheduler import PAT, Stage, nothing_real  # noqa: F401
+
+
+class Loop:
+    """In place of the real one: what the scheduler does with it."""
+
+    made: list = []
+
+    def __init__(self, paths, *, alive):
+        self.paths, self.alive, self.calls = paths, alive, []
+        Loop.made.append(self)
+
+    def start(self):
+        """Note it."""
+        self.calls.append("start")
+
+    def wake(self):
+        """Note it."""
+        self.calls.append("wake")
+
+    def join(self, timeout):
+        """Note it."""
+        self.calls.append(timeout)
+
+    def steps(self):
+        """Some numbers."""
+        return 2, 1
+
+
+@pytest.fixture
+def container(monkeypatch, tmp_path):
+    """As if in Sync's container, with a loop that does nothing. Gives the
+    web worker."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
+    monkeypatch.setattr(runtime, "_current", boot)
+    monkeypatch.setattr(loop, "Loop", Loop)
+    monkeypatch.setattr(Loop, "made", [])
+    monkeypatch.setattr(scheduler, "_loop", None)
+    monkeypatch.setattr(scheduler, "_lock", None)
+    monkeypatch.setattr(scheduler, "_ending", threading.Event())
+    yield SimpleNamespace(ppid=1, alive=True)
+    if scheduler._lock is not None:
+        os.close(scheduler._lock)
+
+
+# ---- The start ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("platform", "parent"), [("darwin", 1), ("linux", 4321)])
+def test_outside_the_container_no_scheduler_runs(
+    container, monkeypatch, caplog, tmp_path, platform, parent
+):
+    """Nor does it take the lock, which would stop the real one. The portal
+    goes on, and the log says so."""
+    monkeypatch.setattr(sys, "platform", platform)
+    container.ppid = parent
+    scheduler.start(container)
+    assert Loop.made == [] and scheduler.steps() == (0, 0)
+    assert not (tmp_path / scheduler.LOCK_FILE).exists()
+    assert "only in Sync's own container" in caplog.text
+    scheduler.stop(normal=True)
+
+
+def test_in_the_container_it_runs_with_the_volumes_lock(container, tmp_path):
+    """Which nobody can share, and no program that the worker starts inherits."""
+    scheduler.start(container)
+    (made,) = Loop.made
+    assert made.calls == ["start"] and made.paths.data_dir == tmp_path
+    assert scheduler.steps() == (2, 1)
+    assert not os.get_inheritable(scheduler._lock)
+    path = tmp_path / scheduler.LOCK_FILE
+    assert path.stat().st_mode & 0o777 == 0o600
+    with path.open() as other, pytest.raises(BlockingIOError):
+        fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+
+def test_without_the_lock_the_worker_does_not_start(
+    container, monkeypatch, tmp_path, caplog
+):
+    """A second container on the volume says so, and gunicorn ends with it, as
+    its status is the one for a worker that can't start."""
+    from gunicorn.arbiter import Arbiter
+
+    kept = []
+
+    def flush(seconds):
+        """Note what had been said by then."""
+        kept.append((seconds, caplog.text))
+
+    monkeypatch.setattr(logbook, "flush", flush)
+    with (tmp_path / scheduler.LOCK_FILE).open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(SystemExit) as ended:
+            scheduler.start(container)
+    assert ended.value.code == Arbiter.WORKER_BOOT_ERROR
+    assert Loop.made == [] and scheduler.steps() == (0, 0)
+    # The log is written by a thread, which ends with the worker.
+    ((seconds, said),) = kept
+    assert seconds == scheduler.LAST_WORDS
+    assert "another Sync runs on this data volume" in said
+
+
+def test_a_lock_file_that_can_not_be_opened_stops_it_too(container, tmp_path, caplog):
+    """Nobody knows then whether another one runs."""
+    (tmp_path / scheduler.LOCK_FILE).symlink_to("elsewhere")
+    with pytest.raises(SystemExit):
+        scheduler.start(container)
+    assert Loop.made == [] and "can't be locked (" in caplog.text
+
+
+# ---- The end -----------------------------------------------------------------
+
+
+def test_it_sees_a_stop_of_sync_by_itself(container):
+    """Before gunicorn's hook, which waits for the requests that still run."""
+    scheduler.start(container)
+    (made,) = Loop.made
+    assert made.alive()
+    container.alive = False
+    assert not made.alive()
+
+
+def test_the_end_of_the_worker_waits_for_it(container):
+    """Also one that gunicorn didn't ask for, when the worker counts as alive."""
+    scheduler.start(container)
+    (made,) = Loop.made
+    gunicorn_conf.worker_exit(None, container)
+    assert container.alive and not made.alive()
+    assert made.calls == ["start", "wake", scheduler.STOP_WAIT]
+
+
+@pytest.mark.parametrize(
+    ("how", "crashed"),
+    [
+        (SystemExit(0), False),  # As gunicorn ends a worker that was stopped,
+        (SystemExit(1), True),  # one that hung,
+        (SystemExit(-1), True),  # and one that failed.
+        (None, True),  # Killed, without any hook.
+    ],
+)
+def test_a_start_after_a_crash_says_so(container, caplog, how, crashed):
+    """In the log, and only then. The first start ever is none."""
+    said = "did not end in the normal way"
+    scheduler.start(container)
+    assert said not in caplog.text
+    if how is not None:
+        try:
+            raise how
+        except SystemExit:
+            gunicorn_conf.worker_exit(None, container)
+    os.close(scheduler._lock)
+    scheduler._lock = None
+    scheduler.start(container)
+    assert (said in caplog.text) is crashed
+
+
+def test_gunicorn_waits_longer_than_the_scheduler_needs():
+    """The scheduler's own limit counts from when it sees the stop."""
+    needs = loop.STOP_LIMIT + loop.LOCK_WAIT + loop.POLL
+    assert needs < scheduler.STOP_WAIT < gunicorn_conf.graceful_timeout
+
+
+# ---- One worker --------------------------------------------------------------
+
+
+def test_gunicorn_forks_one_worker_ever():
+    """Any other fork ends it, before there is a second scheduler."""
+    gunicorn_conf.pre_fork(None, SimpleNamespace(age=1))
+    with pytest.raises(HaltServer) as halted:
+        gunicorn_conf.pre_fork(None, SimpleNamespace(age=2))
+    assert halted.value.exit_status != 0
+
+
+def test_a_second_gunicorn_ends_before_it_begins(monkeypatch):
+    """The copy that USR2 makes."""
+    ended = []
+    monkeypatch.setattr(os, "_exit", ended.append)
+    gunicorn_conf.pre_exec(None)
+    assert ended == [0]
+
+
+def test_gunicorn_has_the_hooks(monkeypatch, tmp_path):
+    """Under the names it knows."""
+    from parishkit.sync import server
+
+    boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
+    monkeypatch.setattr(runtime, "_current", boot)
+    cfg = server.SyncApplication().cfg
+    for name in ("pre_fork", "pre_exec", "worker_exit", "post_worker_init"):
+        assert getattr(cfg, name) is getattr(gunicorn_conf, name)
+
+
+# ---- What runs in production -------------------------------------------------
+
+
+def test_production_installs_no_module(monkeypatch, tmp_path):
+    """Until the update drain is there (#2214 task 7)."""
+    boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
+    monkeypatch.setattr(runtime, "_current", boot)
+    name = "parishkit.sync.settings.production"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    production = importlib.import_module(name)
+    sys.modules.pop(name)
+    assert production.SYNC_MODULES == []
+
+
+@pytest.mark.usefixtures("planned")
+def test_without_a_module_no_job_can_start(settings):
+    """Whatever the database holds: jobs that are on and due, a run that waits
+    and one that was under way."""
+    turn_on(*EVERY)
+    for key in EVERY:
+        setting(key, schedule="every 30m")
+    queue.tick(NOW)
+    queue.run_now(CALENDARS, PAT, NOW)
+    planted(CALENDARS, State.RUNNING)
+    before = Run.objects.count()
+    settings.SYNC_MODULES = []
+    play = Stage(limit=5)
+    play.look()
+    play.start = NOW + timedelta(hours=1)
+    play.look_for(3600)
+    assert play.threads == [] and play.given_up == []
+    assert play.loop.steps() == (0, 0)
+    assert Run.objects.count() == before
+    assert not Step.objects.filter(state__in=["queued", "running"]).exists()
+
+
+@pytest.mark.usefixtures("planned")
+def test_health_counts_the_real_schedulers_steps(client, monkeypatch):
+    """While a step runs, once it has ended, and while it is stuck."""
+    turn_on(CALENDARS)
+    play = Stage()
+    monkeypatch.setattr(scheduler, "_loop", play.loop)
+
+    def counts():
+        """What the updater is told."""
+        found = client.get("/health").json()
+        return found["steps_running"], found["steps_stuck"]
+
+    play.look()
+    assert counts() == (0, 0)
+    for stuck in (False, True):
+        queue.run_now(CALENDARS, PAT, NOW)
+        play.look(loop.EVERY)
+        assert counts() == (1, 0)
+        play.threads[-1].end(State.FAILED, reason="Why.", stuck=stuck)
+        assert counts() == (1, 0)
+        play.look(loop.POLL)
+        assert counts() == (0, int(stuck))

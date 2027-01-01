@@ -643,10 +643,11 @@ know gives 1, not 4, while the file cannot be read.
   which it gives a field of its own. It removes no field, and gives none a new
   kind of value.
 - **Where the steps come from.** `scheduler.steps` counts them for
-  `/health`. Until Sync has a job runner no step can run, and both are the
-  constant 0. The [jobs plan](../jobs/tasks.md) fills them (its tasks 6.2 and
-  7.2), and a test fails if the scheduler starts anything while they are
-  still constant.
+  `/health`. `steps_running` is also 1 for a few milliseconds of each of the
+  scheduler's passes, every 5 seconds, though no step runs, and for as long as
+  its database fails. So whoever asks whether Sync is idle asks two or three
+  times, a second apart, before it takes a "no" for an answer. One 0 is
+  enough.
 - **`host-event`** takes one JSON object in UTF-8, at most 16 KiB. It has at
   most 32 fields, `format` and `event` and those that this release does not
   know included. No name comes twice, in it or in an object inside it. Names

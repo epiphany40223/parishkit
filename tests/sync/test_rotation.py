@@ -442,7 +442,7 @@ def test_the_worker_starts_reencryption(monkeypatch):
     from parishkit.sync.logbook import retention
 
     calls = []
-    monkeypatch.setattr(scheduler, "start", lambda: calls.append("scheduler"))
+    monkeypatch.setattr(scheduler, "start", lambda worker: calls.append("scheduler"))
     monkeypatch.setattr(reencrypt, "start", lambda: calls.append("reencrypt"))
     monkeypatch.setattr(retention, "start", lambda: calls.append("retention"))
     gunicorn_conf.post_worker_init(None)

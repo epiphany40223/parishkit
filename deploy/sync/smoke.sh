@@ -402,7 +402,18 @@ answers '{"format": 1, "maintenance": true, "changed": true}' \
 reports_maintenance true
 answers '{"format": 1, "maintenance": false, "changed": true}' "maintenance off"
 reports_maintenance false
-answers "" idle
+# The scheduler counts one step for a few milliseconds of each pass, every 5
+# seconds, though none runs. So one "no" means nothing, and five do.
+idle() {
+    local tries=1
+    asked idle
+    until quietly --show "idle" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "${WORDS[@]}"; do
+        [ "$tries" -lt 5 ] || fail "Sync was not idle $tries times in a row"
+        tries=$((tries + 1))
+        sleep 1
+    done
+}
+idle
 echo '{"format": 1, "event": "update.done", "id": "smoke", "time": "2027-01-01T00:00:00Z", "to": "smoke"}' \
     >"$WORK/event.json"
 for recorded in true false; do

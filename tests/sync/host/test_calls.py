@@ -261,7 +261,8 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
         '"maintenance on" reason="Smoke test"',
         'answers \'{"format": 1, "maintenance": false, "changed": true}\' '
         '"maintenance off"',
-        'answers "" idle',
+        "asked idle",
+        "idle",
         "got=$(one_off bootstrap)",
         "asked health",
         'asked "create key"',

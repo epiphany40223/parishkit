@@ -8,6 +8,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from django.db import connection, transaction
@@ -139,12 +140,12 @@ FILE_CALLS = {
 }
 
 
-def test_nothing_starts():
+def test_only_the_scheduler_starts_anything():
     """The tables and the queue bring no process, thread or timer: no file of
     theirs imports what could start one or runs code as Django starts
-    (``ready``), nothing else in Sync calls the queue, and the scheduler's
-    seam is still empty (until #2214's task 6.4). ``supervise.py`` could start
-    a step, and only ``loop.py`` imports it, which nothing imports."""
+    (``ready``), and nothing else in Sync calls the queue. ``supervise.py``
+    starts a step, and only ``loop.py`` imports it, which only the scheduler's
+    ``start`` does. Outside the container that starts nothing."""
     files = sorted((SOURCE / "jobs").rglob("*.py"))
     assert {"queue.py", "models.py", "schedule.py"} <= {path.name for path in files}
     for path in files:
@@ -172,13 +173,16 @@ def test_nothing_starts():
     for path in SOURCE.rglob("*.py"):
         for name in ("supervise", "loop"):
             mine = name if path in files else f"jobs.{name}"
-            if (path.name, name) != ("loop.py", "supervise"):
+            if (path.name, name) not in {
+                ("loop.py", "supervise"),
+                ("scheduler.py", "loop"),
+            }:
                 assert not any(each.endswith(mine) for each in imports(path)), path
         if path not in files:
             assert not any("jobs.queue" in name for name in imports(path)), path
     turn_on(*EVERY)
     before = threading.enumerate()
-    scheduler.start()
+    scheduler.start(SimpleNamespace(ppid=4321, alive=True))
     assert threading.enumerate() == before
     assert not JobClock.objects.exists() and not Run.objects.exists()
 

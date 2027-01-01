@@ -1,21 +1,115 @@
-"""Seam for the scheduler thread (#2214).
+"""The scheduler's life in Sync's web worker (jobs spec, How a step dies with
+its supervisor, Never twice at once; #2214).
 
-gunicorn's ``post_worker_init`` hook calls ``start()`` exactly once in the
-single web worker. #2214 replaces this module's body with the real
-scheduler, which must check ``parishkit.sync.maintenance.active()`` before
-starting any run; callers do not change.
+gunicorn's hooks (``gunicorn_conf``) call ``start`` once the worker has loaded
+Sync, and ``stop`` as it ends. The thread itself is ``jobs/loop.py``. It is
+imported only as it starts, as gunicorn's first process imports this module
+before Django is ready.
 """
 
+import fcntl
+import logging
+import os
+import sys
+import threading
+from contextlib import suppress
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-def start() -> None:
-    """Start the scheduler thread. A no-op until #2214."""
+from parishkit.sync import runtime
+
+if TYPE_CHECKING:
+    from parishkit.sync.jobs.loop import Loop
+
+LOGGER = logging.getLogger(__name__)
+
+# In ``data_dir``. Whoever holds its lock is the one scheduler of that directory,
+# with its datasets, and of the database in it. ``sync.yaml`` can name a database
+# elsewhere (``database``); two such installations that share one aren't noticed.
+# It holds a byte while a scheduler runs, so that the next one can tell a crash.
+LOCK_FILE = "scheduler.lock"
+# Seconds that the worker waits for the scheduler as it ends: until the last
+# ends are recorded, and less than gunicorn's ``graceful_timeout``.
+STOP_WAIT = 17.0
+# Seconds for the log to keep why the worker refuses to start.
+LAST_WORDS = 2.0
+# The status with which a worker tells gunicorn that it can't start at all, so
+# that gunicorn ends too (``Arbiter.WORKER_BOOT_ERROR``).
+CAN_NOT_START = 3
+
+_loop: "Loop | None" = None
+# Held for as long as this process lives: the kernel drops the lock.
+_lock: int | None = None
+# Set as the worker ends for another reason than gunicorn's wish.
+_ending = threading.Event()
+
+
+def start(worker) -> None:
+    """Start the scheduler in gunicorn's ``worker``.
+
+    It runs only where everything ends with it: on Linux, below a gunicorn
+    that is the container's first process. Anywhere else the portal runs
+    without one. Only a scheduler that may run takes the volume's lock, and
+    without that lock this doesn't return: the worker ends, and the container.
+    """
+    global _loop, _lock
+    if sys.platform != "linux" or worker.ppid != 1:
+        LOGGER.warning("No job runs here: jobs run only in Sync's own container.")
+        return
+    from parishkit.sync.jobs.loop import Loop
+
+    paths = runtime.current()
+    _lock = take_lock(paths.data_dir / LOCK_FILE)
+    if os.fstat(_lock).st_size:
+        LOGGER.warning(
+            "Sync did not end in the normal way the last time: it crashed, was "
+            "killed or took too long to stop, or the server went down."
+        )
+    with suppress(OSError):  # A full disk is no reason not to start.
+        os.pwrite(_lock, b"1", 0)
+    loop = Loop(paths, alive=lambda: worker.alive and not _ending.is_set())
+    loop.start()
+    _loop = loop
+
+
+def stop(*, normal: bool) -> None:
+    """Have the scheduler end with the worker, and wait for it. It has seen a
+    stop of Sync by itself long before, if requests held up the worker's end.
+    After one that isn't ``normal``, the next start says so."""
+    if _loop is None:
+        return
+    _ending.set()
+    _loop.wake()
+    _loop.join(STOP_WAIT)
+    if normal:
+        with suppress(OSError):
+            os.ftruncate(_lock, 0)
 
 
 def steps() -> tuple[int, int]:
     """How many steps run, without the stuck ones, and how many are stuck:
-    ``/health``'s ``steps_running`` and ``steps_stuck``.
+    ``/health``'s ``steps_running`` and ``steps_stuck``, by which the updater
+    stops Sync (``Loop.steps``)."""
+    return (0, 0) if _loop is None else _loop.steps()
 
-    The updater stops Sync by these, so they are counted from the day a step
-    can run: a test fails once ``start`` does something and this is still
-    the constant."""
-    return 0, 0
+
+def take_lock(path: Path) -> int:
+    """Lock this file, or end the worker, saying why. No child inherits it:
+    Python opens every file so that a program it starts doesn't."""
+    try:
+        number = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(number, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        refuse("another Sync runs on this data volume. Stop it first.")
+    except OSError as error:
+        refuse(f"{path} can't be locked ({error.strerror}).")
+    return number
+
+
+def refuse(why: str) -> None:
+    """End a worker that can't start, and so the container."""
+    from parishkit.sync import logbook
+
+    LOGGER.critical("Sync does not start: %s", why)
+    logbook.flush(LAST_WORDS)
+    sys.exit(CAN_NOT_START)

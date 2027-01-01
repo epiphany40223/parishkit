@@ -209,7 +209,7 @@ def test_worker_init_starts_the_scheduler(boot, monkeypatch):
 
     calls = []
     monkeypatch.setattr(child_start, "default_sigchld", lambda: calls.append("reset"))
-    monkeypatch.setattr(scheduler, "start", lambda: calls.append("start"))
+    monkeypatch.setattr(scheduler, "start", lambda worker: calls.append("start"))
     # Their own tests cover them; here they would start real threads.
     monkeypatch.setattr(reencrypt, "start", lambda: None)
     monkeypatch.setattr(retention, "start", lambda: None)

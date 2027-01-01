@@ -1165,8 +1165,10 @@ contract](spec.md#the-images-commands-for-the-host)). In the engine:
   it waits.
 - **`steps_stuck` above 0 puts the update off**, whenever `busy` is asked: a
   stuck step would keep the container from ending.
-- **`steps_running` above 0 puts it off before the barrier** (HT-R-022).
-  Behind the barrier `quiesce` drains it. This departs from
+- **`steps_running` above 0 puts it off before the barrier** (HT-R-022), once
+  two or three questions a second apart have all had that answer: it is 1 for
+  a moment of each of the scheduler's passes, though no step runs. Behind the
+  barrier `quiesce` drains it. This departs from
   [HT-R-023](../../host-tooling/spec.md#maintenance-barrier), which undoes the
   barrier and defers for any work found behind it. The exception it needs is
   proposed to Stewardship, and is not yet in the shared spec. Until it is, 13.2
@@ -1310,8 +1312,8 @@ also use; it merges outside the nightly release cutoff.
     now gives 1.
   - `--idle` gives 1, not 3, for a stuck step. 13.2 puts the update off for it
     by `--json`'s `steps_stuck`.
-  - `/health` has both counts from this release on, as the constant 0. Jobs
-    tasks 6.2 and 7.2 fill them (`scheduler.steps`).
+  - `/health` has both counts from this release on, at first as the constant 0.
+    Jobs task 6.2 filled them (`scheduler.steps`), and 7.2 is about a drain.
   - A held call has no input, so none may ask: `collectstatic` has
     `--noinput`, without which every update after the first install would have
     failed. Of the other calls none asks, and none needs a terminal, an empty

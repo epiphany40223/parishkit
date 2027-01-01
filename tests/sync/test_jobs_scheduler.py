@@ -25,7 +25,8 @@ from django.db.models import QuerySet
 
 from parishkit import pk_cron_runner
 from parishkit.pk_cron_runner import JobResult
-from parishkit.sync import maintenance, notify, runtime
+from parishkit.sync import audit, maintenance, notify, runtime
+from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.jobs import catalog, datasets, loop, queue, supervise
 from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
@@ -88,6 +89,7 @@ class Thread:
     def __init__(self, stage, order, alive, ended):
         self.stage, self.order, self.alive, self._ended = stage, order, alive, ended
         self.live, self.outcome, self.begun = Live(), None, False
+        self.cancelled = False
 
     def start(self):
         """Note it, or fail as asked."""
@@ -96,6 +98,10 @@ class Thread:
         # Its row is there first.
         assert Step.objects.get(pk=self.order.step).state == "running"
         self.begun = True
+
+    def cancel(self):
+        """A person wants it stopped."""
+        self.cancelled = True
 
     def end(self, state=State.SUCCEEDED, **values):
         """The step ends so."""
@@ -938,6 +944,100 @@ def test_any_other_failure_ends_the_web_worker(stage, monkeypatch, what, error):
     (why,) = play.given_up
     assert why.startswith(f"the scheduler failed: {type(error).__name__}")
     assert "a name" not in why
+
+
+# ---- Cancel ------------------------------------------------------------------
+
+
+def test_a_cancel_stops_the_running_step_and_no_other(stage):
+    """At the next look, with who asked in the audit log, once."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    run = queue.run_now(GROUPS, PAT, NOW)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage(limit=2)
+    play.look()
+    assert play.jobs() == [DOWNLOAD, CALENDARS]
+    assert play.loop.cancel(run, "sam@example.org")
+    play.look(loop.POLL)
+    assert [thread.cancelled for thread in play.threads] == [True, False]
+    assert not play.loop.cancel(run, "kim@example.org")
+    (record,) = AuditRecord.objects.filter(action__startswith="run.")
+    assert (record.action, record.actor, record.target) == (
+        "run.cancelled",
+        "sam@example.org",
+        str(run.pk),
+    )
+    play.threads[0].end(State.CANCELLED, reason="It was cancelled.")
+    play.look(loop.POLL)
+    run.refresh_from_db()
+    assert run.outcome == "cancelled" and len(play.threads) == 2
+    states = run.steps.order_by("position").values_list("state", flat=True)
+    assert list(states) == ["cancelled", "cancelled"]
+
+
+def test_a_cancel_that_comes_as_a_step_starts_is_not_lost(stage, monkeypatch):
+    """After its row says ``running``, and before its thread is there."""
+    turn_on(CALENDARS)
+    run = queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    real = play.loop._launch
+
+    def launch(step, entries):
+        """The cancel first."""
+        assert state(step.pk) == "running" and play.threads == []
+        assert play.loop.cancel(run, PAT)
+        real(step, entries)
+
+    monkeypatch.setattr(play.loop, "_launch", launch)
+    play.look()
+    play.look(loop.POLL)
+    assert play.threads[0].cancelled
+
+
+def test_a_cancel_after_a_steps_end_keeps_the_next_from_starting(stage, monkeypatch):
+    """Its result could not be recorded yet. It counts all the same."""
+    turn_on(DOWNLOAD, GROUPS)
+    run = queue.run_now(GROUPS, PAT, NOW)
+    play = stage()
+    play.look()
+    with monkeypatch.context() as patch:
+        failing(patch, queue, "finish")
+        play.threads[0].end()
+        play.look(loop.POLL)
+        assert play.loop.cancel(run, PAT)
+        play.look(loop.POLL)
+    play.look(loop.AGAIN)
+    assert len(play.threads) == 1 and play.loop.steps() == (0, 0)
+    states = run.steps.order_by("position").values_list("state", flat=True)
+    assert list(states) == ["succeeded", "cancelled"]
+
+
+def test_a_cancel_of_a_run_that_waits_ends_it_at_once(stage):
+    """There is nothing to stop."""
+    turn_on(CALENDARS)
+    run = queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    assert play.loop.cancel(run, PAT)
+    assert run.outcome == "cancelled"
+    play.look()
+    assert play.threads == []
+
+
+def test_a_cancel_is_stored_with_its_audit_record_or_not_at_all(stage, monkeypatch):
+    """Flushed to the disk, and with nothing stopped for one that failed."""
+    turn_on(CALENDARS)
+    run = queue.run_now(CALENDARS, PAT, NOW)
+    play, flushes = stage(), []
+    play.look()
+    real = queue.flushed
+    monkeypatch.setattr(queue, "flushed", lambda: flushes.append(1) or real())
+    with monkeypatch.context() as patch:
+        failing(patch, audit, "record")
+        with pytest.raises(OperationalError):
+            play.loop.cancel(run, PAT)
+    assert Run.objects.get().cancel_at is None and flushes == [1]
+    play.look(loop.EVERY)
+    assert not play.threads[0].cancelled
 
 
 # ---- Bad ends ----------------------------------------------------------------

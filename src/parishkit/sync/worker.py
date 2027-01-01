@@ -3,7 +3,7 @@
 ``python -m parishkit.sync.worker STEP --parent PID --pipe FD PATHS...``
 
 ``jobs.supervise`` starts it with ``command`` and ``environment``, through
-``pk_cron_runner.run_job``. Nothing calls that until #2214's task 6.
+``pk_cron_runner.run_job``.
 
 It ends with its parent, reads what to do from the database, runs the job's
 function with a ``Context`` (``jobs.context``) and tells its parent how that

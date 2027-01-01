@@ -166,6 +166,8 @@ def test_sync_runs_caddy_with_its_own_command_and_the_plain_health_check():
         'got=$(limited "$what" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "${WORDS[@]}")',
         'limited "reading /health" "$CALL_LIMIT" "$RT" exec "$TAG-sync" '
         '"${WORDS[@]}" \\',
+        'until quietly --show "idle" "$CALL_LIMIT" "$RT" exec "$TAG-sync" '
+        '"${WORDS[@]}"; do',
     ]
     caddy = (ROOT / "deploy/sync/host/parishkit-sync-caddy.container").read_text()
     lines = caddy.splitlines()
