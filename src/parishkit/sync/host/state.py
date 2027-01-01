@@ -152,7 +152,7 @@ class Unlisted(Exception):
 
 class Unswept(Exception):
     """A directory of ``paths``' table that is not one of the
-    installer's own (``paths.OWN_DIRS``), whose trust it checks first:
+    installer's own (``paths.OWN_DIRS``, ``SERVER_DIRS``), whose trust it checks first:
     the sweep lists and removes by path, which is safe only there."""
 
     def __init__(self, directory):
@@ -512,7 +512,8 @@ def leftovers(store, table=None):
     is safe only in a directory no other account can change: so each
     directory of ``paths``' table must be one of ``paths.OWN_DIRS``,
     which the installer proved root's alone before reading anything
-    (``preflight.trusted_paths``), or ``Unswept`` names it, before any
+    (``preflight.trusted_paths``), or one on the way to them
+    (``paths.SERVER_DIRS``), or ``Unswept`` names it, before any
     listing (S-1). A later task that writes a file atomically elsewhere
     must add its directory there first.
 
@@ -529,7 +530,7 @@ def leftovers(store, table=None):
     if table is None:
         table = paths.WRITTEN_ATOMICALLY
         for directory in sorted({path.parent for path in table}):
-            if directory not in paths.OWN_DIRS:
+            if directory not in paths.OWN_DIRS + paths.SERVER_DIRS:
                 raise Unswept(directory)
     names = {}
     for path in table:

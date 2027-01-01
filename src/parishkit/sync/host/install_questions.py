@@ -121,6 +121,9 @@ def summary(kind, before, answer):
         lines += [
             "- Every file, unit and setting of Sync's that is missing or differs from "
             "this release's is put back. A change that somebody made to one is lost.",
+            f"- Sync's account, {paths.ACCOUNT}, and its directories are made again if "
+            f"they are missing, and its swapfile of 1 GB, {paths.SWAPFILE}, if this "
+            "server has no swap in use.",
             "- Sync may stop for some minutes, and steps that run then are cut off.",
             "- Sync's data and its keys are kept.",
         ]
@@ -132,9 +135,10 @@ def summary(kind, before, answer):
         f"- An account and a group, {paths.ACCOUNT} (number {paths.ACCOUNT_ID}).",
         f"- Sync's settings and its keys in {paths.CONFIG_DIR}, its records in "
         f"{paths.STATE_DIR}, and its data in a Podman volume.",
-        f"- A swapfile of 1 GB, {paths.SWAPFILE}, if this server has no swap.",
-        "- The service multipathd is turned off: a server with one disk has no use "
-        "for it, and it takes memory.",
+        f"- A swapfile of 1 GB, {paths.SWAPFILE}, with its line in {paths.FSTAB}, if "
+        "this server has no swap.",
+        "- The service multipathd is turned off, unless a disk uses it: a server with "
+        "one disk has no use for it, and it takes memory.",
         f"- Sync's and Caddy's units in {paths.QUADLET_DIR}, which start at each "
         f"boot, and the command {paths.HOST_COMMAND}.",
         "- Sync's updater and its timer, which install later releases by themselves.",

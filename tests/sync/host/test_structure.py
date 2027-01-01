@@ -107,7 +107,11 @@ def test_every_file_written_atomically_is_in_a_directory_trust_checked_first():
     # The sweep removes by path, which is safe only there (S-1): a later
     # task's new name in the table fails here until its directory is one of
     # the installer's own.
-    assert {path.parent for path in paths.WRITTEN_ATOMICALLY} <= set(paths.OWN_DIRS)
+    checked = {*paths.OWN_DIRS, *paths.SERVER_DIRS}
+    assert {path.parent for path in paths.WRITTEN_ATOMICALLY} <= checked
+    # The walk to any of its own directories goes through every server's two.
+    for each in paths.SERVER_DIRS:
+        assert any(each in own.parents for own in paths.OWN_DIRS)
     assert set(paths.FILES.written) < paths.WRITTEN_ATOMICALLY
 
 

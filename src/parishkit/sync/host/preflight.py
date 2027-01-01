@@ -762,7 +762,8 @@ def swapfile(store):
     it is a regular file.
 
     A look by the name itself, beside the kernel's table, whose names
-    are never compared. Its directory is walked to from ``/`` and the
+    no check compares (``install_server.swap`` does, to end a cut's work).
+    Its directory is walked to from ``/`` and the
     name looked at there with no link followed. The installer writes
     its swapfile at this name (14.2), so a link there, or anything else
     that is no regular file, refuses, as does a look that fails: only
