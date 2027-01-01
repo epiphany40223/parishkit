@@ -164,7 +164,11 @@ def saw(
 
     A rename is logged, and so are an entity that goes missing and one that
     is found again, each once however many callers see it at the same time.
+    Of those that config uses, the administrators get one message
+    (``missing.tell``), and none after it as long as they stay missing.
     """
+    from . import missing  # needs this module, and the registry
+
     names = {
         key_of(kind, entity_id): Found(plain(one.name), plain(one.detail))
         for entity_id, one in found.items()
@@ -182,7 +186,8 @@ def saw(
         changed, shown, absent, asked_in_vain = [], [], [], []
         # Read under the lock, so no answer stored meanwhile is after it.
         now = timezone.now()
-        for row in EntityName.objects.filter(kind=kind):
+        every = list(EntityName.objects.filter(kind=kind))
+        for row in every:
             answered = past(row.answered_at, now)
             if row.key in names:
                 if answered and answered > asked:
@@ -208,13 +213,25 @@ def saw(
                     asked_in_vain.append(row.pk)
         EntityName.objects.bulk_update(
             changed,
-            ["name", "detail", "previous_name", "renamed_at", "missing_since"],
+            [
+                "name",
+                "detail",
+                "previous_name",
+                "renamed_at",
+                "missing_since",
+                "told_at",
+            ],
             batch_size=100,
         )
         rows = EntityName.objects
         rows.filter(pk__in=shown).update(answered_at=asked, seen_at=asked)
         rows.filter(pk__in=absent).update(answered_at=asked)
         rows.filter(pk__in=asked_in_vain).update(unsure_at=asked)
+        # Also what went missing before: nothing may have used it then, or Sync
+        # stopped before it was told.
+        if any(row.missing_since and not row.told_at for row in every):
+            # Once it is stored. No trouble in it may undo or fail what is.
+            transaction.on_commit(lambda: missing.tell(kind), robust=True)
 
 
 def past(time: datetime | None, now: datetime) -> datetime | None:
@@ -231,7 +248,7 @@ def notice_found(row: EntityName, one: Found, asked: datetime) -> bool:
     before = (row.name, row.detail, row.missing_since)
     if row.missing_since:
         say(logging.INFO, f"{title(row)} is found again.")
-    row.missing_since = None
+    row.missing_since = row.told_at = None
     if one.name and row.name and one.name != row.name:
         row.previous_name, row.renamed_at = row.name, asked
         say(

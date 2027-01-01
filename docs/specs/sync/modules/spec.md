@@ -687,8 +687,8 @@ is the one deliberate exception to
   kept in its history, references: its name, a second line where one helps (a
   Google Group goes by its address, with its name as the second line), the
   name before and when it changed, when the service last answered about it
-  and last showed it, when it last gave no clear answer, and since when it is
-  [missing](#missing-references).
+  and last showed it, when it last gave no clear answer, since when it is
+  [missing](#missing-references), and when the administrators were told.
 - **Names of things:** ministries, workgroups, groups, lists, calendars and
   files. Sync never reads members' names for this table. But a thing's own
   name, second line or ID may name a person: a personal calendar's ID is an
@@ -728,7 +728,7 @@ is the one deliberate exception to
 ### Missing references
 
 If Sync can no longer find a referenced ID upstream, the rule that uses it
-**fails loudly** and the administrator is notified. It is never treated as an
+**fails loudly** and the administrators are told. It is never treated as an
 empty source, which could, for example, remove everyone from a Google Group.
 The UI flags broken references and offers a picker to fix them.
 
@@ -756,8 +756,38 @@ The UI flags broken references and offers a picker to fix them.
   were asked about, but the service never gave a clear answer about some, it
   says that Sync couldn't tell, with the time it asked. A later unclear
   answer doesn't undo a clear one.
-- *Proposed:* one message when an entity that the config uses is first found
-  missing, and a Dashboard alert until the rule is fixed.
+- **The run fails, whatever the job does.** Looking up an ID that isn't there
+  raises `MissingReference`
+  ([Module API](../jobs/spec.md#something-that-is-missing)). A job may catch
+  it to leave that rule alone and go on with the next, but its step still ends
+  as `failed`. The reason names each missing entity, with its ID and last
+  name, and the rules that use it: "Ministry 4417 ('Lectors') is no longer
+  found in ParishSoft, or no longer shared with Sync's account. It is used by
+  rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
+  number of the others.
+- *Proposed:* **one message when an entity is missing and in use,** which means
+  that the newest config of a module, on or off, refers to it. What one answer
+  finds missing makes one message together, as an account that loses its access
+  loses many at once. There is no other while they stay missing, however many
+  runs fail for it. An entity that is found again and then goes missing again
+  makes a new one.
+- **The message is never lost.** When the administrators were told is stored
+  beside the time since when the entity is missing, once the message is handed
+  over. Each answer about a kind of entity looks for those that are missing, in
+  use and untold. So one that went missing while nothing used it makes its
+  message once something does, as after an older revision is restored. If Sync
+  stops between the message and storing it, the message is sent twice; so it
+  can be if two processes store an answer at the same moment.
+- **It stays visible until it is fixed:** the table marks the record and its
+  page the entry. *Proposed:* the [Dashboard](../ui/spec.md#dashboard) has an
+  alert.
+- **A test does this to every installed module** (`tests/sync/references_gone.py`):
+  it takes away what each of its reference fields refers to, one at a time, and
+  checks for each of its jobs that the rule changes nothing, that the others
+  run and that the step fails with that reason. Then it makes the service
+  refuse, and fail: nothing may be stored as missing, and no message sent. A
+  module without such a case fails the test, and so does a reference field that
+  its case doesn't fill.
 
 ### No name patterns in stored config
 

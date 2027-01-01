@@ -36,6 +36,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from parishkit.sync import runtime
+from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.traces import where
 
 SETTINGS = "parishkit.sync.settings.production"
@@ -59,11 +60,6 @@ STOPPED = 128 + signal.SIGTERM
 
 class Refused(Exception):
     """The step must not run here."""
-
-
-class Stopped(BaseException):
-    """TERM came. Not an ``Exception``, so a job that catches those to go on
-    with its next record doesn't catch this."""
 
 
 # ---- What the parent starts --------------------------------------------------
@@ -274,7 +270,7 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
                 status = SUCCEEDED
             # Whatever it is: ``sys.exit``, a cancelled task, a group.
             except BaseException as error:
-                failures = reported(error)
+                failures = failures_in(error)
                 if failures:
                     reason = " ".join(dict.fromkeys(each.reason for each in failures))
                     if cause := failures[0].__cause__:
@@ -301,7 +297,7 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
     return 0 if status == SUCCEEDED else FAILED
 
 
-def reported(error: BaseException) -> list:
+def failures_in(error: BaseException) -> list:
     """The ``StepFailed``s that ``error`` is, or a group of nothing else, as a
     job's task group makes of one; else nothing."""
     from parishkit.sync.jobs.context import StepFailed
@@ -310,7 +306,7 @@ def reported(error: BaseException) -> list:
         return [error]
     if not isinstance(error, BaseExceptionGroup):
         return []
-    inside = [reported(each) for each in error.exceptions]
+    inside = [failures_in(each) for each in error.exceptions]
     return sum(inside, []) if all(inside) else []
 
 
@@ -349,6 +345,7 @@ def perform(number: int, outbox) -> str:
 
     from parishkit.sync.jobs import catalog
     from parishkit.sync.jobs.context import StepFailed, context_for
+    from parishkit.sync.jobs.missing import reported
     from parishkit.sync.jobs.models import State, Step
 
     with own_work():
@@ -361,7 +358,9 @@ def perform(number: int, outbox) -> str:
         job = catalog.declared(step.module, step.job)
     if job is None:
         raise StepFailed("This job is no longer part of Sync.")
-    summary = import_string(job.run)(context)
+    # Before anything is published: a step that lacked something has failed.
+    with reported(step.module, context.config, context.preview_record):
+        summary = import_string(job.run)(context)
     if not (summary is None or isinstance(summary, str)):
         raise TypeError("a job returns its summary, or nothing")
     with own_work():

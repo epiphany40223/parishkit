@@ -52,6 +52,13 @@ It runs in a process of its own, which ends with it. What it must keep to:
 * **Each request to a service has a time limit** shorter than the job's stall
   timeout, retries included, or a service that hangs looks like a job that
   does, and counts as a crash.
+* **What is missing is never empty.** Something the settings refer to by its
+  ID may be gone: a ministry, a group, a calendar. Whatever looks it up raises
+  ``MissingReference``, as ``ctx.looking_up`` does for a service's answer, and
+  never returns an empty list, which could remove everyone from a group. Catch
+  it around each whole rule, which writes only once it has read all it needs,
+  and go on with the next. The step fails all the same, with a reason that
+  names what is missing and the rules that use it.
 * **A failure of one record is the job's to handle.** It is an ordinary
   exception, such as one message that can't be sent: catch it, count it with
   ``ctx.count(errors=1)`` and go on. A missing credential, or mail that isn't
@@ -75,19 +82,21 @@ import json
 import logging
 import sqlite3
 import time
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import suppress
-from functools import cached_property
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from datetime import datetime
+from functools import cached_property, partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from django.db import OperationalError, transaction
+from django.db import DatabaseError, OperationalError, transaction
+from django.utils import timezone
 
 from parishkit.logging import _jsonable
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import redact
 from parishkit.sync.logbook.handler import is_secret_name
-from parishkit.sync.modules import registry, storage
+from parishkit.sync.modules import names, registry, storage
 from parishkit.sync.modules.manifest import Manifest
 from parishkit.sync.modules.schema import ConfigModel
 from parishkit.sync.secrets import slots
@@ -95,6 +104,7 @@ from parishkit.sync.secrets import slots
 from . import schedule
 from .datasets import Datasets
 from .errors import StepFailed
+from .missing import MissingReference
 from .models import PreviewDocument, Step
 from .protocol import (
     TEXT,
@@ -557,6 +567,7 @@ class Context:
         preview_record: str | None = None,
     ):
         self._outbox = outbox
+        self._cant_store = False  # what is missing (``looking_up``)
         self._counts = dict.fromkeys(
             ("added", "removed", "updated", "unchanged", "errors"), 0
         )
@@ -606,6 +617,68 @@ class Context:
         for name, n in zip(self._counts, more, strict=True):
             self._counts[name] += n
         self._outbox.latest(Counts, **self._counts)
+
+    def saw(
+        self,
+        kind: str,
+        found: Mapping[int | str, names.Found],
+        *,
+        asked: datetime,
+        complete: bool,
+        gone: Iterable[int | str] = (),
+    ) -> None:
+        """Store what a service calls the entities of ``kind``, and which of
+        them are missing (``names.saw``, which says what each argument is).
+        ``asked`` is taken before the request is sent, and ``complete`` is
+        only for a service's whole list. In a Preview it does nothing."""
+        self._outbox.check()
+        if not self.preview:
+            store = partial(
+                names.saw, kind, found, asked=asked, complete=complete, gone=gone
+            )
+            self.state._when_unlocked(store)
+
+    @contextmanager
+    def looking_up(
+        self, kind: str, entity_id: int | str, *, gone: Callable[[Exception], bool]
+    ) -> Iterator[None]:
+        """Ask a service about one entity in this block. ``gone`` says of an
+        exception whether the service says with it that there is no such
+        entity: it is then stored as missing, and ``MissingReference`` is
+        raised in its place. Any other passes::
+
+            with ctx.looking_up("calendar", rule.calendar, gone=not_found):
+                events = list_events(service, rule.calendar)
+
+        So the block holds only calls whose "not found" means the entity
+        itself, and not an event in it. What a refusal or an outage says is
+        never ``gone``.
+        """
+        self._outbox.check()
+        asked = timezone.now()
+        try:
+            yield
+        except MissingReference:
+            raise
+        except Exception as error:
+            if not gone(error):
+                raise
+            missing = MissingReference(kind, entity_id)
+            # The clock may have been put back since, and no time may be ahead.
+            asked = min(asked, timezone.now())
+            if not self._cant_store:
+                try:
+                    self.saw(kind, {}, asked=asked, complete=False, gone=[entity_id])
+                except DatabaseError:
+                    # The step fails for what is missing, not for this. It isn't
+                    # tried for the next: each would wait for a locked database,
+                    # and the next run finds them missing too.
+                    self._cant_store = True
+                    self.log.warning(
+                        "Sync couldn't store what is missing.", exc_info=True
+                    )
+            self.heartbeat()  # it may have waited, and a job says nothing of this
+            raise missing from None
 
     def change(self, what: str, whom: str, why: str) -> None:
         """List one thing a Preview would do: what, to whom, and why. Outside

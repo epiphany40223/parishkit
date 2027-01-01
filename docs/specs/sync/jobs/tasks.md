@@ -61,7 +61,8 @@ fake module.
 | `jobs/protocol.py` | Progress events: encoding, and a bounded reader |
 | `jobs/context.py` | `ctx` |
 | `jobs/datasets.py` | Dataset readers, writers and directories |
-| `jobs/errors.py` | `StepFailed`, which `context` and `datasets` share |
+| `jobs/errors.py` | `StepFailed`, which `context` and `datasets` share, and `Stopped`, which `worker` raises at TERM |
+| `jobs/missing.py` | `MissingReference`, and how a step fails for it ([modules 5.4](../modules/tasks.md)) |
 | `jobs/supervise.py` | One step's thread: start, watch, stop, report |
 | `jobs/loop.py` | The scheduler's thread, which also records |
 | `scheduler.py` | Its start, with the checks and the lock, and its end. It is imported before Django is ready, and so holds no more |
