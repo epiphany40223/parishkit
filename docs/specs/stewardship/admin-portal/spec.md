@@ -13211,6 +13211,18 @@ aren't read, while it can't be known: no ParishSoft data of the configured
 organization, no current campaign that asks about Ministries, or none chosen yet.
 A list that can't be read says nothing either.
 
+**A test email that counts**
+([#4500](https://github.com/epiphany40223/parishkit/issues/4500)). Users are part
+of the configuration version that a test email belongs to, so adding, changing or
+deleting any user, its Name alone too, makes an earlier test count no more for
+[going live](#production-transition). While the campaign is a Testing draft, a test
+counts and go-live has not started, both dialogs and
+[Delete](#delete-a-user)'s add a plain note: "After this change, the test email no
+longer counts for going live: send a new one last of all, on Preview and test email
+in Campaign setup." On New and Edit it is part of the dialog's description. Whether
+a test counts is Check's own rule (`counting_email`). The note only informs: a read
+that fails is logged and leaves it out.
+
 **Two Administrators at once**
 ([#4002](https://github.com/epiphany40223/parishkit/issues/4002)). New user, Edit
 user, [Delete](#delete-a-user) and the leader import's Apply go on when the
@@ -13299,8 +13311,9 @@ too: otherwise Import all adds them again.", since the
 there and isn't a user
 ([#4227](https://github.com/epiphany40223/parishkit/issues/4227)). It is said
 only of one who stops leading: a deletion is also how a leader's address is
-changed, and then they keep their role. Confirming records one configuration change
-and follows it until it is applied, as
+changed, and then they keep their role. While a test email counts for going live, it
+adds [the note](#new-and-edit-user) that the deletion ends that. Confirming records
+one configuration change and follows it until it is applied, as
 [row actions](../ui-conventions/spec.md#row-actions-and-confirmation) describe.
 Because the dialog names the Name and role, a user changed since the page was
 read is not deleted until the page is reloaded

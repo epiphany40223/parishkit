@@ -28,6 +28,7 @@ from parishkit.stewardship.accounts import (
     go_live_confirm_views,
     go_live_prepare,
     going_live,
+    user_views,
 )
 from parishkit.stewardship.accounts.confirmation_readiness import (
     sample_outdated,
@@ -278,6 +279,21 @@ def test_a_leader_added_on_the_users_page_does_not_stop_confirm(confirmable):
     assert SystemConfiguration.objects.get().mode == "production"
     assert ProductionConfirmation.objects.count() == 1
     assert CampaignTransition.objects.get().configuration_id == active()
+
+
+def test_the_users_dialogs_name_no_test_email_while_going_live(
+    confirmable, monkeypatch
+):
+    """A user added then stops nothing, so they don't say that a test ends (#4500):
+    the closed gate alone decides, whatever still counts."""
+    browser = confirmable[0]
+    said = str(user_views.TEST_VOIDED)
+    monkeypatch.setattr(user_views, "counting_email", lambda *_: "invitation")
+    with web_login():
+        page = browser.get("/admin/users/")
+        assert page.status_code == 200 and said not in page.content.decode()
+        monkeypatch.setattr(user_views, "under_way", lambda _: False)
+        assert said in browser.get("/admin/users/").content.decode()
 
 
 @pytest.mark.parametrize("kind", HARMLESS)

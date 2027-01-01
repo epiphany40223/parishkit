@@ -16,7 +16,8 @@ Administrator never deletes themselves, Administrator decision 2026-10-11),
 and neither has the only Administrator's, who is always the reader; the line
 under the table says why, and the server refuses it anyway. A Ministry
 leader's Delete says in the dialog that a role left in ParishSoft brings them
-back with Import all (#4227).
+back with Import all (#4227). While a test email counts for going live, the dialog
+notes that a deletion ends that (test_voided, #4500).
 Each row's Email links that user's Timeline (#1866), where the user's
 sign-ins, actions, role changes and emails are listed. The rows have no
 Sign-in activity control (Administrator, 2026-10-11): Edit user lists one
@@ -64,6 +65,6 @@ time zone (data-compact, date-format-v1.js), as other dense tables do
 <p class="help" id="users-delete-reason">{{ delete_reason }}</p>
 {% if never_signed_in %}<p class="help" id="users-never-signed-in">{{ never_signed_in }}</p>{% endif %}
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} users?" as title_many %}{% translate "Delete" as accept %}
-{% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=delete_body accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
+{% include "stewardship/components/confirm-dialog.html" with dialog_id="user-delete" form_id="user-actions" fallback="users-table-title" title_one=title_one title_many=title_many body=delete_body plain_note=test_voided accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} users.") %}
 </div></section>
 </div>
