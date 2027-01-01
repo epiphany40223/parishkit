@@ -27,7 +27,7 @@ from datetime import datetime
 from django.db import DatabaseError, OperationalError, connection, transaction
 from django.utils import timezone
 
-from parishkit.sync import logbook, maintenance, notify, runtime
+from parishkit.sync import audit, logbook, maintenance, notify, runtime
 
 from . import catalog, datasets, queue
 from .catalog import Entry
@@ -94,7 +94,7 @@ class Loop:
     ``limit`` are for tests.
 
     The thread that runs ``run`` owns everything here. Others may call
-    ``wake``, ``steps`` and ``join``.
+    ``wake``, ``cancel``, ``steps``, ``failing`` and ``join``.
     """
 
     def __init__(
@@ -151,6 +151,22 @@ class Loop:
     def wake(self) -> None:
         """There is something to do: have the next pass now."""
         self._wake.set()
+
+    def cancel(self, run: Run, actor: str) -> bool:
+        """Cancel a run for a person, with the audit record. False if it has
+        ended, or is being cancelled already.
+
+        This uses the caller's own connection. Both are on the disk before
+        this returns: undone by a power cut, the job would be caught up against
+        the person's wish. The step that runs is stopped by the next pass,
+        which reads the request, so no moment is too early or too late for it.
+        """
+        with queue.flushed():
+            saved = queue.cancel(run, actor, self._now())
+            if saved:
+                audit.record("run.cancelled", actor=actor, target=str(run.pk))
+        self._wake.set()
+        return saved
 
     def steps(self) -> tuple[int, int]:
         """How many steps run, without the stuck ones, and how many are stuck.
@@ -313,6 +329,7 @@ class Loop:
     def _go_on(self) -> None:
         """The part of a pass that a stop leaves out."""
         self._be_patient()
+        self._stop_cancelled()
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
@@ -440,6 +457,19 @@ class Loop:
             self._wake.set()
 
     # ---- While a step runs, and its end --------------------------------------
+
+    def _stop_cancelled(self) -> None:
+        """Ask for each step to be stopped whose run a person has cancelled.
+        ``cancel`` wakes this thread once the request is stored. So one that
+        comes before the step's thread is there is seen by the next pass."""
+        runs = {active.step.run_id for active in self._active.values()}
+        if not runs:
+            return
+        asked = Run.objects.filter(pk__in=runs, cancel_at__isnull=False)
+        cancelled = set(asked.values_list("pk", flat=True))
+        for active in self._active.values():
+            if active.step.run_id in cancelled:
+                active.thread.cancel()
 
     def _save_progress(self) -> None:
         """Save how far each running step is, now and then, if that changed."""
