@@ -1,0 +1,12 @@
+{% extends "sync/base.html" %}
+{% block content %}
+<p class="status-line" id="live-status" data-line-parts><span class="status-words"><span id="live-status-outcome" data-line-part="outcome" role="status"></span><span id="live-status-reason" data-line-part="reason"></span></span></p>
+<div class="inline-status">
+  <form method="post" action="/fixture/poll/" data-inplace data-inplace-region="live">{% csrf_token %}<button class="btn" id="act" type="submit" aria-describedby="act-status-reason">Act</button></form>
+  <form method="post" action="/fixture/poll/" data-inplace data-inplace-region="live">{% csrf_token %}<input type="hidden" name="refuse" value="1"><button class="btn" id="refused" type="submit" aria-describedby="act-status-reason">Refused</button></form>
+  <form method="post" action="/fixture/poll/" data-inplace data-inplace-region="outer">{% csrf_token %}<button class="btn" id="act-outer" type="submit" aria-describedby="act-status-reason">Act outside</button></form>
+  <form method="post" action="/fixture/ping/" data-inplace>{% csrf_token %}<button class="btn" id="ping" type="submit" aria-describedby="act-status-reason">Ping</button></form>
+  <p class="status-line" id="act-status" data-line-parts><span class="status-words"><span id="act-status-outcome" data-line-part="outcome" role="status"></span><span id="act-status-reason" data-line-part="reason"></span></span></p>
+</div>
+<div id="outer">{% include "sync_tests/poll_outer.html" %}</div>
+{% endblock %}

@@ -227,6 +227,7 @@ def fixture_urls(settings):
     from sync import fixture_urls as module
 
     module.STATE.update(notes=[], late=False, pings=0, pings_started=0)
+    module.STATE.update(live='<p id="value">one</p>', next="", polled=True)
     settings.ROOT_URLCONF = "sync.fixture_urls"
     templates = [dict(engine) for engine in settings.TEMPLATES]
     templates[0]["DIRS"] = [str(Path(__file__).parent / "templates")]

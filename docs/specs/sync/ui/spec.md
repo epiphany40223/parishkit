@@ -308,12 +308,9 @@ no dependencies and no build step
     reads every template so that no control's reasons can be drawn in a
     live region, and the helper says on the console, failing the browser
     tests, if it would draw them there.
-- **Self-updating regions.** A region marked `data-poll` re-reads itself:
-  about every 2 s while work runs, backing off to 10 s, and slower when
-  idle. Each read is a GET with `X-ParishKit-Read: passive`. Polling
-  (`data-poll`) arrives with
-  [#2460](https://github.com/epiphany40223/parishkit/issues/2460); the core
-  ships the rest of the helper first.
+- **Self-updating regions.** A region marked `data-poll` re-reads itself,
+  with no Refresh button; see
+  [self-updating regions](#self-updating-regions).
 - **Ended session.** A read answered with HTTP 401 and
   `{"error": "signed_out"}` stops every poll on the page.
   - The page shows the warning "Your session ended. Sign in again to
@@ -367,6 +364,130 @@ no dependencies and no build step
     the core (see [Back-end behaviour](#back-end-behaviour-the-designs-assume)).
   - [Prototype](prototypes/states.html#session-h).
 - **CSRF.** Every write carries the form's CSRF token.
+
+### Self-updating regions
+
+A region whose content changes on its own carries `data-poll` and a stable
+`id` ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving),
+[#2460](https://github.com/epiphany40223/parishkit/issues/2460)). The helper
+reads it again with a passive GET
+([UI-S-003](../../ui-conventions/spec.md#security-relevant-ui)) and draws the
+answer if it differs from what the region shows.
+
+**What a page provides:**
+
+- `data-poll` holds the address to read, or is empty for the page's own
+  address. A view the person chose (a filter, a page) is in that address,
+  so a read, like a reload, shows the same view.
+- The server answers as it does an action: the region's HTML, with the
+  region's `id` echoed. The GET has no side effects: it comes again and
+  again, and nobody asked for it.
+- `data-poll-status` names a status line outside the region, with its place
+  reserved, where failed reads and a waiting answer are said. Regions may
+  share one. The helper checks for it as a region's polling starts, and
+  reports a missing one on the console. Each page that polls has a browser
+  test that opens it with its regions, which that report fails.
+- **One page of rows at most**, 100, in a region. Each read compares all of
+  it, and each change draws all of it again. A long list stays out of a
+  region that changes every 2 s.
+- **Nothing that differs in every answer**, or each read is a change, which
+  is drawn and never slows down: an elapsed time, "in 5 minutes", a random
+  `id`. The server sends the moment itself, and the browser counts.
+- **Controls sit in a region of their own**, which changes only when they
+  do, apart from what changes every 2 s. Focus is given back at each
+  redraw, and a screen reader may then read the control out again. So
+  buttons such as Run now stand apart from the results beside them, and the
+  run page has one region for its links and buttons and another for its
+  figures and progress.
+- **An action's outcome goes on a status line.** The region is read again
+  right after the action, and words drawn in it would go.
+- **A key** (an `id` or a `data-focus-key`) on each `<details>`, each box
+  that scrolls and each control that can have focus. Only by its key is it
+  found again in an answer: another row may have taken its place.
+- A box that scrolls is inside the region, not the region itself.
+- A region inside another `data-poll` region does not read itself: the
+  outer region's reads draw it.
+- A page script hears `parishkit:drawn` on the region after each answer
+  drawn. Text that only grows, such as a log's tail, is no region: a
+  script appends to it, by its own passive read.
+
+**When it reads:**
+
+- 2 s after a change, then 1.5 times longer after each read that changed
+  nothing, up to 10 s, and every 30 s after 10 of those in a row.
+- A failed read (an error, an answer without the region or that cannot be
+  drawn, no answer in 20 s) makes the next wait 1.5 times longer, up to
+  30 s. The third in a row says "Couldn't check for updates — retrying." on
+  the region's line, until a read succeeds, the session ends or the region
+  goes. Later failures do not replace other words said there since. So an
+  update's restart needs no rule of its own: the reads fail, slow down, and
+  recover.
+- When Sync answers that the region's target was deleted (404,
+  `{"error": "not_found"}`), the line says "This no longer exists; someone
+  may have deleted it." What the region shows stays, and it reads no more,
+  but for once after each event below that starts every region's reads.
+
+**States.** Each region has one poll, which is in one state at a time:
+
+| State | It has | It leaves when |
+|---|---|---|
+| Stopped | Nothing | Reading is allowed again: it reads at once |
+| Waiting | One timer | The timer ends: it reads |
+| Reading | One request and its 20 s limit | The read is answered or fails: it waits, or stops if the target was deleted |
+| Gone | Nothing; it is forgotten | A region with that `id` is on the page again: a new poll waits |
+
+Reading is allowed while the session lasts, the tab is shown, and no in-place
+request is out on the page. Each of those facts has one owner, and no poll
+keeps a copy:
+
+| Event | Owner of the fact | What the polls do |
+|---|---|---|
+| A save or other in-place request starts | The form's busy reason | Drop every read that is out, and stop |
+| The last such request ends, whatever its outcome | The form's busy reason | Read at once, so every region shows what the action changed |
+| The session ends (any request's 401), or is another account's | The helper's session state | Drop every read that is out, and stop |
+| The session is back (proved by a 200 for the page's own account) | The helper's session state | Read at once |
+| The tab is hidden | The browser | Drop every read that is out, and stop |
+| The tab is shown, or the page is back from the back/forward cache | The browser | Read at once |
+| A read is answered or fails | That region's poll | Draw the answer if it may, then wait |
+| A read finds the region's target deleted | That region's poll | Say so, and stop |
+| A region arrives, in an answer or from a script | The page itself | Its poll starts |
+| A region is replaced by another with its `id` | The page itself | Its one poll goes on with the new element; a read asked for the old one is dropped |
+| A region leaves the page | The page itself | Its poll is gone, and asks nothing more |
+| An update starts or ends | The helper's maintenance state | Nothing: reads go on, and controls they draw are unavailable as the page's are |
+
+- **A dropped read is over.** It is aborted, and if its answer still
+  arrives, nothing is drawn, said or timed from it. So an answer given
+  before a save never covers the save's result, and a region never has two
+  chains of reads.
+- **One response to a change of those facts.** Whichever of the three
+  changes, and whichever way, each poll drops what it was doing and asks
+  afresh whether it may read.
+
+**Drawing an answer** changes only what the server changed:
+
+- An answer that says what the region already shows draws nothing, so
+  nothing is announced. The CSRF tokens, which differ in every answer, are
+  not compared.
+- An answer waits for a later read while drawing it would take something
+  from the person:
+  - an edit in the region, a half-typed number too (a hidden input is none,
+    nor is a value the browser itself gave a field or a list);
+  - focus in a text field or list there, or on a control that has no `id`
+    or `data-focus-key`, or that the new content lacks or has where it
+    cannot take focus;
+  - a button or key held down there, text selected there, or a dialog, a
+    toggletip's note or a row's fields open there;
+  - a `<details>` the person opened there that has no key, or that the new
+    content lacks;
+  - a refused save's error summary there.
+- Once a changed answer has waited 10 s, the region's line says "Newer
+  information is waiting until you finish here.": once, until the answer
+  is drawn, and not while it says that reads fail.
+- Otherwise focus stays on the same control, without scrolling. Boxes with
+  a key stay scrolled where they were, a `<details>` with one stays as the
+  person left it, and an outcome said on a status line there stays if the
+  answer has the line.
+- It never opens a dialog, and never follows `data-inplace-focus`.
 
 ## Pages and components
 
@@ -591,8 +712,14 @@ its module's schema. The example's fields are illustrative; the
 
 - **Jobs table:** each job's last result and next run, and Run now.
 - **The live run:**
+  - Cancel run and the links to each step's logs are in the section's
+    header, above the steps, so that nothing that grows moves them under
+    the pointer. They are one
+    [self-updating region](#self-updating-regions), which changes only when
+    a step or the run starts or ends. (The prototype still has each link
+    inside its step.)
   - Steps are numbered, each with its state, phase, progress bar, memory,
-    CPU, changes so far and a link to its logs.
+    CPU and changes so far. These change every 2 s, in a second region.
   - A tail of the latest log lines (`role="log"`, not announced line by
     line) follows new lines. It pauses when scrolled up and counts the
     lines below.
@@ -1036,6 +1163,12 @@ python -m http.server -d docs/specs/sync/ui/prototypes 8436
 - **A third-party JavaScript library** (htmx, Alpine and similar). One
   small helper covers regions and polls, without a dependency or a build
   step.
+- **Pausing only the regions a save touches**
+  ([#2460](https://github.com/epiphany40223/parishkit/issues/2460)). An
+  answer can change more regions than the one its form names, and a region
+  missed would show its old content over the save's. A request is short, so
+  every [self-updating region](#self-updating-regions) waits for it, and
+  reading at once afterwards shows its effect everywhere.
 - **Stacked cards for narrow tables.** Changing a table's display strips
   its meaning for screen readers in WebKit, and phones are secondary.
 - **A dialog or a separate page for the entity picker.** A dialog stacks

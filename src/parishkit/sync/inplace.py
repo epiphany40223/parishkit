@@ -3,9 +3,9 @@
 The Sync UI spec's "The in-place helper" has a control marked
 ``data-inplace`` send its request with ``fetch`` and the server answer with
 the HTML of one region of the page, which the helper swaps in (UI-R-010).
-The page's maintenance re-check is a passive read (UI-S-003); self-updating
-regions (``data-poll``) arrive with #2460. This module gives views what they
-need to take part:
+The page's maintenance re-check and the reads of its self-updating regions
+(``data-poll``, UI-R-012) are passive reads (UI-S-003). This module gives
+views what they need to take part:
 
 * ``region(request)``: the region id a script request names, if any;
 * ``respond(...)``: render the whole page, or only the region asked for;
@@ -52,7 +52,7 @@ def region(request) -> str | None:
 
 
 def is_passive(request) -> bool:
-    """Whether ``request`` is a page's passive re-check (UI-S-003).
+    """Whether ``request`` is a page's passive read (UI-S-003).
 
     Only a GET or HEAD qualifies: a POST is never passive, whatever header
     it carries, because it is always something the person did.
@@ -81,7 +81,7 @@ def is_script_request(request) -> bool:
     """Whether the in-place helper, not the browser itself, sent ``request``.
 
     Every submission the helper sends carries the in-place marker (with or
-    without a region), and its passive re-check the read header; the page
+    without a region), and its passive reads the read header; the page
     shows the answer in place, so such a request gets JSON for a refusal
     rather than a page or a redirect.
     """

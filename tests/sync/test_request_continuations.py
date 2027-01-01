@@ -18,6 +18,11 @@ function, the only place either calls ``send``.
 it compares whose answer came with whose page this is (Sync UI spec,
 "Ended session"), so that no caller can forget to.
 
+A self-updating region's read (readPoll) can be dropped too, by a save, the
+session ending or the tab being hidden ("Self-updating regions" there), so
+its callbacks are ``live(…)`` as well. It is a GET of no form, so it has no
+``request`` to send again.
+
 The other promise chains in sync.js belong to no in-place request, each
 named in ``OTHERS`` with why; a new chain anywhere else fails until it is
 either wrapped or named there.
@@ -39,6 +44,8 @@ SYNC_JS = (
 
 # The functions whose requests have a life: every continuation is live().
 REQUESTS = ("submitInPlace", "initReveal")
+# A passive read with a life of its own: every continuation is live() too.
+READS = ("readPoll",)
 
 # The other functions with promise chains, none of them an in-place
 # request's continuation.
@@ -129,7 +136,7 @@ def problems_in(text):
     """What breaks the rule in ``text`` (sync.js's source), as strings."""
     code = code_only(text)
     spans = functions(code)
-    owners = {name: outermost(spans, name) for name in REQUESTS}
+    owners = {name: outermost(spans, name) for name in REQUESTS + READS}
     found = []
 
     def where(at):
@@ -151,7 +158,8 @@ def problems_in(text):
                 f"{innermost(spans, match.start())}, {where(match.start())}: "
                 "a chain outside the requests, not in OTHERS"
             )
-    for name, (start, end) in owners.items():
+    for name in REQUESTS:
+        start, end = owners[name]
         body = code[start:end]
         request = re.search(r"\bvar\s+request\s*=\s*live\s*\(\s*function\b", body)
         if not request:
@@ -283,12 +291,20 @@ BROKEN = [
         "jsonOf(response).then((function (data) {\n            revealIdle",
     ),
     (
-        ".catch(live(function () {\n          revealIdle(form);",
-        ".catch((function () {\n          revealIdle(form);",
+        ".catch(live(function () {\n          revealIdle();",
+        ".catch((function () {\n          revealIdle();",
     ),
     (
         "var request = live(function () {\n        return send(",
         "var request = " + ALWAYS + "\n        return send(",
+    ),
+    (
+        "response.text().then(live(function (text) {",
+        "response.text().then((function (text) {",
+    ),
+    (
+        ".catch(live(failed))",
+        ".catch(failed)",
     ),
 ]
 
