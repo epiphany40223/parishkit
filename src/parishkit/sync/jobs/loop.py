@@ -27,7 +27,7 @@ from django.db import DatabaseError, OperationalError, connection, transaction
 from django.utils import timezone
 
 from parishkit.sync import audit, logbook, maintenance, notify, runtime
-from parishkit.sync.core.models import CoreSettings
+from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 
 from . import catalog, datasets, queue
 from .catalog import Entry
@@ -142,9 +142,11 @@ class Loop:
         # the administrators have been told.
         self._failing_since: float | None = None
         self._told = False
-        # While an update is under way: how long it waits, and until when.
+        # While an update is under way: since when, how long it waits, and
+        # whether that is the setting's answer.
+        self._drain_from: float | None = None
         self._drain_limit: int | None = None
-        self._drain_by: float | None = None
+        self._drain_read = False
 
     # ---- For other threads ---------------------------------------------------
 
@@ -373,46 +375,54 @@ class Loop:
 
     def _barrier(self) -> bool:
         """Whether an update is under way. One that can't be seen is up, but
-        neither begins nor ends a drain, as no update may be there."""
+        neither begins nor ends a drain, as no update may be there. Whatever
+        fails here, a drain that is overdue has its steps stopped."""
         try:
             up = maintenance.active()
         except OSError as error:
+            up = None
             why = error.strerror or type(error).__name__
             self._report(
                 "barrier",
                 f"Sync can't tell whether an update is under way ({why}), so no new "
                 "run starts.",
             )
-            return True
-        self._said.pop("barrier", None)
-        self._drain(up)
-        return up
+        else:
+            self._said.pop("barrier", None)
+        try:
+            if up is not None:
+                self._drain(up)
+        finally:
+            if self._overdue():
+                for active in self._active.values():
+                    active.thread.drain(timedelta(seconds=self._drain_limit))
+        return up is not False
 
     def _drain(self, up: bool) -> None:
-        """Let the runs under way finish, for as long as the setting said when
-        the barrier was first seen. Then have each step that still runs
-        stopped, which needs no database."""
+        """Begin or end the time in which the runs under way may finish. It
+        counts from when the barrier was first seen. How long it is, the
+        setting says, or the default for as long as that can't be read."""
         if not up:
-            self._drain_limit = self._drain_by = None
+            self._drain_from = self._drain_limit = None
             return
-        if self._drain_by is None:
-            self._be_patient()
+        if self._drain_from is None:
+            self._drain_from, self._drain_read = self._clock(), False
+            self._drain_limit = 60 * DEFAULT_DRAIN_MINUTES
+        if not self._drain_read:
             self._drain_limit = CoreSettings.drain_limit()
-            self._drain_by = self._clock() + self._drain_limit
+            self._drain_read = True
             if self._active:
                 LOGGER.info(
                     "An update waits for the running steps (%s), for up to %s minutes.",
                     len(self._active),
                     self._drain_limit // 60,
                 )
-        if self._overdue():
-            for active in self._active.values():
-                active.thread.drain(timedelta(seconds=self._drain_limit))
 
     def _overdue(self) -> bool:
         """Whether an update has waited as long as it may. Nothing starts then,
         not even the next step of a run that had started."""
-        return self._drain_by is not None and self._clock() >= self._drain_by
+        since = self._drain_from
+        return since is not None and self._clock() - since >= self._drain_limit
 
     # ---- After a restart -----------------------------------------------------
 

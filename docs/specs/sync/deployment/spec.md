@@ -442,11 +442,9 @@ place; from then on it replaces itself.
      running at the limit are stopped and marked `interrupted`. The updater
      waits for `steps_running` to reach 0, goes on at once, and signals no step
      itself. [One table](#what-the-updater-does-by-health) has what it does by
-     each answer. This departs from the shared rules
-     [HT-R-022 and HT-R-023](../../host-tooling/spec.md#maintenance-barrier),
-     by which running work puts an update off before the barrier and behind it.
-     The Administrator decided so for Sync on 2027-01-01. The exception to both
-     is proposed to Stewardship and is not yet in the shared spec.
+     each answer. The Administrator decided so for Sync on 2027-01-01, and the
+     shared rule has it as the exception "Work that ends behind the barrier"
+     ([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
      Then place the installer's [start hold](#installer) and stop the old Sync
      container (and the old Caddy container, if its digest changes), so nothing
      writes the database and nothing starts Sync meanwhile. The hold is lifted
@@ -693,31 +691,43 @@ counts, and only these fields decide: a `database` that is false is a matter for
 the snapshot. *Proposed*, but for the wait and the going on at once, which the
 Administrator decided.
 
-**Before the barrier** (`busy`), one question:
+It does the same at night and for a person's `--now`, as a hook isn't told who
+started the run and can't ask.
 
-| `/health` says | The updater |
-| --- | --- |
-| No answer, and systemd says that the unit is stopped | Raises the barrier: nothing runs |
-| No answer otherwise, or a bad one | Puts the update off, as for any check without an answer |
-| `steps_stuck` above 0 | Puts the update off: "A job could not be stopped. Restart Sync" |
-| `steps_unsure` 600 or more | At night puts the update off: "Sync can't say what runs". When a person started it, asks whether to go on |
-| Anything else, **whatever `steps_running` is** | Raises the barrier |
+**`busy`**, asked before the barrier and once more right behind it:
 
-**Behind the barrier**, at once and then every 5 seconds:
+| `/health` says | `busy` | The update |
+| --- | --- | --- |
+| No answer, and systemd says that the unit is stopped | idle | Goes on: nothing runs |
+| No answer otherwise, or a bad one, also when asked again for up to a minute | fails | Is put off |
+| `steps_stuck` above 0 | busy: "A job could not be stopped. Restart Sync" | Is put off |
+| `steps_unsure` 600 or more | fails: "Sync can't say what runs, as its database can't be used" | Is put off |
+| Anything else, **whatever `steps_running` is** | idle | Goes on |
 
-| `/health` says | The updater |
+An update that is put off is tried again at the next firing, 15 minutes later, and
+behind the barrier that is lowered first. A `busy` that **fails** is never "busy":
+the portal alerts once that has lasted for a day, and it counts as no night on
+which the site was busy
+([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
+
+**`quiesce`**, the wait behind the barrier, asks at once and then every 5 seconds:
+
+| `/health` says | `quiesce` |
 | --- | --- |
 | No answer, and systemd says that the unit is stopped | Goes on at once: nothing runs |
 | No answer otherwise, or a bad one | Asks again, and gives up at the end of the wait |
 | `maintenance` false | Gives up: someone has lowered the barrier |
-| `steps_stuck` above 0 | Gives up, as above |
+| `steps_stuck` above 0 | Gives up, with `busy`'s words |
 | `steps_running` 0 | **Goes on at once**: the start hold, then the stop. 0 is final while the barrier is up |
-| `steps_unsure` 600 or more | At night gives up, as above. When a person said to go on, stops Sync without a further wait |
+| `steps_unsure` 600 or more | Gives up, with `busy`'s words |
 | Anything else | Asks again, and gives up at the end of the wait |
 
-- **To give up** is to lower the barrier and say why. If the first question
-  behind it (`busy` again) finds the reason, the update is put off; once it has
-  begun to wait (`quiesce`), it ends as abandoned.
+- **To give up** is to fail: the run ends as abandoned, the barrier is lowered,
+  and the jobs go on. The next try is in the next window, not 15 minutes later
+  ([HT-R-023](../../host-tooling/spec.md#maintenance-barrier)), and the portal
+  tells the administrators.
+- **What a person can do** when Sync can't say what runs: restart Sync, or repair
+  the database (free the disk, restore a backup). Then start the update again.
 - **The wait** ends `drain_limit` and 105 seconds after the barrier went up, by
   the newest answer. By then Sync has stopped at the limit what still ran, so
   only a fault gets there.
@@ -726,9 +736,6 @@ Administrator decided.
   The counts and `steps_unsure` are whole numbers from 0, `drain_limit` is one
   from 600 to 7,200. An older portal may lack those two: `steps_unsure` is 0
   then, and `drain_limit` 600, as it has no jobs to wait for.
-- **A Sync that is stopped without the wait** gives each step its
-  [grace](../jobs/spec.md#job-control), and the next start records it as
-  `interrupted`.
 
 ## Disk budget
 

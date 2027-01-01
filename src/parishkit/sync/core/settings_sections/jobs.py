@@ -12,8 +12,9 @@ FIELDS = (
         "s-drain",
         "Wait for running jobs for up to (minutes)",
         "Most jobs end well before this, and the update goes on as soon as they "
-        "have. A job that still runs then is stopped. From 10 to 120; the default "
-        "is 60 minutes.",
+        "have. A job that still runs then is stopped. If it was scheduled, it runs "
+        "again after the update, unless its next time is near. From 10 to 120; the "
+        "default is 60 minutes.",
     ),
 )
 

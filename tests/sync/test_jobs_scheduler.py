@@ -614,7 +614,9 @@ def test_a_step_counts_before_the_barrier_is_looked_at(stage, monkeypatch):
     turn_on(CALENDARS)
     queue.run_now(CALENDARS, PAT, NOW)
     play, seen = stage(), []
-    monkeypatch.setattr(maintenance, "active", lambda: seen.append(play.loop.steps()))
+    monkeypatch.setattr(
+        maintenance, "active", lambda: bool(seen.append(play.loop.steps()))
+    )
     real = queue.start_next
     monkeypatch.setattr(
         queue,
@@ -767,8 +769,49 @@ def test_a_barrier_that_can_not_be_seen_neither_begins_nor_ends_a_drain(stage, b
     barrier(True)
     play.look(loop.EVERY)
     barrier(None)
-    play.look(1800)
-    assert play.loop.drain_limit() == 3600
+    play.look(3599)
+    assert play.loop.drain_limit() == 3600 and play.threads[0].drained is None
+    play.look(loop.EVERY)
+    assert play.threads[0].drained == HOUR
+
+
+def test_a_setting_that_can_not_be_read_leaves_the_default(stage, barrier, monkeypatch):
+    """Counted from when the barrier was seen, so that a database that never
+    answers can't keep an update waiting. Once it answers, the setting holds,
+    from the same moment."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    wait_at_most(120)
+    play = stage()
+    play.look()
+    barrier(True)
+    with monkeypatch.context() as patch:
+        failing(patch, CoreSettings, "drain_limit")
+        play.look(loop.EVERY)
+        assert play.loop.drain_limit() == 3600
+        play.look(3599)
+        assert play.threads[0].drained is None
+    play.look(loop.AGAIN)
+    assert play.loop.drain_limit() == 7200 and play.threads[0].drained is None
+    play.look(3598)
+    assert play.threads[0].drained is None
+    play.look(loop.EVERY)
+    assert play.threads[0].drained == 2 * HOUR
+
+
+def test_the_default_limit_stops_a_step_though_nothing_can_be_read(
+    stage, barrier, monkeypatch
+):
+    """The database fails from before the barrier is seen."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(True)
+    failing(monkeypatch, CoreSettings, "drain_limit")
+    play.look(loop.EVERY)
+    play.look(3600)
+    assert play.threads[0].drained == HOUR
 
 
 def test_the_limit_holds_while_the_database_is_locked(stage, barrier, monkeypatch):

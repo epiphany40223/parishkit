@@ -63,9 +63,11 @@ class CoreSettings(models.Model):
     @classmethod
     def drain_limit(cls) -> int:
         """How long an update waits for the jobs that run, in seconds. This
-        writes nothing, as ``/health`` asks it."""
+        writes nothing, as ``/health`` asks it, and is always within the
+        bounds: the updater takes nothing else."""
         saved = cls.objects.filter(pk=1).values_list("drain_limit_minutes", flat=True)
-        return 60 * (saved.first() or DEFAULT_DRAIN_MINUTES)
+        minutes = saved.first() or DEFAULT_DRAIN_MINUTES
+        return 60 * min(max(minutes, DRAIN_FLOOR_MINUTES), MAX_DRAIN_MINUTES)
 
     @property
     def zone(self) -> str:

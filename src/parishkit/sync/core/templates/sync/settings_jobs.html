@@ -5,9 +5,9 @@ validators are the one rule (core.changes.set_numbers, UI-R-015).
 <form method="post" action="{% url 'sync:settings-jobs' %}" novalidate data-inplace data-inplace-region="jobs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
-  {% include "sync/settings_notices.html" with what="this limit" reload=True %}
+  {% include "sync/settings_notices.html" with what="the wait time" reload=True %}
   {% for field in job_fields %}
   {% include "sync/settings_number.html" %}
   {% endfor %}
-  {% include "sync/settings_save.html" with id="jobs" label="Save job limit" %}
+  {% include "sync/settings_save.html" with id="jobs" label="Save wait time" %}
 </form>

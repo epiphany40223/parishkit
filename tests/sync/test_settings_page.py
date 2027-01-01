@@ -925,6 +925,7 @@ def test_change_how_long_an_update_waits(configured):
     page = configured.get("/settings/jobs/").content.decode()
     assert re.search(r'id="s-drain"[^>]*value="60"', page)
     assert "A job that still runs then is stopped." in page
+    assert "Save wait time</button>" in page
     for minutes in (10, 120):
         response = drain(configured, str(minutes))
         assert response.status_code == 200

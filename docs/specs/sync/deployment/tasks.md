@@ -1127,7 +1127,9 @@ sleeps, as Stewardship's `docker.WAIT` is. No shared change is needed:
   call of its own, and the loop only asks.
 
 The installer uses the same calls, so there is one way to wait. A loop that
-gets no answer fails; only the answer "not yet" goes round again.
+gets no answer fails; only the answer "not yet" goes round again. `/health` is
+the exception: `busy` and the drain ask it again, as [the
+table](spec.md#what-the-updater-does-by-health) says.
 
 ### The drain and the shared time limits
 
@@ -1158,6 +1160,11 @@ goes through its rows. In the engine:
   job runner that also gives gunicorn its `graceful_timeout = 20`. Whichever of
   13.2 and jobs task 7 comes second adds a test that computes the limit from the
   jobs' constants.
+- **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
+  the longest setting about 595 of the 7,900 s remain for the rest, which takes
+  450.
+- **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
+  update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
   (`TimeoutStartSec=infinity`), and the update window is asked for the last
   time before the barrier. The portal stays up, in maintenance mode, while
@@ -1165,10 +1172,9 @@ goes through its rows. In the engine:
 - **`busy` never counts a running step**, before the barrier or behind it:
   `quiesce` waits for it. So an update goes on as soon as the last job ends,
   where asking again at the next firing could miss every gap between jobs.
-  `busy` looks at `steps_stuck` and `steps_unsure`. This departs from
-  [HT-R-022 and HT-R-023](../../host-tooling/spec.md#maintenance-barrier), as
-  the Administrator decided for Sync on 2027-01-01. **The exception has to be in
-  the shared spec before 13.2 lands**; Stewardship owns that text.
+  `busy` is "busy" for `steps_stuck` alone, and fails for `steps_unsure` and for
+  no answer. That is the shared rule's exception for Sync, "Work that ends behind
+  the barrier" ([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
 - **A failure differs from a deferral.** A deferral leaves the night's turn
   unused, and after three nights the portal alerts. A `quiesce` that fails (a
   container that does not stop) ends the run abandoned and uses the turn.
@@ -1834,9 +1840,8 @@ Settled on 2027-01-01, as they follow from earlier decisions: Podman stays in
 Sync's hooks, with no shared runtime interface yet; Ubuntu 24.04 first, 26.04
 after its own test install; going back by hand is a recovery tool, before the
 second release; the first release's `min_from_version` is `0.0.0`; a running
-step puts no update off, but is drained behind the barrier (the shared spec's
-exception pending); `sudo parishkit-sync setup` shows the setup
-code; a schema that differs after an update is only reported at first, as
+step puts no update off, but is drained behind the barrier; `sudo parishkit-sync
+setup` shows the setup code; a schema that differs after an update is only reported at first, as
 Stewardship does, and one that differs before an update refuses it; only the
 Administrator gives the word for a Sync release, and the
 environment approval stays.

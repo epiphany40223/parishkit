@@ -1703,6 +1703,10 @@ def test_during_an_update_only_a_started_run_has_its_own_reasons():
     assert reason == next(iter(queue.line(run, 1).reasons.values()))
     (reason,) = queue.line(waits, 1, updating=True).reasons.values()
     assert reason == "It waits until the update of Sync has ended."
+    # What will never start says so.
+    setting(CALENDARS, enabled=False)
+    (reason,) = queue.line(waits, 1, updating=True).reasons.values()
+    assert reason == "Calendars sync was turned off before it started."
 
 
 def test_an_update_cuts_off_only_a_run_of_which_nothing_runs():

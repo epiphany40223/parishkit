@@ -106,6 +106,10 @@ def test_health_says_how_long_an_update_waits(client, monkeypatch):
     assert not CoreSettings.objects.exists()
     CoreSettings.objects.create(drain_limit_minutes=20)
     assert client.get("/health").json()["drain_limit"] == 1200
+    # The updater would refuse anything out of bounds, and so never update.
+    for minutes, limit in ((1, 600), (999, 7200)):
+        CoreSettings.objects.update(drain_limit_minutes=minutes)
+        assert client.get("/health").json()["drain_limit"] == limit
     monkeypatch.setattr(views.scheduler, "drain_limit", lambda: 900)
     assert client.get("/health").json()["drain_limit"] == 900
 
