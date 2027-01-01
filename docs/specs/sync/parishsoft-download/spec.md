@@ -18,7 +18,8 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
   family and member workgroups with memberships, ministry types with
   rosters), written in a streaming format to the run's temporary directory.
 - Updates the [current-names table](../modules/spec.md#current-names-table)
-  for configured ParishSoft references and logs renames.
+  for configured ParishSoft references and logs renames, but not in a
+  [Preview](../jobs/spec.md#what-a-preview-may-not-do), which writes nothing.
 
 Measured: about 77 seconds (network-bound) and a 106 MB child peak for a
 parish of about 1,300 families; the serialized dataset was 7.4 MB (see

@@ -2,9 +2,11 @@
 
 See ``docs/specs/sync/jobs/spec.md``. So far it holds the tables
 (``models``), the schedules (``schedule``), the values each job has in force
-(``catalog``), the dataset graph (``graph``) and the queue (``queue``).
+(``catalog``), the dataset graph (``graph``), the queue (``queue``), and for
+the process a step runs in, what its job is given (``context``) and what it
+reports (``protocol``, ``traces``).
 Nothing here starts a process, a thread or a timer, and nothing calls the
-queue yet: the scheduler will.
+queue or starts the worker yet: the scheduler will.
 
 The spec's answers marked "Proposed" each live in one place: the schedule's
 forms in ``schedule.parse``, a missed time in ``queue.due_jobs``, and the two

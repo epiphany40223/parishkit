@@ -188,28 +188,112 @@ drain limit passed).
 
 ### Module API
 
-Modules receive a context object:
+A job is a function that takes one context object, `ctx`, and returns its
+summary as text, or nothing. The docstrings of `jobs/context.py` are the
+reference for a module's author; this is what it holds:
 
 - `ctx.config` — the typed config (see [modules](../modules/spec.md)).
-- `ctx.credentials` — resolved credential slots, by name: the module's own,
-  and those of Sync's own that its manifest names in `core_credentials`
-  (see [modules](../modules/spec.md#manifest)).
+- `ctx.credentials` — credential slots, by name: the module's own, and those
+  of Sync's own that its manifest names in `core_credentials`
+  (see [modules](../modules/spec.md#manifest)). Each is read from the store
+  when the job asks for it. `ctx.credentials[name]` fails the step with a
+  plain reason when there is none to use; `.get(name)` gives `None`, for a
+  slot that isn't required, and `name in ctx.credentials` says whether there
+  is one.
 - `ctx.datasets` — readers for consumed datasets and writers for produced
   ones.
-- `ctx.state` — the module's key-value state store.
+- `ctx.state` — the module's
+  [key-value state store](../modules/spec.md#storage), with `get`, `set`,
+  `delete` and `keys`. A change is stored at once and stays if the job fails
+  later. In a Preview it is forgotten when the job ends.
+  - A key is printable text of 1 to 200 characters, and a value is JSON of at
+    most 64 KiB. All of a module's keys and values take at most 1 MiB, so that
+    they can't become a copy of upstream data. The number of keys has no
+    limit.
+  - Neither a key nor a value holds personal data beyond an ID.
+  - *Proposed:* the state of a module that is no longer installed is kept in
+    case it comes back, as its config is.
 - `ctx.mail` — the core send-email service, routed to the configured Mail
   back-end (see [providers](../providers/spec.md#mail)); in a Preview it
-  records what would be sent instead of sending.
-- `ctx.preview` — true for a dry run; modules must not write upstream.
+  records what would be sent instead of sending. Of a long list of
+  recipients it names those that fit, and gives the number of the others.
+- `ctx.zone` — the parish's time zone. If this server doesn't know the one
+  that is saved, a job that asks for it fails with that reason. Another zone
+  is never used in its place, as in [Scheduling](#scheduling).
+- `ctx.preview` — true for a dry run (see
+  [below](#what-a-preview-may-not-do)).
 - `ctx.preview_record` — the id of the record a Preview is of, which
   `ctx.config` holds with its edits. It is `None` for a Preview of the
   module's own settings, in a producer's step, and outside a Preview.
-- `ctx.log` — the structured logger.
+- `ctx.log` — the structured logger, a standard Python one.
 - `ctx.phase(name, total=..., unit=...)` — a progress phase with
   `advance(n)`.
+- `ctx.count(added=..., removed=..., …)` — adds to the step's counts.
+- `ctx.change(what, whom, why)` — one line of a Preview's list. It does
+  nothing outside a Preview, so a job can call it either way.
+- `ctx.heartbeat()` — something was done, and there is nothing else to say.
+
+Progress, counts and heartbeats can be reported for every record: each is
+sent at most four times a second, and the last one always.
+
+**To fail, a job raises `StepFailed`** with the reason the administrator
+reads. It is no `Exception`, so an `except Exception` around one record can't
+swallow it. A missing credential, or mail that isn't set up, ends the step
+this way, as every record would fail.
+
+**What concerns one record only** is an ordinary exception, such as one
+message that can't be sent. A job may catch it, count it as an error and go
+on.
+
+**Any other exception fails the step**, whatever its kind, with only its type
+as the reason, as its text could hold anything. The result also says where in
+Sync's own code it came from, for the log.
+
+- Sync adds no more of it anywhere. Python's own reports of an exception that
+  nothing caught, in a thread or a callback too, are replaced by the same two
+  facts. So are the log messages of asyncio and Django, which quote exceptions
+  unasked.
+- It can't see to other libraries: one may put an exception's text in a
+  message of its own, as urllib3 does when it tries a request again. Nor can
+  it see to what a job logs or prints itself. Those are the module's part.
+
+**Threads.** A job may use them only within a `with` block that ends them, so
+none outlives it. Only the main thread uses `ctx`, which refuses any other;
+`ctx.log` alone works in each.
+
+**A stop** (TERM) raises an exception in the job, which is no `Exception`
+either, so its clean-up in `finally` and `with` runs and can still use `ctx`.
+
+- Python discards an exception raised in some callbacks, and a job may catch
+  it and go on. The next use of `ctx` then raises it again.
+- The last counts and progress are still sent.
+- SQLite's wait for its lock can't be interrupted. So the child waits at most
+  3 seconds for it, not the portal's 20, which fits in the
+  [shortest grace](#stopping-never-waits-for-the-database), 5 seconds. A
+  change of `ctx.state` tries again for 20 seconds, and sees a stop between
+  two tries, so that a job that has sent its mail can still record it.
 
 Shared libraries report progress automatically where they can (for example,
 ParishSoft pagination knows its page counts).
+
+#### What a Preview may not do
+
+**A Preview makes no write of any kind:** not upstream, not to Sync's own
+tables, and not to a file that outlasts its run. It sends nothing and changes
+no state.
+
+- `ctx` sees to what it can: `ctx.mail` sends nothing, and `ctx.state` stores
+  nothing. No revision is saved.
+- The rest is the module's: Sync can't tell a read from a write, and the
+  Preview needs the same credentials to read. So every write of a module
+  stands behind `if not ctx.preview`, and each module's tests show that a
+  Preview makes none.
+- This holds for a producer too, which runs inside its consumers' Previews.
+  The ParishSoft download's update of the
+  [current names](../modules/spec.md#current-names-table) is such a write, to
+  Sync's own table: a Preview leaves the names as they are. The dataset
+  itself is no exception, as it goes with the run.
+- The one trace it leaves is the time each credential was last used.
 
 ## Progress protocol
 
@@ -221,7 +305,8 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 | `log` | `level`, `msg`, `fields` |
 | `counts` | `added`, `removed`, `updated`, `unchanged`, `errors` |
 | `heartbeat` | — |
-| `result` | `status`, summary |
+| `change` | `what`, `whom`, `why`, for a Preview's list |
+| `result` | `status`, `summary`, `reason`, `where` (the place in Sync's code of an unexpected exception) |
 
 A heartbeat is sent by working code (a page fetched, a request answered),
 never by a timer, which would hide a hung call from the stall timeout. A step
@@ -229,7 +314,29 @@ succeeds only when it sent a successful `result` and exited with status 0.
 
 The summary of a `result`, its reason when it failed, and a `progress` message
 hold no personal data, such as a person's name or address. They stay with the
-run history, and a reason is copied to other steps, the log and alerts.
+run history, and a reason is copied to other steps, the log and alerts. People
+are named only in a `change`.
+
+**No secret is in an event.** The child replaces each credential it gave the
+job, and the secret parts at any depth of one that is JSON, wherever they
+stand in an event: as they are, as JSON spells them, and line by line, as for
+a private key. What a job prints is not searched, nor are other forms of a
+secret (an encoded one, or a part of a line): not writing them is the module's
+part.
+
+**The parent takes the child for hostile.** A broken or hostile step can write
+anything, and must cost no more than its own run:
+
+- Each event is checked field by field, and text is cut to its field's limit.
+  A line that isn't an event, or is over 64 KiB, is skipped. So is one with a
+  number that isn't finite, or nested more than 20 levels deep. Each is
+  logged without its contents, the first 20 one by one and the rest as a
+  number.
+- A step's log events past 10,000, or past 4 MiB in all, and its changes past
+  5,000 are dropped, and their number is logged. The place of a crash can't be
+  among them, as it comes with the `result`.
+- The first `result` stands. Whatever follows it is skipped, another `result`
+  too.
 
 The parent:
 
@@ -272,6 +379,8 @@ recorded for signalling after a restart.
 3. **The step's own process goes at once.** The child's first act is to ask
    the kernel for SIGKILL when its parent ends (`PR_SET_PDEATHSIG`), then to
    check that the parent is still the one that started it, and exit if not.
+   In that order, a parent that ends at any moment is noticed by one or the
+   other. It is Linux only, so elsewhere the child refuses to run.
    This only closes the moment before the container ends: it does not cover
    grandchildren, which do not inherit it
    ([the manual page](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)).
