@@ -67,10 +67,17 @@ DEFAULT_SIZE = 50
 # No module may take the name (``modules.manifest.RESERVED``).
 SYNC_ITSELF = "core"
 # The Actor filter's choice for what no administrator did, and who that is:
-# the scheduler, the commands on the host, the key's change, and the first
-# setup, which a token from the host opens.
+# the scheduler, a module's upgrade or repair, the commands on the host, the
+# key's change, and the first setup, which a token from the host opens.
 BY_SYNC = "sync"
-SYNCS_ACTORS = ("schedule", "host", "host recovery", "re-encryption", "setup wizard")
+SYNCS_ACTORS = (
+    "schedule",
+    "system",
+    "host",
+    "host recovery",
+    "re-encryption",
+    "setup wizard",
+)
 CHUNK = 1000
 TAIL_LIMIT = 200
 # Filters each kind reads from the address; the others are ignored.
