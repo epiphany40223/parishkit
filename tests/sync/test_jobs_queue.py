@@ -117,12 +117,10 @@ def imports(path):
     return found
 
 
-# Parts of a package, by their whole names: what runs a job or a child.
-RUNNERS = {
-    "django.utils.module_loading",
-    "parishkit.child_start",
-    "parishkit.pk_cron_runner",
-}
+# What runs a job or a child, by the module's own name. Not by its whole path:
+# tools/ci/affected.py follows a dotted path in a string like an import, and
+# the cron runner's would bring every command-line tool into Sync's CI scope.
+RUNNERS = {"child_start", "module_loading", "pk_cron_runner"}
 
 
 def test_nothing_starts():
@@ -135,7 +133,8 @@ def test_nothing_starts():
     for path in files:
         found = imports(path)
         assert not {name.split(".")[0] for name in found} & STARTERS, path
-        assert not found & RUNNERS, path
+        parts = {part for name in found for part in name.split(".")}
+        assert not parts & RUNNERS, path
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = {
             getattr(node, "name", getattr(node, "id", "")) for node in ast.walk(tree)

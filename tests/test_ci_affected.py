@@ -1411,6 +1411,8 @@ def test_the_browser_closure_follows_imports_but_starts_nowhere_in_host(tmp_path
         # Sync's run imports parishkit.config (tests/conftest.py).
         (["src/parishkit/config.py"], True),
         # Nothing Sync's run loads imports the print tool.
+        # (A Sync change alone can break this, so tests/sync/test_ci_scope.py
+        # holds it too.)
         (["src/parishkit/pk_print_ps_ministries.py"], False),
         # Shared tests run in Stewardship's run unless Sync names them.
         (["tests/test_config.py"], False),

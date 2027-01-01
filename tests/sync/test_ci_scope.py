@@ -577,6 +577,16 @@ def zipapp_inputs(tool):
     return {*source.seen, *(path.relative_to(ROOT).as_posix() for path in modules)}
 
 
+def test_the_command_line_tools_do_not_run_sync():
+    """Nothing in Sync's run loads a command-line tool, so a change to one
+    starts none of Sync's jobs. A Sync test that names the cron runner by its
+    dotted path in a string would bring them all in: affected.py follows such
+    a string like an import (#4513)."""
+    tool = "src/parishkit/pk_print_ps_ministries.py"
+    assert (ROOT / tool).is_file()
+    assert affected.decide_paths([tool], ROOT)["sync"] is False
+
+
 def test_what_the_host_command_zipapp_packs_runs_the_image_job():
     """The image's build stage runs build.py, which packs the host
     command's zipapp, and the image ships it (#2225 task 6.1): a change to
