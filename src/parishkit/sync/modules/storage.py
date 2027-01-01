@@ -47,7 +47,7 @@ from pydantic import ValidationError
 
 from parishkit.sync import audit, maintenance
 
-from . import references, registry, schema
+from . import names, references, registry, schema
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry, persisting
 
@@ -161,9 +161,13 @@ def new_revision(
     The document is final here, normalized as the model dumps it, and its
     shape must be sound: a model's validator or serializer can break it
     after every earlier check (a group dumped as null), so a broken shape
-    raises the caller's ``refuse(problem)`` and nothing is saved."""
+    raises the caller's ``refuse(problem)`` and nothing is saved.
+
+    Everything it refers to has its name kept from now on
+    (``names.register``), for as long as the revision is."""
     if (problem := structurally_sound(manifest, document)) is not None:
         raise refuse(problem)
+    names.register(schema.references_in(document, registry.tree(manifest.name)))
     # The model refuses every other way to write a revision (models.py).
     with persisting():
         return ConfigRevision.objects.create(

@@ -86,7 +86,7 @@ def test_deleting_the_last_broken_rule_never_moves_the_table(
         page.locator("#ct-delete-rules").click()
         page.locator("#ct-dialog-go-rules").click()
         expect(page.locator("#ct-broken-rules")).to_contain_text(
-            "No rule uses anything that no longer exists."
+            "No rule uses anything that Sync can no longer find."
         )
         expect(page.locator("#ct-broken-show-rules")).to_be_hidden()
         expect(page.locator("#ct-count-broken-rules")).to_have_text("0")

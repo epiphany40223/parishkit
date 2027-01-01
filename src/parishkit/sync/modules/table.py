@@ -9,9 +9,9 @@ the in-place helper swaps in (UI-R-010):
 * ``q``: search, a case-insensitive match on the record's name and the
   values its columns show;
 * ``status``: the Show filter, ``all``, ``broken`` (records with a
-  reference that no longer exists upstream; only once
-  ``references.broken`` can tell, #2217) or ``off`` (only for records with
-  an ``enabled`` field);
+  reference that Sync can no longer find upstream; only once
+  ``references.broken`` can tell) or ``off`` (only for records with an
+  ``enabled`` field);
 * ``sort``: a column's key, ``-`` before it for descending;
 * ``per_page`` (25, 50, 100 or all) and ``p``, the page (from 1).
 
@@ -37,7 +37,7 @@ from urllib.parse import urlencode
 
 from django.urls import NoReverseMatch, reverse
 
-from . import references, schema, storage
+from . import names, references, schema, storage
 
 SIZES = ("25", "50", "100", "all")
 # A table's names in the address (each with its prefix, if any).
@@ -179,8 +179,8 @@ class Row:
     ``INVALID`` (``storage.enabled_is``, the test Turn on and Turn off
     change a record by), and ``status`` the On/Off as stored, in words:
     "On", "Off" or "<value> (not a valid choice)". ``broken`` is its
-    references that no longer exist upstream, and ``missing`` the same in
-    words: "Ministry 4417 is no longer in ParishSoft."."""
+    references that Sync can no longer find, and ``missing`` the same in
+    words (``names.words``)."""
 
     id: str
     label: str
@@ -199,31 +199,34 @@ class Row:
 
 
 def broken_uses(document, key: str, node: schema.Node) -> frozenset | None:
-    """Which references of collection ``key``'s records no longer exist
-    upstream, asked once for them all (``references.broken``). ``None``
-    when nobody knows yet, or the records can't hold a reference."""
-    if not schema.holds_references(node.item):
+    """Which references of collection ``key``'s records Sync can no longer
+    find upstream, asked once for them all (``references.broken``).
+    ``None`` when nobody knows yet, or the records can't hold a
+    reference."""
+    kinds = schema.reference_kinds(node.item)
+    if not kinds:
         return None
     return references.broken(
         {
             use
             for record in storage.items_of(document, key)
             for use in schema.references_in(record, node.item)
-        }
+        },
+        kinds,
     )
 
 
 def broken_notice(rows: list[Row], noun: str) -> dict:
     """The notice above a table whose references are known: how many
-    records use one that no longer exists, or that none does."""
+    records use one that Sync can no longer find, or that none does. It
+    never says that one was deleted (``names``)."""
     count = sum(1 for row in rows if row.broken)
     if not count:
-        return {"count": 0, "text": f"No {noun} uses anything that no longer exists."}
-    verb = "uses" if count == 1 else "use"
-    return {
-        "count": count,
-        "text": f"{plural(count, noun)} {verb} something that no longer exists.",
-    }
+        text = f"No {noun} uses anything that Sync can no longer find."
+    else:
+        verb = "uses" if count == 1 else "use"
+        text = f"{plural(count, noun)} {verb} something that Sync can no longer find."
+    return {"count": count, "text": text}
 
 
 def rows_of(
@@ -285,8 +288,7 @@ def rows_of(
                 search=" ".join([label] + [cell["text"] for cell in cells]).casefold(),
                 broken=gone,
                 missing=" ".join(
-                    f"{references.name(use)} is no longer in "
-                    f"{references.KINDS[use.kind].where}."
+                    f"{references.name(use)} is {names.words(use.kind)}."
                     for use in gone
                 ),
             )

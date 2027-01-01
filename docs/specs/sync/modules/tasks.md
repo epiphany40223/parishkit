@@ -1,15 +1,17 @@
 # ParishKit Sync — Module framework tasks
 
 Implementation tasks for the [modules spec](spec.md), tracked in
-[#2216](https://github.com/epiphany40223/parishkit/issues/2216) (epic
-[#2205](https://github.com/epiphany40223/parishkit/issues/2205)). The pages
+[#2216](https://github.com/epiphany40223/parishkit/issues/2216) (phases 1 to
+4) and [#2217](https://github.com/epiphany40223/parishkit/issues/2217)
+(phase 5), under epic
+[#2205](https://github.com/epiphany40223/parishkit/issues/2205). The pages
 follow the [Sync UI spec](../ui/spec.md) (collection table, configuration
 form, common states) and the
 [ParishKit UI conventions](../../ui-conventions/spec.md).
 
-The work lands as five pull requests: one per phase, with phase 2 split in
-two (2a and 2b). Each says `Refs #2216` except the last, which closes the
-issue.
+#2216 landed as five pull requests: one per phase, with phase 2 split in
+two (2a and 2b). #2217 lands as one for each task of phase 5; the last one
+closes the issue.
 
 Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 `[-]` skipped.
@@ -26,9 +28,10 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/manifest.py` | `Manifest` and `Job`, checked when a module registers |
 | `modules/registry.py` | The installed modules (`get(name)`, `all()`), from the `SYNC_MODULES` setting |
 | `modules/schema.py` | Reading a config model into a field tree, plain-language errors, and diffs |
-| `modules/references.py` | The reference types, and how one is named and known to be missing (placeholders for #2217) |
+| `modules/references.py` | The reference types, and how one is named and known to be missing |
+| `modules/names.py` | The current-names table: what it keeps, renames, and what is missing (5.1) |
 | `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
-| `modules/models.py` | `ModuleState`, `ConfigRevision` and `StateEntry` |
+| `modules/models.py` | `ModuleState`, `ConfigRevision`, `StateEntry` and `EntityName` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
 | `modules/upgrades.py` | Startup config upgrades and their failure handling |
 | `modules/urls.py`, `modules/views.py`, `modules/forms.py`, `modules/templates/sync/modules/`, `core/static/sync/components/config-form.*` | The generated pages (from phase 2) |
@@ -168,9 +171,7 @@ Each is added to the spec in the pull request that implements it.
   - Each dataset has exactly one producing module, with exactly one job, and the graph has no cycle.
   - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is not above the total.
 
-  - [x] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (its kind; a list of them holds several) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). What #2217 must change (also listed in `references.py`):
-    - `references.names(uses)`, the current names of many references, asked once for all that a page, a table's read or a saved change shows; empty until then.
-    - `references.broken(uses)`, asked once for a whole table; `None`, "not known", until then, so the Broken filter and notice aren't drawn.
+  - [x] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (its kind; a list of them holds several) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). `references.names(uses)` and `references.broken(uses)` came with 5.1. What the pickers (5.3) must change (also listed in `references.py`):
     - `forms.editable()`, which says no form reads a reference, and `forms.is_reference()`, which gives a field the unavailable reason (`references.PICKERS`) and its template.
     - `forms.parse()`, which keeps the stored value: it must read a single ID and a list, in the ID's own type, and keep one that is missing.
     - The include `field_reference.html`, chosen by the field's kind.
@@ -181,3 +182,32 @@ Each is added to the spec in the pull request that implements it.
     _Spec: ../jobs/spec.md#preview-runs_
   - [x] **4.4** Close out: every hook has a test pinning its placeholder (`tests/sync/test_modules_hooks.py`, "Placeholders"), which the issue that owns it changes with the code. Neither issue is done by replacing one place: 4.1 and 4.3 say what each must change. `fake_module/planned.py` declares modules shaped like the real ones (the ParishSoft download, Google Groups, rosters, calendars and Constant Contact), to check that the hooks fit them.
     _Spec: spec.md_
+
+- [ ] **5** References, pickers and current names (each task a pull request, Refs #2217)
+
+  The calendar module ([#2223](https://github.com/epiphany40223/parishkit/issues/2223)) needs 5.1 to 5.4 and nothing from ParishSoft. Other lookups come with the first module that uses each: groups with [#2220](https://github.com/epiphany40223/parishkit/issues/2220), lists with [#2221](https://github.com/epiphany40223/parishkit/issues/2221), and Drive files, whose search runs at Google as the person types, with [#2222](https://github.com/epiphany40223/parishkit/issues/2222). Editing a list of groups (#2222's role sheets) is a pull request of its own just before #2222. Tests never ask a real service.
+
+  - [x] **5.1** Names (`pr/sync-names`): `modules/names.py` and its table. `storage.new_revision` registers what a revision references; `names.saw(kind, found, complete=…, gone=…)` stores what a service answered, and logs renames and what goes missing or is found again. `references.names()` and `references.broken()` read it, so the Broken filter and notice work as soon as a service has answered. Nothing calls `saw` yet.
+    _Spec: spec.md#current-names-table, spec.md#missing-references_
+  - [ ] **5.2** Lookups (`pr/sync-lookups`, after [#2460](https://github.com/epiphany40223/parishkit/issues/2460)), calendars first:
+    - A manifest entry maps each kind of reference to the slot its lookup uses; ParishSoft's kinds use Sync's own. Registration refuses a reference whose kind has none.
+    - A lookup runs in a thread of the portal, not in a process, for want of memory on the smallest server. The spec's rule that the portal never loads a client library gets this one exception, with its reason and what the thread may do: one bounded read of names and IDs, never a write.
+    - A thread can't be killed. So after 30 seconds the lookup is over for the person whatever the thread does; a late answer is dropped; a hung thread doesn't block the next lookup; and their number has a small limit, past which the picker says so.
+    - The client libraries are imported when the first lookup needs them, not at start. Measure the portal's memory on Linux before and after.
+    - A credential of a module that is off may be used, as a module is set up before it is turned on: through a function of its own in the [credential store](../credential-store/spec.md#slots-and-binding), which needs a signed-in administrator and serves nothing but lookups.
+    - Lists stay in memory for 5 minutes. No list, filter text or credential reaches the disk or a log, nor do the shared clients' messages about them.
+    - A lookup calls `names.saw`, and a save copies the names of newly chosen entities from the list in memory.
+    - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
+    _Spec: spec.md#pickers_
+  - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. Browser and axe tests.
+    _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
+  - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
+    - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.
+    - In `ctx`, in a commit of its own that the job runner's author reviews: raising it is recorded with the step, so a job that catches it and goes on still ends as failed, naming the rule and the ID. A helper turns a service's "no such ID" into the same error.
+    - A test goes through every installed module and each of its reference fields, takes the entity away, and checks that the rule changes nothing, the others run and the step fails.
+    - *Proposed:* one message when an entity in use is first found missing.
+    _Spec: spec.md#missing-references_
+  - [ ] **5.5** The picker for several: chips, Select all shown, missing and renamed entries (*Proposed:* a rename's note shows for 30 days), and lists of hundreds. Browser and axe tests.
+    _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
+  - [ ] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
+    _Spec: spec.md#references_

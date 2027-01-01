@@ -178,3 +178,33 @@ class StateEntry(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["module", "key"], name="sync_state_key")
         ]
+
+
+class EntityName(models.Model):
+    """What an entity that config refers to is called (``names``).
+
+    There is a row for each entity that any kept revision refers to, and
+    none for another. ``kind`` is a key of ``references.KINDS`` and ``key``
+    the ID as text, in the form its kind compares IDs by. ``name`` is the
+    last name the service gave ("" until it has given one) and ``detail``
+    a second line; ``previous_name`` the one before, until ``renamed_at``.
+    ``seen_at`` is when the service last showed the entity, and
+    ``missing_since`` when it was first found missing, or ``None``.
+    """
+
+    kind = models.CharField(max_length=30)
+    key = models.TextField()
+    name = models.TextField(blank=True)
+    detail = models.TextField(blank=True)
+    previous_name = models.TextField(blank=True)
+    renamed_at = models.DateTimeField(null=True)
+    seen_at = models.DateTimeField(null=True)
+    missing_since = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["kind", "key"], name="sync_entity_name")
+        ]
+
+    def __str__(self):
+        return f"{self.kind} {self.key}"

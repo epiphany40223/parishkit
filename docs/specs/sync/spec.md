@@ -121,9 +121,10 @@ Google or Constant Contact data between runs:
   [jobs](jobs/spec.md#datasets)).
 - Lookup results for config pickers may be held in memory for a few minutes
   at most, never on disk.
-- **Exception: the current-names table.** For each entity that the config
-  references, Sync stores the entity's latest name so the UI can show it.
-  It holds names only, never members or contact data (see
+- **Exception: the current-names table.** For each entity that the config,
+  or a revision kept in its history (*Proposed*), references, Sync stores the
+  entity's latest name so the UI can show it. It holds names of things only,
+  never of members or other people, and no contact data (see
   [modules](modules/spec.md#current-names-table)).
 - Logs can contain parishioner names and email addresses; retention and
   redaction bound them (see [logging](logging/spec.md#retention)).

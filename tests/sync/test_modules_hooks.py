@@ -2,7 +2,7 @@
 modules shaped like the real ones (``fake_module.planned``).
 
 The tests under "Placeholders" pin what each hook does until its issue
-replaces it (#2217 the references, #2214 the job runner): that issue
+replaces it (#2217 the pickers, #2214 the job runner): that issue
 changes what the test names, and the test with it. All that each must
 change is listed in references.py and in the jobs spec (Preview runs).
 The other tests hold whatever the hooks answer, which they set themselves.
@@ -41,6 +41,8 @@ SOURCES = [
 ]
 MINISTRY = Use("ps_ministry", 4417)
 LEADERS = Use("ps_member_workgroup", 88)
+# As a page shows it, never as "deleted", which Sync can't know.
+MISSING = "is no longer found in ParishSoft, or no longer shared with Sync's account."
 
 pytestmark = pytest.mark.django_db
 
@@ -72,11 +74,11 @@ def address(record_id):
 
 
 def gone(monkeypatch, *missing):
-    """What #2217 will supply: of the uses asked about, those missing.
-    Returns the questions asked."""
+    """Have ``references.broken`` answer, of the uses asked about, those
+    ``missing``. Returns the questions asked."""
     asked = []
 
-    def broken(uses):
+    def broken(uses, kinds=()):
         """Note the question and answer it."""
         asked.append(set(uses))
         return frozenset(missing) & asked[-1]
@@ -86,8 +88,8 @@ def gone(monkeypatch, *missing):
 
 
 def called(monkeypatch, known):
-    """What #2217 will supply: the names ``known`` of the uses asked about.
-    Returns the questions asked."""
+    """Have ``references.names`` answer the names ``known`` of the uses asked
+    about. Returns the questions asked."""
     asked = []
 
     def current(uses):
@@ -100,23 +102,6 @@ def called(monkeypatch, known):
 
 
 # ---- Placeholders ----------------------------------------------------------
-
-
-def test_placeholder_references_names_shows_the_id():
-    """#2217 replaces ``references.names`` with the current names."""
-    assert references.names({MINISTRY}) == {}
-    assert references.name(MINISTRY) == "Ministry 4417"
-    assert references.name(Use("drive_file", "1aB")) == "File 1aB"
-
-
-def test_placeholder_references_broken_knows_nothing(signed_in):
-    """#2217 replaces ``references.broken``. Until then the page offers no
-    Broken filter and no notice, rather than say that nothing is broken."""
-    assert references.broken({MINISTRY}) is None
-    rule(sources=SOURCES)
-    html = body(signed_in.get(f"{PAGE}?status=broken"))
-    assert 'value="broken"' not in html and "ct-broken-rules" not in html
-    assert names(html) == ["Google Group 01abc"]
 
 
 def test_placeholder_a_reference_is_shown_but_not_changed(signed_in):
@@ -214,9 +199,16 @@ def test_the_planned_modules_register_together():
         "calendars",
         "constant-contact",
     ]
-    assert not schema.holds_references(registry.tree("parishsoft"))
-    for name in ("google-groups", "rosters", "calendars", "constant-contact"):
-        assert schema.holds_references(registry.tree(name))
+    kinds = {
+        m.name: schema.reference_kinds(registry.tree(m.name)) for m in registry.all()
+    }
+    assert kinds == {
+        "parishsoft": set(),
+        "google-groups": {"google_group", "ps_ministry", "ps_member_workgroup"},
+        "rosters": {"drive_file", "ps_ministry", "ps_member_workgroup"},
+        "calendars": {"calendar"},
+        "constant-contact": {"ps_member_workgroup", "cc_list"},
+    }
 
 
 def test_a_dataset_nobody_makes_stops_the_portal(settings):
@@ -469,7 +461,7 @@ def test_two_mappings_cant_fill_one_list(mappings):
 
 @pytest.fixture
 def three(monkeypatch):
-    """Three rules, two of them using what no longer exists."""
+    """Three rules, two of them using what Sync can no longer find."""
     rule("01a", sources=SOURCES)
     rule("02b", sources=[SOURCES[1]], enabled=True)
     rule("03c")
@@ -480,7 +472,7 @@ def test_broken_rules_are_counted_marked_and_filtered(signed_in, three):
     """The notice counts them, the Show filter lists them, and each says
     what is missing, once."""
     html = body(signed_in.get(PAGE))
-    assert "2 rules use something that no longer exists." in html
+    assert "2 rules use something that Sync can no longer find." in html
     assert "data-ct-broken>Show broken rules</button>" in html
     assert re.findall(r'id="ct-count-(\w+)-rules">(\d+)<', html) == [
         ("all", "3"),
@@ -490,9 +482,8 @@ def test_broken_rules_are_counted_marked_and_filtered(signed_in, three):
     html = body(signed_in.get(f"{PAGE}?status=broken"))
     assert names(html) == ["Google Group 01a", "Google Group 02b"]
     assert re.findall(r'<span class="cell-error">.*?<span>([^<]+)</span>', html) == [
-        "Ministry 4417 is no longer in ParishSoft. "
-        "Member workgroup 88 is no longer in ParishSoft.",
-        "Member workgroup 88 is no longer in ParishSoft.",
+        f"Ministry 4417 {MISSING} Member workgroup 88 {MISSING}",
+        f"Member workgroup 88 {MISSING}",
     ]
 
 
@@ -512,9 +503,10 @@ def test_nothing_broken_is_said_and_keeps_the_notices_room(signed_in, monkeypatc
     gone(monkeypatch)
     rule()
     html = body(signed_in.get(f"{PAGE}?status=broken"))
-    assert "No rule uses anything that no longer exists." in html
+    assert "No rule uses anything that Sync can no longer find." in html
     assert 'class="btn btn-sm notice-action ct-held"' in html
-    assert "No rules are broken" in html and "Everything they use still exists" in html
+    assert "No rules are broken" in html
+    assert "1 rule in all. None uses anything that Sync can no longer find." in html
     html = body(signed_in.get(f"{PAGE}?status=broken&q=x"))
     assert "No rules that are broken match “x”" in html
 
@@ -539,7 +531,7 @@ def test_a_missing_reference_is_named_once(signed_in, monkeypatch):
     gone(monkeypatch, MINISTRY)
     rule(sources=[SOURCES[0], SOURCES[0]])
     html = body(signed_in.get(PAGE))
-    assert html.count("Ministry 4417 is no longer in ParishSoft.") == 1
+    assert html.count(f"Ministry 4417 {MISSING}") == 1
 
 
 def test_a_table_that_lists_nothing_says_nothing_of_broken_rules(
@@ -554,7 +546,7 @@ def test_a_table_that_lists_nothing_says_nothing_of_broken_rules(
     rewrite_revision(newest)
     html = body(signed_in.get(PAGE))
     assert "can't be listed" in html
-    assert "no longer exists" not in html
+    assert "can no longer find" not in html
 
 
 def test_a_table_without_references_never_asks(signed_in, settings, monkeypatch):

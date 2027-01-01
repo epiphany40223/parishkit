@@ -872,7 +872,7 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
     if view.status == table.BROKEN:
         return {
             "title": f"No {nouns} are broken",
-            "text": f"{total} Everything they use still exists.",
+            "text": f"{total} None uses anything that Sync can no longer find.",
             "action": ("filter", f"Show all {nouns}"),
         }
     return {
