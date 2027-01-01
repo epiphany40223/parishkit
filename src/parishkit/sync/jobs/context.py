@@ -23,12 +23,14 @@ It runs in a process of its own, which ends with it. What it must keep to:
   behind ``if not ctx.preview``. Only the job can see to that, as Sync can't
   tell a read from a write. Sync sees to two things: ``ctx.mail`` sends
   nothing, and ``ctx.state`` forgets its changes when the job ends. A job that
-  makes data for others runs inside their Previews, so this holds for it too.
-* **No personal data but in ``ctx.change`` and ``ctx.mail``.** What the job
-  returns, the reason of a ``StepFailed``, and a phase's name and message hold
-  no name or address of a person: they stay with the run's history, and a
-  reason is copied to other jobs, the log and alerts. ``ctx.state`` holds no
-  more of a person than an ID, in its keys as in its values.
+  makes data for others runs inside their Previews, so this holds for it too;
+  the dataset itself is no exception, as it goes with the run.
+* **No personal data but in ``ctx.change``, ``ctx.mail`` and ``ctx.datasets``.**
+  What the job returns, the reason of a ``StepFailed``, and a phase's name and
+  message hold no name or address of a person: they stay with the run's
+  history, and a reason is copied to other jobs, the log and alerts.
+  ``ctx.state`` holds no more of a person than an ID, in its keys as in its
+  values.
 * **No secrets in anything it says.** Sync replaces the credentials the job
   was given wherever it finds them in an event, but not parts or other forms
   of them, nor what the job prints. An exception's text can hold one, or a
@@ -82,6 +84,8 @@ from parishkit.sync.modules.schema import ConfigModel
 from parishkit.sync.secrets import slots
 
 from . import schedule
+from .datasets import Datasets
+from .errors import StepFailed
 from .models import PreviewDocument, Step
 from .protocol import (
     TEXT,
@@ -114,19 +118,6 @@ STATE_WAIT = 20
 # Loggers that put an exception's text into their messages unasked: asyncio's
 # for a task nobody waited for, Django's for a signal or ``on_commit``.
 TELLTALES = {"asyncio", "django"}
-
-
-class StepFailed(BaseException):
-    """The job can't go on. Its text is the reason the administrator reads:
-    plain words, without personal data or secrets.
-
-    Not an ``Exception``, so that a job which catches those to go on with its
-    next record doesn't catch this.
-    """
-
-    def __init__(self, reason: str = ""):
-        self.reason = str(reason) or "The job failed without a reason."
-        super().__init__(self.reason)
 
 
 def secret_parts(value: Any, secret: bool = False) -> Iterator[str]:
@@ -497,8 +488,10 @@ class Context:
 
     ``config``: the module's settings, as its ``config_model``. They are those
     in force when the step started, or in a Preview the edits being tried.
-    ``credentials``: see ``Credentials``. ``state``: see ``State``. ``mail``:
-    see ``Mail``. ``zone``: the parish's time zone.
+    ``credentials``: see ``Credentials``. ``datasets``: what other jobs of the
+    run made, and what this one makes; see the docstring of ``datasets.py``.
+    ``state``: see ``State``. ``mail``: see ``Mail``. ``zone``: the parish's
+    time zone.
     ``preview``: whether this is a dry run, which changes nothing.
     ``preview_record``: the id of the record a Preview is of, for the job to
     limit itself to it. None for one of the module's own settings, in a job
@@ -508,6 +501,7 @@ class Context:
 
     config: ConfigModel
     credentials: Credentials
+    datasets: Datasets
     state: State
     mail: Mail
     preview: bool
@@ -520,6 +514,7 @@ class Context:
         config: ConfigModel,
         outbox: Outbox,
         *,
+        run: int,
         preview: bool = False,
         preview_record: str | None = None,
     ):
@@ -531,6 +526,7 @@ class Context:
         self.preview = preview
         self.preview_record = preview_record
         self.credentials = Credentials(manifest, outbox)
+        self.datasets = Datasets(manifest, run, outbox.check)
         self.state = State(manifest.name, preview, outbox)
         self.mail = Mail(outbox, preview)
         self.log = logging.getLogger(f"parishkit.sync.module.{manifest.name}")
@@ -618,5 +614,10 @@ def context_for(step: Step, outbox: Outbox) -> Context:
     except storage.Refused as refusal:
         raise StepFailed(refusal.message) from None
     return Context(
-        manifest, config, outbox, preview=step.preview, preview_record=record
+        manifest,
+        config,
+        outbox,
+        run=step.run_id,
+        preview=step.preview,
+        preview_record=record,
     )

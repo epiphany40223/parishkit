@@ -301,9 +301,10 @@ def perform(number: int, outbox) -> str:
     if job is None:
         raise StepFailed("This job is no longer part of Sync.")
     summary = import_string(job.run)(context)
-    if summary is None or isinstance(summary, str):
-        return summary or ""
-    raise TypeError("a job returns its summary, or nothing")
+    if not (summary is None or isinstance(summary, str)):
+        raise TypeError("a job returns its summary, or nothing")
+    context.datasets.publish()
+    return summary or ""
 
 
 @contextmanager

@@ -121,6 +121,19 @@ def imports(path):
 # tools/ci/affected.py follows a dotted path in a string like an import, and
 # the cron runner's would bring every command-line tool into Sync's CI scope.
 RUNNERS = {"child_start", "module_loading", "pk_cron_runner"}
+# What ``datasets.py`` may take from ``os``, by ``from os import`` and so never
+# the module itself: it opens files that only Sync's user can read.
+FILE_CALLS = {
+    "os",
+    "os.O_CREAT",
+    "os.O_EXCL",
+    "os.O_NOFOLLOW",
+    "os.O_RDONLY",
+    "os.O_WRONLY",
+    "os.fdopen",
+    "os.geteuid",
+    "os.open",
+}
 
 
 def test_nothing_starts():
@@ -132,6 +145,8 @@ def test_nothing_starts():
     assert {"queue.py", "models.py", "schedule.py"} <= {path.name for path in files}
     for path in files:
         found = imports(path)
+        if path.name == "datasets.py":
+            found -= FILE_CALLS
         assert not {name.split(".")[0] for name in found} & STARTERS, path
         parts = {part for name in found for part in name.split(".")}
         assert not parts & RUNNERS, path
@@ -139,7 +154,7 @@ def test_nothing_starts():
         names = {
             getattr(node, "name", getattr(node, "id", "")) for node in ast.walk(tree)
         }
-        assert not names & {"ready", "__import__"}, path
+        assert not names & {"ready", "__import__", "os"}, path
     for path in SOURCE.rglob("*.py"):
         if path not in files:
             assert not any("jobs.queue" in name for name in imports(path)), path

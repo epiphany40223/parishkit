@@ -113,6 +113,44 @@ drain limit passed).
 - Datasets are written to a per-run temporary directory (tmpfs) in a
   streaming format and deleted when the run ends. Nothing persists between
   runs (see [No cached upstream data](../spec.md#no-cached-upstream-data)).
+  - The directory is `/tmp/parishkit-sync/runs/<run>/` (0700, its files 0600).
+    Sync uses it only if it and those above it, up to `parishkit-sync`, are
+    real directories that no other user can enter.
+  - A dataset has one or more named **collections** of records, such as
+    families and members. A record is plain JSON data and comes back exactly as
+    it was added. Reading goes through one collection, a record at a time.
+  - **Whole or not at all.** A producer's datasets get their names once its
+    job has returned, and only a run whose producer step `succeeded` can read
+    them. A job that ends without each dataset its manifest declares fails.
+  - **A record that can't be stored** spoils its dataset: left out without a
+    word, it would look like a person who has left. A job that catches the error
+    while it writes gets it again at the end of the dataset. It can only write
+    the dataset anew or fail. The reason names the kind of problem, such as "a
+    number as a name" or "a date", and never quotes the record.
+  - **A cut or changed file** fails the step that reads it. A file ends with
+    the number of its records, so this shows only at the end of a read: a job
+    reads all it needs before it changes anything.
+  - **An empty collection** may be a fault upstream, which Sync can't tell. A
+    job that removes people who are not in the data checks for it.
+  - *Proposed:* a record takes at most 1 MiB, a dataset 16 MiB, and the
+    datasets of all runs together 32 MiB (give or take 1 MiB for each step
+    that writes). `/tmp` is memory, and on the smallest server about 46–76 MB
+    of it should be free while a job runs (see
+    [below](#why-a-thread-and-not-a-separate-supervisor)); the download of a
+    parish of 1,300 families takes 7.4 MB. At a limit, or when `/tmp` is full,
+    the step fails and its reason names the dataset and the limit: "The dataset
+    parishsoft.core is over 16 MiB."
+  - **Ending a step for want of memory doesn't free its datasets' memory.** A
+    step that the kernel kills cleans nothing up, and a dataset that is
+    complete stays in any case. That memory comes back with the first sweep
+    after the run has ended.
+  - **Deleting** is the scheduler's alone (`datasets.sweep`): after it has
+    settled what the last container left, and after it has recorded an end, as
+    often as it takes until a sweep has worked. It deletes the directory of
+    every run that is not under way, which covers every way a run can end. A
+    run with a [stuck](#never-twice-at-once) step has not ended: what is left of
+    the step may still write, so its data stays until Sync starts again. A
+    directory that can't be deleted is logged once and tried again.
 - Two consumers with different schedules share a producer only on ticks where
   both are due.
 
@@ -137,10 +175,12 @@ drain limit passed).
 - Why a process: memory returns to the OS when the child exits, a hung call
   can be killed, and a crashing module cannot take down the web UI.
 - The child reads its step context from the database: module, job, the number
-  of the config revision to read (or preview document, below), credential bindings, input dataset
-  paths, Preview flag and the record a Preview is of. Its environment is
-  built for it and holds no secret (PS-R-002). Sync adds a rule of its own: neither do its arguments, which
-  are only the step, the bootstrap paths, its parent's number and its pipe's.
+  of the config revision to read (or preview document, below), credential
+  bindings, its run (whose number names the datasets' directory), Preview flag
+  and the record a Preview is of. Its environment is built for it and holds no
+  secret (PS-R-002). Sync adds a rule of its own: neither do its arguments,
+  which are only the step, the bootstrap paths, its parent's number and its
+  pipe's.
 - The child leads a process group of its own, so its whole tree can be
   stopped (PS-R-004). It starts with default signals (PS-R-003) and no
   standard input.
@@ -200,8 +240,10 @@ reference for a module's author; this is what it holds:
   plain reason when there is none to use; `.get(name)` gives `None`, for a
   slot that isn't required, and `name in ctx.credentials` says whether there
   is one.
-- `ctx.datasets` — readers for consumed datasets and writers for produced
-  ones.
+- `ctx.datasets` — `.write(name, *collections)`, for a `with` block whose
+  `.add(collection, record)` adds one record, and `.read(name, collection)`,
+  which gives one record at a time. Only datasets that the manifest declares
+  (see [Datasets](#datasets)).
 - `ctx.state` — the module's
   [key-value state store](../modules/spec.md#storage), with `get`, `set`,
   `delete` and `keys`. A change is stored at once and stays if the job fails
