@@ -13,12 +13,13 @@ from types import SimpleNamespace
 import pytest
 from gunicorn.errors import HaltServer
 
-from parishkit.sync import gunicorn_conf, logbook, runtime, scheduler
+from parishkit.sync import gunicorn_conf, logbook, maintenance, runtime, scheduler
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import loop, queue
 from parishkit.sync.jobs.models import Run, State, Step
 
 from .planned_jobs import CALENDARS, EVERY, NOW, planted, setting, turn_on
-from .test_jobs_scheduler import PAT, Stage, nothing_real  # noqa: F401
+from .test_jobs_scheduler import PAT, Stage, failing, nothing_real  # noqa: F401
 
 
 class Loop:
@@ -215,7 +216,7 @@ def test_gunicorn_has_the_hooks(monkeypatch, tmp_path):
 
 
 def test_production_installs_no_module(monkeypatch, tmp_path):
-    """Until the update drain is there (#2214 task 7)."""
+    """Until a person can see a run and cancel it (#2214 task 8a)."""
     boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
     monkeypatch.setattr(runtime, "_current", boot)
     name = "parishkit.sync.settings.production"
@@ -269,3 +270,27 @@ def test_health_counts_the_real_schedulers_steps(client, monkeypatch):
         assert counts() == (1, 0)
         play.look(loop.POLL)
         assert counts() == (0, int(stuck))
+
+
+@pytest.mark.usefixtures("planned")
+def test_health_has_the_real_schedulers_drain(client, monkeypatch):
+    """The limit that holds, not a setting changed since; and for how long the
+    scheduler hasn't been able to say what runs."""
+    play = Stage()
+    monkeypatch.setattr(scheduler, "_loop", play.loop)
+
+    def told():
+        """What the updater is told."""
+        found = client.get("/health").json()
+        return found["steps_unsure"], found["drain_limit"]
+
+    play.look()
+    assert told() == (0, 3600)
+    monkeypatch.setattr(maintenance, "active", lambda: True)
+    play.look(loop.EVERY)
+    CoreSettings.objects.update(drain_limit_minutes=20)
+    assert told() == (0, 3600)
+    failing(monkeypatch, queue, "start_next")
+    play.look(loop.EVERY)
+    play.seconds += 42
+    assert told() == (42, 3600)

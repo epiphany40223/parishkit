@@ -28,9 +28,10 @@ pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 ADMINS = "/settings/administrators/"
 SIGN_IN = "/settings/sign-in/"
 PARISH = "/settings/parish/"
+JOBS = "/settings/jobs/"
 LOGS = "/settings/logs/"
 LATER = "/settings/later/"
-URLS = [ADMINS, SIGN_IN, PARISH, LOGS, LATER]
+URLS = [ADMINS, SIGN_IN, PARISH, JOBS, LOGS, LATER]
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 OTHER = "other@example.org"
@@ -740,6 +741,7 @@ REFILLED = {
     "administrators": (ADMINS, "s-admin-address", "a@b.org", "add-admin"),
     "sign-in": (SIGN_IN, "s-client-id", "another", "provider-save"),
     "parish": (PARISH, "s-tz", "America/Denver", "timezone-save"),
+    "jobs": (JOBS, "s-drain", "30", "jobs-save"),
     "logs": (LOGS, "s-log-age", "77", "logs-save"),
 }
 

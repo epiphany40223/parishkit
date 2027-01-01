@@ -790,10 +790,15 @@ once, and goes on when nothing runs, before anything else can start.
 - **The drain limit** is how long an update waits for the runs under way: a
   setting, 1 hour by default. *Proposed:* from 10 minutes to 2 hours, as the
   updater holds the server's lock all that time, and the update can come after
-  its window by as much. The setting is read when the scheduler first sees the
-  barrier, and holds for that drain.
+  its window by as much. It counts from when the scheduler first sees the
+  barrier. The setting is read then, and holds for that drain; for as long as
+  the database can't be read, the default does. A flag file that can't be read
+  lets no new run start, but neither begins nor ends a drain, as no update may
+  be there; one under way keeps its limit. So does one whose barrier is lowered
+  and raised again within 5 seconds, which the scheduler may not see.
 - **At the limit** each step that still runs is stopped as `interrupted`, and
-  the later steps of its run end so too. Whether they run again is under
+  the later steps of its run end so too. Nothing starts any more, also after a
+  step that ended well just then. Whether they run again is under
   [Missed times](#missed-times). Each is recorded so only once it has really
   ended.
 - **A step that is [stuck](#never-twice-at-once)** would keep the container
@@ -806,7 +811,14 @@ once, and goes on when nothing runs, before anything else can start.
   abandoned, the drain is over: a step that wasn't being stopped goes on, and
   the scheduler takes up its work as after any update.
 
-The updater asks `/health` every few seconds:
+**The update goes on at once when the last job ends.** The updater doesn't look
+for a moment without jobs, as on a busy server there may be none at its firings.
+It raises the barrier although a job runs, and then asks `/health` every 5
+seconds. The end of a step wakes the scheduler, which records it within about a
+quarter of a second. So the updater knows within about 5 seconds, and until it
+stops Sync the barrier lets nothing start. What it does by each answer is one
+table in the [deployment spec](../deployment/spec.md#what-the-updater-does-by-health).
+It goes by these fields:
 
 - **`steps_running`** is the number of steps that run, without stuck ones. It
   counts a step from before the last look at the barrier that lets it start,
@@ -819,9 +831,8 @@ The updater asks `/health` every few seconds:
 - **`steps_unsure`** (*Proposed*) tells those two cases apart: for how many
   seconds the scheduler has not been able to use its database, and 0 while it
   can. From 600 on, the updater doesn't say that a job runs, but that Sync can't
-  say what runs, and why. An update at night is put off and says so. One that a
-  person starts asks whether to go on, as the update may be the repair. If so,
-  Sync is stopped as at the drain limit, which gives each step its grace.
+  say what runs, and doesn't update, at night or by hand. A person then restarts
+  Sync or repairs the database, and starts the update again.
 - **`drain_limit`** is the limit in seconds: that of this drain once
   the scheduler has seen the barrier, and the setting until then. The updater
   waits for so long, and a margin for the last stop (35 s) and its record.

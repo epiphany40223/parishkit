@@ -152,8 +152,8 @@ def set_limits(path, **limits) -> None:
     execute(
         path,
         "INSERT OR REPLACE INTO sync_core_coresettings (id, timezone, "
-        "log_max_age_days, log_size_cap_bytes, audit_max_age_days) "
-        "VALUES (1, '', ?, ?, ?)",
+        "log_max_age_days, log_size_cap_bytes, audit_max_age_days, "
+        "drain_limit_minutes) VALUES (1, '', ?, ?, ?, 60)",
         tuple(values.values()),
     )
 

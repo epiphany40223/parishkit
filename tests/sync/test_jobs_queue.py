@@ -1692,6 +1692,38 @@ def test_while_the_scheduler_fails_no_reason_names_a_running_step():
     assert reason == "Calendars sync was turned off before it started."
 
 
+def test_during_an_update_only_a_started_run_has_its_own_reasons():
+    """The others wait for the update, whatever else is in their way."""
+    turn_on(*EVERY)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    waits = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    start()
+    run.refresh_from_db()
+    (reason,) = queue.line(run, 1, updating=True).reasons.values()
+    assert reason == next(iter(queue.line(run, 1).reasons.values()))
+    (reason,) = queue.line(waits, 1, updating=True).reasons.values()
+    assert reason == "It waits until the update of Sync has ended."
+    # What will never start says so.
+    setting(CALENDARS, enabled=False)
+    (reason,) = queue.line(waits, 1, updating=True).reasons.values()
+    assert reason == "Calendars sync was turned off before it started."
+
+
+def test_an_update_cuts_off_only_a_run_of_which_nothing_runs():
+    """While a step runs, what comes after it ends with it. A stuck one may
+    never end, so nothing waits for it."""
+    turn_on(*EVERY)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    waits = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    queue.cut_off(NOW)
+    assert step_of(run, GROUPS).state == "queued"
+    Step.objects.filter(pk=step.pk).update(stuck=True)
+    queue.cut_off(NOW)
+    assert step_of(run, GROUPS).state == "interrupted"
+    assert step_of(waits, CALENDARS).state == "queued"
+
+
 # ---- The end of a step -------------------------------------------------------
 
 

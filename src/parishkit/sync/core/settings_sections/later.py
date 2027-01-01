@@ -46,7 +46,7 @@ LATER = (
     Later(
         ("concurrent_runs",),
         "Concurrent runs",
-        ": how many module runs can happen at once",
+        ", in Jobs: how many module runs can happen at once",
         2214,
     ),
 )

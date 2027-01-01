@@ -16,6 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from parishkit.sync import inplace, maintenance, scheduler
+from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 from parishkit.sync.core.shell import PAGES, previous_page
 from parishkit.sync.logbook import health as log_health
 from parishkit.sync.modules import upgrades
@@ -42,10 +43,11 @@ def health(request):
     failed during the update, so the updater rolls back (modules spec,
     Config upgrades). ``storage`` is ``warning`` while log retention has a
     standing alert (low disk, the size cap), without saying which; it does
-    not fail the check. Nor do the steps that run (``scheduler.steps``).
+    not fail the check. Nor do the steps that run (``scheduler.steps``), nor
+    that the scheduler can't tell (``scheduler.unsure``).
 
     The fields are a contract with every later updater (deployment spec, The
-    image's commands for the host).
+    image's commands for the host, and What the updater does by /health).
     """
     try:
         with connection.cursor() as cursor:
@@ -53,8 +55,10 @@ def health(request):
         database = True
         upgraded = not upgrades.failed_during_update()
         storage = log_health.warning()
+        setting = CoreSettings.drain_limit()
     except DatabaseError:
         database = upgraded = storage = False
+        setting = 60 * DEFAULT_DRAIN_MINUTES
     healthy = database and upgraded
     running, stuck = scheduler.steps()
     return JsonResponse(
@@ -66,6 +70,8 @@ def health(request):
             "storage": "warning" if storage else "ok",
             "steps_running": running,
             "steps_stuck": stuck,
+            "steps_unsure": scheduler.unsure(),
+            "drain_limit": scheduler.drain_limit() or setting,
         },
         status=200 if healthy else 503,
     )

@@ -1127,17 +1127,18 @@ sleeps, as Stewardship's `docker.WAIT` is. No shared change is needed:
   call of its own, and the loop only asks.
 
 The installer uses the same calls, so there is one way to wait. A loop that
-gets no answer fails; only the answer "not yet" goes round again.
+gets no answer fails; only the answer "not yet" goes round again. `/health` is
+the exception: `busy` and the drain ask it again, as [the
+table](spec.md#what-the-updater-does-by-health) says.
 
 ### The drain and the shared time limits
 
 The [jobs spec](../jobs/spec.md#during-an-update) lets runs in flight finish for a
 drain limit. That is a setting, from 600 to 7,200 s and 3,600 by default, which
-`/health` gives as `drain_limit`. `/health` has `steps_running` and
-`steps_stuck` from the first release on, both 0 until the jobs plan's [tasks
-6.2 and 7.2](../jobs/tasks.md#tasks) fill them, so no task here waits for
-those. A missing count is an error, never 0 ([the
-contract](spec.md#the-images-commands-for-the-host)). In the engine:
+`/health` gives as `drain_limit`. The jobs plan's [tasks 6.2 and
+7.2](../jobs/tasks.md#tasks) fill it and the other fields. **What 13.2 does by
+each answer is [one table](spec.md#what-the-updater-does-by-health)**, and a test
+goes through its rows. In the engine:
 
 - **The wait is `quiesce`'s**, not `busy`'s. `busy` changes nothing, so it
   has 300 s in all, less than the drain; `quiesce` declares its own limit.
@@ -1159,20 +1160,21 @@ contract](spec.md#the-images-commands-for-the-host)). In the engine:
   job runner that also gives gunicorn its `graceful_timeout = 20`. Whichever of
   13.2 and jobs task 7 comes second adds a test that computes the limit from the
   jobs' constants.
+- **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
+  the longest setting about 595 of the 7,900 s remain for the rest, which takes
+  450.
+- **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
+  update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
   (`TimeoutStartSec=infinity`), and the update window is asked for the last
   time before the barrier. The portal stays up, in maintenance mode, while
   it waits.
-- **`steps_stuck` above 0 puts the update off**, whenever `busy` is asked: a
-  stuck step would keep the container from ending.
-- **`steps_running` above 0 puts it off before the barrier** (HT-R-022), once
-  two or three questions a second apart have all had that answer: it is 1 for
-  a moment of each of the scheduler's passes, though no step runs. Behind the
-  barrier `quiesce` drains it. This departs from
-  [HT-R-023](../../host-tooling/spec.md#maintenance-barrier), which undoes the
-  barrier and defers for any work found behind it. The exception it needs is
-  proposed to Stewardship, and is not yet in the shared spec. Until it is, 13.2
-  follows HT-R-023 as written, which is one condition in `busy`.
+- **`busy` never counts a running step**, before the barrier or behind it:
+  `quiesce` waits for it. So an update goes on as soon as the last job ends,
+  where asking again at the next firing could miss every gap between jobs.
+  `busy` is "busy" for `steps_stuck` alone, and fails for `steps_unsure` and for
+  no answer. That is the shared rule's exception for Sync, "Work that ends behind
+  the barrier" ([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
 - **A failure differs from a deferral.** A deferral leaves the night's turn
   unused, and after three nights the portal alerts. A `quiesce` that fails (a
   container that does not stop) ends the run abandoned and uses the turn.
@@ -1838,9 +1840,8 @@ Settled on 2027-01-01, as they follow from earlier decisions: Podman stays in
 Sync's hooks, with no shared runtime interface yet; Ubuntu 24.04 first, 26.04
 after its own test install; going back by hand is a recovery tool, before the
 second release; the first release's `min_from_version` is `0.0.0`; a running
-step puts an update off before the barrier and is drained behind it (the
-shared spec's exception pending); `sudo parishkit-sync setup` shows the setup
-code; a schema that differs after an update is only reported at first, as
+step puts no update off, but is drained behind the barrier; `sudo parishkit-sync
+setup` shows the setup code; a schema that differs after an update is only reported at first, as
 Stewardship does, and one that differs before an update refuses it; only the
 Administrator gives the word for a Sync release, and the
 environment approval stays.

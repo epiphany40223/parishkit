@@ -21,12 +21,13 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.db import DatabaseError, OperationalError, connection, transaction
 from django.utils import timezone
 
 from parishkit.sync import audit, logbook, maintenance, notify, runtime
+from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 
 from . import catalog, datasets, queue
 from .catalog import Entry
@@ -93,7 +94,8 @@ class Loop:
     ``limit`` are for tests.
 
     The thread that runs ``run`` owns everything here. Others may call
-    ``wake``, ``cancel``, ``steps``, ``failing`` and ``join``.
+    ``wake``, ``cancel``, ``steps``, ``failing``, ``unsure``, ``drain_limit``
+    and ``join``.
     """
 
     def __init__(
@@ -140,6 +142,11 @@ class Loop:
         # the administrators have been told.
         self._failing_since: float | None = None
         self._told = False
+        # While an update is under way: since when, how long it waits, and
+        # whether that is the setting's answer.
+        self._drain_from: float | None = None
+        self._drain_limit: int | None = None
+        self._drain_read = False
 
     # ---- For other threads ---------------------------------------------------
 
@@ -186,6 +193,17 @@ class Loop:
         """Whether the last pass failed, as the database can't be used. What the
         database says of the steps may be old then (``queue.line``)."""
         return self._failing_since is not None
+
+    def unsure(self) -> int:
+        """For how many seconds no pass has succeeded, so that ``steps`` can't
+        say what runs: 0 while they do, and at least 1 otherwise."""
+        since = self._failing_since
+        return 0 if since is None else max(1, int(self._clock() - since))
+
+    def drain_limit(self) -> int | None:
+        """How long the update under way waits for the steps that run, in
+        seconds; None without an update, or until this has seen it."""
+        return self._drain_limit
 
     def join(self, timeout: float) -> bool:
         """Wait for the thread to end, as it does by itself once Sync stops;
@@ -330,17 +348,18 @@ class Loop:
 
     def _go_on(self) -> None:
         """The part of a pass that a stop leaves out."""
+        # A step that starts below is counted before the barrier is looked at.
+        self._count(at_least=1)
+        # One look for the whole pass, and no new run without a tick that
+        # succeeded. Or a queued run could start before the tick has seen that
+        # it stands for the times its jobs missed. It comes first, so that the
+        # drain's limit holds also while the database fails.
+        barrier = self._barrier()
         self._be_patient()
         self._stop_cancelled()
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
-        # A step that starts below is counted before the barrier is looked at.
-        self._count(at_least=1)
-        # One look for the whole pass, and no new run without a tick that
-        # succeeded. Or a queued run could start before the tick has seen that
-        # it stands for the times its jobs missed.
-        barrier = self._barrier()
         if not barrier:
             self._be_patient()
             run = queue.tick(self._now())
@@ -348,22 +367,62 @@ class Loop:
                 self._ticked, self._first_run = True, run
         if self._left:
             self._tell_what_was_left()
-        self._start_steps(new_runs=not barrier)
+        if self._overdue():
+            self._be_patient()
+            queue.cut_off(self._now())
+        else:
+            self._start_steps(new_runs=not barrier)
 
     def _barrier(self) -> bool:
-        """Whether an update is under way. One that can't be seen is up."""
+        """Whether an update is under way. One that can't be seen is up, but
+        neither begins nor ends a drain, as no update may be there. Whatever
+        fails here, a drain that is overdue has its steps stopped."""
         try:
             up = maintenance.active()
         except OSError as error:
+            up = None
             why = error.strerror or type(error).__name__
             self._report(
                 "barrier",
                 f"Sync can't tell whether an update is under way ({why}), so no new "
                 "run starts.",
             )
-            return True
-        self._said.pop("barrier", None)
-        return up
+        else:
+            self._said.pop("barrier", None)
+        try:
+            if up is not None:
+                self._drain(up)
+        finally:
+            if self._overdue():
+                for active in self._active.values():
+                    active.thread.drain(timedelta(seconds=self._drain_limit))
+        return up is not False
+
+    def _drain(self, up: bool) -> None:
+        """Begin or end the time in which the runs under way may finish. It
+        counts from when the barrier was first seen. How long it is, the
+        setting says, or the default for as long as that can't be read."""
+        if not up:
+            self._drain_from = self._drain_limit = None
+            return
+        if self._drain_from is None:
+            self._drain_from, self._drain_read = self._clock(), False
+            self._drain_limit = 60 * DEFAULT_DRAIN_MINUTES
+        if not self._drain_read:
+            self._drain_limit = CoreSettings.drain_limit()
+            self._drain_read = True
+            if self._active:
+                LOGGER.info(
+                    "An update waits for the running steps (%s), for up to %s minutes.",
+                    len(self._active),
+                    self._drain_limit // 60,
+                )
+
+    def _overdue(self) -> bool:
+        """Whether an update has waited as long as it may. Nothing starts then,
+        not even the next step of a run that had started."""
+        since = self._drain_from
+        return since is not None and self._clock() - since >= self._drain_limit
 
     # ---- After a restart -----------------------------------------------------
 

@@ -432,23 +432,19 @@ place; from then on it replaces itself.
   3. Verify the Sync image (exact release identity, see above) and pull both
      images by digest. A release that keeps the same Caddy digest skips the
      Caddy pull and swap.
-  4. **Maintenance barrier:** first ask the portal whether it is busy. A stuck
-     step (`steps_stuck` above 0 in `/health`) puts the update off, since it
-     would keep the container from ending; so does a running one
-     (`steps_running`), which the shared rule
-     [HT-R-022](../../host-tooling/spec.md#maintenance-barrier) asks for. The
-     next firing of the timer, 15 minutes later, tries again. Once the barrier
-     is up, only a stuck step still puts it off, and a running one is waited
-     for. That departs from
-     [HT-R-023](../../host-tooling/spec.md#maintenance-barrier), which would
-     undo the barrier and defer. The exception is proposed to Stewardship and
-     is not yet in the shared spec. Then tell the running portal to enter
-     maintenance mode. It stops starting new runs, refuses config, credential
-     and settings changes (the UI says an update is in progress), and lets a
-     step that started just then finish up to the [drain
-     limit](../jobs/spec.md#job-control); steps still running at the limit are
-     cancelled and marked `interrupted`. The updater waits for `steps_running`
-     to reach 0, for the drain limit and a margin, and signals no step itself.
+  4. **Maintenance barrier:** first ask the portal whether a step is stuck,
+     which puts the update off, since it would keep the container from ending.
+     The next firing of the timer, 15 minutes later, tries again. Then tell the
+     running portal to enter maintenance mode, **also while a job runs**. It
+     stops starting new runs, refuses config, credential and settings changes
+     (the UI says an update is in progress), and lets the runs under way finish
+     up to the [drain limit](../jobs/spec.md#during-an-update); steps still
+     running at the limit are stopped and marked `interrupted`. The updater
+     waits for `steps_running` to reach 0, goes on at once, and signals no step
+     itself. [One table](#what-the-updater-does-by-health) has what it does by
+     each answer. The Administrator decided so for Sync on 2027-01-01, and the
+     shared rule has it as the exception "Work that ends behind the barrier"
+     ([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
      Then place the installer's [start hold](#installer) and stop the old Sync
      container (and the old Caddy container, if its digest changes), so nothing
      writes the database and nothing starts Sync meanwhile. The hold is lifted
@@ -619,9 +615,9 @@ know gives 1, not 4, while the file cannot be read.
 - **`--json` and `--idle`** make one request of at most 5 seconds and 64 KiB.
   `--json` exits 0 also when `/health` says that Sync is not well, since that
   is an answer. `--idle` is never 0 on an error: no answer, a bad one, a
-  database that cannot be used, and a stuck step are all 1. A stuck step is
-  not 3 because waiting does not end it; `steps_stuck` in `--json` tells it
-  apart. A count that is missing, or no whole number, is 1 too.
+  database that cannot be used, a stuck step, and `steps_unsure` from 600 on are
+  all 1. The last two are not 3 because waiting does not end them; `--json`
+  tells them apart. A count that is missing, or no whole number, is 1 too.
 - **Idle stays true only behind the flag.** While the flag is down the
   scheduler may start a step right after `--idle` gave 0. So the flag goes up
   first, and `--idle` is asked after: 0 then holds until the flag is lowered,
@@ -638,6 +634,8 @@ know gives 1, not 4, while the file cannot be read.
   | `storage` | `ok`, or `warning` while log retention has an alert; never a reason for 503 |
   | `steps_running` | How many steps run, a whole number, without the stuck ones |
   | `steps_stuck` | How many are stuck |
+  | `steps_unsure` | For how many whole seconds the scheduler has not been able to use its database, so that `steps_running` is at least 1 though nothing may run; 0 while it can |
+  | `drain_limit` | How long an update waits for running jobs, in seconds, from 600 to 7,200: the limit of the drain under way, or else the setting |
 
   A later release may add fields, and a further reason for `unavailable`,
   which it gives a field of its own. It removes no field, and gives none a new
@@ -647,7 +645,7 @@ know gives 1, not 4, while the file cannot be read.
   scheduler's passes, every 5 seconds, though no step runs, and for as long as
   its database fails. So whoever asks whether Sync is idle asks two or three
   times, a second apart, before it takes a "no" for an answer. One 0 is
-  enough.
+  enough. The updater needs no such care, as it asks again until it has a 0.
 - **`host-event`** takes one JSON object in UTF-8, at most 16 KiB. It has at
   most 32 fields, `format` and `event` and those that this release does not
   know included. No name comes twice, in it or in an object inside it. Names
@@ -685,6 +683,59 @@ container, and `migrate` and `collectstatic` twice. On the host, `calls.CALLS`
 is the one table of these calls and of every other call the hooks hold
 ([host tooling](../host-tooling/spec.md#the-hooks-calls)); the smoke test
 takes its words from it.
+
+### What the updater does by /health
+
+The updater asks with `--json` alone. In each part the first row that fits
+counts, and only these fields decide: a `database` that is false is a matter for
+the snapshot. *Proposed*, but for the wait and the going on at once, which the
+Administrator decided.
+
+It does the same at night and for a person's `--now`, as a hook isn't told who
+started the run and can't ask.
+
+**`busy`**, asked before the barrier and once more right behind it:
+
+| `/health` says | `busy` | The update |
+| --- | --- | --- |
+| No answer, and systemd says that the unit is stopped | idle | Goes on: nothing runs |
+| No answer otherwise, or a bad one, also when asked again for up to a minute | fails | Is put off |
+| `steps_stuck` above 0 | busy: "A job could not be stopped. Restart Sync" | Is put off |
+| `steps_unsure` 600 or more | fails: "Sync can't say what runs, as its database can't be used" | Is put off |
+| Anything else, **whatever `steps_running` is** | idle | Goes on |
+
+An update that is put off is tried again at the next firing, 15 minutes later, and
+behind the barrier that is lowered first. A `busy` that **fails** is never "busy":
+the portal alerts once that has lasted for a day, and it counts as no night on
+which the site was busy
+([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
+
+**`quiesce`**, the wait behind the barrier, asks at once and then every 5 seconds:
+
+| `/health` says | `quiesce` |
+| --- | --- |
+| No answer, and systemd says that the unit is stopped | Goes on at once: nothing runs |
+| No answer otherwise, or a bad one | Asks again, and gives up at the end of the wait |
+| `maintenance` false | Gives up: someone has lowered the barrier |
+| `steps_stuck` above 0 | Gives up, with `busy`'s words |
+| `steps_running` 0 | **Goes on at once**: the start hold, then the stop. 0 is final while the barrier is up |
+| `steps_unsure` 600 or more | Gives up, with `busy`'s words |
+| Anything else | Asks again, and gives up at the end of the wait |
+
+- **To give up** is to fail: the run ends as abandoned, the barrier is lowered,
+  and the jobs go on. The next try is in the next window, not 15 minutes later
+  ([HT-R-023](../../host-tooling/spec.md#maintenance-barrier)), and the portal
+  tells the administrators.
+- **What a person can do** when Sync can't say what runs: restart Sync, or repair
+  the database (free the disk, restore a backup). Then start the update again.
+- **The wait** ends `drain_limit` and 105 seconds after the barrier went up, by
+  the newest answer. By then Sync has stopped at the limit what still ran, so
+  only a fault gets there.
+- **A bad answer** is one without the counts or `maintenance`, or with a value of
+  the wrong kind in a field named here.
+  The counts and `steps_unsure` are whole numbers from 0, `drain_limit` is one
+  from 600 to 7,200. An older portal may lack those two: `steps_unsure` is 0
+  then, and `drain_limit` 600, as it has no jobs to wait for.
 
 ## Disk budget
 

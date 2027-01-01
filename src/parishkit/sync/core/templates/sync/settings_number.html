@@ -1,0 +1,9 @@
+{% load static %}{% comment %}
+A field of a Settings section for a whole number (``base.number_fields``):
+its help says what the limit does (UI-R-005), its error what is allowed.
+{% endcomment %}<div class="field">
+    <label class="label" for="{{ field.id }}">{{ field.label }}</label>
+    <p class="help" id="{{ field.id }}-help">{{ field.help }}</p>
+    <input class="input settings-number" id="{{ field.id }}" name="{{ field.name }}" type="text" inputmode="numeric" value="{{ field.value }}" aria-describedby="{{ field.id }}-help {{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %}>
+    <p class="field-error" id="{{ field.id }}-error">{% if field.error %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ field.error }}{% endif %}</p>
+  </div>

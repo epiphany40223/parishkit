@@ -122,7 +122,9 @@ Core settings are configured once and shared by every module:
 - Logging retention (see [logging](../logging/spec.md#retention); the
   page's Logs section is in the
   [UI spec](../ui/spec.md#settings)).
-- Maximum concurrent module runs (see [jobs](../jobs/spec.md#concurrency)).
+- Jobs: how long an update waits for running jobs (see
+  [During an update](../jobs/spec.md#during-an-update)), and the maximum
+  concurrent module runs (see [jobs](../jobs/spec.md#concurrency)).
 
 These replace the blocks every legacy YAML file repeated (`common`,
 `logging`, `slack`, `parishsoft`, `google`, `email`).

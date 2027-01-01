@@ -20,7 +20,7 @@ from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core import settings_page
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.core.settings_sections import administrators, parish, sign_in
+from parishkit.sync.core.settings_sections import administrators, jobs, parish, sign_in
 from parishkit.sync.core.settings_sections import logs as log_limits
 
 from .lines import parts
@@ -37,12 +37,14 @@ PAGES = [
     ("/settings/administrators/", "Administrators"),
     ("/settings/sign-in/", "Sign-in"),
     ("/settings/parish/", "Parish"),
+    ("/settings/jobs/", "Jobs"),
     ("/settings/logs/", "Logs"),
     ("/settings/later/", "Coming later"),
 ]
 VERSIONS = {
     "/settings/sign-in/": sign_in.version,
     "/settings/parish/": parish.version,
+    "/settings/jobs/": jobs.version,
     "/settings/logs/": log_limits.version,
 }
 
@@ -145,6 +147,7 @@ def test_every_section_saves_in_place_with_its_version(configured):
         "/settings/administrators/": "admins-region",
         "/settings/sign-in/": "provider-region",
         "/settings/parish/": "timezone-region",
+        "/settings/jobs/": "jobs-region",
         "/settings/logs/": "logs-region",
     }
     for url, region in regions.items():
@@ -171,6 +174,7 @@ def test_save_is_unavailable_until_something_changes(configured):
     for url, button in (
         ("/settings/sign-in/", "provider-save"),
         ("/settings/parish/", "timezone-save"),
+        ("/settings/jobs/", "jobs-save"),
         ("/settings/logs/", "logs-save"),
     ):
         page = configured.get(url).content.decode()
@@ -898,6 +902,57 @@ def test_the_addresses_before_the_pages_still_work(configured, old, url, region,
     assert saved["X-ParishKit-Region"] == region
     assert f'action="{url}"' in saved.content.decode()
     assert version_for(url) != version
+
+
+# ---- The Jobs section (jobs spec, During an update) -------------------------
+
+
+def drain(client, minutes, version=None):
+    """Save the limit of an update's wait."""
+    given = {} if version is None else {"version": version}
+    return post(
+        client,
+        "/settings/jobs/",
+        {"drain_limit_minutes": minutes},
+        region="jobs-region",
+        **given,
+    )
+
+
+def test_change_how_long_an_update_waits(configured):
+    """1 hour by default. The bounds can be saved, and the audit record holds
+    the change."""
+    page = configured.get("/settings/jobs/").content.decode()
+    assert re.search(r'id="s-drain"[^>]*value="60"', page)
+    assert "A job that still runs then is stopped." in page
+    assert "Save wait time</button>" in page
+    for minutes in (10, 120):
+        response = drain(configured, str(minutes))
+        assert response.status_code == 200
+        assert status_words(response) == "Saved. The next update uses this limit."
+        assert CoreSettings.drain_limit() == 60 * minutes
+        record = last("settings.set")
+        assert (record.actor, record.details) == (ME, {"drain_limit_minutes": minutes})
+
+
+@pytest.mark.parametrize("minutes", ["9", "121", "", "1.5", "an hour"])
+def test_a_wait_out_of_bounds_is_refused_at_its_field(configured, minutes):
+    """In words that say what is allowed; what was typed stays."""
+    response = drain(configured, minutes)
+    body = response.content.decode()
+    assert response.status_code == 400
+    error = body.split('id="s-drain-error">')[1].split("</p>")[0]
+    assert error.endswith("Enter a whole number of minutes from 10 to 120.")
+    assert f'value="{minutes}"' in body
+    assert CoreSettings.drain_limit() == 3600 and last("settings.set") is None
+
+
+def test_a_stale_save_of_the_wait_is_refused(configured):
+    """Someone else changed it first."""
+    old = jobs.version()
+    drain(configured, "30")
+    assert drain(configured, "90", old).status_code == 409
+    assert CoreSettings.drain_limit() == 1800
 
 
 # ---- The Logs section (logging spec, Retention) -----------------------------
