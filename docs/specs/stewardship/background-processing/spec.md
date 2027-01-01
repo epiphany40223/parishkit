@@ -5116,32 +5116,40 @@ when either:
   may hold daytime refreshes back for; a launch-size send takes 30 to 75
   minutes.
 
-Every other task type, a send's tasks whose worker lease expired, other
-delivery tasks (receipts, report emails, tests and alerts) and a send's last few
-emails, once fewer than 10 remain, keep the 90-second rule. While Production
-delivery is paused only messages count towards "in progress", as for the
-bulk-send hold.
+A confirmation waits its turn beside the send. So while a send is in
+progress, a waiting confirmation is late after 10 minutes instead of 90
+seconds (#4492): with 1,000 Families answering during a send of 1,057 emails,
+the longest wait was 385 seconds. If only confirmations stand still during a
+send, CRITICAL follows after about 25 minutes; a mail sender that is away
+shows through the send's own deliveries.
+
+Every other task type, tasks whose worker lease expired, other delivery tasks
+(report emails, tests and alerts), and a send's last few emails and the
+confirmations beside them, once fewer than 10 pieces remain, keep the
+90-second rule. While Production delivery is paused only messages count
+towards "in progress", as for the bulk-send hold.
 
 A late check records why, in the CRITICAL entry's closed `due_work` context
 (counts, seconds and identifiers only):
 
-- for the 90-second rule: the task type of the worst (most late) task, how
-  many tasks were late and that worst lateness against the 90-second limit;
+- for the 90-second rule, and a confirmation's 10 minutes: the task type of
+  the worst (most late) task, how many tasks were late and that worst lateness
+  against the task's own limit;
 - for a send: its schedule definition and revision ids, the type of the late
   tasks (preparation or delivery), how many of its emails remain (with those
   not prepared yet, but without those that only a person prepares or sends
   again) and how many are done, how long that kind of work has gone without
   progress, how long since its longest waiting task fell due, and the limit
   it broke. Durations, not times, so System logs shows no raw timestamp. When
-  other tasks also broke the 90-second rule in the same check, the send's
+  other tasks also broke their own limit in the same check, the send's
   context is kept and their number is added as `other_late_count`.
 
 The scheduler passes the context to the checkpoint trigger in a
 transaction-local setting; a context the allowlist refuses is dropped rather
 than blocking the CRITICAL entry. If the check cannot read which tasks
-are Family send work, or a send's progress, it logs a WARNING and
-treats only the tasks it could not judge as unknown (neither late nor
-healthy); other delivery tasks keep the 90-second rule, and the scan moves on.
+are Family send work or confirmations, or a send's progress, it logs a WARNING
+and treats only the tasks it could not judge as unknown (neither late nor
+healthy); other delivery tasks keep their own limit, and the scan moves on.
 
 ### What went wrong, and recovery
 

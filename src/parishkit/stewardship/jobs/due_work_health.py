@@ -16,8 +16,10 @@ time too (#4492). Each kind is judged by its own progress, so a dead worker
 or mail sender shows while the other goes on: waiting deliveries are late only
 once no email has settled for ``SEND_STALL``, waiting preparations once none
 was prepared for as long, and either once it is still waiting ``SEND_BOUND``
-after it fell due. Every other task, and a send's last few emails, keep the
-per-task rule.
+after it fell due. A confirmation waits its turn beside the send, so while
+one is in progress a waiting confirmation is late after ``RECEIPT_WAIT``
+instead. Every other task, and a send's last few emails, keep the per-task
+rule.
 
 When the scan is late it says why, in a closed ``due_work`` context that the
 checkpoint trigger copies into the CRITICAL ``due_work_lag`` entry: the late
@@ -69,6 +71,10 @@ SEND_STALL = timedelta(minutes=10)
 # progresses: the source-staleness allowance a send may hold refreshes for
 # (send_hold.SEND_ALLOWANCE). A launch-size send takes 30 to 75 minutes.
 SEND_BOUND = timedelta(hours=2)
+# How long a confirmation may wait while a send is in progress (#4492). With
+# 1,000 Families answering during a send of 1,057 emails the longest wait was
+# 385 seconds.
+RECEIPT_WAIT = timedelta(minutes=10)
 # The least a late entry says when nothing more could be recorded (#633):
 # the per-task limit. The checkpoint trigger uses the same context when the
 # setting is missing or refused (schema/due_work_health.sql).
@@ -170,7 +176,7 @@ def family_sends(identifiers):
     A send is one revision of one Family schedule in one mode and Production
     cycle (as in ``jobs.send_progress``); a Family message's semantic key is
     its occurrence. Other messages (receipts, digests, tests, alerts) are
-    left out, so their tasks keep the per-task rule.
+    left out.
     """
     from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 
@@ -198,6 +204,17 @@ def family_sends(identifiers):
         for email, key in emails.items()
         if key in occurrences
     }
+
+
+def waiting_receipts(identifiers):
+    """Which of the messages that waiting delivery tasks name are confirmations."""
+    from .outbox_models import OutboxMessage
+
+    return set(
+        OutboxMessage.objects.filter(pk__in=identifiers, purpose="receipt").values_list(
+            "pk", flat=True
+        )
+    )
 
 
 def send_evidence(definition_id, revision_id, mode, cycle, task_type):
@@ -229,7 +246,7 @@ class DueWorkScan:
         self.late = False
         self.uncertain = False
         # Late tasks judged by the per-task rule: how many, and the worst
-        # one's (task type, lateness).
+        # one's (task type, lateness, limit).
         self.late_tasks = 0
         self.worst = None
         # The first late Family send's context, which says more than a count.
@@ -278,27 +295,28 @@ class DueWorkScan:
             return
         self._late(row.task_type, lag)
 
-    def _late(self, task_type, lag):
-        """Count one task admitted more than ``MAX_GAP`` after it was due."""
+    def _late(self, task_type, lag, limit=MAX_GAP):
+        """Count one task admitted more than its ``limit`` after it was due."""
         self.late = True
         self.late_tasks += 1
         if self.worst is None or lag > self.worst[1]:
-            self.worst = (task_type, lag)
+            self.worst = (task_type, lag, limit)
 
     def _judge(self):
         """Judge this page's set-aside tasks; Family send work by its send.
 
         While a send is in progress its tasks are late only if the send is
-        (``send_context``). Other delivery tasks (receipts, digests, tests,
-        alerts), and every task once no send is in progress (its last few
-        messages, or delivery paused), keep the per-task rule. Each kind of
-        each send's work and the in-progress answer are read once per sweep;
-        the caller owns the bounded transaction.
+        (``send_context``), and a confirmation only after ``RECEIPT_WAIT``.
+        Other delivery tasks (digests, tests, alerts), and every task once no
+        send is in progress (its last few messages, or delivery paused), keep
+        the per-task rule. Each kind of each send's work and the in-progress
+        answer are read once per sweep; the caller owns the bounded
+        transaction.
 
-        Each read runs in a savepoint. If telling Family send work apart
-        fails, every set-aside task is unknown. If only the send's own
-        progress cannot be read, the other delivery tasks are still judged
-        by the per-task rule and only the send's tasks are unknown.
+        Each read runs in a savepoint. If telling the set-aside tasks apart
+        fails, all of them are unknown. If only the send's own progress cannot
+        be read, the other delivery tasks are still judged by their own limit
+        and only the send's tasks are unknown.
         """
         if not self.deferred:
             return
@@ -306,19 +324,28 @@ class DueWorkScan:
         try:
             with transaction.atomic():
                 sends = family_sends(list(deferred))
+                receipts = waiting_receipts(list(deferred.keys() - sends.keys()))
         except Exception as error:
             self._unreadable(error)
             return
-        family = {}
+        family, confirmations = {}, []
         for email, (lag, task_type) in deferred.items():
             if email in sends:
                 family[email] = (sends[email], (lag, task_type))
+            elif email in receipts:
+                confirmations.append((lag, task_type))
             else:
                 self._late(task_type, lag)
-        if not family:
+        if not family and not confirmations:
             return
         try:
             with transaction.atomic():
+                if self.active is None:
+                    self.active = send_in_progress()
+                limit = RECEIPT_WAIT if self.active else MAX_GAP
+                for lag, task_type in confirmations:
+                    if lag > limit:
+                        self._late(task_type, lag, limit)
                 self._judge_sends(family)
         except Exception as error:
             self._unreadable(error)
@@ -330,8 +357,6 @@ class DueWorkScan:
         does the one and the mail sender the other, and either can stand still
         while the other goes on (#4492).
         """
-        if self.active is None:
-            self.active = send_in_progress()
         if not self.active:
             for _, (lag, task_type) in family.values():
                 self._late(task_type, lag)
@@ -378,14 +403,14 @@ class DueWorkScan:
                 return self.stalled | {"other_late_count": self.late_tasks}
             if self.worst is None:
                 return dict(FALLBACK_CONTEXT)
-            task_type, lag = self.worst
+            task_type, lag, limit = self.worst
             return sanitize(
                 ContextKind.DUE_WORK,
                 {
                     "task_type": task_type,
                     "count": self.late_tasks,
                     "lag_seconds": _seconds(lag),
-                    "limit_seconds": _seconds(MAX_GAP),
+                    "limit_seconds": _seconds(limit),
                 },
             )
         except ValueError:
