@@ -14,6 +14,8 @@ Nothing in an answer differs each time: a moment is sent as it is, and the
 browser counts from it (``runs.js``).
 """
 
+import re
+
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -36,12 +38,13 @@ REGIONS = {
     "runs-waiting": "sync/jobs/waiting.html",
 }
 NOT_HERE = "Jobs run only in Sync's own container."
+STARTED = "It has started meanwhile, so nothing was cancelled yet."
 WILL_NOT_START = "Does not start, as this run is being cancelled."
 # Each state's word, colour and icon (UI-R-022). Without an icon it is work in
 # progress, which has the spinner.
 RUNNING = ("Running", "info", "")
 CANCEL_REQUESTED = ("Cancel requested", "info", "")
-STUCK = ("Could not be stopped", "danger", "lock")
+STUCK = ("Can't be stopped", "danger", "lock")
 WAITING = ("Waiting", "neutral", "clock")
 BADGES = {
     State.QUEUED: WAITING,
@@ -54,8 +57,10 @@ BADGES = {
     State.SKIPPED: ("Skipped", "neutral", "skip"),
     State.INTERRUPTED: ("Interrupted", "warning", "interrupted"),
 }
-PAUSED = ("Paused after three crashes", "warning", "warning")
+PAUSED = ("Paused", "warning", "warning")
 BAD = (State.FAILED, State.TIMED_OUT, State.STALLED)
+# What of a refusal is left for the one line under Run now: not the rest.
+SHORTER = re.compile(r"(is paused|could not be stopped)\b.*")
 
 
 @never_cache
@@ -77,8 +82,7 @@ def run_now(request, module, job):
         status = 404 if refused.code == "unknown" else 409
         return inplace.refuse(request, status, refused.code, refused.message)
     scheduler.wake()
-    title = catalog.entries()[key].title
-    return answer(request, f"{title} is in line, as run {run.pk}.")
+    return answer(request, f"Run {run.pk} was put in line.")
 
 
 @require_POST
@@ -93,38 +97,51 @@ def turn_on(request, module, job):
         text = f"{title} was turned back on already."
         return answer(request, text, turned_on=key)
     scheduler.wake()
-    return answer(request, f"{title} is turned back on.", turned_on=key)
+    return answer(request, f"{title} was turned back on.", turned_on=key)
 
 
 @maintenance_exempt
 @require_POST
 def cancel(request, number):
     """Cancel a run for a person. During an update a run that has started can
-    be cancelled too, as the update waits for it."""
+    be cancelled too, as the update waits for it.
+
+    The form says whether the run had started when it asked: what Cancel does
+    differs then. If it has started since, nothing is cancelled and the person
+    is asked again, with the words that are true now."""
     run = get_object_or_404(Run, pk=number)
     if run.started_at is None and maintenance.active():
         return maintenance.refusal(request)
     if not scheduler.here():
         return inplace.refuse(request, 409, "not_here", NOT_HERE)
-    if scheduler.cancel(run, actor(request)):
-        return answer(request, f"Cancel of run {number} requested.")
+    unstarted = request.POST.get("started") != "yes"
+    if scheduler.cancel(run, actor(request), unstarted=unstarted):
+        # One that hadn't started, or has only a stuck step, ends at once.
+        text = f"Cancel of run {number} requested."
+        if run.ended_at is not None:
+            text = f"Run {number} was cancelled."
+        return answer(request, text, run=run)
     run.refresh_from_db()
-    if run.ended_at is None:
-        return answer(request, f"Cancel of run {number} was requested already.")
-    return answer(request, f"Run {number} had ended already.")
+    if run.ended_at is not None:
+        return answer(request, f"Run {number} had ended already.", run=run)
+    if run.cancel_at is not None:
+        text = f"Cancel of run {number} was requested already."
+        return answer(request, text, run=run)
+    return answer(request, STARTED, run=run, status=409)
 
 
-def answer(request, status_text=None, turned_on=None):
-    """The page, or the one region a request of the page names. The button of
-    a job just ``turned_on`` is gone, so Run now beside it has the focus."""
+def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
+    """The page, or the one region a request of the page names.
+
+    The control that was used may be gone from it. Then Run now has the focus
+    beside the button of a job just ``turned_on``, and a region's heading if
+    it has no Cancel for ``run`` any more. Refused with ``status``, the region
+    asks about ``run`` again."""
     wanted = inplace.region(request)
     context = {
         "title": "Runs",
         "current": "runs",
         "updating": maintenance.active(),
-        # An action's answer may be without the control that was used: the
-        # region's heading then has the focus.
-        "acted": status_text is not None,
         "turned_on": turned_on,
     }
     entries = catalog.entries()
@@ -132,8 +149,19 @@ def answer(request, status_text=None, turned_on=None):
         context |= {"jobs": jobs(entries, timezone.now()), "paused": PAUSED}
     if wanted != "runs-jobs":
         context |= runs(entries, context["updating"])
+    if run is not None:
+        there = context["waiting" if wanted == "runs-waiting" else "started"]
+        can = {each["run"].pk for each in there if each["can_cancel"]}
+        context["to_heading"] = run.pk not in can
+    if status != 200:
+        context["ask"] = described(run, entries, context["updating"])
     return inplace.respond(
-        request, TEMPLATE, context, regions=REGIONS, status_text=status_text
+        request,
+        TEMPLATE,
+        context,
+        regions=REGIONS,
+        status=status,
+        status_text=status_text,
     )
 
 
@@ -178,7 +206,7 @@ def why_not(key, entries, active) -> str:
         running = active.state == State.RUNNING
         return "It is running." if running else "It is in line."
     refused = queue.refusal(key, entries)
-    return refused.message if refused else ""
+    return SHORTER.sub(r"\1.", refused.message) if refused else ""
 
 
 # ---- The runs ----------------------------------------------------------------
@@ -190,7 +218,6 @@ def runs(entries, updating) -> dict:
     every = Run.objects.prefetch_related("steps")
     unended = list(every.filter(ended_at=None).order_by("pk"))
     under_way = [run for run in unended if run.started_at is not None]
-    ended = Run.objects.filter(ended_at__isnull=False).order_by("-ended_at", "-pk")
     latest = None
     if not under_way:
         ran = every.filter(ended_at__isnull=False, started_at__isnull=False)
@@ -198,9 +225,6 @@ def runs(entries, updating) -> dict:
     started = under_way or ([latest] if latest else [])
     return {
         "under_way": bool(under_way),
-        # The runs whose Cancel went last from each region.
-        "ended": ended.first(),
-        "newest": max(under_way, key=lambda run: run.started_at, default=None),
         "started": [described(run, entries, updating) for run in started],
         "waiting": [
             described(run, entries, updating)
@@ -261,6 +285,11 @@ def shown(step, entries, run=None, waits=None) -> dict:
         "badge": badge,
         "running": running,
         "bad": step.stuck or step.state in BAD,
+        # Where its reason stands whole: one that didn't start has no log, but
+        # for a skip's reason.
+        "see_log": step.stuck
+        or step.state == State.SKIPPED
+        or bool(step.started_at and step.ended_at and step.state != State.SUCCEEDED),
         "took": took(step),
         # A reason is there only once it has ended badly; a summary if well.
         "words": waits or step.reason or step.summary,

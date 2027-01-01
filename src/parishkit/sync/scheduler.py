@@ -128,10 +128,10 @@ def wake() -> None:
         _loop.wake()
 
 
-def cancel(run: "Run", actor: str) -> bool:
+def cancel(run: "Run", actor: str, *, unstarted: bool = False) -> bool:
     """Cancel a run for a person (``Loop.cancel``), where there is a scheduler
     (``here``)."""
-    return _loop.cancel(run, actor)
+    return _loop.cancel(run, actor, unstarted=unstarted)
 
 
 def live(step_id: int) -> "Live | None":

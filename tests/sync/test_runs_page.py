@@ -47,9 +47,10 @@ def page(signed_in, loop, settings):
         assert answer.status_code == 200
         return unescape(answer.content.decode())
 
-    def post(path, region="runs-jobs"):
+    def post(path, region="runs-jobs", **form):
         """What a button sends, as sync.js does."""
-        return signed_in.post(f"/runs/{path}", headers={"X-ParishKit-Region": region})
+        headers = {"X-ParishKit-Region": region}
+        return signed_in.post(f"/runs/{path}", form, headers=headers)
 
     def enter(name):
         """Make a state of ``STATES``."""
@@ -123,7 +124,7 @@ def test_a_jobs_row(page):
     assert "Succeeded" in row(html, "Google Groups") and "took 1 min 36 s" in row(
         html, "Google Groups"
     )
-    assert "Runs when another job needs its data" in row(html, "ParishSoft download")
+    assert "Runs when its data is needed" in row(html, "ParishSoft download")
     calendars = row(html, "Calendars")
     assert "Has not run yet" in calendars and "Off" in calendars
     assert calendars.endswith("It is off.")
@@ -135,8 +136,8 @@ def test_a_row_keeps_the_last_result_while_the_job_waits_or_runs(page):
     page.enter("waiting")
     html = page.read("runs-jobs")
     groups, contacts = row(html, "Google Groups"), row(html, "Constant Contact sync")
-    assert "Running Last time: succeeded, " in groups and "It is running." in groups
-    assert "Waiting Last time: succeeded, " in contacts
+    assert "Running Last: succeeded, " in groups and "It is running." in groups
+    assert "Waiting Last: succeeded, " in contacts
     assert "It is in line." in contacts
 
 
@@ -144,29 +145,88 @@ def test_a_job_that_runs_for_the_first_time_has_no_last_result(page):
     """Nor has one whose earlier step is the stuck one."""
     turn_on(CALENDARS)
     run = run_of((CALENDARS, "running", 0, {}))
-    assert "Last time" not in page.read("runs-jobs")
+    assert "Last: " not in page.read("runs-jobs")
     run.steps.update(stuck=True)
     html = page.read("runs-jobs")
-    assert "Could not be stopped" in row(html, "Calendars")
-    assert "may still be running" in row(html, "Calendars")
+    assert "Can't be stopped See the log of Calendars" in row(html, "Calendars")
+    # Under Run now, where there is one line, without the rest of it.
+    assert row(html, "Calendars").endswith("Calendars sync could not be stopped.")
 
 
 def test_a_failed_job(page):
-    """Its reason and a link to its log. A skipped one has no log."""
+    """Its reason and a link to its log, and so for the jobs that were skipped
+    for it: the page cuts a long reason, which stands whole in the log."""
     run = page.enter("failed")
     html = page.read("runs-jobs")
-    step = run.steps.get(position=1)
     assert "ParishSoft refused the API key." in row(html, "ParishSoft download")
-    assert f'href="/logs/?run={run.pk}&step={step.pk}"' in html
-    assert "See the log" not in row(html, "Google Groups")
+    for step in run.steps.all():
+        assert f'href="/logs/?run={run.pk}&step={step.pk}"' in html
+    groups = row(html, "Google Groups")
+    assert "Skipped See the log of Google Groups sync" in groups
+    assert "ParishSoft download failed: ParishSoft refused the API key." in groups
+
+
+@pytest.mark.parametrize(
+    ("state", "seconds", "link"),
+    [
+        ("succeeded", 9, False),
+        ("interrupted", 9, True),
+        ("cancelled", 9, True),
+        ("timed_out", 9, True),
+        # It was cancelled before it started, so it has no log.
+        ("cancelled", None, False),
+    ],
+)
+def test_which_end_links_to_its_log(page, state, seconds, link):
+    """Each that has a reason there."""
+    turn_on(CALENDARS)
+    ended((CALENDARS, state, seconds, {"reason": "Words."}))
+    assert ("See the log" in row(page.read("runs-jobs"), "Calendars")) == link
+
+
+@pytest.mark.parametrize(
+    ("values", "text"),
+    [
+        ({"paused": True}, "ParishSoft download is paused."),
+        ({"stuck": True}, "ParishSoft download could not be stopped."),
+        ({"off": True}, "ParishSoft download is off."),
+    ],
+)
+def test_why_a_job_cant_get_its_data(page, values, text):
+    """In one short line under Run now."""
+    turn_on(*([] if "off" in values else [DOWNLOAD]), GROUPS)
+    if "paused" in values:
+        JobCrashes.objects.create(
+            module=DOWNLOAD.module, job=DOWNLOAD.job, paused_at=timezone.now()
+        )
+    if "stuck" in values:
+        run_of((DOWNLOAD, "running", 0, {"stuck": True}))
+    found = row(page.read("runs-jobs"), "Google Groups")
+    assert found.endswith(f"Google Groups sync {text}")
+
+
+def test_a_preview_is_no_jobs_last_result(page):
+    """Nor the last run, nor is one that runs the job's status."""
+    page.enter("well")
+    before = row(page.read("runs-jobs"), "Google Groups"), words(page.read("runs-now"))
+    for made in (ended, run_of):
+        state = "failed" if made is ended else "running"
+        preview = made((GROUPS, state, 9, {"reason": "No."}), actor=PAT)
+        Run.objects.filter(pk=preview.pk).update(kind="preview")
+        preview.steps.update(preview=True)
+        if made is ended:
+            assert words(page.read("runs-now")) == before[1]
+    assert row(page.read("runs-jobs"), "Google Groups").startswith(
+        before[0].split(" Run now")[0]
+    )
 
 
 def test_a_paused_job(page):
     """In place of its next run, with its button. It runs by hand."""
     page.enter("paused")
     found = row(page.read("runs-jobs"), "Ministry rosters")
-    assert "Paused after three crashes" in found and "Turn back on" in found
-    assert found.endswith("Run now : Ministry rosters sync")
+    assert "Paused after three crashes Run now : Ministry rosters sync" in found
+    assert found.endswith("Turn back on : Ministry rosters sync")
 
 
 def test_without_a_time_zone_no_next_run_is_known(page):
@@ -231,6 +291,9 @@ def test_during_an_update(page):
     assert "aria-disabled" not in page.read("runs-now")
     line = page.read("runs-waiting")
     assert "It can be cancelled once the update has ended." in line
+    waits = Run.objects.latest("pk")
+    (reason,) = {*queue.line(waits, 1, updating=True).reasons.values()}
+    assert "update" in reason and reason in line
     assert "aria-disabled" in line
 
 
@@ -282,7 +345,7 @@ def test_run_now(page, loop):
     page.enter("well")
     answer = page.post(at("run", CONTACTS))
     run = Run.objects.latest("pk")
-    assert said(answer) == f"Constant Contact sync is in line, as run {run.pk}."
+    assert said(answer) == f"Run {run.pk} was put in line."
     assert (run.kind, run.actor, loop.woken) == ("manual", ADMIN, 1)
     assert "It is in line." in row(
         unescape(answer.content.decode()), "Constant Contact s"
@@ -298,7 +361,7 @@ def test_run_now_is_refused(page, loop):
     before = Run.objects.count()
     for key, code, text in (
         (CALENDARS, "off", "Calendars sync is off."),
-        (GROUPS, "blocked", "Google Groups sync was still running"),
+        (GROUPS, "blocked", "Google Groups sync is still running"),
     ):
         status, error, message = refused(page.post(at("run", key)))
         assert (status, error) == (409, code) and message.startswith(text)
@@ -321,7 +384,7 @@ def test_turn_back_on(page, loop):
     """Once. The second of two people is told so."""
     page.enter("paused")
     answer = page.post(at("turn-on", ROSTERS))
-    assert said(answer) == "Ministry rosters sync is turned back on."
+    assert said(answer) == "Ministry rosters sync was turned back on."
     assert "Paused" not in unescape(answer.content.decode())
     # Its button is gone, so the one beside it has the focus.
     (button,) = re.findall(r"<button[^>]*data-inplace-focus[^>]*>", str(answer.content))
@@ -341,19 +404,48 @@ def test_turn_back_on(page, loop):
 def test_cancel_a_run_that_has_started(page):
     """It is asked for, and its steps end by themselves."""
     run = page.enter("running")
-    answer = page.post(f"{run.pk}/cancel/", "runs-now")
+    assert 'name="started" value="yes"' in page.read("runs-now")
+    answer = page.post(f"{run.pk}/cancel/", "runs-now", started="yes")
     assert said(answer) == f"Cancel of run {run.pk} requested."
     assert "Cancel requested" in answer.content.decode()
+    # Its button stays, without a use.
+    (button,) = re.findall(r'<button[^>]*id="runs-cancel-\d+"[^>]*>', answer.text)
+    assert 'aria-disabled="true"' in button
+    assert "data-inplace-focus" not in answer.text
     run.refresh_from_db()
     assert run.cancel_actor == ADMIN and run.ended_at is None
-    again = page.post(f"{run.pk}/cancel/", "runs-now")
+    again = page.post(f"{run.pk}/cancel/", "runs-now", started="yes")
     assert said(again) == f"Cancel of run {run.pk} was requested already."
+
+
+def test_a_run_that_started_while_the_person_was_asked(page):
+    """Cancel would do something else than they were told. So it does nothing,
+    and asks again with what is true now."""
+    run = page.enter("waiting")
+    assert 'name="started" value="no"' in page.read("runs-waiting")
+    Run.objects.filter(pk=run.pk).update(started_at=timezone.now())
+    answer = page.post(f"{run.pk}/cancel/", "runs-waiting", started="no")
+    assert answer.status_code == 409
+    assert unquote(answer["X-ParishKit-Status"]) == views.STARTED
+    (asked,) = re.findall(r"<dialog.*?</dialog>", answer.text, re.DOTALL)
+    assert "data-dialog-show" in asked and 'name="started" value="yes"' in asked
+    assert "It has started meanwhile. The job that is running is stopped" in words(
+        asked
+    )
+    run.refresh_from_db()
+    assert run.cancel_at is None
+    assert not AuditRecord.objects.filter(action="run.cancel_requested").exists()
+    answer = page.post(f"{run.pk}/cancel/", "runs-waiting", started="yes")
+    assert answer.status_code == 200 and "<dialog" not in answer.text
+    run.refresh_from_db()
+    assert run.cancel_at is not None
 
 
 def test_cancel_a_run_in_line(page):
     """It is gone at once, and the heading takes the focus."""
     run = page.enter("waiting")
-    answer = page.post(f"{run.pk}/cancel/", "runs-waiting")
+    answer = page.post(f"{run.pk}/cancel/", "runs-waiting", started="no")
+    assert said(answer) == f"Run {run.pk} was cancelled."
     assert "No run is waiting." in answer.content.decode()
     assert "data-inplace-focus" in answer.content.decode()
     assert "data-inplace-focus" not in page.read("runs-waiting")
@@ -367,7 +459,7 @@ def test_cancel_during_an_update(page):
     """Only what the update waits for."""
     page.enter("updating")
     started, waits = Run.objects.filter(ended_at=None).order_by("pk")
-    answer = page.post(f"{started.pk}/cancel/", "runs-now")
+    answer = page.post(f"{started.pk}/cancel/", "runs-now", started="yes")
     assert said(answer) == f"Cancel of run {started.pk} requested."
     assert refused(page.post(f"{waits.pk}/cancel/", "runs-waiting"))[0] == 503
     waits.refresh_from_db()
@@ -384,7 +476,7 @@ def test_a_stuck_run_has_no_cancel(page):
     turn_on(CALENDARS)
     run_of((CALENDARS, "running", 0, {"stuck": True}))
     now = page.read("runs-now")
-    assert "Could not be stopped" in now and "Cancel run" not in now
+    assert "Can't be stopped" in now and "Cancel run" not in now
 
 
 # ---- Who and where -----------------------------------------------------------

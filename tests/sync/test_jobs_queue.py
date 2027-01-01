@@ -916,7 +916,7 @@ def test_a_due_job_still_running_is_skipped_with_its_reason(
         (GROUPS, "queued"),
         (ROSTERS, "skipped"),
     ]
-    reason = f"Ministry rosters sync was still running in run {first.pk}."
+    reason = f"Ministry rosters sync is still running in run {first.pk}."
     assert step_of(second, ROSTERS).reason == reason
     assert caplog.messages == [f"Skipped: {reason}"]
     finish(running)
@@ -932,7 +932,7 @@ def test_a_due_job_still_waiting_is_not_queued_again():
     second = queue.tick(NOW + 2 * HOUR)
     assert steps(second) == [(CALENDARS, "skipped")]
     assert step_of(second, CALENDARS).reason == (
-        f"Calendars sync was still waiting to start in run {first.pk}."
+        f"Calendars sync is still waiting to start in run {first.pk}."
     )
     assert (second.outcome, second.ended_at, second.started_at) == (
         "skipped",
@@ -1002,7 +1002,6 @@ def test_a_stuck_producer_skips_its_consumers():
     stuck = planted(DOWNLOAD, stuck=True)
     run = tick_from()
     reason = (
-        "It needs data from ParishSoft download, which was skipped: "
         f"ParishSoft download could not be stopped in run {stuck.run_id} and "
         "may still be running."
     )
@@ -1040,10 +1039,7 @@ def test_a_consumer_whose_producer_is_off_is_skipped():
     turn_on(GROUPS)
     run = tick_from()
     assert steps(run) == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
-    assert step_of(run, GROUPS).reason == (
-        "It needs data from ParishSoft download, which was skipped: "
-        "ParishSoft download is off."
-    )
+    assert step_of(run, GROUPS).reason == "ParishSoft download is off."
 
 
 def test_three_skips_in_a_row_raise_one_alert(
@@ -1271,7 +1267,7 @@ def test_run_now_queues_one_job_with_its_producers():
         (ROSTERS, "off", "Ministry rosters sync is off"),
         (CALENDARS, "blocked", "still running in run"),
         (GROUPS, "blocked", "still waiting to start in run"),
-        (DOWNLOAD, "blocked", "ParishSoft download was still running"),
+        (DOWNLOAD, "blocked", "ParishSoft download is still running"),
     ],
 )
 def test_run_now_is_refused_with_its_reason(key, code, words):
@@ -1428,8 +1424,7 @@ def test_a_consumer_does_not_wait_for_a_producer_stuck_in_its_own_run():
         Step.objects.filter(pk=start().pk).update(stuck=True)
         waits = queue.line(run, 1).reasons[step_of(run, GROUPS).pk]
         assert waits == (
-            "It needs data from ParishSoft download, which could not be "
-            "stopped and may still be running."
+            "ParishSoft download could not be stopped and may still be running."
         )
         assert start() is None
         assert step_of(run, GROUPS).state == "skipped"
@@ -1453,8 +1448,7 @@ def test_a_step_that_gets_stuck_lets_the_rest_of_its_run_go_on():
         REPORT: "skipped",
     }
     assert step_of(run, GROUPS).reason == (
-        "It needs data from ParishSoft download, which could not be stopped "
-        f"and may still be running: {why}"
+        f"ParishSoft download could not be stopped and may still be running: {why}"
     )
     assert [key for _, key in run_all()] == [CALENDARS]
     run.refresh_from_db()
@@ -1745,8 +1739,7 @@ def test_a_producer_that_gave_no_data_skips_its_consumers(state, words):
         REPORT: "skipped",
     }
     assert step_of(run, GROUPS).reason == (
-        f"It needs data from ParishSoft download, which {words}: "
-        "ParishSoft refused the key."
+        f"ParishSoft download {words}: ParishSoft refused the key."
     )
     run.refresh_from_db()
     assert run.ended_at is None and run.outcome == ""

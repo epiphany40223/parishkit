@@ -5,30 +5,49 @@
  */
 
 /* ---- The jobs ------------------------------------------------------------ */
-/* Fixed columns, or a new result would move Run now sideways. */
-.runs-jobs { min-width: 52rem; table-layout: fixed; }
-.runs-jobs th:first-child { width: 24%; }
-.runs-jobs th:last-child { width: 17rem; }
+/* Nothing in a row depends on how its job is doing but the words, or a job
+   that starts or ends would move every button below it under the pointer
+   (UI-R-011): the columns have fixed widths, and each state the same lines. */
+.runs-jobs { table-layout: fixed; }
+.runs-jobs th:first-child { width: 20%; }
+.runs-jobs th:nth-child(2) { width: 32%; }
+.runs-jobs th:last-child { width: 18rem; }
 .runs-jobs th[scope="row"] .cell-sub { font-weight: 400; }
-.runs-why { overflow-wrap: anywhere; }
-.runs-reason { min-height: 1.25rem; margin: var(--s1) 0 0; }
-/* Room for a badge and two lines: "Last time: …" can take two. */
-.runs-jobs tbody tr { height: 5.5rem; }
+.runs-last { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-height: 1.5rem; }
+.runs-line, .runs-reason .status-words { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Positioned, so that it cuts what only a screen reader gets, too. */
+.runs-line { position: relative; min-height: 1.25rem; line-height: 1.25rem; font-size: var(--text-sm); color: var(--text-muted); }
+.runs-line.runs-bad { color: var(--danger); }
+.runs-reason { margin: var(--s1) 0 0; }
+.runs-reason .status-words { min-width: 0; }
 
-/* A phone: each job's cells one under another, so that Run now is in view.
-   The headings are still there for a screen reader (the roles in jobs.html). */
-@media (max-width: 39.99rem) {
-  .runs-jobs { min-width: 0; }
-  .runs-jobs,.runs-jobs tbody, .runs-jobs tr, .runs-jobs th, .runs-jobs td { display: block; }
+/* Too narrow for four columns: what a job says of itself is stacked, beside
+   its buttons, which are always in view. The headings are still there for a
+   screen reader (the roles in jobs.html). */
+@media (max-width: 79.99rem) {
+  .runs-jobs, .runs-jobs tbody { display: block; }
   .runs-jobs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .runs-jobs tbody tr { height: auto; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
-  .runs-jobs .runs-status { min-height: 4.5rem; }
-  /* What Run now did takes two lines. */
-  #runs-line { min-height: 2.5rem; align-items: flex-start; }
+  .runs-jobs tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) 18rem; align-content: start;
+    padding-block: var(--s3); border-bottom: 1px solid var(--border);
+  }
   .runs-jobs tbody tr:last-child { border-bottom: 0; }
-  .table.runs-jobs tbody th, .table.runs-jobs tbody td { width: auto; padding: var(--s1) var(--s4); border-bottom: 0; }
-  .runs-jobs td:nth-child(3)::before { content: "Next run: "; color: var(--text-muted); }
-  .runs-jobs td.empty::before { content: none; }
+  .table.runs-jobs tbody th, .table.runs-jobs tbody td { width: auto; padding: .15rem var(--s4); border-bottom: 0; }
+  .runs-jobs tbody th, .runs-jobs tbody td { grid-column: 1; }
+  .runs-jobs tbody .runs-actions { grid-column: 2; grid-row: 1 / span 3; }
+  .runs-jobs tbody .empty { grid-column: 1 / -1; }
+  .runs-jobs td:nth-child(3) { min-height: 1.8rem; }
+  /* Not before words that say it themselves, which must fit on one line. */
+  .runs-jobs td:nth-child(3):not(.runs-says)::before { content: "Next run: "; color: var(--text-muted); }
+  .runs-jobs td:nth-child(3) .cell-sub { display: inline; }
+}
+/* A phone: the buttons under it. */
+@media (max-width: 39.99rem) {
+  .runs-jobs tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .table.runs-jobs tbody th, .table.runs-jobs tbody td { padding-inline: var(--s3); }
+  .runs-jobs tbody .runs-actions { grid-column: 1; grid-row: auto; }
+  /* What an action did takes two lines. */
+  #runs-line { min-height: 2.5rem; align-items: flex-start; }
 }
 
 /* ---- A run ---------------------------------------------------------------- */

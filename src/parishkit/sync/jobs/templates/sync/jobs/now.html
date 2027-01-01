@@ -2,9 +2,8 @@
 What a person can press of each run that has started (jobs/views.py,
 ``runs``): it changes only as a step or the run starts or ends. Its figures
 are in steps.html. The heading takes the focus of a Cancel that is gone,
-because the run has ended: also at a read, by that Cancel's key, or the
-region would wait with its answer for as long as the focus is there.
-{% endcomment %}<h2 class="runs-h" id="runs-now-h" tabindex="-1"{% if ended %} data-focus-key="runs-cancel-{{ ended.pk }}"{% endif %} data-inplace-status="runs-line"{% if acted and not under_way %} data-inplace-focus{% endif %}>{% if started and not under_way %}Last run{% else %}Running now{% endif %}</h2>
+because the run has ended: after an action, and at a read (data-poll-focus).
+{% endcomment %}<h2 class="runs-h" id="runs-now-h" tabindex="-1" data-inplace-status="runs-line"{% if to_heading %} data-inplace-focus{% endif %}>{% if started and not under_way %}Last run{% else %}Running now{% endif %}</h2>
 {% for each in started %}
 <div class="runs-head">
   <div>

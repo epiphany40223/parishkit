@@ -474,7 +474,7 @@ def test_the_notice_names_no_job_that_was_skipped_at_once(stage, sent):
     play.look()
     ((_, body),) = sent
     assert "catches up" not in body and f"(run {first})" in body
-    assert "Google Groups sync: It needs data from ParishSoft download" in body
+    assert "Google Groups sync: ParishSoft download" in body
 
 
 def test_during_an_update_the_notice_says_that_it_is_decided_later(
@@ -1214,6 +1214,8 @@ def test_a_cancel_stops_the_running_step_and_no_other(stage):
     play = stage(limit=2)
     play.look()
     assert play.jobs() == [DOWNLOAD, CALENDARS]
+    # A person who was told that nothing had started didn't ask for this.
+    assert not play.loop.cancel(run, "sam@example.org", unstarted=True)
     assert play.loop.cancel(run, "sam@example.org")
     play.look(loop.POLL)
     assert [thread.cancelled for thread in play.threads] == [True, False]
@@ -1274,7 +1276,7 @@ def test_a_cancel_of_a_run_that_waits_ends_it_at_once(stage):
     turn_on(CALENDARS)
     run = queue.run_now(CALENDARS, PAT, NOW)
     play = stage()
-    assert play.loop.cancel(run, PAT)
+    assert play.loop.cancel(run, PAT, unstarted=True)
     assert run.outcome == "cancelled"
     play.look()
     assert play.threads == []

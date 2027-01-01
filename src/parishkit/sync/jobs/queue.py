@@ -435,14 +435,17 @@ def still_active(name: str, step: Step) -> str:
             "running."
         )
     doing = "running" if step.state == State.RUNNING else "waiting to start"
-    return f"{name} was still {doing} in run {step.run_id}."
+    return f"{name} is still {doing} in run {step.run_id}."
 
 
 def lacks(
     producer: JobKey, state: str, reason: str, entries: dict[JobKey, Entry]
 ) -> str:
-    """Why a job is skipped when one it needs the data of gave none."""
-    words = f"It needs data from {title(producer, entries)}, which {ENDED[state]}"
+    """Why a job is skipped when one it needs the data of gave none: the first
+    cause alone. A producer that was skipped has it from its own producer."""
+    if state == State.SKIPPED and reason:
+        return reason
+    words = f"{title(producer, entries)} {ENDED[state]}"
     return f"{words}: {reason}" if reason else f"{words}."
 
 
@@ -895,17 +898,22 @@ def turn_on(key: JobKey, actor: str) -> bool:
 # ---- The end of a run --------------------------------------------------------
 
 
-def cancel(run: Run, actor: str, now: datetime) -> bool:
+def cancel(run: Run, actor: str, now: datetime, *, unstarted: bool = False) -> bool:
     """Save a person's request to cancel a run, and return whether there was
     anything to save. Pages use ``Loop.cancel``, which also stops the step.
 
     Nothing more of the run starts. While a step of it runs, ``finish`` or
     ``stick`` ends the rest. With none running, or only stuck ones, neither
     may ever come, so the rest ends here. The first request stays, and a run
-    that has ended is left as it is.
+    that has ended is left as it is, and so is one that has started if the
+    person was asked about one that hadn't (``unstarted``).
     """
     with transaction.atomic():
         open_runs = Run.objects.filter(pk=run.pk, ended_at=None, cancel_at=None)
+        if unstarted:
+            open_runs = open_runs.filter(started_at=None)
+            if not open_runs.exists():
+                return False
         saved = open_runs.update(cancel_at=now, cancel_actor=actor)
         run.refresh_from_db()
         running = run.steps.filter(state=State.RUNNING, stuck=False)

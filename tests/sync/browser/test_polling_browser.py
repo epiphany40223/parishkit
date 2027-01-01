@@ -1003,6 +1003,41 @@ def test_focus_stays_on_its_control(polled, page, key, after, drawn):
     assert page.evaluate("window.scrollY") == 40
 
 
+@pytest.mark.parametrize(
+    "heading, drawn",
+    [
+        ('<h2 id="top" tabindex="-1">Top</h2>', True),
+        ("<h2>Top</h2>", False),
+        ('<h2 id="top">Top</h2>', False),
+    ],
+)
+def test_a_region_may_name_what_takes_the_focus(polled, page, heading, drawn):
+    """data-poll-focus: once the control that has it is gone, its heading has
+    it. An answer without such a heading waits, as in any other region."""
+    first = '<h2 id="top" tabindex="-1">Top</h2>'
+    polled.open(value("one") + first + '<button type="button" id="b">B</button>')
+    page.evaluate(
+        "document.getElementById('live').setAttribute('data-poll-focus', 'top')"
+    )
+    page.locator("#live button").focus()
+    polled.answer(polled.read(2000), value("two") + heading)
+    assert polled.shown() == (["one", "two"] if drawn else ["one"])
+    focused = page.evaluate("document.activeElement.id")
+    assert focused == ("top" if drawn else "b")
+
+
+def test_a_field_is_never_left_for_the_heading(polled, page):
+    """What the person types there isn't taken from them."""
+    heading = '<h2 id="top" tabindex="-1">Top</h2>'
+    polled.open(value("one") + heading + '<input id="b">')
+    page.evaluate(
+        "document.getElementById('live').setAttribute('data-poll-focus', 'top')"
+    )
+    page.locator("#b").focus()
+    polled.answer(polled.read(2000), value("two") + heading)
+    assert polled.shown() == ["one"]
+
+
 MORE = (
     '<details{}><summary>{}</summary><button id="b" type="button">B</button></details>'
 )

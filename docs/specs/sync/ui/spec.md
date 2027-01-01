@@ -403,10 +403,12 @@ answer if it differs from what the region shows.
   right after the action, and words drawn in it would go.
 - **A key** (an `id` or a `data-focus-key`) on each `<details>`, each box
   that scrolls and each control that can have focus. Only by its key is it
-  found again in an answer: another row may have taken its place. Where a
-  control goes by itself, such as Cancel run as its run ends, the region's
-  heading carries its key in the new content. Otherwise the region would
-  show what is old for as long as the focus is on that control.
+  found again in an answer: another row may have taken its place.
+- **`data-poll-focus`**, where a control can go by itself, such as Cancel run
+  as its run ends or a link whose row changed: the `id` of what then takes
+  the focus, such as the region's heading (`tabindex="-1"`). Otherwise the
+  region would show what is old for as long as the focus is on that control.
+  A field being typed in still holds the answer back.
 - A box that scrolls is inside the region, not the region itself.
 - A region inside another `data-poll` region does not read itself: the
   outer region's reads draw it.
@@ -475,9 +477,10 @@ keeps a copy:
   from the person:
   - an edit in the region, a half-typed number too (a hidden input is none,
     nor is a value the browser itself gave a field or a list);
-  - focus in a text field or list there, or on a control that has no `id`
-    or `data-focus-key`, or that the new content lacks or has where it
-    cannot take focus;
+  - focus in a text field or list there, or, unless the region has a
+    `data-poll-focus` for it, on a control that has no `id` or
+    `data-focus-key`, or that the new content lacks or has where it cannot
+    take focus;
   - a button or key held down there, text selected there, or a dialog, a
     toggletip's note or a row's fields open there;
   - a `<details>` the person opened there that has no key, or that the new
@@ -797,9 +800,16 @@ its module's schema. The example's fields are illustrative; the
   - The status is the last result with its time, and its reason if it went
     badly. While the job waits or runs, it says that, with the last result
     in small text under it.
-  - Run now is unavailable with its reason under it, in a place kept for it.
+  - **Every state takes the same lines,** so that no job that starts, ends,
+    fails or is paused moves a button: one failed download changes the row of
+    every job that needs its data at once. They are the state with "See the
+    log" beside it, the time, and one line of the reason, cut if it is longer.
+    It stands whole in that log.
+  - Run now is unavailable with its reason under it, on one line too.
   - A [paused](../jobs/spec.md#paused-after-three-crashes) job says so in
-    place of its next run, and has Turn back on beside Run now.
+    place of its next run, and has Turn back on after Run now.
+  - Below 80rem the first three columns are stacked beside the buttons, and on
+    a phone the buttons are under them, so that they are always in view.
   - It is one self-updating region: nothing in it changes but when a job
     starts, ends or is changed, and a button and the reason that it is
     unavailable must change together. The columns have fixed widths, so that
@@ -823,7 +833,9 @@ its module's schema. The example's fields are illustrative; the
     line) follows new lines. It pauses when scrolled up and counts the
     lines below.
   - Cancel run asks first. Steps that finished keep their result, and
-    steps never started say so.
+    steps never started say so. What it does depends on whether the run has
+    started. So if one in line starts while the person is asked about it,
+    nothing is cancelled, and they are asked again with what is true then.
 - **History:** started, trigger, jobs, outcome, duration, changes, peak
   memory, and a link to the run's logs.
 - **Step states** match the [jobs spec](../jobs/spec.md#model), plus the

@@ -3105,6 +3105,26 @@
   }
 
   /**
+   * What has the focus once ``content`` is drawn in ``region``, when
+   * ``active`` inside it has it now: the same control, by its key, or, if
+   * that is gone or can't take it, what the region names for that
+   * (data-poll-focus: an id, such as its heading's). Null if neither can.
+   */
+  function focusAfter(region, content, active) {
+    var twin = focusKey(active) ? keyedIn(content, focusKey(active)) : null;
+    if (twin && takesFocus(twin)) {
+      return twin;
+    }
+    var id = region.getAttribute("data-poll-focus");
+    if (!id) {
+      return null;
+    }
+    var outside = document.getElementById(id);
+    var heading = keyedIn(content, id) || (region.contains(outside) ? null : outside);
+    return heading && takesFocus(heading) ? heading : null;
+  }
+
+  /**
    * Whether drawing ``content`` in ``region`` now would take something
    * from the person (UI-R-012): edits, a field they are in, focus that
    * can't be put back (no key, or nothing with it that can take focus in
@@ -3114,8 +3134,7 @@
   function inUse(region, content) {
     var active = document.activeElement;
     if (active && active !== region && region.contains(active)) {
-      var twin = focusKey(active) ? keyedIn(content, focusKey(active)) : null;
-      if (!twin || !takesFocus(twin) || active.matches(POLL_EDITS)) {
+      if (!focusAfter(region, content, active) || active.matches(POLL_EDITS)) {
         return true;
       }
     }
@@ -3208,7 +3227,7 @@
    */
   function redraw(region, content, shown) {
     var active = document.activeElement;
-    var key = active && active !== region && region.contains(active) ? focusKey(active) : "";
+    var focused = active && active !== region && region.contains(active) ? focusAfter(region, content, active) : null;
     var drawOutcomes = keepOutcomes(region, content);
     var scrollBack = keepScroll(region);
     holdHeight(region);
@@ -3217,8 +3236,8 @@
       prepare(region);
       drawOutcomes();
       scrollBack();
-      if (key) {
-        keyedIn(region, key).focus({ preventScroll: true });
+      if (focused) {
+        focused.focus({ preventScroll: true });
       }
     } catch (error) {
       region.pkShown = null;

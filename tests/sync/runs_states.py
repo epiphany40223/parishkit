@@ -23,6 +23,7 @@ PROGRESS = {
     "unit": "groups",
     "message": "Comparing the members of 102 groups",
 }
+REFUSED = "ParishSoft refused the API key. Replace it in Credentials."
 COUNTS = {"added": 14, "removed": 3, "updated": 0, "unchanged": 21, "errors": 0}
 
 
@@ -47,9 +48,9 @@ class FakeLoop:
         """Count that something was queued."""
         self.woken += 1
 
-    def cancel(self, run, actor):
+    def cancel(self, run, actor, *, unstarted=False):
         """Save the request."""
-        return queue.cancel(run, actor, timezone.now())
+        return queue.cancel(run, actor, timezone.now(), unstarted=unstarted)
 
 
 def run_of(*steps, ago=0, actor="", started=True, **values):
@@ -148,22 +149,18 @@ def waiting(loop, settings):
 
 
 def failed(loop, settings):
-    """A download failed, so the job that needs its data was skipped."""
+    """A download failed, so every job that needs its data was skipped."""
     well(loop, settings)
+    return failed_download(ago=12)
+
+
+def failed_download(**values):
+    """That run."""
+    skipped = {"reason": f"ParishSoft download failed: {REFUSED}"}
     return ended(
-        (
-            DOWNLOAD,
-            "failed",
-            22,
-            {"reason": "ParishSoft refused the API key. Replace it in Credentials."},
-        ),
-        (
-            GROUPS,
-            "skipped",
-            None,
-            {"reason": "It needs data from ParishSoft download, which failed."},
-        ),
-        ago=12,
+        (DOWNLOAD, "failed", 22, {"reason": REFUSED}),
+        *((key, "skipped", None, skipped) for key in (GROUPS, ROSTERS, CONTACTS)),
+        **values,
     )
 
 

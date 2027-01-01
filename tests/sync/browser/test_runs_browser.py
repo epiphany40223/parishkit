@@ -11,10 +11,10 @@ from playwright.sync_api import expect
 
 from parishkit.sync import scheduler
 from parishkit.sync.jobs import catalog
-from parishkit.sync.jobs.models import Run
+from parishkit.sync.jobs.models import JobCrashes, Run
 
 from ..planned_jobs import CONTACTS, GROUPS, ROSTERS
-from ..runs_states import PAT, STATES, FakeLoop, run_of
+from ..runs_states import PAT, STATES, FakeLoop, failed_download, run_of
 from .conftest import ENGINES, axe_violations, visit, where
 
 pytestmark = [
@@ -76,18 +76,91 @@ def test_each_state_passes_axe_and_fits(page, runs, axe_source, name):
             assert axe_violations(page, axe_source) == []
 
 
-@pytest.mark.parametrize("width", [1440, 1280, 1024, 320])
+WIDTHS = pytest.mark.parametrize("width", [1440, 1280, 1024, 640, 320])
+# The table's buttons and links that are not wholly in the window, and the
+# lines of a state's time that are cut.
+CUT = """() => [
+  ...[...document.querySelectorAll("#runs-jobs button, #runs-jobs a")].filter((el) => {
+    const box = el.getBoundingClientRect();
+    const wrap = document.getElementById("runs-jobs-box").getBoundingClientRect();
+    return box.left < wrap.left || box.right > wrap.right;
+  }),
+  ...[...document.querySelectorAll("#runs-jobs .runs-line:nth-child(2)")].filter(
+    (el) => el.scrollWidth > el.clientWidth),
+].map((el) => el.textContent)"""
+
+
+@WIDTHS
+def test_a_failed_download_moves_no_button(page, runs, width):
+    """Every job that needs its data is skipped at once, each with its reason
+    and a link, while a person may be about to press Run now."""
+    page.set_viewport_size({"width": width, "height": 900})
+    runs("well")
+    before = where(page, still())
+    failed_download()
+    expect(page.locator("#runs-jobs")).to_contain_text(
+        "ParishSoft download failed: ", timeout=15_000
+    )
+    assert page.locator("#runs-jobs [id^=runs-log-]").count() == 4
+    assert where(page, still()) == before
+    assert page.evaluate(CUT) == []
+
+
+@WIDTHS
+def test_every_state_takes_the_same_place(page, runs, width):
+    """Also with a long reason, one that can't be stopped, a pause, and the
+    longest time."""
+    page.set_viewport_size({"width": width, "height": 900})
+    runs("well")
+    before = where(page, still())
+    last_year = timezone.now() - timedelta(days=366)
+    run = Run.objects.latest("pk")
+    step = run.steps.filter(job=GROUPS.job, module=GROUPS.module)
+    step.update(
+        reason="Words that go on. " * 20,
+        started_at=last_year - timedelta(hours=10, minutes=12),
+        ended_at=last_year,
+    )
+    for state in ("failed", "timed_out", "skipped", "interrupted", "cancelled"):
+        step.update(state=state)
+        page.reload()
+        assert where(page, still()) == before, state
+        assert page.evaluate(CUT) == [], state
+    # It runs again, with that as its last time.
+    step.update(state="interrupted")
+    again = run_of((GROUPS, "running", 0, {}), actor=PAT)
+    JobCrashes.objects.create(
+        module=GROUPS.module, job=GROUPS.job, paused_at=timezone.now()
+    )
+    for stuck in (False, True):
+        again.steps.update(stuck=stuck)
+        page.reload()
+        expect(page.locator("#runs-on-google-groups-sync")).to_be_visible()
+        assert where(page, still()) == before, stuck
+        assert page.evaluate(CUT) == [], stuck
+
+
+def test_text_twice_as_large_fits_a_phone(page, runs):
+    """Nothing makes the page scroll sideways."""
+    page.set_viewport_size({"width": 320, "height": 900})
+    runs("failed")
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    assert page.evaluate(FITS)
+    box = page.locator("#runs-jobs-box")
+    assert box.evaluate("(el) => el.scrollWidth - el.clientWidth") == 0
+
+
+@WIDTHS
 def test_run_now(page, runs, width):
     """The line says what was done, the button keeps the focus and gives its
-    reason, and the run is in line by the next read. Nothing moves, also where
-    "Last time: …" takes two lines."""
+    reason, and the run is in line by the next read. Nothing moves."""
     page.set_viewport_size({"width": width, "height": 900})
     runs("well")
     before = where(page, still())
     page.locator(run_button(CONTACTS)).click()
-    expect(page.locator(LINE)).to_contain_text("Constant Contact sync is in line")
+    expect(page.locator(LINE)).to_contain_text("was put in line.")
     run = Run.objects.latest("pk")
-    expect(page.locator(LINE)).to_contain_text(f", as run {run.pk}.")
+    expect(page.locator(LINE)).to_have_text(f"Run {run.pk} was put in line.")
     expect(page.locator(run_button(CONTACTS))).to_have_attribute(
         "aria-disabled", "true"
     )
@@ -108,7 +181,7 @@ def test_a_job_that_starts_and_ends_moves_nothing(page, runs):
     before = where(page, still())
     run = run_of((GROUPS, "running", 0, {}), actor=PAT)
     row = page.locator("tr", has=page.locator(run_button(GROUPS)))
-    expect(row).to_contain_text("Last time: succeeded", timeout=15_000)
+    expect(row).to_contain_text("Last: succeeded", timeout=15_000)
     expect(page.locator("#runs-now-h")).to_have_text("Running now", timeout=15_000)
     # Counted in the browser (runs.js), from when the step started.
     expect(page.locator("#runs-steps time")).to_have_text(
@@ -176,7 +249,7 @@ def test_cancel_a_run_in_line(page, runs):
     )
     page.locator(f"#runs-cancel-yes-{run.pk}").click()
     expect(page.locator("#runs-waiting")).to_contain_text("No run is waiting.")
-    expect(page.locator(LINE)).to_have_text(f"Cancel of run {run.pk} requested.")
+    expect(page.locator(LINE)).to_have_text(f"Run {run.pk} was cancelled.")
     assert page.evaluate(FOCUSED) == "runs-waiting-h"
 
 
@@ -184,9 +257,69 @@ def test_turn_back_on(page, runs):
     """Run now beside it, which stays, takes the focus."""
     runs("paused")
     page.locator("#runs-on-rosters-sync").click()
-    expect(page.locator(LINE)).to_have_text("Ministry rosters sync is turned back on.")
+    expect(page.locator(LINE)).to_have_text("Ministry rosters sync was turned back on.")
     expect(page.locator("#runs-on-rosters-sync")).to_have_count(0)
     assert page.evaluate(FOCUSED) == run_button(ROSTERS)[1:]
+
+
+@pytest.mark.parametrize("focused", ["#runs-on-rosters-sync", "#runs-log-rosters-sync"])
+def test_someone_else_changes_what_has_the_focus(page, runs, focused):
+    """Turn back on, pressed by another person, or a link whose job then went
+    well: the page shows the news, and the heading has the focus."""
+    runs("paused")
+    page.locator(focused).focus()
+    JobCrashes.objects.all().delete()
+    run_of((ROSTERS, "succeeded", 9, {}), actor=PAT)
+    expect(page.locator(focused)).to_have_count(0, timeout=15_000)
+    assert page.evaluate(FOCUSED) == "runs-jobs-h"
+
+
+def test_someone_else_cancels_a_run_in_line(page, runs):
+    """While the focus is on its Cancel run."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").focus()
+    scheduler.cancel(run, "sam@example.org")
+    expect(page.locator("#runs-waiting")).to_contain_text(
+        "No run is waiting.", timeout=15_000
+    )
+    assert page.evaluate(FOCUSED) == "runs-waiting-h"
+
+
+def test_a_run_starts_while_the_person_is_asked_about_it(page, runs):
+    """The question stays, with what it said. Cancel run then does nothing but
+    ask again, with what is true by now."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").click()
+    dialog = page.locator(f"#runs-cancel-dialog-{run.pk}")
+    expect(dialog).to_contain_text("nothing has been changed")
+    now = timezone.now()
+    run.steps.filter(position=1).update(state="running", started_at=now)
+    Run.objects.filter(pk=run.pk).update(started_at=now)
+    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    again = page.locator(f"#runs-again-dialog-{run.pk}")
+    expect(again).to_contain_text("It has started meanwhile. The job that is running")
+    run.refresh_from_db()
+    assert run.cancel_at is None
+    # Kept running, and nothing is left of the question.
+    again.get_by_role("button", name="Keep running").click()
+    expect(again).to_have_count(0, timeout=15_000)
+    assert page.evaluate(FOCUSED) == "runs-waiting-h"
+
+
+def test_it_is_cancelled_when_asked_again(page, runs):
+    """From the second question."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").click()
+    now = timezone.now()
+    run.steps.filter(position=1).update(state="running", started_at=now)
+    Run.objects.filter(pk=run.pk).update(started_at=now)
+    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    page.locator(f"#runs-again-yes-{run.pk}").click()
+    expect(page.locator(f"#runs-again-dialog-{run.pk}")).to_have_count(0)
+    expect(page.locator(LINE)).to_have_text(f"Cancel of run {run.pk} requested.")
+    assert page.evaluate(FOCUSED) == "runs-waiting-h"
+    run.refresh_from_db()
+    assert run.cancel_at is not None
 
 
 def test_during_an_update(page, runs):

@@ -159,9 +159,10 @@ class Loop:
         """There is something to do: have the next pass now."""
         self._wake.set()
 
-    def cancel(self, run: Run, actor: str) -> bool:
+    def cancel(self, run: Run, actor: str, *, unstarted: bool = False) -> bool:
         """Cancel a run for a person, with the audit record. False if it has
-        ended, or is being cancelled already.
+        ended, is being cancelled already, or has started though the person was
+        asked about one that hadn't (``unstarted``).
 
         This uses the caller's own connection. Both are on the disk before
         this returns: undone by a power cut, the job would be caught up against
@@ -172,7 +173,7 @@ class Loop:
         commit would then put it on the disk (``queue.flushed``).
         """
         with queue.flushed():
-            saved = queue.cancel(run, actor, self._now())
+            saved = queue.cancel(run, actor, self._now(), unstarted=unstarted)
             if saved:
                 # Asked for: it may still succeed (UI spec, Runs).
                 audit.record("run.cancel_requested", actor=actor, target=str(run.pk))

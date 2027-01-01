@@ -2,8 +2,10 @@
 The runs in line, each with its place, why it waits and Cancel run
 (jobs/views.py, ``runs``). A run cancelled here is gone at once, so the
 heading takes the focus, and the line below the jobs says what was done. So
-it does, by its key, when the run with the focus starts (now.html).
-{% endcomment %}<h2 class="runs-h" id="runs-waiting-h" tabindex="-1"{% if newest %} data-focus-key="runs-cancel-{{ newest.pk }}"{% endif %} data-inplace-status="runs-line"{% if acted %} data-inplace-focus{% endif %}>In line</h2>
+it does when the run with the focus starts (data-poll-focus). One that started
+while the person was asked about it is asked about again (``ask``).
+{% endcomment %}<h2 class="runs-h" id="runs-waiting-h" tabindex="-1" data-inplace-status="runs-line"{% if to_heading %} data-inplace-focus{% endif %}>In line</h2>
+{% if ask %}{% include "sync/jobs/cancel_ask.html" with each=ask region="runs-waiting" name="runs-again" again=True %}{% endif %}
 {% if waiting %}<ol class="panel runs-waiting">{% for each in waiting %}
   <li>
     <div class="runs-head">
