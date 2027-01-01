@@ -1,0 +1,7 @@
+{% comment %}A discriminated union: a titled group with its Type select and the
+chosen variant's fields (field_variants.html).{% endcomment %}<fieldset class="cf-group" id="{{ field.id }}"{% if field.node.help %} aria-describedby="{{ field.id }}-help"{% endif %} data-cf-union>
+  <legend>{{ field.node.title }}</legend>
+  {% if field.node.help %}<p class="help cf-section-help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  {% include "sync/modules/field_type.html" with field=field.picker %}
+  {% include "sync/modules/field_variants.html" %}
+</fieldset>

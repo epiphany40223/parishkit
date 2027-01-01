@@ -1,0 +1,3 @@
+{% comment %}An error summary entry's words. What its field is in comes first;
+a list item there carries the id of the item's title, so config-form.js
+renames it when the items are renumbered.{% endcomment %}{% for words, title in entry.crumbs %}{% if title %}<span data-error-item="{{ title }}">{{ words }}</span>{% else %}{{ words }}{% endif %} › {% endfor %}{{ entry.text }}

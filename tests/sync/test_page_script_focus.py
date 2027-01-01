@@ -82,6 +82,18 @@ ALLOWED = [
         "an arrow key in the tab list moves focus to the tab chosen",
     ),
     (
+        "config-form.js",
+        'item.querySelector("[data-cf-type]").focus();',
+        "the person pressed Add: focus goes to the new item's first field",
+    ),
+    (
+        "config-form.js",
+        '(next ? next.querySelector("[data-cf-type]") :'
+        ' list.querySelector("[data-cf-add]")).focus();',
+        "the person pressed Remove, which goes with its item: focus goes to"
+        " the item beside it, else Add",
+    ),
+    (
         "collection-table.js",
         '(mode === "filter" && all ? all : search).focus();',
         "the person pressed Clear: focus goes to the field it cleared",

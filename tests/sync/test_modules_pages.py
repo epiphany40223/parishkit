@@ -491,7 +491,10 @@ def test_a_list_items_problem_names_the_item(signed_in):
         tree,
     )
     assert marks.fields == {"keywords": "Item 2: Enter a word."}
-    assert marks.general == ["Rules › Rule 1 › Group address: Bad.", "Whole."]
+    assert marks.general == [
+        {"text": "Rules › Rule 1 › Group address: Bad."},
+        {"text": "Whole."},
+    ]
 
 
 def test_a_save_after_someone_elses_is_out_of_date(signed_in):
@@ -615,24 +618,26 @@ def test_items_that_are_not_records_are_left_out_of_the_table(signed_in):
 # ---- A record's form, Add and Duplicate (2.2) -------------------------------
 
 
-def test_a_record_page_shows_its_fields_and_unions_read_only(signed_in):
-    """A rule's fields, its sources as a summary "not editable yet", and
-    the record's own revision token."""
-    record_id = add_rule("lectors@example.org", sources=SOURCES)
+def test_a_record_page_shows_its_fields(signed_in):
+    """A rule's fields, one the form can't edit yet as a summary saying
+    so, and the record's own revision token."""
+    record_id = add_rule("lectors@example.org", link=LINK)
     body = signed_in.get(rule_url(record_id)).content.decode()
     assert "<h1>lectors@example.org</h1>" in body
     assert 'value="lectors@example.org"' in body
-    assert "Source 1 (Ministry), Source 2 (Workgroup)" in body
+    assert "List address: lectors-list@example.org" in body
     assert "Not editable here yet" in body
-    assert 'name="cfg:sources' not in body
+    assert 'name="cfg:link' not in body
     assert f'name="base" value="{storage.record_base(NAME, record_id)}"' in body
     assert f'href="{MODULE}rules/new/?from={record_id}"' in body
     assert inline_parts(body) == []
 
 
 def test_saving_a_record_keeps_its_read_only_fields(signed_in):
-    """The record is saved; the union it can't edit keeps its value."""
-    record_id = add_rule("lectors@example.org", sources=SOURCES)
+    """The record is saved; a field the form can't edit keeps its value,
+    and so do sources the form sent says nothing of (a page drawn by a Sync
+    that showed them read-only, left open over its update)."""
+    record_id = add_rule("lectors@example.org", sources=SOURCES, link=LINK)
     response = signed_in.post(
         rule_url(record_id),
         rule_form(record_id, priority="7", enabled="on"),
@@ -641,7 +646,8 @@ def test_saving_a_record_keeps_its_read_only_fields(signed_in):
     assert response.status_code == 200
     assert status_words(response).startswith("Saved as revision 3")
     rule = stored_rule(record_id)
-    assert (rule["priority"], rule["enabled"], rule["sources"]) == (7, True, SOURCES)
+    assert (rule["priority"], rule["enabled"]) == (7, True)
+    assert (rule["sources"], rule["link"]) == (SOURCES, LINK)
 
 
 def test_a_records_errors_are_placed_on_its_fields(signed_in):
@@ -818,13 +824,13 @@ def test_add_without_the_helper_redirects_to_the_new_record(signed_in):
 
 def test_duplicate_copies_all_but_the_unique_fields(signed_in):
     """Duplicate: the source's fields, with the group address and linked
-    list (unique) left empty; the sources it can't edit are copied on save,
-    and so is nothing marked unique, editable or not."""
+    list (unique) left empty; sources the form sent says nothing of are
+    copied on save, and nothing marked unique is, editable or not."""
     source = add_rule("lectors@example.org", priority=8, sources=SOURCES, link=LINK)
     body = signed_in.get(f"{MODULE}rules/new/?from={source}").content.decode()
     assert 'name="cfg:group" type="text" value=""' in body
     assert 'name="cfg:priority" type="text" value="8"' in body
-    assert "Source 1 (Ministry), Source 2 (Workgroup)" in body
+    assert "Source 2</p>" in body and 'value="Readers"' in body
     assert "lectors-list@example.org" not in body
     assert f'name="from" value="{source}"' in body
     response = signed_in.post(

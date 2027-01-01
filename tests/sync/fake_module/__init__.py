@@ -67,11 +67,35 @@ class WorkgroupSource(ConfigModel):
     model_config = {"title": "Workgroup"}
 
     type: Literal["workgroup"] = "workgroup"
-    workgroup: str = Field("", title="Workgroup")
+    workgroup: str = Field("", title="Workgroup", max_length=40)
     leaders_only: bool = Field(False, title="Leaders only")
 
 
 Source = Annotated[MinistrySource | WorkgroupSource, Field(discriminator="type")]
+
+
+class EmailDelivery(ConfigModel):
+    """A union variant with a required field and a nested group."""
+
+    model_config = {"title": "Email"}
+
+    type: Literal["by-email"] = "by-email"
+    address: str = Field(title="Address", min_length=1)
+    options: Options = Field(default_factory=Options, title="Options")
+
+
+class FolderDelivery(ConfigModel):
+    """A variant with a field of the same name as another's, and a list of
+    unions of its own."""
+
+    model_config = {"title": "Folder"}
+
+    type: Literal["folder"] = "folder"
+    address: str = Field("reports", title="Folder name")
+    copies: list[Source] = Field(default_factory=list, title="Copies")
+
+
+Delivery = Annotated[EmailDelivery | FolderDelivery, Field(discriminator="type")]
 
 
 class Rule(Record):
@@ -133,6 +157,9 @@ class FakeConfig(ConfigModel):
     notes: str = Field("", title="Notes", json_schema_extra={"widget": "textarea"})
     keywords: list[str] = Field(default_factory=list, title="Keywords")
     options: Options = Field(default_factory=Options, title="Options")
+    delivery: Delivery | None = Field(
+        None, title="Delivery", description="Where reports go."
+    )
     rules: list[Rule] = Field(default_factory=list, title="Rules")
 
 

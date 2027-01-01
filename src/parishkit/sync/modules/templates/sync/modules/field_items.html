@@ -1,0 +1,19 @@
+{% load static %}{% comment %}
+A list of unions (such as a rule's sources): numbered items, each with its
+Type and that type's fields, added and removed on the page and saved with the
+form. Add, its line and the list's error line stand above the items, so a new
+item, which goes last, never moves the button that added it (UI-R-011).
+The empty input is always sent, so a save knows the page showed the list; each
+item sends its key under the same name (forms.py's docstring). Add copies the
+template's item (config-form.js), whose key NEW becomes a new item's.
+{% endcomment %}<fieldset class="cf-group" id="{{ field.id }}"{% if field.node.help %} aria-describedby="{{ field.id }}-help"{% endif %} data-cf-items="{{ field.key }}" data-cf-keys="{{ field.keys }}" data-cf-noun="{{ field.node.item.title }}">
+  <legend>{{ field.node.title }}</legend>
+  {% if field.node.help %}<p class="help cf-section-help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  <input type="hidden" name="{{ field.name }}" value="">
+  <button class="btn btn-sm" type="button" id="{{ field.id }}-add" aria-describedby="{{ field.id }}-error" data-cf-add><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>Add {{ field.node.item.title|lower }}</button>
+  {% include "sync/modules/field_error.html" %}
+  <p class="status-line cf-items-status" id="{{ field.id }}-changed" data-line-parts><span class="status-words"><span id="{{ field.id }}-changed-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-changed-reason" data-line-part="reason"></span></span></p>
+  <ol class="cf-items" data-cf-list{% if not field.children %} hidden{% endif %}>{% for item in field.children %}{% include "sync/modules/field_item.html" with field=item list=field.name %}{% endfor %}</ol>
+  <p class="cf-empty" data-cf-none{% if field.children %} hidden{% endif %}>No {{ field.node.title|lower }} yet.</p>
+  <template data-cf-blank>{% include "sync/modules/field_item.html" with field=field.blank list=field.name %}</template>
+</fieldset>

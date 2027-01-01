@@ -17,6 +17,12 @@
  *   said on a status line the answer just put on the page is announced
  *   a moment later (sync.js's announce), as a line born with its words
  *   may not be;
+ * - a union's Type shows only the chosen type's fields; the others are
+ *   disabled, so they aren't sent (UI-R-014), and keep what was typed in
+ *   them until a save, through a refused one too (``keepHidden``), while
+ *   the line under Type names the fields a save drops; a list of unions
+ *   gets and loses numbered items on the page (``addItem``,
+ *   ``removeItem``), saved with the form;
  * - a module's On/Off switch saves on change (UI-R-016) and goes back to
  *   what is saved when the change is refused (an update installing, or a
  *   configuration upgrade that still fails); while an update installs its
@@ -102,7 +108,10 @@
 
   /** Brings Save in line with the fields, which the browser may have restored. */
   function restore() {
-    document.querySelectorAll("form[data-cf-form]").forEach(gate);
+    document.querySelectorAll("form[data-cf-form]").forEach(function (form) {
+      form.querySelectorAll("[data-cf-type]").forEach(showVariant);
+      gate(form);
+    });
   }
 
   /* ---- Changes and Save (UI-R-013) ------------------------------------- */
@@ -110,12 +119,13 @@
   /**
    * The form's named fields as one string: with ``initial``, the values the
    * server rendered, else the current ones. Hidden inputs (the token, the
-   * revision) are left out.
+   * revision) are left out, and so are fields that aren't sent: another
+   * type's (their fieldset is disabled).
    */
   function serialize(form, initial) {
     var values = [];
     form.querySelectorAll("input[name], select[name], textarea[name]").forEach(function (el) {
-      if (el.type === "hidden" || el.disabled) {
+      if (el.type === "hidden" || el.matches(":disabled")) {
         return;
       }
       if (el.type === "checkbox" || el.type === "radio") {
@@ -135,10 +145,13 @@
   /**
    * Whether a form holds unsaved edits: a refused form shows what was
    * submitted, not what is saved; otherwise any field that differs from
-   * what the server rendered.
+   * what the server rendered, or a list with an item added or removed.
    */
   function changed(form) {
-    return form.hasAttribute("data-refused") || serialize(form, false) !== serialize(form, true);
+    return form.hasAttribute("data-refused") || serialize(form, false) !== serialize(form, true) ||
+      Array.prototype.some.call(form.querySelectorAll("[data-cf-items]"), function (list) {
+        return !list.matches(":disabled") && keysOf(list).join(",") !== list.getAttribute("data-cf-keys");
+      });
   }
 
   /** Whether any form on the page holds unsaved edits. */
@@ -184,6 +197,12 @@
     }
     clearMark(field);
     if (form.hasAttribute("data-cf-form")) {
+      if (field.hasAttribute("data-cf-type")) {
+        clearEntries(function (entry) {
+          return entry.getAttribute("data-error-inside") === field.id;
+        });
+        showVariant(field);
+      }
       gate(form);
     }
   }
@@ -204,20 +223,274 @@
       el.removeAttribute("aria-invalid");
     });
     var base = field.type === "radio" ? field.id.replace(/-(on|off|unset|other)$/, "") : field.id;
+    clearError(base, field.type === "radio" ? base + "-on" : field.id);
+  }
+
+  /** Empties a field's error line and clears its summary entry (``clearMark``). */
+  function clearError(base, target) {
     var error = document.getElementById(base + "-error");
     if (error) {
       error.textContent = "";
     }
-    var target = field.type === "radio" ? base + "-on" : field.id;
-    var entry = document.querySelector('[data-error-for="' + target + '"]');
-    if (entry) {
-      entry.parentNode.classList.add("is-cleared");
-      entry.setAttribute("tabindex", "-1");
+    clearEntries(function (entry) {
+      return entry.getAttribute("data-error-for") === target;
+    });
+  }
+
+  /**
+   * Clears the error summary's entries that ``test`` picks: a link to a
+   * field, or an item about a part of a union no field shows. Each goes
+   * but keeps its space (UI-R-011), and so does a summary left with none.
+   */
+  function clearEntries(test) {
+    document.querySelectorAll("[data-error-for], [data-error-inside]").forEach(function (entry) {
+      if (!test(entry)) {
+        return;
+      }
+      entry.closest("li").classList.add("is-cleared");
+      if (entry.hasAttribute("href")) {
+        entry.setAttribute("tabindex", "-1");
+      }
       var summary = entry.closest(".error-summary");
-      if (summary && !summary.querySelector("li:not(.is-cleared)")) {
+      if (!summary.querySelector("li:not(.is-cleared)")) {
         summary.classList.add("is-cleared");
       }
+    });
+  }
+
+  /**
+   * Clears every mark inside ``part``, which goes or is hidden: each
+   * field's (a read-only one's too, which has only its error line) and
+   * the summary's entries for anything in it.
+   */
+  function clearMarks(part) {
+    part.querySelectorAll('[aria-invalid="true"]').forEach(clearMark);
+    part.querySelectorAll(".field-error").forEach(function (error) {
+      error.textContent = "";
+    });
+    clearEntries(function (entry) {
+      return part.contains(document.getElementById(entry.getAttribute("data-error-for") ||
+        entry.getAttribute("data-error-inside")));
+    });
+  }
+
+  /* ---- Unions: a Type and its fields (UI-R-014) --------------------------- */
+
+  /** The variants' fieldsets of the union ``select`` is the Type of. */
+  function variantsOf(select) {
+    return Array.prototype.filter.call(select.closest("[data-cf-union]").children, function (el) {
+      return el.hasAttribute("data-cf-variant");
+    });
+  }
+
+  /**
+   * Shows the chosen type's fields only. The others are disabled, so they
+   * are neither sent nor part of what changed, and keep what was typed in
+   * them: choosing their type again brings it back. Their marks go. The
+   * line under the select names the fields a save then drops.
+   */
+  function showVariant(select) {
+    var dropped = [];
+    variantsOf(select).forEach(function (variant) {
+      var chosen = variant.getAttribute("data-cf-variant") === select.value;
+      variant.hidden = !chosen;
+      variant.disabled = !chosen;
+      if (!chosen) {
+        clearMarks(variant);
+        dropped = dropped.concat(heldIn(variant));
+      }
+    });
+    var words = dropped.length ? "Saving drops " + dropped.join(", ") + "." : "";
+    var line = document.getElementById(select.id + "-drops");
+    if (sync.outcome(line).text !== words) {
+      sync.say(line, words);
     }
+  }
+
+  /** The titles of a variant's fields that hold more than their default. */
+  function heldIn(variant) {
+    return JSON.parse(variant.getAttribute("data-cf-held")).filter(function held(field) {
+      return field.name ? valueIn(variant, field.name) !== lines(field.value) ||
+        (field.inside || []).some(held) : field.kept;
+    }).map(function (field) {
+      return field.title;
+    });
+  }
+
+  /**
+   * The value of the field named ``name`` inside ``variant``: the checked
+   * radio's, a list of unions' item keys, else the input's text.
+   */
+  function valueIn(variant, name) {
+    return lines(Array.prototype.filter.call(variant.querySelectorAll("[name]"), function (el) {
+      return el.name === name && (el.type !== "radio" || el.checked) && (el.type !== "hidden" || el.value);
+    }).map(function (el) {
+      return el.value;
+    }).join(","));
+  }
+
+  /** Text as a save reads it: no spaces or line breaks at its ends. */
+  function lines(text) {
+    return text.replace(/\r\n?/g, "\n").trim();
+  }
+
+  /**
+   * After a save was refused: the answer drew the form again from what was
+   * sent, which leaves out the other types' fields. Theirs on the old form
+   * take the place of the new ones, so what was typed there is still kept
+   * until a save. A stored type that is none of the choices isn't drawn
+   * again at all once another was sent: its fields and its choice go back
+   * too, as the save still drops them. ``hidden`` are the old form's
+   * (``watched``).
+   */
+  function keepHidden(hidden) {
+    var kept = Array.prototype.filter.call(hidden, function (old) {
+      var drawn = document.getElementById(old.id);
+      if (!drawn) {
+        return putBackUnknown(old);
+      }
+      if (drawn === old || !drawn.hidden || !drawn.closest("form[data-refused]")) {
+        return false;
+      }
+      drawn.replaceWith(old);
+      return true;
+    });
+    if (kept.length) {
+      restore();
+    }
+  }
+
+  /**
+   * Puts an old form's hidden ``variant`` the new form doesn't have, and
+   * its choice, back into its union. Returns whether that union is there.
+   */
+  function putBackUnknown(variant) {
+    var before = variant.parentNode.querySelector("[data-cf-type]");
+    var select = before && document.getElementById(before.id);
+    if (!select || select === before || !select.closest("form[data-refused]")) {
+      return false;
+    }
+    var choice = Array.prototype.filter.call(before.options, function (option) {
+      return option.value === variant.getAttribute("data-cf-variant");
+    })[0];
+    if (choice) {
+      select.add(new Option(choice.text, choice.value));
+    }
+    select.closest("[data-cf-union]").appendChild(variant);
+    return true;
+  }
+
+  /* ---- Lists of unions: add and remove ------------------------------------ */
+
+  /** A list's items, in order (not those of a list inside one). */
+  function itemsOf(list) {
+    return Array.prototype.slice.call(listIn(list).children);
+  }
+
+  /** The element that holds a list's items. */
+  function listIn(list) {
+    return list.querySelector("[data-cf-list]");
+  }
+
+  /** The keys of a list's items, as they are sent. */
+  function keysOf(list) {
+    return itemsOf(list).map(function (item) {
+      return item.querySelector("[data-cf-key]").value;
+    });
+  }
+
+  /**
+   * Adds an item at the end, a copy of the list's blank one under a key of
+   * its own ("n1"), and puts focus on its Type.
+   */
+  function addItem(button) {
+    var list = button.closest("[data-cf-items]");
+    var key = "n" + (1 + keysOf(list).reduce(function (most, each) {
+      return /^n/.test(each) ? Math.max(most, Number(each.slice(1))) : most;
+    }, 0));
+    var path = list.getAttribute("data-cf-items");
+    var id = path.replace(/\./g, "--");
+    var blank = Array.prototype.filter.call(list.children, function (el) {
+      return el.hasAttribute("data-cf-blank");
+    })[0];
+    var copy = document.importNode(blank.content, true);
+    rename(copy, [[path + ".NEW", path + "." + key], [id + "--NEW", id + "--" + key]]);
+    var item = copy.querySelector("[data-cf-item]");
+    item.querySelector("[data-cf-key]").value = key;
+    listIn(list).appendChild(item);
+    renumber(list);
+    tell(list, "Added " + nounOf(list) + " " + itemsOf(list).length + ".");
+    item.querySelector("[data-cf-type]").focus();
+  }
+
+  /**
+   * Gives a copied item its own names, ids and references to them: every
+   * attribute that holds the blank item's place, in a nested list's own
+   * blank item too.
+   */
+  function rename(root, pairs) {
+    root.querySelectorAll("*").forEach(function (el) {
+      Array.prototype.forEach.call(el.attributes, function (attribute) {
+        pairs.forEach(function (pair) {
+          if (attribute.value.indexOf(pair[0]) >= 0) {
+            attribute.value = attribute.value.split(pair[0]).join(pair[1]);
+          }
+        });
+      });
+      if (el.content) {
+        rename(el.content, pairs);
+      }
+    });
+  }
+
+  /**
+   * Takes an item off the page; the save removes it. Focus goes to the
+   * Type of the item that took its place, else the one before, else Add.
+   */
+  function removeItem(button) {
+    var item = button.closest("[data-cf-item]");
+    var list = item.closest("[data-cf-items]");
+    var number = itemsOf(list).indexOf(item) + 1;
+    var next = item.nextElementSibling || item.previousElementSibling;
+    clearMarks(item);
+    item.remove();
+    renumber(list);
+    tell(list, "Removed " + nounOf(list) + " " + number + ". Saving keeps the change.");
+    (next ? next.querySelector("[data-cf-type]") : list.querySelector("[data-cf-add]")).focus();
+  }
+
+  /** What one of a list's items is called, in lower case ("source"). */
+  function nounOf(list) {
+    return list.getAttribute("data-cf-noun").toLowerCase();
+  }
+
+  /** Numbers items' titles (the error summary's too) and Remove buttons from 1. */
+  function renumber(list) {
+    var items = itemsOf(list);
+    items.forEach(function (item, index) {
+      var title = item.querySelector("[data-cf-title]");
+      title.textContent = list.getAttribute("data-cf-noun") + " " + (index + 1);
+      document.querySelectorAll('[data-error-item="' + title.id + '"]').forEach(function (named) {
+        named.textContent = title.textContent;
+      });
+      var remove = item.querySelector("[data-cf-remove]");
+      var words = "Remove " + nounOf(list) + " " + (index + 1);
+      remove.setAttribute("aria-label", words);
+      remove.title = words;
+    });
+    listIn(list).hidden = !items.length;
+    Array.prototype.forEach.call(list.children, function (el) {
+      if (el.hasAttribute("data-cf-none")) {
+        el.hidden = items.length > 0;
+      }
+    });
+  }
+
+  /** After an item came or went: says so; the list's mark clears, Save follows. */
+  function tell(list, words) {
+    sync.say(document.getElementById(list.id + "-changed"), words);
+    clearError(list.id, list.id + "-add");
+    gate(list.form);
   }
 
   /* ---- Requests and swaps ----------------------------------------------- */
@@ -266,6 +539,7 @@
     onStart: function (request) {
       var form = request.form;
       if (form.hasAttribute("data-cf-form")) {
+        request.data.hidden = form.querySelectorAll("[data-cf-variant][hidden]");
         [form].concat(regionAround(form)).forEach(function (each) {
           request.hold(each, request.submitter, HOLD);
         });
@@ -274,6 +548,7 @@
       }
     },
     onAnswer: function (request) {
+      keepHidden(request.data.hidden || []);
       settled(request);
     },
     onFail: function (request) {
@@ -500,7 +775,7 @@
 
   /* ---- Clicks: tabs, Revert, dialogs, links ------------------------------ */
 
-  /** Routes a click to a tab, Revert, a dialog's button or a link. */
+  /** Routes a click to a tab, Revert, an item's Add or Remove, a dialog's button or a link. */
   function onClick(event) {
     var target = event.target;
     if (!target.closest) {
@@ -520,6 +795,10 @@
       } else if (button.hasAttribute("data-leave-go")) {
         var leave = button.closest("dialog");
         leave.pkGo(leave);
+      } else if (button.hasAttribute("data-cf-add")) {
+        addItem(button);
+      } else if (button.hasAttribute("data-cf-remove")) {
+        removeItem(button);
       }
       return;
     }

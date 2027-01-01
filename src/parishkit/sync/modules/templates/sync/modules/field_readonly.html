@@ -1,7 +1,6 @@
 {% load static %}{% comment %}
-A field this form can't edit (yet: a discriminated union until #2216's
-phase 3, a list of groups, a reference until #2217; or a list whose items
-one item per line can't show): its value in words, saying why (field.note). Nothing is sent for it; a save keeps the stored value. A problem
+A field this form can't edit (yet: a list of groups, a reference until
+#2217; or a list whose items one item per line can't show): its value in words, saying why (field.note). Nothing is sent for it; a save keeps the stored value. A problem
 with it is marked here like any field's, and the summary links to it.
 {% endcomment %}<div class="field field-wide cf-readonly">
   <span class="label" id="{{ field.id }}-label">{{ field.node.title }}</span>

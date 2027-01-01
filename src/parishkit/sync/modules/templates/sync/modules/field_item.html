@@ -1,0 +1,9 @@
+{% load static %}{% comment %}One item of a list of unions (field_items.html), its key sent under
+the list's own name (list).{% endcomment %}<li class="cf-item" data-cf-item>
+  <div role="group" aria-labelledby="{{ field.id }}-title" data-cf-union>
+    <input type="hidden" name="{{ list }}" value="{{ field.item_key }}" data-cf-key>
+    <div class="cf-item-head"><p class="cf-item-title" id="{{ field.id }}-title" data-cf-title>{{ field.node.title }} {{ field.number }}</p><button class="btn btn-icon" type="button" aria-label="Remove {{ field.node.title|lower }} {{ field.number }}" title="Remove {{ field.node.title|lower }} {{ field.number }}" data-cf-remove><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-trash"/></svg></button></div>
+    {% include "sync/modules/field_type.html" with field=field.picker %}
+    {% include "sync/modules/field_variants.html" %}
+  </div>
+</li>

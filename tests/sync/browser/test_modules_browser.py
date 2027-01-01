@@ -624,7 +624,7 @@ def test_after_a_clicked_save_the_keyboard_carries_on_from_it(page, app, outcome
     expect(page.locator("#cf-status")).to_contain_text(words)
     expect(page.locator("#cf-save")).to_be_focused()
     page.keyboard.press("Shift+Tab")
-    expect(page.locator("#f-options--tone")).to_be_focused()
+    expect(page.locator("#f-delivery--type")).to_be_focused()
 
 
 @pytest.mark.parametrize("how", ["enter", "assistive click"])
@@ -864,13 +864,13 @@ def test_every_change_is_unavailable_during_an_update(page, app, settings, tmp_p
     assert posts == []
 
 
-def test_a_record_page_shows_unions_read_only_and_adds_in_place(page, app):
+def test_a_record_page_shows_what_it_cant_edit_and_adds_in_place(page, app):
     """Add: the record is added and the page becomes its page (address and
-    title); its sources are a summary not editable yet."""
+    title); its linked list is a summary not editable yet."""
     visit(page, app.url(f"{MODULE}rules/new/"))
     expect(page.locator("#cf-save")).to_have_text("Add rule")
-    expect(page.locator("#f-sources")).to_have_text("None yet")
-    expect(page.locator("#f-sources-note")).to_contain_text("Not editable here yet")
+    expect(page.locator("#f-link")).to_have_text("None yet")
+    expect(page.locator("#f-link-note")).to_contain_text("Not editable here yet")
     page.locator("#f-group").fill("new@example.org")
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Added as revision 2")

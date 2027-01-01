@@ -35,6 +35,7 @@ of date (UI-R-004).
 """
 
 import copy
+import json
 import logging
 from collections.abc import Callable, Iterable
 from datetime import datetime
@@ -525,6 +526,7 @@ def write(
     kind: str,
     summary: str | Callable[[list[schema.Change]], str] | None = None,
     action: str | None = None,
+    items: tuple[str, dict[str, list[str]]] | None = None,
 ) -> ConfigRevision | None:
     """Apply one change to the newest document and save it as a revision.
 
@@ -532,8 +534,9 @@ def write(
     inside the locked transaction) and returns the changed one, or raises
     ``Refused``. Returns the new revision, or ``None`` when the change left
     the document as it was: nothing is saved, and a caller must not offer
-    Undo (the newest revision may be someone else's). See the module
-    docstring for the rest.
+    Undo (the newest revision may be someone else's). ``items`` is the
+    part a form changed and its list items' keys (``stable_errors``). See
+    the module docstring for the rest.
 
     This is the one guard every write passes (``WRITERS``): config whose
     shape is broken (``structurally_sound``) is refused (``damaged``)
@@ -572,7 +575,9 @@ def write(
         except Invalid as error:
             if damage is not None:
                 raise  # a repair must pass today's checks, not part-fix
-            document = toward_valid(tree, changed, error, stored_errors)
+            document = toward_valid(
+                tree, changed, error, stored_errors, current_document, items
+            )
         if schema.same(document, current_document):
             return None
         changes = schema.diff(current_document, document, tree)
@@ -632,41 +637,111 @@ def renormalized(manifest: Manifest, tree: schema.Node, latest: ConfigRevision):
         return stored, latest.collections, stable_errors(error, stored, tree)
 
 
-def stable_errors(error: Invalid, document: dict, tree: schema.Node) -> set:
-    """Each problem's stable identity: its field path, with a record named
-    by its id rather than its position (so the problems before and after a
-    write that adds or deletes records can be compared), and its kind
-    (``Invalid.types``, and ``also``), never its message text. The same
-    path with a different kind is a different problem."""
-    names = schema.collections(tree)
-    found = set()
-    for path, kind in [*error.types.items(), *error.also.items()]:
-        parts = path.split(".")
-        items = schema.fields_of(document).get(parts[0])
-        if parts[0] in names and len(parts) > 1 and parts[1].isdigit():
-            index = int(parts[1])
-            if isinstance(items, list) and index < len(items):
-                item = items[index]
-                parts[1] = f"#{item.get('id') if isinstance(item, dict) else index}"
-        found.add((tuple(parts), kind))
-    return found
+def stable_errors(
+    error: Invalid,
+    document: dict,
+    tree: schema.Node,
+    stored: dict | None = None,
+    items: tuple[str, dict[str, list[str]]] | None = None,
+) -> set:
+    """Each problem's stable identity: its field path (``stable_path``) and
+    its kind (``Invalid.types``, and ``also``), never its message text. The
+    same path with a different kind is a different problem.
+
+    ``document`` is what a write would store over ``stored`` (itself, when
+    not given); ``items`` is the part a form changed (``MODULE`` or a
+    record's id) and the keys of its list items (``forms.parse``)."""
+    stored = document if stored is None else stored
+    return {
+        (stable_path(path.split("."), document, stored, tree, items), kind)
+        for path, kind in [*error.types.items(), *error.also.items()]
+    }
 
 
-def toward_valid(tree, changed: dict, error: Invalid, stored_errors) -> dict:
+def stable_path(parts: list[str], document, stored, tree: schema.Node, items) -> tuple:
+    """A problem's path with nothing in it that another write can shift:
+
+    * a record is named by its id, not its position, so the problems
+      before and after records come or go can be compared;
+    * a list's item by the stored item it is (``stored_index``), so one
+      moved up by a removal keeps its problem, and never gets the problem
+      of the one that stood there; an item that is no stored one is new;
+    * a union, and a field of one, has the union's type too: another
+      variant's own problem, or its field of that name, is another one.
+    """
+    part, keys = items or (None, {})
+    keyed, place = part == MODULE, ""  # the form's keys apply; where it is
+    node, value, old = tree, document, stored
+    found: list[str] = []
+    for step in [*parts, None]:  # None: the path's end, which may be a union
+        if node is not None and node.kind == "union":
+            kind = value.get("type") if isinstance(value, dict) else None
+            found.append(f"<{json.dumps(kind)}>")
+            place += f".{schema.segment(kind)}"
+            node = schema.variant_of(node, value)
+        if step is None:
+            break
+        if node is not None and node.item is not None and step.isdigit():
+            index = int(step)
+            now = value if isinstance(value, list) else []
+            before = old if isinstance(old, list) else []
+            value = now[index] if index < len(now) else None
+            if node.kind == "collection":
+                own = value.get("id") if isinstance(value, dict) else index
+                found.append(f"#{own}")
+                old = next((each for each in before if schema.id_of(each) == own), None)
+                keyed, place = part == own, ""
+            else:
+                sent = keys.get(place) if keyed else None
+                origin = stored_index(now, index, before, sent)
+                found.append(f"new {index}" if origin is None else str(origin))
+                old = None if origin is None else before[origin]
+                place += f".{sent[index] if sent else step}"
+            node = node.item
+            continue
+        found.append(step)
+        place = f"{place}.{step}" if place else step
+        node = node.child(step) if node is not None else None
+        value, old = (
+            each.get(step) if isinstance(each, dict) else None for each in (value, old)
+        )
+    return tuple(found)
+
+
+def stored_index(now: list, index: int, stored: list, keys: list | None) -> int | None:
+    """Which item of a ``stored`` list the item at ``index`` of the list
+    ``now`` is, or ``None`` for a new one. A form's ``keys`` say so
+    (``forms.ITEM_KEY``; one for each item of ``now``). Without them (a list
+    of lines, or a caller that is no form) an item is only what it holds:
+    the stored one equal to it, repeated ones counted in order, and a
+    changed one is new."""
+    if keys is not None:
+        key = keys[index]
+        return int(key) if key.isdigit() and int(key) < len(stored) else None
+    whole = [json.dumps(each, sort_keys=True) for each in stored]
+    wanted = [json.dumps(each, sort_keys=True) for each in now[: index + 1]]
+    equal = [at for at, each in enumerate(whole) if each == wanted[index]]
+    nth = wanted.count(wanted[index]) - 1
+    return equal[nth] if nth < len(equal) else None
+
+
+def toward_valid(
+    tree, changed: dict, error: Invalid, stored_errors, stored=None, items=None
+) -> dict:
     """Accept a write to config that already failed the current checks
     when it adds no new problem: its problems (``stable_errors``: path and
-    kind) are a subset of the stored document's (equal allowed). Each
-    write changes one part, so config broken in several parts is fixed one
-    part at a time, and a part already fixed (or never broken) can still
-    be edited meanwhile; the write that fixes the last problem is a normal
-    valid save. Otherwise
-    (valid config, or a write that adds a problem) the plain ``Invalid``
-    refusal stands. Accepted config is saved as written, after the
-    id-uniqueness check.
+    kind, its list items matched to those of ``stored`` with ``items``) are
+    a subset of the stored document's (equal allowed). Each write changes
+    one part, so config broken in several parts is fixed one part at a
+    time, and a part already fixed (or never broken) can still be edited
+    meanwhile; the write that fixes the last problem is a normal valid
+    save. Otherwise (valid config, or a write that adds a problem) the
+    plain ``Invalid`` refusal stands. Accepted config is saved as written,
+    after the id-uniqueness check.
     """
     if stored_errors is None:
         raise error
-    if not stable_errors(error, changed, tree) <= stored_errors:
+    if not stable_errors(error, changed, tree, stored, items) <= stored_errors:
         raise error
     ids = schema.record_ids(changed, tree)
     if (problem := schema.record_problem(ids, ids)) is not None:
@@ -675,22 +750,35 @@ def toward_valid(tree, changed: dict, error: Invalid, stored_errors) -> dict:
 
 
 def summarize(changes: list[schema.Change]) -> str:
-    """A revision's one-line summary from its changes."""
+    """A revision's one-line summary from its changes. Dropped fields (gone
+    with their variant when a union's type changed, or unknown to the
+    schema) are named, not counted
+    ("Changed Sources › Source 1 (Workgroup) › Type; dropped Ministries")."""
     if not changes:
         return "No changes"
-    first = changes[0]
+    made = [change for change in changes if change.action != "dropped"]
+    if not made:
+        others = dict.fromkeys(change.path[-1] for change in changes[1:])
+        return ", ".join([f"Dropped {changes[0].where}", *others])
+    first = made[0]
     words = {"added": "Added", "removed": "Removed"}.get(first.action, "Changed")
     text = f"{words} {first.where}"
-    if len(changes) > 1:
-        more = len(changes) - 1
+    if len(made) > 1:
+        more = len(made) - 1
         text += f", and {more} more change{'s' if more > 1 else ''}"
+    dropped = [change.path[-1] for change in changes if change.action == "dropped"]
+    if dropped:
+        text += f"; dropped {', '.join(dict.fromkeys(dropped))}"
     return text
 
 
 @writer
-def save(name: str, data: dict, *, actor: str, base: int) -> ConfigRevision | None:
+def save(
+    name: str, data: dict, *, actor: str, base: int, keys: dict | None = None
+) -> ConfigRevision | None:
     """Save the module-level fields ``data`` (collections are saved record by
-    record). Refused as out of date when they changed since ``base``."""
+    record). Refused as out of date when they changed since ``base``.
+    ``keys`` are a form's list items (``forms.parse``)."""
     tree = registry.tree(name)
     if set(data) & set(schema.collections(tree)):
         raise ValueError("collections are saved record by record")
@@ -700,16 +788,23 @@ def save(name: str, data: dict, *, actor: str, base: int) -> ConfigRevision | No
         require_base(name, MODULE, base)
         return {**document, **data}
 
-    return write(name, apply, actor=actor, kind="save")
+    return write(name, apply, actor=actor, kind="save", items=(MODULE, keys or {}))
 
 
 @writer
 def save_record(
-    name: str, collection: str, record_id: str, data: dict, *, actor: str, base: int
+    name: str,
+    collection: str,
+    record_id: str,
+    data: dict,
+    *,
+    actor: str,
+    base: int,
+    keys: dict | None = None,
 ) -> ConfigRevision | None:
     """Save one record of a collection, keeping its id. Refused as out of
     date when that record changed since ``base``, and as gone when it was
-    deleted."""
+    deleted. ``keys`` are a form's list items (``forms.parse``)."""
     collection_of(name, collection)
 
     def apply(document, latest):
@@ -721,7 +816,8 @@ def save_record(
         document[collection][index] = {**data, "id": record_id}
         return document
 
-    return write(name, apply, actor=actor, kind="record")
+    items = (record_id, keys or {})
+    return write(name, apply, actor=actor, kind="record", items=items)
 
 
 @writer

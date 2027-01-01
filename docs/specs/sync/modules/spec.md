@@ -98,9 +98,10 @@ Its components and their states are in the
 [Sync UI spec](../ui/spec.md#pages-and-components).
 
 - Forms for scalar and nested fields: text, numbers, On/Off, choices,
-  lists of scalars (one item per line) and nested groups. A field the
-  renderer can't edit yet is shown as a read-only summary, and a save keeps
-  its stored value.
+  lists of scalars (one item per line), nested groups, and discriminated
+  unions and lists of them ([Unions](#unions)). A field the renderer can't
+  edit yet (a list of groups, a reference) is shown as a read-only summary,
+  and a save keeps its stored value.
 - A module's page holds its module-level settings and History; each record
   has its own page, with its own History (the revisions that changed it),
   and Add and Duplicate pages. Revert from a record's History restores only
@@ -219,11 +220,42 @@ Its components and their states are in the
   - Damaged config shows the table with no actions, only its repair. Config
     not yet upgraded lists no records and shows every action unavailable
     with storage's reason.
-- Variant pickers for discriminated unions.
 - Live pickers for references.
 
 A module that needs custom UI indicates a gap in the renderer; fix the
 renderer instead.
+
+### Unions
+
+- **A union is a Type select and the chosen variant's fields**
+  ([UI-R-014](../../ui-conventions/spec.md#controls-and-saving)). Another
+  variant's fields are hidden, never sent and never checked.
+  - A union that may be empty offers Not set. One that must be set and
+    isn't asks "Choose a type".
+  - Two variants whose types read alike as text (`1` and `"1"`) are refused
+    at registration: the select sends text.
+- **A new type starts from its own defaults.** Nothing is carried over from
+  the old variant, not even a field of the same name.
+  - What was typed for another variant stays on the page until a save
+    succeeds: choosing its type again brings it back, after a refused save
+    too.
+  - The line under Type names the fields the save drops: each field of
+    another variant that holds more than its default ("Saving drops
+    Ministry › Ministries.").
+  - The revision's summary names them too ("… › Type; dropped Ministries"),
+    and its comparison shows their old values.
+  - A stored type that is no longer a choice shows its fields read-only. A
+    save keeps them until another type is chosen, and then names them as
+    dropped like any other's.
+- **A list of unions** (such as a rule's sources) shows numbered items
+  ("Source 1"), each with its own Type. Items are added at the end and
+  removed on the page, and saved with the form.
+  - After one is removed, the others stay matched to the values they were
+    stored with, also through a refused save. The error summary follows:
+    nothing in a removed item or a hidden type stays listed, and the other
+    entries name their items by their new numbers.
+  - A form that says nothing of the list (a page drawn by an earlier Sync,
+    left open over an update) keeps the stored items.
 
 ## Saving, Preview and revisions
 
@@ -269,6 +301,23 @@ renderer instead.
   offers no Undo. A change of a value's kind alone (a stored `0` where an
   On/Off belongs, now Off) is a change: it saves a revision, and History
   shows it.
+- **Changes name the variant**: "Sources › Source 1 (Ministry) ›
+  Ministries", and "Delivery (Email) › Address" for a union that isn't in a
+  list.
+  - A change of type is listed first, then each field dropped with the old
+    variant, then each the new one holds. Fields that are empty or at their
+    default are left out.
+  - A stored type that is no longer a choice has no variant, but its fields
+    are still named, by their names in words, when they change or are
+    dropped ("Source 1 (Retired) › Name"). So is a key the schema doesn't
+    know, anywhere in the config: a form doesn't show it, so a save drops
+    it.
+  - Items have no identity of their own, so a comparison pairs equal items
+    first, then items of the same type, in order. Removing one item is one
+    change, not a change of every item after it. An item is numbered by its
+    place in the newer revision, or in the older one when it was removed.
+  - A revert across a change of type puts back the whole variant and is
+    checked as a whole, like any revert.
 - **Reverting a record** from its own page restores only that record, as a
   new revision. Every other record stays as it is. Only that record's
   collection is checked in the old revision, so nothing else in it can
@@ -376,6 +425,14 @@ config.
   is accepted when it adds no new problem. A problem is its field (a
   record named by its id) and its kind of error, never its wording, so
   the same field failing in a new way counts as new.
+  - A list item's problem belongs to the stored item, not to its place.
+    Removing one item moves no problem to another, and the same problem
+    typed into another item, or a new one, is new. A form of unions says
+    which stored item each of its items is. In any other list (one item
+    per line) an item is known only by its value, so a line changed but
+    still wrong counts as new.
+  - A problem in a union, or of the whole union, belongs to its type:
+    another type's is new, even in a field of the same name.
 - A database the upgrades cannot use stops `serve` with a plain message,
   even when no module is installed. A file that cannot be opened points at
   the data volume and the configured path, never at `migrate`, which would

@@ -400,12 +400,14 @@ def form(
     refused: bool = False,
     locked: str = "",
     new: bool = False,
+    keys: dict | None = None,
 ) -> dict:
     """One generated form's state: its fields and their marks, the revision
     token it carries (``base``), and whether it was refused, is out of date
     (``stale``, naming who saved and when) or ``locked`` (with the reason
-    Save is unavailable)."""
-    found = forms.fields(node, values)
+    Save is unavailable). ``keys`` are a refused form's list items
+    (``forms.parse``)."""
+    found = forms.fields(node, values, keys=keys)
     marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
@@ -1024,7 +1026,8 @@ def module_page(request, name):
     collections = list(schema.collections(loaded.tree))
     base = number(request.POST.get("base"))
     stored = storage.module_part(shown_at(loaded, base), collections)
-    part = forms.parse(loaded.tree, request.POST, stored)
+    keys: dict[str, list[str]] = {}
+    part = forms.parse(loaded.tree, request.POST, stored, keys=keys)
     action = reverse("sync:module", args=[name])
 
     def refused(status, words, **outcome):
@@ -1036,6 +1039,7 @@ def module_page(request, name):
             base=base,
             tree=loaded.tree,
             refused=True,
+            keys=keys,
             **outcome,
         )
         return answer(
@@ -1047,7 +1051,9 @@ def module_page(request, name):
         )
 
     try:
-        revision = storage.save(name, part, actor=actor(request), base=base or 0)
+        revision = storage.save(
+            name, part, actor=actor(request), base=base or 0, keys=keys
+        )
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
     except storage.Invalid as error:
@@ -1113,7 +1119,8 @@ def record_page(request, name, collection, record_id):
         return refusal(request, storage.Refused("not_found", storage.NOT_FOUND))
     base = number(request.POST.get("base"))
     _, then = storage.find(shown_at(loaded, base), collection, record_id)
-    part = forms.parse(node.item, request.POST, then or record)
+    keys: dict[str, list[str]] = {}
+    part = forms.parse(node.item, request.POST, then or record, keys=keys)
     url = reverse("sync:record", args=[name, collection, record_id])
 
     def refused(status, words, **outcome):
@@ -1126,6 +1133,7 @@ def record_page(request, name, collection, record_id):
             tree=loaded.tree,
             prefix=f"{collection}.{index}.",
             refused=True,
+            keys=keys,
             **outcome,
         )
         return answer(
@@ -1138,7 +1146,13 @@ def record_page(request, name, collection, record_id):
 
     try:
         revision = storage.save_record(
-            name, collection, record_id, part, actor=actor(request), base=base or 0
+            name,
+            collection,
+            record_id,
+            part,
+            actor=actor(request),
+            base=base or 0,
+            keys=keys,
         )
     except storage.OutOfDate as error:
         return refused(409, error.message, stale=error)
@@ -1186,12 +1200,13 @@ def record_new(request, name, collection):
         return answer(
             request, loaded, new_context(request, loaded, collection, source=source)
         )
-    # The read-only fields (unions, until #2216's phase 3) come from the
-    # record being duplicated, else their defaults; as on the page, its
+    # The read-only fields (a nullable group, say) come from the record
+    # being duplicated, else their defaults; as on the page, its
     # fields marked unique are not copied (an id is never copied either).
     stored = forms.blank_unique(node.item, source) if source else {}
     stored.pop("id", None)
-    part = forms.parse(node.item, request.POST, stored)
+    keys: dict[str, list[str]] = {}
+    part = forms.parse(node.item, request.POST, stored, keys=keys)
     position = len(storage.items_of(loaded.document, collection))
     try:
         revision, record_id = storage.add_record(
@@ -1213,6 +1228,7 @@ def record_new(request, name, collection):
             document=error.document,
             refused=True,
             new=True,
+            keys=keys,
         )
         state["source_base"] = source_base
         return answer(
