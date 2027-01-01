@@ -26,8 +26,11 @@
 /* As high while it loads as with a list in it, so what stands under it
    stays where it is (UI-R-011). Five rows and a half: the row cut at the
    edge shows that there are more, also where the system hides its scroll
-   bars. */
-.picker-scroll { height: 17.5rem; padding-block: var(--s1); overflow-y: auto; border-block: 1px solid var(--border); overscroll-behavior: contain; }
+   bars. picker.js alone keeps the rows still when one is added above them
+   (overflow-anchor, which not every browser has, would do it twice), with
+   room under a list too short to scroll. */
+.picker-scroll { height: 17.5rem; padding-block: var(--s1); overflow-y: auto; border-block: 1px solid var(--border); overscroll-behavior: contain; overflow-anchor: none; }
+.picker-scroll::after { content: ""; display: block; height: var(--picker-room, 0); }
 .picker-list { margin: 0; padding: 0; list-style: none; }
 /* An ID on one line, which its start tells apart: in full it would hide
    the names on a phone. The field shows it whole once it is chosen. */
@@ -54,14 +57,15 @@
 .picker-id { display: flex; gap: var(--s2); margin-top: var(--s1); }
 .picker-id .input { flex: 1 1 auto; min-width: 0; }
 .picker-id .btn { flex: none; }
-/* What a look-up says takes two lines at most, but on a phone, where one
-   that failed can take more. */
+/* What a look-up says takes two lines at most, and three on a phone, where
+   one that failed can take more. */
 .picker-by-id .picker-line { min-height: 2lh; }
 .picker-footer { display: flex; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
 
 @media (width < 40rem) {
   /* The count's longer words wrap here; the list under it stays put. */
   .picker-panel > .picker-line { min-height: 2lh; }
+  .picker-by-id .picker-line { min-height: 3lh; }
   /* On a line of its own, the credential's link starts where Change does. */
   .picker .cf-reference > .btn-quiet { padding-inline: 0; }
 }

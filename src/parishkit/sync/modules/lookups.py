@@ -142,7 +142,8 @@ class Lookup:
 _lock = threading.Lock()
 _lookups: dict[str, Lookup] = {}  # by id, the oldest first
 _threads = 0  # alive
-_watch: threading.Event | None = None  # while the thread of ``watch`` lives
+_watch: threading.Event | None = None  # ends the thread of ``watch``
+_sweeper: threading.Thread | None = None  # that thread, or the last one
 _quiet = threading.local()  # ``on`` in a thread whose lookup is out (``quiet``)
 
 
@@ -182,7 +183,7 @@ def start(
     global _threads
     with _lock:
         last = latest(module, kind, about)
-        held = last.answer if last and last.state == DONE else None
+        held = last.answer if last else None  # only one that is done has it
         if last and (not last.over or (held and held.found)):
             return last
         empty = held == Answer({})
@@ -289,10 +290,11 @@ def settle(lookup: Lookup, state: str, words: str = "") -> None:
 def watch() -> None:
     """See to it that a picker's lookup goes after ``HELD`` seconds, with its
     answer and the ID that was typed: they may name people who are in no
-    config. One thread does it for all, and ends with the last of them.
-    Without it none starts (``Refused``). Called with the lock held."""
-    global _watch
-    if _watch:
+    config. One thread does it for all, and ends with the last of them. One
+    that an error ended is replaced. Without it none starts (``Refused``).
+    Called with the lock held."""
+    global _watch, _sweeper
+    if _watch and _sweeper.is_alive():
         return
     stop = threading.Event()
 
@@ -301,11 +303,12 @@ def watch() -> None:
         while (wait := sweep()) is not None and not stop.wait(wait):
             pass
 
+    thread = threading.Thread(target=work, name="sync-lookup-sweep", daemon=True)
     try:
-        threading.Thread(target=work, name="sync-lookup-sweep", daemon=True).start()
+        thread.start()
     except RuntimeError:  # no thread can be started
         raise Refused(CROWDED) from None
-    _watch = stop
+    _watch, _sweeper = stop, thread
 
 
 def sweep() -> float | None:

@@ -27,8 +27,9 @@
  * What a picker's element remembers from one opening to the next:
  * pkOpening (which opening this is), pkPicked (the value selected, by the
  * person or as a look-up's answer, or null), pkLooked (the ID looked up
- * last, or null), pkPending (its answer is still to come) and pkSince
- * (the person selected something since it was asked for).
+ * last, or null), pkPending (its answer is still to come), pkSince and
+ * pkScrolled (the person selected something, or scrolled the list, since it
+ * was asked for) and pkTop (where this script last left the list's scroll).
  */
 (function () {
   "use strict";
@@ -36,6 +37,7 @@
   var sync = null;
   var COUNT_MS = 400; // after the last letter typed: then the count is said
   var counting = 0;
+  var NAME_MAX = 40; // letters of a name in a line, which then has room for it
   var wanted = []; // what waits to be asked: {root, what, id, actor, opening}
   var asking = null; // the one of them that is being sent
 
@@ -49,6 +51,7 @@
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
     document.addEventListener("keydown", onKey);
+    document.addEventListener("scroll", onScroll, true); // it doesn't bubble
     document.addEventListener("parishkit:drawn", function (event) {
       var root = rootOf(event.target);
       if (root) {
@@ -73,10 +76,12 @@
           sync.say(part(asked.root, "one-status"), "");
         } else {
           answered(asked.root, region);
+          keepFocus(request);
         }
       },
       onFail: function (request) {
         unanswered(request.data.asked);
+        keepFocus(request);
       }
     });
     // What waits goes once nothing is in its way: any request of the page.
@@ -344,6 +349,7 @@
     var line = lineOf(root, one ? "one" : "list");
     if (how === "running") {
       sync.say(line, words, "working");
+      leave(root); // the list that was there is gone
       return;
     }
     if (one) {
@@ -365,13 +371,19 @@
       if (found) {
         // A choice made since, or another ID typed, is newer than this one.
         var still = !root.pkSince && keyOf(root, part(root, "id").value.trim()) === root.pkLooked;
+        // Who chose or scrolled since is pointing at the list: nothing moves.
+        var busy = root.pkSince || root.pkScrolled || listOf(root).scrollTop !== root.pkTop;
         if (still) {
           root.pkPicked = found.value;
           found.checked = true;
         }
-        show(root, found);
-        sync.say(line, still ? "Found and selected. Done keeps it." :
-          "Found, at the top of the list. What is selected stays.", "ok");
+        if (busy) {
+          makeUp(root, region.getBoundingClientRect().height);
+        } else {
+          show(root, found);
+        }
+        sync.say(line, "Found " + nameOf(found) + (busy || !still ? " at the top of the list" : "") +
+          (still ? " and selected it. Done keeps it." : ". What is selected stays."), "ok");
       }
       return;
     }
@@ -380,11 +392,34 @@
     count(root);
   }
 
+  /** An entry's name for a line, cut to what fits there. */
+  function nameOf(radio) {
+    var letters = Array.from(radio.closest("label").querySelector(".picker-name").textContent);
+    return letters.length > NAME_MAX ? letters.slice(0, NAME_MAX - 1).join("").trim() + "…" : letters.join("");
+  }
+
   /** The list didn't come: what to do about it stands in its place. */
   function failed(root) {
     part(root, "list").replaceChildren();
     part(root, "failed").hidden = false;
     filter(root);
+  }
+
+  /**
+   * If a request took away the entry that had focus, says where
+   * module-requests.js gives it back (``giveFocusBack``): the same entry in
+   * the new list, or else the filter.
+   */
+  function keepFocus(request) {
+    var root = request.data.asked.root;
+    var was = request.focus && request.focus.el;
+    if (!was || was.isConnected || !was.hasAttribute("data-picker-choice")) {
+      return;
+    }
+    var same = choicesOf(root).filter(function (radio) {
+      return keyOf(root, radio.value) === keyOf(root, was.value);
+    })[0];
+    request.target = sync.focusable(same) ? same : part(root, "filter");
   }
 
   /** Selects what the person selected since the panel opened, in a list
@@ -402,9 +437,32 @@
   /** Scrolls the list to an entry: the third row in view, never moving the
       page; the last is cut, as without a scroll (picker.css). */
   function show(root, radio) {
-    var list = root.querySelector(".picker-scroll");
+    var list = listOf(root);
     var row = radio.closest("label").getBoundingClientRect();
     list.scrollTop += row.top - list.getBoundingClientRect().top - 2 * row.height;
+    leave(root);
+  }
+
+  /** The part of the panel that scrolls. */
+  function listOf(root) {
+    return root.querySelector(".picker-scroll");
+  }
+
+  /** Notes where the list's scroll is now, which the person didn't do. */
+  function leave(root) {
+    root.pkTop = listOf(root).scrollTop;
+  }
+
+  /** Makes up for ``height`` added at the top of the list, so that no row
+      moves; one too short to scroll so far gets room under it. */
+  function makeUp(root, height) {
+    var list = listOf(root);
+    var to = list.scrollTop + height;
+    list.style.setProperty("--picker-room", list.clientHeight + "px");
+    var room = Math.max(0, Math.ceil(to + 2 * list.clientHeight - list.scrollHeight));
+    list.style.setProperty("--picker-room", room + "px");
+    list.scrollTop = to;
+    leave(root);
   }
 
   /* ---- The list ------------------------------------------------------------ */
@@ -429,6 +487,8 @@
     empty.textContent = empty.hidden ? "" : all.length ?
       "No " + nouns(root, 2) + " match “" + typed + "”." :
       "The account Sync uses has no " + nouns(root, 2) + " on its list.";
+    listOf(root).style.removeProperty("--picker-room"); // ``makeUp``'s
+    leave(root);
   }
 
   function nouns(root, number) {
@@ -498,6 +558,14 @@
     }
   }
 
+  /** The person scrolled a list, unless it is where this script left it. */
+  function onScroll(event) {
+    var root = rootOf(event.target);
+    if (root && listOf(root).scrollTop !== root.pkTop) {
+      root.pkScrolled = true;
+    }
+  }
+
   /** Looks up the ID typed, if there is one. What the last look-up found
       goes; if it was selected, the field's own entry is again. */
   function look(root) {
@@ -510,7 +578,8 @@
       }
       root.pkLooked = keyOf(root, typed);
       root.pkPending = true;
-      root.pkSince = false;
+      root.pkSince = root.pkScrolled = false;
+      filter(root); // with no more room under the list than it needs
       ask(root, "one", part(root, "look"));
     } else {
       sync.say(part(root, "one-status"), "Enter an ID first.", "error");

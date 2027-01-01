@@ -754,10 +754,17 @@ its module's schema. The example's fields are illustrative; the
     list's place.
   - **"Not on the list? Look it up by its ID"** stands under the list, with
     where to find an ID, always in view. What it finds stands at the top of the
-    list, in view, and is ticked, unless the person chose another or typed
-    another ID since: then the line says that it was found and that the choice
-    stays. Its line keeps room for two lines, so Done doesn't move. On a phone
-    the words for a failure can need more, and then it does.
+    list and is ticked, unless the person chose another or typed another ID
+    since. The list scrolls to it, unless the person chose or scrolled since:
+    then no row moves. The line names it, cut to 40 letters, as a screen
+    reader hears nothing else of it: "Found Visits and selected it. Done keeps
+    it.", with "at the top of the list" if the list didn't scroll to it, or
+    "What is selected stays." Its line keeps room for two lines, and for three
+    on a phone, so Done doesn't move. On a phone the words for a failure can
+    need more, and then it does.
+  - **A list that comes while the last one still stands there** has the same
+    entry ticked, and focus stays on its entry. If that is gone, the filter
+    has focus.
   - **Done** with an ID that wasn't looked up, or whose answer is still to
     come, says so and stays open, so the ID is never dropped without a word.
     Otherwise it writes the ticked entry to the field, the same one too, and
@@ -766,7 +773,10 @@ its module's schema. The example's fields are illustrative; the
   - **Asking while something is asked:** a list or a look-up that can't be
     sent yet goes as soon as the one before it is answered, and its line says
     meanwhile that it is loading. No other control says to wait for a change,
-    as none is made.
+    as none is made. Once a request has been out for a second, Save and the
+    page's other changes say "Wait for Sync to answer.", as the panel may be
+    closed by then. After 20 seconds the page gives the request up and says
+    that the server didn't answer, so a dead connection doesn't hold Save.
   - **Keyboard:** the filter has focus when the panel opens. Enter in it does
     nothing, Down goes to the list, and Escape empties it. Enter in the ID's
     field looks it up. None of them saves the form or closes the panel. Done

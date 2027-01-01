@@ -234,6 +234,23 @@ def test_a_thread_lets_them_go(monkeypatch, asked):  # noqa: F811
         assert lookups._watch is None
 
 
+def test_a_thread_that_died_is_replaced(asked, monkeypatch):  # noqa: F811
+    """Else nothing would let go of a lookup ever again."""
+    dead = threading.Thread(target=int)
+    dead.start()
+    dead.join()
+    monkeypatch.setattr(lookups, "_watch", threading.Event())
+    monkeypatch.setattr(lookups, "_sweeper", dead)
+    pickers.of_list(MODULE, "calendar", "1", lambda: "x")
+    living = lookups._sweeper
+    assert living.is_alive()
+    pickers.of_one(MODULE, "calendar", "1", lambda: "x", CHAPEL.id)
+    assert lookups._sweeper is living
+    lookups.reset()
+    living.join(5)
+    assert not living.is_alive()
+
+
 def test_nothing_is_asked_that_could_not_be_let_go(signed_in, asked, monkeypatch):  # noqa: F811
     """Without a thread for it, none starts, and the next one can."""
 
@@ -619,6 +636,22 @@ def test_every_problem_of_the_settings_is_told_at_once(signed_in, monkeypatch):
     html = markup.unescape(body(choose(signed_in, PAGE, "home")))
     assert pickers.AGAIN in html and "All." in html
     assert "Other words." not in html and "Another's." not in html
+
+
+def test_a_locked_form_is_told_no_other_problem(signed_in, monkeypatch):
+    """Nothing of it can be saved, whatever its fields hold."""
+    building()
+    locked = storage.Refused("not_upgraded", storage.NOT_UPGRADED)
+    monkeypatch.setattr(storage, "upgrade_problem", lambda *args: locked)
+
+    def fail(name, document):
+        """Refuse whatever it is given."""
+        raise storage.Invalid({"home": "x", "": "All."}, {}, document=document)
+
+    monkeypatch.setattr(storage, "validate", fail)
+    html = markup.unescape(body(choose(signed_in, PAGE, "home")))
+    assert pickers.AGAIN in html and storage.NOT_UPGRADED in html
+    assert "All." not in html
 
 
 def test_another_records_problem_isnt_told_on_this_one(signed_in, monkeypatch):

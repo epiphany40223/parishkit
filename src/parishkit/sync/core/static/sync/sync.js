@@ -310,10 +310,14 @@
   // recompute() derives what the page shows.
   // "wait": another change on the page is out (a module page's request
   // queue, module-requests.js), with WAIT's words unless the control has
-  // its own data-reason-wait. "quiet", the lowest, has no words and no
-  // line: another control says why (``quiet``).
-  var REASONS = ["busy", "maintenance", "held", "choosing", "wait", "reload", "prerequisite", "quiet"];
+  // its own data-reason-wait. "asking": a request that changes nothing (a
+  // picker's) has been out for a second, with ASKING's words. "quiet", the
+  // lowest, has no words and no line: another control says why (``quiet``).
+  var REASONS = ["busy", "maintenance", "held", "choosing", "wait", "reload", "prerequisite", "asking", "quiet"];
   var WAIT = "Wait for the current change to finish.";
+  var ASKING = "Wait for Sync to answer.";
+  // The reasons that come and go around an outcome without replacing it.
+  var AROUND = ["wait", "asking", "quiet"];
 
   // The maintenance watch: while the page shows an update installing, the
   // state is re-read passively every 10 s, backing off to 30 s, until it
@@ -921,7 +925,7 @@
       el.removeAttribute("data-unavailable");
     }
     var changed = before !== (el.getAttribute("data-unavailable") || "");
-    var moved = changed && reason !== "wait" && reason !== "quiet" && shown !== topReason(reasons);
+    var moved = changed && AROUND.indexOf(reason) < 0 && shown !== topReason(reasons);
     var line = moved && el.tagName !== "FORM" ? reasonLineOf(el) : null;
     if (line && !line.hasAttribute("data-reason-owner")) {
       line.setAttribute("data-outcome", "");
@@ -965,6 +969,9 @@
     }
     if (reason === "wait") {
       return el.getAttribute("data-reason-wait") || WAIT;
+    }
+    if (reason === "asking") {
+      return ASKING;
     }
     return el.getAttribute("data-reason-" + reason) || "";
   }
@@ -2184,8 +2191,17 @@
       working_(still);
     }), STILL_SAVING_MS);
 
+    // A form may say how many milliseconds its answer may take
+    // (data-inplace-limit, for what changes nothing): then it is given up,
+    // so that a dead connection doesn't hold the page.
+    var limit = Number(form.getAttribute("data-inplace-limit"));
+    var limitTimer = limit ? window.setTimeout(function () {
+      lose(NO_ANSWER);
+    }, limit) : 0;
+
     /**
-     * Ends this request as unanswered, when the page comes back from the
+     * Ends this request as unanswered, saying ``words``: at its time limit,
+     * or when the page comes back from the
      * back/forward cache with it still out (``initInplaceForms``): an
      * answer that still comes is never shown, as after a call-off, and
      * the request ends as failed, its control available again with the
@@ -2197,7 +2213,7 @@
      * answered here (it may still have been done: the words say to check
      * the page).
      */
-    function lose() {
+    function lose(words) {
       if (aborted) {
         return;
       }
@@ -2206,7 +2222,7 @@
         controller.abort();
       }
       done();
-      report(LOST, "error");
+      report(words, "error");
       finished(false);
     }
     inflight.push(lose);
@@ -2214,6 +2230,7 @@
     /** Ends the busy state; whatever other reasons hold stay shown. */
     function done() {
       window.clearTimeout(stillTimer);
+      window.clearTimeout(limitTimer);
       if (inflight.indexOf(lose) >= 0) {
         inflight.splice(inflight.indexOf(lose), 1);
       }
@@ -2378,7 +2395,7 @@
         var holds = holdsOut.slice();
         document.dispatchEvent(new CustomEvent("parishkit:back"));
         inflight.slice().forEach(function (lose) {
-          lose();
+          lose(LOST);
         });
         window.setTimeout(function () {
           holds.forEach(regainFocus);

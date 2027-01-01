@@ -653,10 +653,11 @@ fields no picker.
   makes somebody replace a good key.
 - **A picker's answer is held in memory for 5 minutes** from when it was asked
   for, then dropped, together with the ID that was typed, as both can name
-  people who are in no config. One thread drops them all in their time; if it
-  can't be started, no lookup starts. Until then the panel opens at once, for
-  another administrator too. One that found nothing is never used
-  again: what was missing may have been shared since. An answer is held for
+  people who are in no config. One thread drops them all in their time. If it
+  died, the next lookup starts another; if none can be started, no lookup
+  starts. Until then the panel opens at once, for another administrator too.
+  One that found nothing is never used again: what was missing may have been
+  shared since. An answer is held for
   the module and its credential's present value, so another credential, or a
   new key, asks anew.
 - **Nothing else is kept.** For Check now the rest of a list is dropped as it

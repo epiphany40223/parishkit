@@ -109,8 +109,19 @@ class Gate:
             route.continue_()
         self.page.unroute("**/choices/", self.pass_on)
 
+    def lose(self):
+        """As when the connection broke; those to come go."""
+        self.shut = False
+        for route in self.held:
+            route.abort()
+        self.page.unroute("**/choices/", self.pass_on)
+
 
 VISITS = {"visits@example.org": Found("Visits")}
+FOUND = "Found Visits and selected it. Done keeps it."
+STAYS = "Found Visits at the top of the list. What is selected stays."
+ABOVE = "Found Visits at the top of the list and selected it. Done keeps it."
+ASKING = "Wait for Sync to answer."
 
 
 def look_up(page, entity_id="visits@example.org", field=MAIN):
@@ -161,7 +172,7 @@ def test_a_look_up_pressed_while_the_list_is_asked_for_goes_after_it(page, app, 
     expect(page.locator(f"{MAIN}-count-outcome")).to_contain_text("15 calendars.")
     answer(begun, 1, VISITS)
     assert [ids for _, ids, _ in begun] == [None, {"visits@example.org"}]
-    expect(line).to_have_text("Found and selected. Done keeps it.")
+    expect(line).to_have_text(FOUND)
     assert ticked(page) == ["visits@example.org"]
     panel(page).get_by_role("radio", name="Chapel").check()
     panel(page).get_by_role("radio", name="Church").check()
@@ -181,9 +192,7 @@ def test_of_two_look_ups_that_wait_only_the_last_goes(page, app, begun):
     gate.open()
     answer(begun, 0, LISTED)
     answer(begun, 1, VISITS)
-    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(
-        "Found and selected. Done keeps it."
-    )
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(FOUND)
     assert [ids for _, ids, _ in begun] == [None, {"visits@example.org"}]
 
 
@@ -203,7 +212,7 @@ def test_a_look_up_that_waits_goes_once_a_dialog_is_closed(page, app, begun):
     assert len(begun) == 1
     page.locator("#leave-dialog").evaluate("(dialog) => dialog.close()")
     answer(begun, 1, VISITS)
-    expect(line).to_have_text("Found and selected. Done keeps it.")
+    expect(line).to_have_text(FOUND)
 
 
 def test_what_was_found_stays_ticked_when_the_list_comes_later(page, app, begun):
@@ -260,20 +269,169 @@ def test_a_look_up_of_a_panel_closed_since_is_dropped(page, app, begun):
     assert ticked(page) == [HALL.id]
 
 
-def test_a_late_answer_leaves_a_choice_made_since(page, app, begun):
-    """What it found stands in view, and the line says so."""
+def place(page, name):
+    """How far an entry's row is under the top of the list's scroll box."""
+    return (
+        panel(page)
+        .get_by_role("radio", name=name)
+        .evaluate(
+            """(radio) => radio.closest("label").getBoundingClientRect().top -
+                 radio.closest(".picker-scroll").getBoundingClientRect().top"""
+        )
+    )
+
+
+@pytest.mark.parametrize("words", ["", "room 8"], ids=["whole", "short"])
+def test_a_late_answer_leaves_a_choice_made_since(page, app, begun, words):
+    """And moves no row under the pointer, in a list too short to scroll
+    either: the line says where what it found is."""
     visit(page, app.url(address(building())))
     opened(page, begun)
+    panel(page).locator("[data-picker-filter]").fill(words)
     look_up(page)
     panel(page).get_by_role("radio", name="Room 8").check()
+    before = place(page, "Room 8")
     answer(begun, 1, VISITS)
-    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(
-        "Found, at the top of the list. What is selected stays."
-    )
-    assert hidden_by_the_list(page, "Visits") < 1
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(STAYS)
+    assert place(page, "Room 8") == pytest.approx(before, abs=1)
     assert [ROOMS[each].name for each in ticked(page)] == ["Room 8"]
     panel(page).get_by_role("button", name="Done").click()
     expect(page.locator(MAIN)).to_contain_text("Room 8")
+
+
+def test_a_late_answer_leaves_the_list_where_it_was_scrolled_to(page, app, begun):
+    """What it found is selected all the same, and the line says where it
+    is. The next look-up, with no scroll since, shows what it found."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    scroll = "(list) => { list.scrollTop = 120; }"
+    panel(page).locator(".picker-scroll").evaluate(scroll)
+    before = place(page, "Library")
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(ABOVE)
+    assert place(page, "Library") == pytest.approx(before, abs=1)
+    assert ticked(page) == ["visits@example.org"]
+    look_up(page, "other@example.org")
+    answer(begun, 2, {"other@example.org": Found("Other")})
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(
+        "Found Other and selected it. Done keeps it."
+    )
+    assert hidden_by_the_list(page, "Other") < 1
+
+
+@pytest.mark.parametrize("how", ["same", "gone", "lost"])
+def test_focus_stays_when_the_list_is_drawn_again(page, app, begun, how):
+    """The list of the last time stands there until the new one comes: what
+    the person selected in it is selected and has focus in the new one. The
+    filter has focus if there is no such entry any more."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    panel(page).get_by_role("button", name="Cancel").click()
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    box = panel(page).locator("[data-picker-filter]")
+    box.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    room = panel(page).get_by_role("radio", name="Room 1")
+    expect(room).to_be_focused()
+    page.evaluate(
+        """() => { document.querySelector("#f-main-list ul").id = "before"; }"""
+    )
+    if how == "gone":
+        lookups.reset()
+    if how == "lost":
+        gate.lose()
+        expect(page.locator(f"{MAIN}-again")).to_be_visible()
+    else:
+        gate.open()
+        expect(page.locator("#before")).to_have_count(0)
+    if how == "same":
+        expect(room).to_be_focused()
+        expect(room).to_be_checked()
+        return
+    expect(box).to_be_focused()
+    if how == "gone":
+        answer(begun, 1, VISITS)
+        expect(page.locator(f"{MAIN}-count-outcome")).to_contain_text("1 calendar.")
+        expect(box).to_be_focused()
+
+
+def test_save_says_to_wait_for_a_slow_answer_and_not_for_ever(page, app, begun):
+    """The panel, whose line said what is asked, is closed by then. A dead
+    connection is given up."""
+    record = building()
+    visit(page, app.url(address(record)))
+    form = page.locator("#cf-pick")
+    expect(form).to_have_attribute("data-inplace-limit", "20000")
+    form.evaluate("""(form) => form.setAttribute("data-inplace-limit", "4000")""")
+    page.locator("#f-note").fill("new words")
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    panel(page).get_by_role("button", name="Cancel").click()
+    expect(page.locator("#cf-status-reason")).to_have_text(ASKING)
+    assert description(page, "#cf-save") == [ASKING]
+    expect(page.locator("#cf-status-reason")).to_have_text("")
+    expect(page.locator("[data-unavailable~=asking]")).to_have_count(0)
+    page.locator("#cf-save").click()
+    expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
+    assert stored(record)["note"] == "new words"
+
+
+def test_a_request_that_was_answered_has_no_time_limit_left(page, app, begun):
+    """Its list stays when the limit passes."""
+    visit(page, app.url(address(building())))
+    page.locator("#cf-pick").evaluate(
+        """(form) => form.setAttribute("data-inplace-limit", "3000")"""
+    )
+    opened(page, begun)
+    page.wait_for_timeout(3200)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    expect(page.locator(f"{MAIN}-again")).to_be_hidden()
+
+
+@pytest.mark.parametrize("lost", [False, True], ids=["answered", "lost"])
+def test_an_item_removed_while_its_picker_asks_leaves_the_page_well(
+    page, app, begun, lost
+):
+    """What it asked, and what it was still to ask, is dropped."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error))
+    visit(page, app.url(address(building())))
+    page.get_by_role("button", name="Add place").click()
+    field = "#f-places--n1--room--room"
+    gate = Gate(page)
+    page.locator(f"{field}-change").click()
+    gate.wait()
+    look_up(page, field=field)
+    page.get_by_role("button", name="Remove place 1").click()
+    gate.lose() if lost else gate.open()
+    expect(page.locator("#cf-pick[data-unavailable]")).to_have_count(0)
+    page.locator(f"{MAIN}-change").click()
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    assert [ids for _, ids, _ in begun] == [None]
+    assert errors == []
+
+
+def test_what_an_earlier_opening_asked_says_nothing_in_a_later_one(page, app, begun):
+    """Neither its list that was lost, nor its look-up that waited."""
+    visit(page, app.url(address(building())))
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    look_up(page)
+    panel(page).get_by_role("button", name="Cancel").click()
+    page.locator(f"{MAIN}-change").click()
+    gate.lose()
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    expect(page.locator(f"{MAIN}-again")).to_be_hidden()
+    page.wait_for_timeout(200)
+    assert [ids for _, ids, _ in begun] == [None]
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text("")
 
 
 def test_another_look_up_takes_back_what_the_last_one_found(page, app, begun):
@@ -333,7 +491,7 @@ def test_a_typed_id_is_never_dropped_without_a_word(page, app, begun):
     )
     expect(page.locator(f"{MAIN}-id")).to_be_focused()
     answer(begun, 1, VISITS)
-    expect(line).to_have_text("Found and selected. Done keeps it.")
+    expect(line).to_have_text(FOUND)
     page.locator(f"{MAIN}-id").fill("another@example.org")
     done.click()
     expect(line).to_have_text("Look this ID up first, or clear it.")
@@ -357,7 +515,7 @@ def test_what_cant_be_an_id_is_told_and_the_list_stays(page, app, begun):
     expect(line).to_have_text("Look this ID up first, or clear it.")
 
 
-@pytest.mark.parametrize("how", ["refused", "lost", "not sent"])
+@pytest.mark.parametrize("how", ["refused", "lost", "dead", "not sent"])
 def test_a_list_that_wasnt_asked_for_can_be_asked_for(page, app, begun, how):
     """Whatever kept the request from being answered."""
     visit(page, app.url(address(building())))
@@ -372,6 +530,11 @@ def test_a_list_that_wasnt_asked_for_can_be_asked_for(page, app, begun, how):
         )
     if how == "lost":
         page.route("**/choices/", lambda route: route.abort())
+    if how == "dead":
+        page.route("**/choices/", lambda route: None)
+        page.locator("#cf-pick").evaluate(
+            """(form) => form.setAttribute("data-inplace-limit", "300")"""
+        )
     if how == "not sent":
         page.evaluate(
             """() => ParishKitSync.addReason(
@@ -380,7 +543,12 @@ def test_a_list_that_wasnt_asked_for_can_be_asked_for(page, app, begun, how):
     page.locator(f"{MAIN}-change").click()
     expect(page.locator(f"{MAIN}-again")).to_be_visible()
     expect(page.locator(f"{MAIN}-count")).not_to_contain_text("Loading")
+    if how in ("lost", "dead"):
+        expect(page.locator(f"{MAIN}-count")).to_contain_text("didn't answer")
     page.unroute("**/choices/")
+    page.locator("#cf-pick").evaluate(
+        """(form) => form.setAttribute("data-inplace-limit", "20000")"""
+    )
     page.evaluate(
         """() => ParishKitSync.removeReason(
              document.getElementById("cf-pick"), "maintenance")"""
@@ -658,7 +826,7 @@ def test_one_that_isnt_listed_is_looked_up_by_its_id(page, app, begun):
     expect(line).to_contain_text("shows no calendar with this ID")
     box.press("Enter")
     answer(begun, 2, {"visits@example.org": Found("Visits")})
-    expect(line).to_have_text("Found and selected. Done keeps it.")
+    expect(line).to_have_text(FOUND)
     expect(panel(page).get_by_role("radio", name="Visits")).to_be_checked()
     panel(page).get_by_role("button", name="Done").click()
     expect(page.locator(MAIN)).to_contain_text("Visits")
@@ -796,12 +964,24 @@ def test_nothing_around_the_list_moves_as_it_comes(browser_engine, app, begun, w
         expect(line).to_have_text("Asking Google Calendar…")
         assert tops() == pytest.approx(before, abs=0.5)
         answer(begun, 1, VISITS)
-        expect(line).to_have_text("Found and selected. Done keeps it.")
+        expect(line).to_have_text(FOUND)
         assert hidden_by_the_list(page, "Visits") < 1
         assert tops() == pytest.approx(before, abs=0.5)
+        name = "Wednesday Morning Women's Communion Ministers"
+        for scrolled in (False, True):
+            number, each = len(begun), f"women{scrolled}@example.org".lower()
+            look_up(page, each)
+            if scrolled:
+                panel(page).locator(".picker-scroll").evaluate(
+                    "(list) => { list.scrollTop = 120; }"
+                )
+            answer(begun, number, {each: Found(name)})
+            expect(line).to_contain_text("Communion Min… ")
+            expect(line).to_contain_text("Done keeps it.")
+            assert tops() == pytest.approx(before, abs=0.5)
         if width > 640:  # on a phone the words for a failure need more lines
             look_up(page, "gone@example.org")
-            answer(begun, 2, {}, gone={"gone@example.org"})
+            answer(begun, 4, {}, gone={"gone@example.org"})
             expect(line).to_contain_text("shows no calendar with this ID")
             assert tops() == pytest.approx(before, abs=0.5)
     finally:

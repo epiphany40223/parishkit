@@ -97,6 +97,8 @@
  *   its control already shows the reason. A picker's request (picker.js)
  *   is a POST that changes nothing. It locks the same way, but without the
  *   words (sync.js's "quiet"): the panel's own line says what is loading.
+ *   The panel may be closed since, so after a second they say to wait
+ *   ("asking").
  *   The pickers' buttons stay available, as picker.js sends what they ask
  *   once its form is free (data-inplace-quiet names them).
  * - Availability and status lines have one owner, sync.js: every reason
@@ -174,6 +176,8 @@
   var dialogHold = null; // the open modal dialog's call-off
   var locked = []; // the controls ``lock`` gave the reason ``lockedBy``
   var lockedBy = "wait";
+  var SLOW_MS = 1000; // how long one that changes nothing holds them without words
+  var slow = 0; // that timer
   var pumping = false;
   var going = null; // a form let go to sync.js, its request not yet started
   var counts = { sent: 0, writes: 0, most: 0 }; // for tests (``state``)
@@ -580,6 +584,18 @@
       locked.push(el);
       sync.addReason(el, lockedBy);
     });
+    slow = free ? window.setTimeout(saySlow, SLOW_MS) : 0;
+  }
+
+  /** A request without words takes long: now they say to wait for it. */
+  function saySlow() {
+    locked.forEach(function (el) {
+      if (el.isConnected) {
+        sync.addReason(el, "asking");
+        sync.removeReason(el, lockedBy);
+      }
+    });
+    lockedBy = "asking";
   }
 
   /**
@@ -588,6 +604,7 @@
    * outcome on its line are as they were (sync.js draws the line again).
    */
   function unlock() {
+    window.clearTimeout(slow);
     locked.forEach(function (el) {
       if (el.isConnected) {
         sync.removeReason(el, lockedBy);
@@ -757,7 +774,7 @@
       line: line,
       said: entry ? entry.said : line ? line.textContent : "",
       focus: focusOf(entry ? entry.focus : form.pkFocus),
-      target: null, // the answer's focus target (sync.js's "parishkit:ended")
+      target: null, // the answer's focus target (sync.js's "parishkit:ended"), or a watcher's
       after: form.getAttribute("data-focus-after") || "",
       dialog: !!form.closest("dialog"),
       moved: false, // a press since it was sent (``onPointer``)
