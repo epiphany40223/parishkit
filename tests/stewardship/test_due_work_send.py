@@ -56,8 +56,10 @@ def evidence(*, remaining, done, progress):
 
 @pytest.fixture(autouse=True)
 def savepoints(monkeypatch):
-    """No database here: the reads' savepoints are no-ops (real in PostgreSQL)."""
+    """No database here: the reads' savepoints are no-ops (real in PostgreSQL),
+    and no message is a confirmation unless a test says so."""
     monkeypatch.setattr(due_work_health.transaction, "atomic", nullcontext)
+    monkeypatch.setattr(due_work_health, "waiting_receipts", lambda ids: set())
 
 
 @pytest.fixture
@@ -260,12 +262,45 @@ def test_other_task_types_and_messages_keep_the_per_task_rule(send, monkeypatch)
         assert scan.late and send.reads == 0
         assert scan.details()["task_type"] == row.task_type
         assert scan.details()["lag_seconds"] == 91
-    # A receipt, digest or alert delivery is not Family send work.
+    # A digest, test or alert delivery is not Family send work.
     monkeypatch.setattr(due_work_health, "family_sends", lambda ids: {})
     scan = DueWorkScan()
     sweep(scan, [task(timedelta(seconds=91)), task(timedelta(minutes=3))])
     assert scan.late and scan.details()["count"] == 2
     assert scan.details()["lag_seconds"] == 180
+
+
+@pytest.mark.parametrize(
+    "active,seconds,limit",
+    [
+        (True, 385, None),
+        (True, 600, None),
+        (True, 601, 600),
+        (False, 91, 90),
+    ],
+)
+def test_a_confirmation_may_wait_longer_while_a_send_is_in_progress(
+    send, monkeypatch, active, seconds, limit
+):
+    """It waits its turn beside the send: 10 minutes, not 90 seconds (#4492)."""
+    monkeypatch.setattr(due_work_health, "family_sends", lambda ids: {})
+    monkeypatch.setattr(due_work_health, "waiting_receipts", set)
+    send.active = active
+    scan = DueWorkScan()
+    sweep(scan, [task(timedelta(seconds=seconds))])
+    assert scan.late is (limit is not None)
+    if limit is not None:
+        assert scan.details() == {
+            "task_type": "outbox_delivery",
+            "count": 1,
+            "lag_seconds": seconds,
+            "limit_seconds": limit,
+        }
+    # An alert email beside it keeps the 90 seconds in any case.
+    monkeypatch.setattr(due_work_health, "waiting_receipts", lambda ids: set())
+    scan = DueWorkScan()
+    sweep(scan, [task(timedelta(seconds=91))])
+    assert scan.late and scan.details()["limit_seconds"] == 90
 
 
 def test_a_late_task_beside_a_healthy_send_still_raises(send):
@@ -318,7 +353,7 @@ def test_a_context_that_fails_validation_still_names_the_limit():
 
 
 def test_a_failed_progress_read_leaves_only_the_send_unknown(send, monkeypatch):
-    """Receipts and alerts beside the send keep the per-task rule (#643)."""
+    """Alerts beside the send keep the per-task rule (#643)."""
     family = {uuid4() for _ in range(3)}
     monkeypatch.setattr(
         due_work_health,
@@ -337,7 +372,7 @@ def test_a_failed_progress_read_leaves_only_the_send_unknown(send, monkeypatch):
     )
     scan = DueWorkScan()
     rows = [task(timedelta(minutes=17), message=message) for message in family]
-    rows.append(task(timedelta(minutes=2)))  # a receipt, say
+    rows.append(task(timedelta(minutes=2)))  # an alert, say
     sweep(scan, rows)
     assert scan.uncertain and scan.late
     assert scan.details()["count"] == 1 and scan.details()["lag_seconds"] == 120

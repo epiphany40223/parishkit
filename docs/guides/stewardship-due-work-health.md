@@ -45,8 +45,10 @@ not overdue merely because its original queue time is old. Held or unreadable
 work makes a scan inconclusive, not healthy. Unknown task types are outside the
 compiled registry's observation scope and never dynamically loaded.
 
-Lateness begins after the existing 90-second scheduler-health threshold. It
-must remain unresolved across negative observations for the configured operational
+Lateness begins after the existing 90-second scheduler-health threshold;
+[during a bulk Family send](../specs/stewardship/background-processing/spec.md#late-work-during-a-bulk-family-send),
+the send's own work and waiting confirmations have other limits. It must
+remain unresolved across negative observations for the configured operational
 escalation window (default 15 minutes). SQL derives these times and retains a
 critical log at most once per minute while the condition persists, even if the
 worker/collector is unavailable. Existing intake receipts, episode suppression

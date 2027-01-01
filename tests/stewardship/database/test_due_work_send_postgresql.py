@@ -50,9 +50,9 @@ def backdate(table, column, minutes, where):
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         cursor.execute(
-            f"UPDATE {table} SET {column}=clock_timestamp()-make_interval(mins=>%s) "
+            f"UPDATE {table} SET {column}=clock_timestamp()-make_interval(secs=>%s) "
             f"WHERE {where}",
-            [minutes],
+            [minutes * 60],
         )
         cursor.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
 
@@ -258,6 +258,60 @@ def test_a_preparation_that_failed_for_good_is_not_left_to_send(unprepared):
         (send,) = set(due_work_health.family_sends(tickets).values())
         evidence = due_work_health.send_evidence(*send, PREPARE)
     assert evidence.remaining == len(tickets) == FAMILIES - 1
+
+
+def confirmation(harness):
+    """A Family answers now: the delivery task of its confirmation email."""
+    from .test_receipt_dispatch_postgresql import receipt
+
+    with campaign_clock(due()):
+        return receipt(harness).task_id
+
+
+def waited(run_id, seconds):
+    """Let that task have been due for ``seconds``."""
+    backdate("stewardship_task_run", "not_before", seconds / 60, f"id='{run_id}'")
+
+
+def test_a_confirmation_may_wait_ten_minutes_beside_a_send(
+    backlog, in_progress, monkeypatch
+):
+    """385 seconds, the longest the load test measured, is not late; over ten
+    minutes is, and is told once it has lasted the escalation window (#4492)."""
+    send_first(backlog, monkeypatch)
+    run_id = confirmation(backlog[0])
+    waited(run_id, 385)
+    assert scan().signal == "clear"
+    waited(run_id, 660)
+    assert scan().signal == "late"
+    assert not OperationalLog.objects.filter(event=LogEvent.DUE_WORK_LAG).exists()
+    failure = escalate()
+    context = failure.context
+    assert failure.level == "CRITICAL"
+    assert 660 <= context.pop("lag_seconds") < 760
+    assert context == {"task_type": DELIVERY, "count": 1, "limit_seconds": 600}
+
+
+def test_a_confirmation_without_a_send_keeps_the_per_task_rule(families):  # noqa: F811
+    """91 seconds is late when no send is in progress."""
+    waited(confirmation(families[0]), 91)
+    assert scan().signal == "late"
+    context = escalate().context
+    assert 91 <= context.pop("lag_seconds") < 190
+    assert context == {"task_type": DELIVERY, "count": 1, "limit_seconds": 90}
+
+
+def test_a_dead_sender_is_told_by_the_send_while_confirmations_may_wait(
+    backlog, in_progress
+):
+    """The send's own deliveries show it at their usual time."""
+    backdate("stewardship_task_run", "created_at", 25, f"task_type='{DELIVERY}'")
+    waited(confirmation(backlog[0]), 385)
+    assert scan().signal == "late"
+    context = escalate().context
+    assert context["task_type"] == DELIVERY and "definition_id" in context
+    assert 1200 <= context["stall_seconds"] < 1300
+    assert context["limit_seconds"] == 600 and "other_late_count" not in context
 
 
 def test_an_invitation_that_nothing_prepares_is_late(unprepared, in_progress):
