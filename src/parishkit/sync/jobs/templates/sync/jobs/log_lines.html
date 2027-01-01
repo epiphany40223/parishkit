@@ -2,5 +2,6 @@
 Lines of the log (jobs/views.py, ``log_lines``), from ``log``: the page's first ones,
 and each answer with the ones after them, which runs.js adds. ``data-runs-after``
 is where the next answer starts, and ``data-runs-whole`` the Logs page's address.
-Every value is escaped. A level is named only where something is wrong.
-{% endcomment %}<div data-runs-after="{{ newest }}" data-runs-whole="{{ whole }}">{% for line in lines %}<p class="runs-log-line"><span class="runs-log-time">{% local_time line.at "seconds" %}</span><span class="runs-log-job">{{ line.title }}</span><span class="runs-log-words">{% if line.level != "Info" %}<span class="runs-log-level runs-log-{{ line.icon }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ line.icon }}"/></svg>{{ line.level }}:</span> {% endif %}{{ line.message }}</span></p>{% endfor %}</div>
+``data-runs-busy`` says whether a run is under way. Every value is escaped. A
+level is named only where something is wrong, and a very long message is cut.
+{% endcomment %}<div data-runs-after="{{ newest }}" data-runs-whole="{{ whole }}" data-runs-busy="{{ busy|yesno }}">{% for line in lines %}<p class="runs-log-line"><span class="runs-log-time">{% local_time line.at "seconds" %}</span><span class="runs-log-job">{{ line.title }}</span><span class="runs-log-words">{% if line.level != "Info" %}<span class="runs-log-level runs-log-{{ line.icon }}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ line.icon }}"/></svg>{{ line.level }}:</span> {% endif %}{{ line.message }}{% if line.cut %}… <span class="muted">The rest is in Logs.</span>{% endif %}</span></p>{% endfor %}</div>

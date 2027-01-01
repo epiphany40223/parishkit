@@ -46,6 +46,8 @@ REGIONS = {
 LOG = "runs-log"
 # The most log lines in one answer, and on the page while it follows them.
 LOG_LINES = 200
+# The most of one message. The Logs page has the whole.
+LOG_MESSAGE = 500
 NOT_HERE = "Jobs run only in Sync's own container."
 STARTED = "It has started meanwhile, so nothing was cancelled yet."
 WILL_NOT_START = "Does not start, as this run is being cancelled."
@@ -322,15 +324,19 @@ def log_lines(entries, after=None) -> dict:
     """What the runs have logged after the id ``after``, as a read has it.
     For the page itself (``None``), since the runs that it shows started."""
     every = Run.objects.all()
-    started = list(every.filter(ended_at=None, started_at__isnull=False))
-    started = started or last_run(every)
-    since = None
+    under_way = list(every.filter(ended_at=None, started_at__isnull=False))
+    started = under_way or last_run(every)
+    since, runs = None, ()
     if after is None:
         since = min((run.started_at for run in started), default=None)
+        now = timezone.now()
+        if any(run.started_at > (run.ended_at or now) for run in started):
+            # The server's clock was put back: that time finds nothing.
+            runs = [run.pk for run in started]
     else:
         known = after.isascii() and after.isdigit() and len(after) < 19
         after = int(after) if known else None
-    rows, newest = query.of_runs(after, since, LOG_LINES)
+    rows, newest = query.of_runs(after, since, LOG_LINES, runs)
     lines = []
     for row in rows:
         word, icon = logs.level_words(row.level)
@@ -340,14 +346,20 @@ def log_lines(entries, after=None) -> dict:
                 "title": queue.title(JobKey(row.module, row.job), entries),
                 "level": word,
                 "icon": icon,
-                "message": row.message,
+                "message": row.message[:LOG_MESSAGE],
+                "cut": len(row.message) > LOG_MESSAGE,
             }
         )
     # With several runs under way, the whole log of the last 24 hours.
     whole = reverse("sync:logs")
     if len(started) == 1:
         whole += f"?run={started[0].pk}&range=all"
-    return {"lines": lines, "newest": newest, "whole": whole}
+    return {
+        "lines": lines,
+        "newest": newest,
+        "whole": whole,
+        "busy": bool(under_way),
+    }
 
 
 def took(step) -> str:

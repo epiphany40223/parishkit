@@ -752,6 +752,95 @@ def test_a_deleted_target_is_said_and_read_no_more(polled, page):
     expect(line).to_have_text("")
 
 
+def test_a_failed_read_after_a_deletion_takes_its_words_back(polled, page):
+    """What the region shows may be there again: nobody knows, and it reads on."""
+    polled.open()
+    polled.answer(polled.read(2000), status=404, json={"error": "not_found"})
+    expect(page.locator("#live-status")).to_contain_text("no longer exists")
+    page.evaluate(PAGESHOW)
+    polled.answer(polled.read(), status=502, body="Bad Gateway")
+    expect(page.locator("#live-status")).to_have_text("")
+    polled.answer(polled.read(3000), value("two"))
+
+
+def test_a_region_that_went_and_came_back_has_one_reader(polled, page):
+    """The one before it was forgotten, or each event would make both read."""
+    polled.open()
+    polled.state.update(polled=False, next=value("one"))
+    press(page, "#act-outer")
+    polled.quiet(60000)
+    polled.state["polled"] = True
+    page.locator("#act-outer").click()
+    expect(page.locator("#live")).to_be_visible()
+    polled.answer(polled.read(2000))
+    page.evaluate(PAGESHOW)
+    polled.answer(polled.read())
+    polled.one_chain(3000)
+
+
+# --- a page script's own reads (ParishKitSync.passive) -------------------------
+
+
+@pytest.fixture
+def tail(polled, page):
+    """Starts a script's reads on a page without a region; gives a function
+    that answers one."""
+    polled.state["polled"] = False
+    polled.open()
+    page.evaluate(
+        """() => {
+          window.said = [];
+          window.busy = false;
+          window.ParishKitSync.passive({
+            region: "tail", address: () => "?tail=1", busy: () => window.busy,
+            answered: (html) => html === "news",
+            trouble: (words) => window.said.push(words),
+          });
+        }"""
+    )
+
+    def answer(ms, body=""):
+        """The next read comes after ``ms``; answer it with ``body``."""
+        route = polled.read(ms)
+        real = route.fetch()
+        headers = {**real.headers, "x-parishkit-region": "tail"}
+        polled.answer(route, status=200, headers=headers, body=body)
+
+    return answer
+
+
+def test_a_scripts_reads_slow_down_as_a_regions_do(tail):
+    """And are fast again after news."""
+    for wait in [2000, 3000, 4500, 6750, *[10000] * 6, 30000]:
+        tail(wait)
+    tail(30000, "news")
+    tail(2000)
+
+
+def test_a_busy_scripts_reads_stay_within_ten_seconds(tail, page):
+    """News may come at any moment, such as a quiet job's next line."""
+    page.evaluate("window.busy = true")
+    for wait in [2000, 3000, 4500, 6750, *[10000] * 9]:
+        tail(wait)
+    page.evaluate("window.busy = false")
+    tail(10000)
+    tail(30000)
+
+
+def test_a_script_hears_of_the_third_failure(tail, polled, page):
+    """Once, and when it is over; then that the session ended."""
+    for wait, said in ((2000, []), (3000, []), (4500, [FAILING]), (6750, [FAILING])):
+        polled.answer(polled.read(wait), status=502, body="Bad Gateway")
+        assert page.evaluate("window.said") == said
+    tail(10125)
+    assert page.evaluate("window.said") == [FAILING, ""]
+    Session.objects.all().delete()
+    polled.answer(polled.read(3000))
+    expect(page.locator(".session-notice")).to_be_visible()
+    stopped = "Updates have stopped."
+    assert page.evaluate("window.said") == [FAILING, "", stopped]
+
+
 def test_an_ended_session_takes_back_retrying(polled, page):
     """The line doesn't say "retrying" once nothing is."""
     polled.open()

@@ -420,7 +420,9 @@ answer if it differs from what the region shows.
   another account's answer is never given to it. The script says what to
   read, afresh before each read, and uses the answer. It starts each read
   after the last thing it used, so a dropped read loses nothing and repeats
-  nothing.
+  nothing. It can say that news may come at any moment: its reads are then
+  at most 10 s apart, unless they fail. After the session has ended its
+  line says "Updates have stopped."
 
 **When it reads:**
 
@@ -837,7 +839,9 @@ its module's schema. The example's fields are illustrative; the
     CPU and changes so far. These change every 2 s, in a second region.
   - A tail of the latest log lines (`role="log"`, not announced line by
     line) follows new lines. It pauses when scrolled up, or while text in it
-    is selected, and counts the lines below; Jump to latest goes on.
+    is selected, and counts the lines below; Jump to latest goes on. It
+    keeps to the end when the window is resized or a phone is turned. While
+    a run is under way it is read at least every 10 s.
     - It has the lines of every run since the one shown started, each with
       its time and its job: the last line of a run that ends isn't lost, and
       a run that starts goes on below it. A level is named only where it is
@@ -845,9 +849,11 @@ its module's schema. The example's fields are illustrative; the
     - It keeps the newest 200 lines. While it is paused nothing is removed
       from above what the person reads, and it stops adding at 600.
     - It shows what the Logs page shows at its usual level, Info and above,
-      as the log's handler redacted it, without the records' fields.
+      as the log's handler redacted it, without the records' fields. A
+      message is cut at 500 characters, and says that the rest is in Logs.
       "Open in Logs" leads to the run's whole log there.
-    - Its height is fixed, so the runs in line below it don't move.
+    - Its height is fixed, with room below for all that its line can say, so
+      the runs in line don't move.
   - Cancel run asks first. Steps that finished keep their result, and
     steps never started say so. What it does depends on whether the run has
     started. So if one in line starts while the person is asked about it,

@@ -7,6 +7,7 @@ import re
 from datetime import timedelta
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.utils import timezone
 from playwright.sync_api import expect
 
@@ -379,6 +380,10 @@ def test_during_an_update(page, runs):
 LOG_LINE = "#runs-log-line"
 BELOW = "#runs-log-below"
 JUMP = "#runs-log-jump"
+FOLLOWING, PAUSED = "Following the latest lines.", "Paused while you read."
+MANY = "Many new lines below."
+SCROLL_UP = "document.getElementById('runs-log').scrollTop = 0"
+READ_NOW = "document.dispatchEvent(new Event('visibilitychange'))"
 NUMBERS = """[...document.querySelectorAll('.runs-log-words')]
   .map((el) => el.textContent.match(/^Line (\\d+)$/)).filter(Boolean)
   .map((found) => Number(found[1]))"""
@@ -434,7 +439,7 @@ def test_scrolled_up_the_log_stays_where_it_is(page, log):
     """The person reads on. The line says so, and how many lines came; Jump
     to latest shows them and keeps the focus."""
     page.evaluate("document.getElementById('runs-log').scrollTop = 100")
-    expect(page.locator(LOG_LINE)).to_have_text("Paused while you read earlier lines.")
+    expect(page.locator(LOG_LINE)).to_have_text("Paused while you read.")
     before = where(page, ["#runs-log", "#runs-waiting-h", JUMP])
     log(1)
     expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
@@ -487,13 +492,141 @@ def test_the_log_keeps_a_limited_number_of_lines(page, log):
         expect(page.locator(BELOW)).not_to_have_text(below, timeout=15_000)
     expect(page.locator(BELOW)).to_have_text("80 new lines below.")
     log(40)
-    many = "Many new lines: Jump to latest shows them."
-    expect(page.locator(BELOW)).to_have_text(many, timeout=15_000)
+    expect(page.locator(BELOW)).to_have_text(MANY, timeout=15_000)
     assert page.evaluate(NUMBERS) == list(range(20, 150))
     assert page.evaluate(SCROLLED) == 0
     page.locator(JUMP).click()
     last_line(page, 189)
     assert page.evaluate(NUMBERS) == list(range(140, 190))
+
+
+def test_resizing_keeps_to_the_end(page, log):
+    """A phone that is turned wraps the lines anew. It follows on, and a person
+    who reads earlier lines isn't taken from them."""
+    sizes = [(390, 844), (844, 390), (390, 844), (1440, 900), (320, 600)]
+    for number, (width, height) in enumerate(sizes, 40):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(AT_END)
+        expect(page.locator(LOG_LINE)).to_have_text(FOLLOWING)
+        log(1)
+        last_line(page, number)
+        page.wait_for_function(AT_END)
+    page.evaluate(SCROLL_UP)
+    expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    log(1)
+    expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
+    expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
+
+
+def fail_the_log(route):
+    """Only the log's reads fail."""
+    if route.request.headers.get("x-parishkit-region") == "runs-log":
+        route.fulfill(status=200, body="A proxy's page.")
+    else:
+        route.fallback()
+
+
+@pytest.mark.parametrize("width", [1440, 640, 480, 390, 320])
+def test_nothing_the_log_says_moves_what_is_below(page, log, width):
+    """Paused, with few or many lines below, and when the reads fail."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.wait_for_function(AT_END)
+    before = where(page, ["#runs-log", "#runs-waiting-h"])
+
+    def same():
+        """Neither has moved."""
+        assert where(page, ["#runs-log", "#runs-waiting-h"]) == before
+
+    page.evaluate(SCROLL_UP)
+    expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
+    same()
+    log(1)
+    expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
+    same()
+    # A full answer may have left some out, so none of it is added.
+    log(60)
+    expect(page.locator(BELOW)).to_have_text(MANY, timeout=15_000)
+    assert page.evaluate(NUMBERS) == list(range(0, 41))
+    same()
+    page.route("**/runs/?after=*", fail_the_log)
+    page.evaluate(READ_NOW)
+    expect(page.locator(LOG_LINE)).to_contain_text(
+        "Couldn't check for updates", timeout=20_000
+    )
+    expect(page.locator(BELOW)).to_have_text(MANY)
+    same()
+
+
+def test_a_selection_that_reaches_into_the_log_pauses_it(page, log):
+    """Wherever it began."""
+    page.evaluate(
+        """() => window.getSelection().setBaseAndExtent(
+          document.getElementById("runs-now-h").firstChild, 0,
+          document.querySelector(".runs-log-words").firstChild, 2)"""
+    )
+    log(2)
+    expect(page.locator(BELOW)).to_have_text("2 new lines below.", timeout=15_000)
+    expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
+
+
+def test_a_selection_elsewhere_does_not_pause_it(page, log):
+    """It is in no line of the log."""
+    page.evaluate(
+        """() => window.getSelection().selectAllChildren(
+          document.getElementById("runs-now-h"))"""
+    )
+    log(1)
+    last_line(page, 40)
+    expect(page.locator(LOG_LINE)).to_have_text(FOLLOWING)
+
+
+def test_the_log_after_the_session_has_ended(page, log):
+    """It follows nothing any more, and says so."""
+    Session.objects.all().delete()
+    page.evaluate(READ_NOW)
+    expect(page.locator(".session-notice")).to_be_visible()
+    expect(page.locator(LOG_LINE)).to_have_text("Updates have stopped.")
+
+
+def test_jump_to_latest_asks_at_once_for_what_was_left_out(page, log):
+    """The page's clock stands still, so no read comes by itself."""
+    page.clock.install()
+    page.clock.pause_at(timezone.now() + timedelta(seconds=5))
+    visit(page, page.url)
+    page.evaluate(SCROLL_UP)
+    expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
+    log(60)
+    page.clock.run_for(2000)
+    expect(page.locator(BELOW)).to_have_text(MANY)
+    page.locator(JUMP).click()
+    page.clock.run_for(1)
+    last_line(page, 99)
+
+
+def test_added_lines_have_the_browsers_own_time(page, log, app):
+    """As those that came with the page have."""
+    zone = "America/Denver"
+    context = page.context.browser.new_context(
+        timezone_id=zone, reduced_motion="reduce"
+    )
+    app.sign_in(context)
+    other = context.new_page()
+    visit(other, page.url)
+    log(1)
+    last_line(other, 40)
+    for line in (0, -1):
+        shown, right = other.evaluate(
+            """(line) => {
+              const el = [...document.querySelectorAll(".runs-log-time time")].at(line);
+              const zone = { timeZone: "America/Denver", timeStyle: "medium" };
+              const at = new Date(el.getAttribute("datetime"));
+              return [el.textContent, at.toLocaleTimeString("en-US", zone)];
+            }""",
+            line,
+        )
+        assert right.replace("\u202f", " ") in shown.replace("\u202f", " ")
+    context.close()
 
 
 def test_each_line_is_shown_once_whatever_drops_a_read(page, log):
@@ -511,21 +644,13 @@ def test_each_line_is_shown_once_whatever_drops_a_read(page, log):
 
 def test_reads_of_the_log_that_fail(page, log):
     """Its own line says so after the third, and no longer once one succeeds."""
-
-    def fail(route):
-        """Only the log's reads fail."""
-        if route.request.headers.get("x-parishkit-region") == "runs-log":
-            route.fulfill(status=200, body="A proxy's page.")
-        else:
-            route.fallback()
-
-    page.route("**/runs/?after=*", fail)
+    page.route("**/runs/?after=*", fail_the_log)
     log(1)
     expect(page.locator(LOG_LINE)).to_contain_text(
         "Couldn't check for updates", timeout=20_000
     )
     expect(page.locator(LINE)).to_have_text("")
-    page.unroute("**/runs/?after=*", fail)
+    page.unroute("**/runs/?after=*", fail_the_log)
     expect(page.locator(LOG_LINE)).to_have_text(
         "Following the latest lines.", timeout=20_000
     )

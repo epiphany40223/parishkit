@@ -3,6 +3,7 @@ now, Turn back on and Cancel run do and refuse. Nothing here starts a step."""
 
 import logging
 import re
+from datetime import timedelta
 from html import unescape
 from types import SimpleNamespace
 from urllib.parse import unquote
@@ -438,6 +439,43 @@ def test_an_address_without_a_usable_id(page, after):
     answer = later(page, after)
     assert lines(answer) == []
     assert newest(answer) == LogRecord.objects.latest("pk").pk
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_the_log_after_the_clock_was_put_back(page, over):
+    """A run's start is then later than all that it logged. An earlier run's
+    lines are not taken for its own."""
+    page.enter("running")
+    turn_on(CALENDARS)
+    ended = {"ended_at": timezone.now(), "outcome": "failed"}
+    Run.objects.filter(ended_at=None).update(**ended)
+    run = run_of((CALENDARS, "running", 0, {}))
+    logged(run, "Line 1", "Line 2")
+    later_on = timezone.now() + timedelta(hours=1)
+    Run.objects.filter(pk=run.pk).update(started_at=later_on)
+    if over:
+        Run.objects.filter(pk=run.pk).update(**ended)
+    html = page.read()
+    assert lines(html) == ["Calendars sync Line 1", "Calendars sync Line 2"]
+    logged(run, "Line 3")
+    assert lines(later(page, newest(html))) == ["Calendars sync Line 3"]
+
+
+def test_a_very_long_message_is_cut(page):
+    """The Logs page has the whole."""
+    run = page.enter("running")
+    logged(run, "a" * 500, "b" * 501)
+    exact, cut = lines(page.read())[-2:]
+    assert exact.endswith(" " + "a" * 500)
+    assert cut.endswith(" " + "b" * 500 + "… The rest is in Logs.")
+
+
+def test_the_log_says_whether_a_run_is_under_way(page):
+    """It is then read more often."""
+    run = page.enter("running")
+    assert 'data-runs-busy="yes"' in page.read()
+    Run.objects.filter(pk=run.pk).update(ended_at=timezone.now())
+    assert 'data-runs-busy="no"' in later(page, 0)
 
 
 def test_no_line_yet(page):

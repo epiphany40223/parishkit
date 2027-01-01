@@ -164,7 +164,10 @@ shared link. These query-string names are used:
 - **The Runs page's log** (`GET /runs/?after=ID` for `runs-log`) has the
   newest 200 records with a run after `ID`, at Info and above, oldest first
   (`query.of_runs`). It goes on from the log's newest `id`, whoever's record
-  that is, so each read looks only at what was logged since the last.
+  that is, so each read looks only at what was logged since the last. The
+  page's first lines begin where its runs started. A run whose start is later
+  than what it logged, as the server's clock was put back, is looked for
+  among the newest 10,000 records. A message is cut at 500 characters.
 
 ### Search syntax
 

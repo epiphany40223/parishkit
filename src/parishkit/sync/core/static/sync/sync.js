@@ -2705,6 +2705,7 @@
   var POLL_ANSWER_MS = 20000; // a read not answered by then has failed
   var POLL_FAILURES_SAID = 3; // failed reads in a row before a line says so
   var POLL_FAILING = "Couldn't check for updates — retrying.";
+  var POLL_STOPPED = "Updates have stopped.";
 
   // Every reader: its state {timer, read, delay, unchanged, failures}, and
   // what makes it its own:
@@ -2714,6 +2715,8 @@
   // - answered(html): uses an answer. Returns true if it was news, false if
   //   not, or, when it couldn't be used yet, the most milliseconds to wait
   //   before it is asked for again. Throwing makes the read a failed one;
+  // - busy(), if it has one: whether news may come at any moment, so that it
+  //   never waits POLL_IDLE_MS for want of news;
   // - failed(): a read failed, ``failures`` in a row by now;
   // - stopped(): the page has ended;
   // - gone(): it is over;
@@ -2843,7 +2846,8 @@
       reader.delay = POLL_FAST_MS;
     } else {
       reader.unchanged = news === false ? reader.unchanged + 1 : 0;
-      reader.delay = reader.unchanged >= POLL_IDLE_AFTER ? POLL_IDLE_MS
+      var idle = reader.unchanged >= POLL_IDLE_AFTER && !(reader.busy && reader.busy());
+      reader.delay = idle ? POLL_IDLE_MS
         : Math.min((failing ? POLL_FAST_MS : reader.delay) * POLL_BACKOFF, POLL_SLOW_MS);
     }
     arm(reader, typeof news === "number" ? Math.min(reader.delay, news) : reader.delay);
@@ -2875,8 +2879,9 @@
    *   answers with it;
    * - ``address()``: where, asked for afresh before each read;
    * - ``answered(html)``: uses an answer, and returns whether it had news;
-   * - ``trouble(words)``: says that the reads fail, and with "" that they
-   *   do no more.
+   * - ``busy()``, if given: whether to read every 10 s at the slowest;
+   * - ``trouble(words)``: says that the reads fail, or have stopped as the
+   *   session ended, and with "" that neither holds any more.
    *
    * A dropped read is never answered, so an address that starts after the
    * last thing used loses nothing and repeats nothing. Returns a function
@@ -2895,8 +2900,12 @@
     function quietly() {
       tell("");
     }
+    /** None follows, until the page is signed in again. */
+    function over() {
+      tell(POLL_STOPPED);
+    }
     var reader = addReader({
-      region: own.region, address: own.address, stopped: quietly, gone: quietly, deleted: quietly,
+      region: own.region, address: own.address, busy: own.busy, stopped: over, gone: quietly, deleted: over,
       answered: function (html) {
         var news = own.answered(html);
         quietly();
