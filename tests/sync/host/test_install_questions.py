@@ -30,12 +30,15 @@ KINDS = pytest.mark.parametrize("kind", [NEW, UNFINISHED, REPAIR])
 def host():
     made = SyncHost()
     made.getent.names = {NAME: ["203.0.113.7"], OTHER: ["203.0.113.8"]}
+    made.plant(paths.SYNC_YAML, b"allowed_hosts: []\n")
     return made
 
 
 def asked(host, kind, saved=SAVED):
     """The question and the summary's function, for a run of ``kind``."""
-    (question,), summary = install_questions.questions(Hook(host), kind, saved)
+    hook = Hook(host)
+    hook.state = {"release": "sync-v1.2.3"} if kind == REPAIR else {}
+    (question,), summary = install_questions.questions(hook, kind, saved)
     return question, summary
 
 
@@ -240,6 +243,16 @@ def test_the_summary_of_an_install_says_what_will_be_changed(host):
     ):
         assert named in said, named
     assert all(line.startswith("- ") for line in said.splitlines())
+
+
+def test_the_summary_of_a_repair_warns_that_the_settings_are_missing(host):
+    host.fs_unlink(paths.SYNC_YAML)
+    line = collected(host, REPAIR, NAME).splitlines()[1]
+    assert line.startswith(f"- Warning: {paths.SYNC_YAML} is missing, so this run")
+    assert "stop here, put the copy back" in line
+    # On a first install there is none yet.
+    for kind in (NEW, UNFINISHED):
+        assert "Warning" not in collected(host, kind, NAME)
 
 
 def test_the_summary_of_a_repair_says_what_is_lost_and_what_is_kept(host):

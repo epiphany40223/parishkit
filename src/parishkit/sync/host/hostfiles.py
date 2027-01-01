@@ -289,12 +289,18 @@ def take(run, store, work, target, host=None, updater=None):
             saying, path = f"copying the updater of {what}", updater["path"]
             answer(run, "copy updater", saying, zipapp=path, updater=str(place))
     if host is not None:
-        files = filled(shipped(store, copied), target, host)
+        files = taken(store, work, target, host)
         dry_run(run, store, work, files)
     if updater is None:
         return Taken(files)
     prove_updater(store, place, updater["sha256"], target.tag)
     return Taken(files, place)
+
+
+def taken(store, work, target, host):
+    """The host files that ``take`` copied into ``work``, checked and filled in: a
+    later hook of the same run reads them again, so that no two share anything."""
+    return filled(shipped(store, work / calls.COPIED), target, host)
 
 
 @contextlib.contextmanager

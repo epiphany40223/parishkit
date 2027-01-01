@@ -1183,6 +1183,8 @@ today's values, in seconds:
 
 | Hook | Made of | Sum | Declared |
 |---|---|---|---|
+| `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
+| `setup` | its looks (the data volume, `sync.yaml` read by a one-off, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,292 | 2,400 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag | 5,640 | 5,700 |
@@ -1190,8 +1192,9 @@ today's values, in seconds:
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first three sums are a
-test's, which makes the calls and adds them up (`test_units.py`); the others are
+Each call counts at its limit and its 10 s grace. The first five sums are two
+tests', which make the calls and add them up (`test_install_setup.py` and
+`test_units.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1213,7 +1216,8 @@ compares before it writes:
 
 - **Nothing differs and Sync is healthy:** nothing is stopped, and running
   steps go on.
-- **Something differs, a restart is pending, or Sync is held or down:** the
+- **Something differs that Sync reads, a restart is pending, or Sync is held or
+  down** ([every reason](../host-tooling/spec.md#fetching-and-setting-sync-up)): the
   hold is placed, the pair stopped, the files put in place, `migrate` (which
   has nothing to do in the same release) and `collectstatic` run, the hold
   lifted and the pair started. The summary before the confirmation says that
@@ -1445,7 +1449,7 @@ also use; it merges outside the nightly release cutoff.
   - Swap that the filesystem refuses is a warning, and adds no line.
   - A repair makes the swapfile again if no swap is in use, and its summary says
     so. It does not touch `multipathd`, which also stays on where a disk uses it.
-  - No tool carries these parts yet: 14.2c puts them into `setup`.
+  - 14.2c puts these parts into `setup`.
 - [x] 14.2b **The keyring and the settings** (about 900; needs 14.2a;
   `Refs #2225`). `install_config` (new): the keyring with its first key, and the
   portal's name in `sync.yaml`. The host-tooling spec's [The keyring and the
@@ -1465,31 +1469,30 @@ also use; it merges outside the nightly release cutoff.
     `install_config`.
   - A new name that Google does not have yet is the summary's to say. `setup` does
     no more about it.
-- [ ] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
-  `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused before any
-  pull when the release's record names another image than `state.json` (#2959).
-  `setup`: first what only looks and may refuse, then 14.2a's parts, then the hold
-  and what goes behind it: the keyring, `sync.yaml` and the host files. It ends with
-  Sync held. On a repair, before it stops anything, it has the image read
-  `sync.yaml` (`read_bootstrap`), since a name and a proxy that are right already
-  mean that nothing else does; and it asks `hostfiles.edited` whether
-  `trusted_proxies` could do its work, if the network is there. It skips both when
-  `sync.yaml` is missing, as `read_yaml` refuses that, and the summary has
-  `install_config.missing`'s warning. [The limits](#the-time-limits-of-the-hooks-that-wait)
-  get a row for `setup`: 14.2a's part is 1,042, and 14.2b's at most about 560.
-  **`hold_and_stop` looks for a container that outlived its service**, Sync's own
-  and Caddy's, between "wait idle" and `place_hold`, so that it refuses with nothing
-  changed. 14.1's checks let such a container pass, since it is Sync's own; today
-  the hold is then placed, and the wait for `down` fails on it. A test holds that
-  neither the hold nor a stop comes before that refusal. **Going back to the old
-  release is the other way round:** the hold first, then the look and the failure,
-  since Sync must not start there. The sums of [the
-  limits](#the-time-limits-of-the-hooks-that-wait) count the look: with it, a
-  rollback's is over the limit it declares, which this task raises. It returns no
-  fields for `state.json` (an empty object), so neither `host` nor `verified_by`:
-  the name is in `sync.yaml`, the shared tools verify a release in one way only,
-  and nothing reads either field (11.1). Each step is safe to repeat. R-OTH-6, 18.
-  Tier L.
+- [x] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
+  `Refs #2225`). `install_setup` (new): the installer's `fetch` and `setup`. The
+  host-tooling spec's [Fetching, and setting Sync
+  up](../host-tooling/spec.md#fetching-and-setting-sync-up) has the order, the
+  reasons for which a repair stops Sync, and what a cut leaves. R-OTH-6, 18. Tier L,
+  and the wait's loop in tier P and the Podman tests. Decided:
+  - **`hold_and_stop` looks for a container that outlived its service**, before the
+    hold, so that it refuses with nothing changed. 14.1's checks let such a
+    container pass, since it is Sync's own. **Going back to the old release is the
+    other way round:** the hold first, since Sync must not start there. The wait for
+    `down` after the stop is then the look and the failure. So a rollback needs no
+    call more, and its limit stays.
+  - `setup` has no fields for `state.json`, so neither `host` nor `verified_by`: the
+    name is in `sync.yaml`, the shared tools verify a release in one way only, and
+    nothing reads either field (11.1).
+
+  What the next tasks need to know:
+  - **14.3: `first_start` is called on every run**, also after a `setup` that stopped
+    nothing. It must then do nothing: start Sync only if it is held or something is
+    pending.
+  - **14.3:** `INSTALL` takes `install_setup.fetch`, `setup`, `holds`, `PROGRAMS` and
+    `LIMITS`.
+  - **13.2, 13.3:** `hold_and_stop` has one short call more, 70 s, in the sums of
+    `quiesce` and of every other hook that calls it without `going_back`.
 - [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
   `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
   the pair started), `health`, `page` and its advice. `handoff` prints the

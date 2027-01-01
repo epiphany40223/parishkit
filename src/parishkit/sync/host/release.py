@@ -8,18 +8,18 @@ tool's source of releases, ``INSTALL_SOURCE`` and ``SOURCE``). The shared
 ``parishkit.hosttools`` modules download ``release.json`` and cosign with
 it, and verify.
 
-And one check that the shared tools do not make, for Sync's ``fetch``
-hook (task 14.2): a release's image is compared with what the host
-already says of that release (``compare``), the image the unfinished
-change began with and the image ``state.json`` says is installed. A
-release published again with another image is refused either way, with no
-override: the release's side of that is #2959.
+And one check that the shared tools do not make, for the installer's
+``fetch`` hook: a release's images are compared with those that
+``state.json`` has for that very release (``compare``). A release
+published again with another image is refused, with no override: the
+release's side of that is #2959.
 """
 
 import dataclasses
 import re
 
 from parishkit.hosttools import cosign, releases, resolve
+from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import shown
 
 from . import paths, state
@@ -59,6 +59,10 @@ COSIGN_PINS = {
         "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
     ),
 }
+# The one kind of machine that Sync has images for, as an image names it, for the
+# hooks, which are not told the machine's: the shared tools' check of the platform
+# refuses any other. With a second one (#2958) this line fails.
+((ARCHITECTURE, _),) = COSIGN_PINS.values()
 # Where the installer keeps it, and its HOME while it verifies
 # (``paths``), and what a person runs again once a failure is put right.
 PINNED = cosign.Pinned(
@@ -112,32 +116,22 @@ def pin(machine):
     return COSIGN_PINS[machine]
 
 
-def compare(image, target, installed, record):
-    """Refuse (``Refused``) when ``release.json``'s Sync image ``image``
-    for the release ``target`` is not the one the host already has for
-    it, compared by release, whatever the options: the unfinished
-    change's record (``record``) going to ``target`` began with its
-    ``to_image``, and ``state.json`` (``installed``) naming ``target``
-    has its ``sync_image``. Either way the release was published again
-    with another image, which no run finishes a change on or swaps in
-    under the same version (no snapshot is taken for that)."""
-    again = f"{target} was published again with another image"
-    if record is not None and record["to_release"] == target:
-        began = record["to_image"]
-        if began != image:
-            raise Refused(
-                f"The unfinished change to {target} began with the image "
-                f"{shown(began)}, but its {NAME} now names {shown(image)}: "
-                f"{again} after the change began, and a change is only ever "
-                f"finished on the image it began with. {REPORT_IT}"
-            )
-    if installed is not None and installed["release"] == target:
-        kept = installed["sync_image"]
+def compare(target, installed):
+    """Refuse (``HookFailed``) when one of the images that the release ``target`` (a
+    ``hooks.Release``) names is not the one that the host has for that very release,
+    by ``state.json``'s fields (``installed``). The release was then published again
+    with another image, which no run puts in under the same version: no snapshot is
+    taken for that. Caddy's image may be missing from those fields (``state``)."""
+    if installed.get("release") != target.tag:
+        return
+    for field, image in (("sync_image", target.image), *target.paired.items()):
+        kept = installed.get(field, image)
         if kept != image:
-            raise Refused(
-                f"{paths.STATE} says {target} is installed with the image "
-                f"{shown(kept)}, but its {NAME} now names {shown(image)}: "
-                f"{again}. The installer never replaces a release's image "
-                "under the same version, which would change the portal's code "
-                f"with no snapshot taken. {REPORT_IT}"
+            raise HookFailed(
+                f"{paths.STATE} says {target.tag} is installed with the image "
+                f"{shown(str(kept))}, but its {NAME} now names {shown(image)}: "
+                f"{target.tag} was published again with another image. The installer "
+                "never replaces a release's image under the same version, which would "
+                "change the portal's code with no snapshot taken",
+                advice=REPORT_IT,
             )

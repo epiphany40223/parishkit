@@ -8,11 +8,12 @@ restarts a unit that failed. Only the stop does. A run that is killed or that
 fails leaves the hold, until a run ends the work. In this order, each step
 flushed before the next:
 
-- ``hold_and_stop``: systemd has no job left for Sync's units (R-PROC-20); the
-  hold, also an earlier run's, is written and flushed (R-DUR-4); the services are
-  stopped; and the call returns once they are down and no container of theirs
-  runs. From then on the caller may change files and the database. **Going
-  back** it waits for no job, and holds and stops at once.
+- ``hold_and_stop``: systemd has no job left for Sync's units (R-PROC-20), and no
+  container of theirs has outlived its service; the hold, also an earlier run's, is
+  written and flushed (R-DUR-4); the services are stopped; and the call returns once
+  they are down and no container of theirs runs. From then on the caller may change
+  files and the database. **Going back** it looks for neither, and holds and stops
+  at once.
 - ``network``: still behind the hold. Podman's network is there for
   ``hostfiles.trusted_proxies``, which the caller calls next.
 - ``start``: ``restart`` joins the pending list; what the next boot will run, and
@@ -149,13 +150,19 @@ def hold_and_stop(context, going_back=False):
     """Have Sync held and down. On a first install, before any unit is there,
     it only places the hold.
 
+    A container that outlived its service would fail the stop, once Sync is held. So
+    it is looked for first, and refused with nothing changed.
+
     ``going_back`` is for a run that undoes its own start: a start job may then
     still run, for longer than the wait for jobs, and may be what has to end. A
-    stop cancels it."""
+    stop cancels it. Sync must not start there, so the hold comes first, and it is
+    the stop that finds such a container."""
     store = context.store
     ours, others = containers(store)
     if (ours or others) and not going_back:
-        must(context, "wait idle", "still had a job of systemd's", [*ours, *others])
+        every = [*ours, *others]
+        must(context, "wait idle", "still had a job of systemd's", every)
+        must(context, "wait clear", "is down, but its container did not go", every)
     try:
         state.place_hold(store)
     except state.Refused as refused:

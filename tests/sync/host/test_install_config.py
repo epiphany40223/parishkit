@@ -83,6 +83,8 @@ def bootstrap(host, tmp_path=None):
         (mounted,) = options["--volume"]
         source, where, how = mounted.split(":")
         assert (where, how) == (str(paths.IMAGE_SYNC_YAML), "ro")
+        if host.read(source) is None:
+            return Outcome(125, f"Error: statfs {source}: no such file".encode())
         place = tmp_path / "sync.yaml"
         place.write_bytes(host.read(source))
         try:

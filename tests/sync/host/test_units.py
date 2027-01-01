@@ -98,7 +98,7 @@ def test_sync_is_held_and_then_stopped_and_stays_so(host):
     units.hold_and_stop(Hook(host))
     assert state.held(host.durable()) and running(host) == set()
     made = [call.argv[-2:] for call in host.calls]
-    assert [argv[0] for argv in made][1] == "stop" and len(made) == 3
+    assert [argv[0] for argv in made][2] == "stop" and len(made) == 4
     # The hold is on the disk before systemd is asked to stop anything.
     for found in host.reboots():
         found.systemctl.boot()
@@ -175,8 +175,18 @@ def test_a_unit_that_is_not_syncs_is_stopped_too_and_named_if_it_does_not(host):
 def test_a_container_that_outlives_its_service_is_not_down(host, left):
     host.systemctl.active -= left
     host.systemctl.stubborn = left
-    with pytest.raises(HookFailed, match=f"{SYNC} did not stop within 90 s") as no:
+    before = host.snapshot()
+    words = f"{SYNC} is down, but its container did not go within 60 s"
+    with pytest.raises(HookFailed, match=words) as no:
         units.hold_and_stop(Hook(host))
+    # Neither the hold nor a stop comes before that, so nothing has changed.
+    assert host.snapshot() == before and not state.held(host.durable())
+    assert not [call for call in host.calls if call.argv[-2] == "stop"]
+    # Going back, Sync must not start again: held first, and then the same.
+    with pytest.raises(HookFailed, match=f"{SYNC} did not stop within 90 s") as back:
+        units.hold_and_stop(Hook(host), going_back=True)
+    assert state.held(host.durable())
+    assert "sudo podman rm --force parishkit-sync" in str(back.value)
     advice = str(no.value).partition("is still there. Remove it: ")[2]
     each = advice.partition(". ")[0].removesuffix(".").split(" && ")
     names = [name.removesuffix(".service") for name in left]
@@ -558,7 +568,8 @@ def test_a_kill_at_each_call_leaves_sync_held_or_right(scene, target, after):
         with pytest.raises(Cut):
             work(host, target, changed)
         host.kill_at = None
-        if state.held(host.durable()) and index > 1:
+        # The first three calls are the two looks and the stop.
+        if state.held(host.durable()) and index > 2:
             assert running(host) == set()
         # A reboot then, or the next run at once.
         for found in host.reboots():

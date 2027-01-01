@@ -77,6 +77,8 @@ TABLE = {
     # What the installer changes on the server itself: pure logic over durable and
     # the run it is given; it reads a mode.
     "install_server": set(words("import:stat stat.S_IMODE")),
+    # The installer's fetch and setup: only what the modules above it do.
+    "install_setup": set(),
     # Sync's keyring and the portal's name: the same, and never a key's content.
     "install_config": set(
         words(

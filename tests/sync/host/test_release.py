@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import cosign
+from parishkit.hosttools.hooks import HookFailed, Release
 from parishkit.sync.host import paths, release, state
 
 from .test_command import FIELDS
@@ -35,6 +36,7 @@ def test_the_pin_is_the_workflows_release():
             "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6",
         )
     }
+    assert release.ARCHITECTURE == "amd64"
     assert str(paths.COSIGN) == "/usr/local/lib/parishkit-sync/cosign"
 
 
@@ -187,35 +189,35 @@ def test_the_checks_refuse_another_image_identity_or_descriptor(image, signed_by
 OTHER = f"{release.SYNC_REPOSITORY}@sha256:" + "e" * 64
 
 
+CADDY = f"{release.CADDY_REPOSITORY}:2.9@sha256:" + "f" * 64
+TARGET = Release("sync-v1.2.3", "1.2.3", INSTALLED, {"caddy_image": CADDY})
+
+
 @pytest.mark.parametrize(
-    ("installed", "record"),
+    "installed",
     [
-        # Nothing of this release yet, and the same image for it.
-        (None, None),
-        (FIELDS, None),
-        (FIELDS, {"to_release": "sync-v1.2.3", "to_image": INSTALLED}),
+        # Nothing of this release yet, and the same images for it.
+        {"install_id": "x"},
+        {**FIELDS, "caddy_image": CADDY},
+        # An older record, without Caddy's.
+        {name: each for name, each in FIELDS.items() if name != "caddy_image"},
         # Compared by release: another's image is its own.
-        ({**FIELDS, "release": "sync-v1.1.0", "sync_image": OTHER}, None),
-        (FIELDS, {"to_release": "sync-v1.3.0", "to_image": OTHER}),
+        {**FIELDS, "release": "sync-v1.1.0", "sync_image": OTHER},
     ],
 )
-def test_an_image_the_host_has_nothing_against_passes(installed, record):
-    release.compare(INSTALLED, "sync-v1.2.3", installed, record)
+def test_an_image_the_host_has_nothing_against_passes(installed):
+    release.compare(TARGET, installed)
 
 
 @pytest.mark.parametrize(
-    ("installed", "record"),
-    [
-        ({**FIELDS, "sync_image": OTHER}, None),
-        (None, {"to_release": "sync-v1.2.3", "to_image": OTHER}),
-        (FIELDS, {"to_release": "sync-v1.2.3", "to_image": OTHER}),
-    ],
+    ("field", "named"), [("sync_image", INSTALLED), ("caddy_image", CADDY)]
 )
-def test_a_release_published_again_with_another_image_is_refused(installed, record):
-    with pytest.raises(release.Refused) as refusal:
-        release.compare(INSTALLED, "sync-v1.2.3", installed, record)
-    said = str(refusal.value)
+def test_a_release_published_again_with_another_image_is_refused(field, named):
+    with pytest.raises(HookFailed) as refusal:
+        release.compare(TARGET, {**FIELDS, "caddy_image": CADDY, field: OTHER})
     # Both images named, no way past it offered: the release's side.
-    assert "was published again with another image" in said
-    assert INSTALLED in said and OTHER in said
-    assert said.endswith(f"; the release's side of this is {release.REPUBLISHED}.")
+    assert "was published again with another image" in refusal.value.reason
+    assert named in refusal.value.reason and OTHER in refusal.value.reason
+    assert refusal.value.advice.endswith(
+        f"; the release's side of this is {release.REPUBLISHED}."
+    )

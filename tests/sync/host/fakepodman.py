@@ -30,6 +30,9 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
   minds the container (``minder``), 0 for one that does not run; 125 if it is
   not there;
+- ``container inspect --format {{.State.Health.Status}} NAME...``: the health of
+  each, a line each; 125 if one is not there;
+- ``network exists NAME``: 0 if it exists, 1 if not;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
   container", for a name that is not there;
 - ``run`` with the options the tools use: 125 if the name is taken (in
@@ -91,11 +94,13 @@ SWITCHES = frozenset({"--rm", "--pull=never", "--read-only", "--interactive", "-
 
 @dataclass
 class Container:
-    """A container: its image, whether it still runs, and its conmon."""
+    """A container: its image, whether it still runs, its conmon, and what its health
+    check says."""
 
     image: str
     running: bool = True
     minder: int = 0
+    health: str = "healthy"
 
 
 @dataclass
@@ -139,6 +144,12 @@ class FakePodman:
         minder = ("container", "inspect", "--format", "{{.State.ConmonPid}}")
         if arguments[:4] == minder and len(arguments) == 5:
             return ended(self._minder(arguments[4]), call)
+        health = ("container", "inspect", "--format", "{{.State.Health.Status}}")
+        if arguments[:4] == health and len(arguments) > 4:
+            return ended(self._health(arguments[4:]), call)
+        if arguments[:2] == ("network", "exists") and len(arguments) == 3:
+            found = arguments[2] in self.networks
+            return ended(Outcome(0 if found else ABSENT), call)
         if arguments[:2] == ("volume", "exists") and len(arguments) == 3:
             found = arguments[2] in self.volumes
             return ended(Outcome(0 if found else ABSENT), call)
@@ -198,6 +209,15 @@ class FakePodman:
         container = self.containers[name]
         pid = container.minder if container.running else 0
         return Outcome(0, f"{pid}\n".encode())
+
+    def _health(self, names):
+        """What the health checks of some containers say, a line each. One that is
+        not there is an error, after the lines of the others."""
+        there = [name for name in names if name in self.containers]
+        said = "".join(f"{self.containers[name].health}\n" for name in there)
+        if there == [*names]:
+            return Outcome(0, said.encode())
+        return Outcome(FAILED, f"{said}Error: no such container\n".encode())
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""

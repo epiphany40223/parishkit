@@ -192,7 +192,7 @@ IDLE = "      *) ;;"
 # a container goes while it looks. A container that is left of a service that is
 # down is said as SERVICE=CONTAINER. Podman's units name a container after the
 # unit, or else with "systemd-" first.
-DOWN = r"""      *ActiveState=inactive*|*ActiveState=failed*)
+LEFT = r"""      *ActiveState=inactive*|*ActiveState=failed*)
         left=$(
           for try in 1 2; do
             "$2" ps --all --sync --format "{{.State}} {{.Names}}" \
@@ -207,7 +207,11 @@ DOWN = r"""      *ActiveState=inactive*|*ActiveState=failed*)
             *) waiting="$waiting $unit=$container" ;;
           esac
         done <<<"$left" ;;
-      *) waiting="$waiting $unit" ;;"""
+"""
+DOWN = LEFT + '      *) waiting="$waiting $unit" ;;'
+# None that is down has such a container; one that is up, or that systemd is about to
+# start again, is right as it is. Asked before Sync is held, so nothing stops yet.
+CLEAR = LEFT + "      *) ;;"
 # They are up: a unit that systemd restarted, or is about to, has failed.
 FAILED_START = """      *NRestarts=[1-9]*|*SubState=auto-restart*)
         echo "$unit stopped again after it was started"; exit 1 ;;"""
@@ -237,6 +241,7 @@ def _wait(cases):
 
 WAITS = {
     "idle": _wait(IDLE),
+    "clear": _wait(CLEAR),
     "down": _wait(DOWN),
     "up": _wait(UP),
     "healthy": _wait(HEALTHY),
