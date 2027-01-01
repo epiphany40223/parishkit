@@ -341,7 +341,7 @@ def test_the_editors_review_scrolls_in_its_body(
     (UI-R-030), never the page; axe-clean."""
     answer = review_answer(WEEKLY)
     page.route(
-        component_origin + "/admin/mail/report-emails/new/",
+        component_origin + "/admin/reports/report-emails/new/",
         lambda route: route.fulfill(status=200, body=answer, content_type="text/html"),
     )
     open_page(page, component_origin, NEW, width=width, scheme=scheme)

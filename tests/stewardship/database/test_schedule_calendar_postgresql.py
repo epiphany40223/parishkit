@@ -641,7 +641,7 @@ def test_a_missed_send_or_a_digest_does_not_move(auth_service, google, monkeypat
     assert f'data-move-url="{first}"' not in page
     # A report email's send links its own Edit page on Report emails, with
     # the send named (#1786), and is never moved from the calendar.
-    daily = f"/admin/mail/report-emails/{definition('report').pk}/"
+    daily = f"/admin/reports/report-emails/{definition('report').pk}/"
     assert f'data-edit-url="{daily}?send=' in page
     assert f'data-move-url="{daily}' not in page
     # Only Family emails are moments a move can't share (PR #2095): the

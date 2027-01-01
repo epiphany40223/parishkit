@@ -1,4 +1,4 @@
-"""Mail › Report emails (#1786, delivery plan item 5) with synthetic rows.
+"""Report emails (#1786, delivery plan item 5) with synthetic rows.
 
 Three reports in the statuses the action matrix tells apart: an Upcoming
 converted Weekly (with past sends, one before the conversion), a Paused
@@ -272,7 +272,7 @@ def _page(context, admin, *, administrator, paging=None, url=None, shown=None, *
             "admin_chrome": admin,
             "campaign": SimpleNamespace(pk=UUID(int=5)),
             "administrator": administrator,
-            "refresh_url": (url or "/admin/mail/report-emails/")
+            "refresh_url": (url or "/admin/reports/report-emails/")
             + (f"?{urlencode(sorted(paging.items()))}" if paging else ""),
             "rows": shown,
             "deleted": [
@@ -287,10 +287,10 @@ def _page(context, admin, *, administrator, paging=None, url=None, shown=None, *
             "requested": None,
             "base_digest": "0" * 64,
             "configuration_id": UUID(int=8),
-            "change_url": "/admin/mail/report-emails/changes/",
+            "change_url": "/admin/reports/report-emails/changes/",
             "resume_mode": "production",
             "resume_caution": resume_caution("production"),
-            "send_now_url": "/admin/mail/report-emails/manual-sends/",
+            "send_now_url": "/admin/reports/report-emails/manual-sends/",
             "render_url": RENDER,
             "test_url": TEST,
         }
@@ -363,11 +363,11 @@ REASONS = (IN_PROGRESS_REASON, ATTENTION_REASON)
 
 
 # Where a row's Preview posts (#2035); the test routes its answer.
-RENDER = "/admin/mail/report-emails/previews/"
+RENDER = "/admin/reports/report-emails/previews/"
 # Where a row's Send a test to me posts (#2036); the test routes its answer.
-TEST = "/admin/mail/report-emails/tests/"
+TEST = "/admin/reports/report-emails/tests/"
 # The synthetic preview's chart image address, which the test routes too.
-PREVIEW_IMAGE = "/admin/mail/report-emails/previews/synthetic/participation.png"
+PREVIEW_IMAGE = "/admin/reports/report-emails/previews/synthetic/participation.png"
 
 
 def _weekly_email(mode):
@@ -400,7 +400,7 @@ def _weekly_email(mode):
         document,
         ["additional_information", "response_funnel"],
         public_origin="https://parish.example",
-        copy_path="/admin/mail/report-emails/",
+        copy_path="/admin/reports/report-emails/",
         requests_path="/admin/reports/information/",
     )
     return report.html, report.text

@@ -162,10 +162,9 @@ def test_group_roots_open_the_first_entry_the_viewer_may_open(auth_service, goog
 
 
 def test_group_roots_without_an_open_entry_go_home(auth_service, google):
-    """Staff open no Campaign setup page, so that root takes them Home;
-    Mail's opens Report emails, the one Mail page Staff may open (#1786),
-    and Parish data's opens Data to fix in ParishSoft, the first Parish data
-    page Staff may open (#1011)."""
+    """Staff have no entry in Campaign setup, nor in Mail and Family portal
+    (#4526), so those roots take them Home; Parish data's opens Data to fix
+    in ParishSoft, the first Parish data page Staff may open (#1011)."""
     store = auth_service.store
     _current(store)
     change(
@@ -184,7 +183,7 @@ def test_group_roots_without_an_open_entry_go_home(auth_service, google):
     browser, _ = signed_in()
     for root, first in (
         ("/admin/campaign/", "/admin/"),
-        ("/admin/mail/", "/admin/mail/report-emails/"),
+        ("/admin/mail/", "/admin/"),
         ("/admin/parish/", "/admin/parish/data-to-fix/"),
     ):
         response = browser.get(root)

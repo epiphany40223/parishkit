@@ -3862,8 +3862,10 @@ route to test and secure; Families cannot be asked to find a new link.
 - **Old URLs are not kept:** the Administrator dropped the old Admin
   addresses ([#864](https://github.com/epiphany40223/parishkit/issues/864)),
   so each answers 404: the addresses from before the scheme, those that named
-  a campaign, the retired campaign choosers and the daily and weekly report
-  links in report emails sent before NAV-12. A page for one record (an export, a digest
+  a campaign, the retired campaign choosers, the daily and weekly report
+  links in report emails sent before NAV-12 and the saved copy links in report
+  emails made before [#4526](https://github.com/epiphany40223/parishkit/issues/4526).
+  A page for one record (an export, a digest
   snapshot, a cleanup request) refuses a record whose campaign is not current
   ("This campaign is no longer the current campaign", 410 Gone). An
   installation runs one campaign
@@ -5530,6 +5532,16 @@ them in one edit.
   fixed line in the same place, in the choice's words: for example
   "Families counted: Including Families that left". A lookup page, such as
   the Campaign Family directory, names it in its count line instead.
+- **Report emails** is in the same menu group
+  ([#4526](https://github.com/epiphany40223/parishkit/issues/4526)).
+  [Its list](../report-emails/spec.md#report-emails-page) counts no Families,
+  only emails and their sends, so it names no population. The pages opened
+  from it do show Family figures, but they are records of an email as it was
+  made and say only what was kept with it: a
+  [saved copy](../report-emails/spec.md#saved-copies) shows the "Families
+  counted" line that its Campaign totals and Compared with past campaigns had
+  in the email, and none for an email made before those lines (#2331); the
+  older saved daily and weekly reports have no such line.
 - **Same label, same value.** For one population and one day, a figure with
   the same label shows the same value on every page. A page that reads
   another day than now says which day.

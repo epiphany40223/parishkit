@@ -2,9 +2,9 @@
 
 from urllib.parse import urlsplit
 
-# The protected pages a report email may link: the Reports pages, and the
+# The protected pages a report email may link: the Reports pages, with the
 # report emails' saved copies (report-emails spec, "Saved copies", #1786).
-PROTECTED_PREFIXES = ("/admin/reports/", "/admin/mail/report-emails/")
+PROTECTED_PREFIX = "/admin/reports/"
 
 
 def report_url(public_origin, path):
@@ -32,7 +32,7 @@ def report_url(public_origin, path):
         raise ValueError("Reports require a public HTTP origin.")
     if (
         type(path) is not str
-        or not path.startswith(PROTECTED_PREFIXES)
+        or not path.startswith(PROTECTED_PREFIX)
         or any(ord(char) <= 32 or ord(char) == 127 for char in path)
         or any(value in path for value in ("\\", "?", "#", "%", "..", "//"))
     ):

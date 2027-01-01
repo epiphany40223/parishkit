@@ -1559,7 +1559,7 @@ with the `automation_fresh_gate` event, and
 
 ## Report emails
 
-The **Mail › Report emails** page
+The **Reports and queries › Report emails** page
 ([report emails](../specs/stewardship/report-emails/spec.md#command-line))
 lists the campaign's report emails, their past sends and saved copies, with
 each report's row actions; **New report email** and a report's Edit page

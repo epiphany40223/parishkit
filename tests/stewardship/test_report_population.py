@@ -37,17 +37,24 @@ MARKERS = {
 COMMENTS = re.compile(r"\{#.*?#\}|\{% comment %\}.*?\{% endcomment %\}", re.S)
 
 
+# The one entry whose own page counts no Families: Report emails lists emails
+# and their sends (#4526). The saved reports opened from it are no menu
+# entries: they show only the lines kept with their email.
+NO_FIGURES = {"report_emails"}
+
+
 def _report_entries():
-    """The Reports and queries menu entries, in menu order."""
+    """The Reports and queries menu entries that count Families, in menu order."""
     return [
         entry.name
         for entry in navigation.MENU
         if navigation.PAGES[entry.name].section == "reports"
+        and entry.name not in NO_FIGURES
     ]
 
 
 def test_every_report_menu_entry_is_in_the_population_inventory():
-    """No Reports and queries page escapes the check below."""
+    """No Reports and queries page with figures escapes the check below."""
     assert sorted(_report_entries()) == sorted(REPORT_PAGES)
 
 

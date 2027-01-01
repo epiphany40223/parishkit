@@ -263,6 +263,8 @@ def test_weekly_body_limit_fails_without_silently_dropping_items(monkeypatch):
         "/admin/reports/%2e%2e/",
         "/admin/reports/a#fragment",
         "/admin/reports/a\n",
+        # The saved copies' address before #4526.
+        "/admin/mail/report-emails/sends/x/",
     ],
 )
 def test_report_link_rejects_noncompiler_routes(path):

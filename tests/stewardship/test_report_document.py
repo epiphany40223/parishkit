@@ -19,6 +19,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.urls import resolve
 
 from parishkit.stewardship.digest_delivery import DigestDeliveryMail
 from parishkit.stewardship.jobs.digest_content import identified_subject
@@ -209,6 +210,20 @@ def test_a_weekly_report_changes_only_the_documented_scope(manual):
     assert compiled.text == expected.text.replace(old, new).replace(
         path, send_path(SEND)
     )
+
+
+def test_a_new_report_email_links_the_reports_address_of_its_saved_copy():
+    """The button and a listed request open pages that exist, and nothing in
+    the email names the address under Mail (#4526)."""
+    report = from_weekly(weekly_document())
+    snapshot, _mail = sent_mail(report, WEEKLY_BLOCKS)
+    copy = f"/admin/reports/report-emails/sends/{SEND}/"
+    item = f"{copy}items/{report.information[0].item_id}/"
+    for path, name in ((copy, "report_email_send"), (item, "report_email_send_item")):
+        assert resolve(path).url_name == name
+        assert f'href="{ORIGIN}{path}"' in snapshot.html
+        assert ORIGIN + path in snapshot.text
+    assert "/admin/mail/" not in snapshot.html + snapshot.text
 
 
 def test_blocks_with_nothing_to_show_draw_their_empty_statements():

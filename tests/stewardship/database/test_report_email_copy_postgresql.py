@@ -1,7 +1,7 @@
 """A report send's saved copy page and its requests' pages (#1786, #1946).
 
 Every report email links its send's saved copy
-(``/admin/mail/report-emails/sends/<send>/``). The page draws each block
+(``/admin/reports/report-emails/sends/<send>/``). The page draws each block
 from the send's snapshot as web components (report-emails spec, "Saved
 copies"), keeps the email as it was sent, with its chart images, in a
 disclosure, and gives each listed request its own page linking the live
@@ -309,6 +309,8 @@ def test_a_listed_request_has_its_own_page_and_the_copy_never_changes(
             title = re.search(r"<h1>(.*?)</h1>", unescape(first.content.decode()))[1]
             crumb = r'<li>(?:<a href="([^"]*)">|<span[^>]*>)([^<]*)<'
             crumbs = re.findall(crumb, trail)
+            # Its group is Reports and queries (#4526).
+            assert crumbs[-4][1] == "Reports and queries"
             assert crumbs[-3:] == [
                 (reverse("admin:report_emails"), "Report emails"),
                 (path, title),

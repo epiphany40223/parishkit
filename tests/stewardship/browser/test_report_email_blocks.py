@@ -40,7 +40,7 @@ pytestmark = pytest.mark.parametrize(
 LAST = BLOCKS[-1]
 MOVABLE = BLOCKS[:-1]
 SAID = "[data-block-said]"
-POST = "/admin/mail/report-emails/new/"
+POST = "/admin/reports/report-emails/new/"
 # Each row on show: its block, what its menu says and the places it offers.
 ROWS = """() => [...document.querySelectorAll('#report-blocks > li')].map((row) => {
   const menu = row.querySelector('select');

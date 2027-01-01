@@ -1936,7 +1936,6 @@ these groups, each listing the entries the viewer's role may open:
 | Mail and Family portal | Mail queue | `/admin/mail/queue/` | Administrator | Never |
 | Mail and Family portal | Family email history | `/admin/mail/family-history/` | Administrator | No current campaign |
 | Mail and Family portal | Sent mail | `/admin/mail/sent/` | Administrator | Never |
-| Mail and Family portal | Report emails | `/admin/mail/report-emails/` | Administrator, Staff (read-only) | No current campaign |
 | Mail and Family portal | Family portal availability | `/admin/mail/family-portal/` | Administrator | Never |
 | Mail and Family portal | Families on the form now | `/admin/mail/presence/` | Administrator | Never |
 | Review work | My review work | `/admin/` | Staff, Ministry leader (not Administrators) | Never |
@@ -1952,6 +1951,7 @@ these groups, each listing the entries the viewer's role may open:
 | Reports and queries | Answers to your questions | `/admin/reports/question-answers/` | Administrator, Staff | No current campaign. Left out while the campaign has no questions of the parish's own |
 | Reports and queries | Campaign Family directory | `/admin/reports/families/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
 | Reports and queries | Memberships to renew | `/admin/reports/memberships-to-renew/` | Administrator, Staff | The campaign has no Ministry module |
+| Reports and queries | Report emails | `/admin/reports/report-emails/` | Administrator, Staff (read-only) | No current campaign |
 | Parish data | Parish settings | `/admin/parish/settings/` | Administrator | Never |
 | Parish data | Parish logos | `/admin/parish/logos/` | Administrator | Never |
 | Parish data | Ministries | `/admin/parish/ministries/` | Administrator | ParishSoft data has not been downloaded yet |
@@ -1989,9 +1989,9 @@ Notes on the groups:
   [review pipeline](../review-pipeline/spec.md)'s worklists, the daily work
   while a campaign runs, in the order Census changes, Ministry requests,
   Pledges, Additional information, Limitations; the other holds the
-  read-only reports and queries. Until the split this was one group,
-  Responses and reports.
-  Both groups' pages keep their `/admin/reports/` addresses (see
+  read-only reports and queries, and ends with Report emails. Until the split
+  this was one group, Responses and reports.
+  Both groups' pages kept their `/admin/reports/` addresses in the split (see
   [URL scheme](#url-scheme)), so no address changed.
 - Every report has its own entry, so none is reached only through another
   report: the [Response dashboard](../reports/spec.md#response-dashboard)
@@ -2067,9 +2067,12 @@ Notes on the groups:
   status, notes and outcome, and its Ministry leader handles it.
 - **Report emails**
   ([report emails page](../report-emails/spec.md#report-emails-page),
-  [#1786](https://github.com/epiphany40223/parishkit/issues/1786)) is in the
-  Mail group: the campaign's Administrator report emails, each with its past
-  sends and their saved copies. It replaced the Emailed reports page and its
+  [#1786](https://github.com/epiphany40223/parishkit/issues/1786)) is the last
+  entry of Reports and queries
+  ([decision 32](#navigation-decisions)): the campaign's Administrator report
+  emails, each with its past sends and their saved copies. It was in Mail and
+  Family portal before, and its old addresses there are gone, with no
+  redirect (#864). It replaced the Emailed reports page and its
   Send a weekly report now, which are removed with no redirect (#864); Staff
   open it read-only to reach the saved copies they may read.
 - **Ministries** is the one home for Ministries: the parish's
@@ -3020,11 +3023,11 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `delivery_refusals` | Refused addresses | Sent mail | Administrator | (same) | `/admin/mail/refusals/` | (same) | Also linked from Data to fix in ParishSoft (#1011). |
 | `delivery_refusal` | Refused address | Refused addresses | Administrator | Verify refused address | `/admin/mail/refusals/<refusal>/` | (same) |  |
 | `family_portal` | Family portal availability | Menu: Family portal availability | Administrator | (same) | `/admin/mail/family-portal/` | (same) |  |
-| `report_emails` | Report emails | Menu: Report emails | Administrator, Staff | (new, #1786) | `/admin/mail/report-emails/` | (same) | [Report emails page](../report-emails/spec.md#report-emails-page); Staff read-only. Replaced `emailed_reports` and `weekly_digest_manual` (delivery PR 5), which are gone with no redirect (#864). |
-| `report_email_new` | New report email | Report emails | Administrator | (new, #1786) | `/admin/mail/report-emails/new/` | (same) | [New and Edit report email](../report-emails/spec.md#new-and-edit-report-email); its Review and Apply post to it. |
-| `report_email_edit` | _report name_ | Report emails | Administrator | (new, #1786) | `/admin/mail/report-emails/<report>/` | (same) | Object-named (exception). [New and Edit report email](../report-emails/spec.md#new-and-edit-report-email). |
-| `report_email_send` | _report name and date_ | Report emails | Administrator, Staff (when every block allows) | (new, #1786) | `/admin/mail/report-emails/sends/<send>/` | (same) | Object-named (exception). A [saved copy](../report-emails/spec.md#saved-copies). Drawn from its snapshot as web components since [#1946](https://github.com/epiphany40223/parishkit/issues/1946), with the email as it was sent in a disclosure. |
-| `report_email_send_item` | Saved request | _report name and date_ (the saved copy) | Administrator, Staff (when every block allows) | (new, #1946) | `/admin/mail/report-emails/sends/<send>/items/<item>/` | (same) | One request a [saved copy](../report-emails/spec.md#saved-copies) listed; links the live Additional information request while it exists. |
+| `report_emails` | Report emails | Menu: Report emails | Administrator, Staff | (new, #1786) | `/admin/mail/report-emails/` | `/admin/reports/report-emails/` | Moved with its pages below by [#4526](https://github.com/epiphany40223/parishkit/issues/4526); the old addresses answer 404. [Report emails page](../report-emails/spec.md#report-emails-page); Staff read-only. Replaced `emailed_reports` and `weekly_digest_manual` (delivery PR 5), which are gone with no redirect (#864). |
+| `report_email_new` | New report email | Report emails | Administrator | (new, #1786) | `/admin/mail/report-emails/new/` | `/admin/reports/report-emails/new/` | [New and Edit report email](../report-emails/spec.md#new-and-edit-report-email); its Review and Apply post to it. |
+| `report_email_edit` | _report name_ | Report emails | Administrator | (new, #1786) | `/admin/mail/report-emails/<report>/` | `/admin/reports/report-emails/<report>/` | Object-named (exception). [New and Edit report email](../report-emails/spec.md#new-and-edit-report-email). |
+| `report_email_send` | _report name and date_ | Report emails | Administrator, Staff (when every block allows) | (new, #1786) | `/admin/mail/report-emails/sends/<send>/` | `/admin/reports/report-emails/sends/<send>/` | Object-named (exception). A [saved copy](../report-emails/spec.md#saved-copies). Drawn from its snapshot as web components since [#1946](https://github.com/epiphany40223/parishkit/issues/1946), with the email as it was sent in a disclosure. |
+| `report_email_send_item` | Saved request | _report name and date_ (the saved copy) | Administrator, Staff (when every block allows) | (new, #1946) | `/admin/mail/report-emails/sends/<send>/items/<item>/` | `/admin/reports/report-emails/sends/<send>/items/<item>/` | One request a [saved copy](../report-emails/spec.md#saved-copies) listed; links the live Additional information request while it exists. |
 | `presence` | Families on the form now | Menu: Families on the form now | Administrator | (same) | `/admin/mail/presence/` | (same) | The page top's count is still polled at `/admin/presence?format=count` (decision 8); any other read of that address is 404. |
 | `held_emails` | Held emails | Reached from: Home | Administrator | (new, #757) | `/admin/mail/held-emails/` | (same) | Not a menu entry: Home links to it while a held email is undecided. Its trail is Home › Mail and Family portal. See [restore release](#restore-release). |
 | `response_dashboard` | Response dashboard | Menu: Response dashboard | Administrator, Staff | (same); Participation and campaign statistics | `/admin/reports/responses/` | (same) | Absorbed Participation ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)): `/admin/reports/participation/` and its `exact-exports/` form action are gone, with no redirect (#864); the export form posts to `responses/exports/`. |
@@ -3218,7 +3221,8 @@ Decisions 20 to 30 settle section 4 of the implementation plan the same day:
 each is marked as the Administrator's or as a coordinator call that follows
 an existing rule. All are recorded on issue #522, and the text above already
 follows them. Decision 31 (2026-12-06, #145) makes the deployment
-single-campaign for good.
+single-campaign for good. Decision 32 (2027-01-01, #4526) moves Report
+emails.
 
 1. **Menu groups and their order?** Home, Campaign setup, Mail and Family
    portal, Responses and reports, Parish data, Users and access, System (as
@@ -3343,6 +3347,19 @@ single-campaign for good.
     Copy campaign is removed; the remaining archive, unarchive, Return to
     Testing and purge code paths leave with #145 PRs C and D after the
     current campaign.
+32. **Which group holds Report emails?** (Administrator, 2027-01-01,
+    [#4526](https://github.com/epiphany40223/parishkit/issues/4526).) Reports
+    and queries, as its last entry, no longer Mail and Family portal, whose
+    other entries are about mail to Families and the Family portal. Its pages
+    move with it, from `/admin/mail/report-emails/` to
+    `/admin/reports/report-emails/`, so the address follows the menu; no role
+    or page name changes. The old addresses are gone, with no redirect
+    (#864): the Administrator accepted that links in report emails already
+    sent no longer open. The older daily and weekly reports move in the menu
+    and the trails; their addresses were already under `/admin/reports/`.
+    Rejected: keeping the old address as an exception to the
+    [URL scheme](#url-scheme), and listing the entry in both groups, since
+    every page has one place in the menu.
 
 ### Admin tables
 
