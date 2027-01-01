@@ -4,6 +4,7 @@ shared_modules = [
   "src/parishkit/aead.py",
   "src/parishkit/cli.py",
   "src/parishkit/cli_arguments.py",
+  "src/parishkit/cli_options.py",
   "src/parishkit/config.py",
   "src/parishkit/email/base.py",
   "src/parishkit/paths.py",

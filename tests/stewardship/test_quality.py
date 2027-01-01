@@ -68,6 +68,7 @@ def test_real_manifest_requires_package_and_extended_shared_modules():
         "parishkit.aead",
         "parishkit.cli",
         "parishkit.cli_arguments",
+        "parishkit.cli_options",
         "parishkit.config",
         "parishkit.email.base",
         "parishkit.paths",
