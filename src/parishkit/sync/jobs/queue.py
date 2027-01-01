@@ -164,7 +164,7 @@ def due_jobs(
 
     A job is due when its schedule had a time since it was last settled. So
     one that missed any number of times while Sync was down is due once (the
-    spec's open question Q2), and a changed parish time zone counts from the
+    spec's question Q2), and a changed parish time zone counts from the
     last run on: no day is lost, though the day of the change can have two.
 
     A job without a schedule is never due: it makes data for others.
