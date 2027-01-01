@@ -43,10 +43,6 @@ def _one_of(*places):
     return "|".join(re.escape(str(place)) for place in places)
 
 
-# One service of a unit of Sync's (``state.service``), and the most in a call.
-SERVICE = state.UNIT_PREFIX + r"[a-z0-9-]*\.service"
-MOST_SERVICES = 32
-
 FIELDS = {
     "name": oneoff.NAME.pattern,
     # Sync's own image, from the one repository its releases are signed for.
@@ -63,7 +59,7 @@ FIELDS = {
     # The bootstrap file a one-off reads: the one installed, or the new one.
     "yaml": _one_of(paths.SYNC_YAML, *(work / YAML for work in WORK_DIRS)),
     # Services of Sync's units, in one argument: a wait looks at all of them.
-    "services": f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}",
+    "services": oneoff.SERVICES,
     # Where a release's record may say its updater is in the image.
     "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
 }
@@ -128,6 +124,7 @@ CALLS = {
     # Starting and stopping (``units``): none waits for systemd itself, and each
     # wait is a loop that asks.
     "stop": _every("stop"),
+    "reset failed": _every("reset-failed"),
     "start": _every("start"),
     "restart network": (*_SYSTEMCTL, "restart", state.service(NETWORK_UNIT)),
     "wait idle": (*oneoff.WAITS["idle"], "<services>"),
@@ -160,7 +157,8 @@ CALLS = {
 LIMITS = {
     "pull": oneoff.PULL_LIMIT,
     **dict.fromkeys(("migrate", "collectstatic"), 1800.0),
-    # Each container of the pair has 45 s to stop.
+    # Each of the pair's units has 45 s to stop (``TimeoutStopSec``), and Sync's
+    # stops after Caddy's.
     "wait down": 90.0,
     "wait healthy": oneoff.START_LIMIT,
 }

@@ -222,16 +222,18 @@ def installed_units(store):
     return [paths.QUADLET_DIR / name for name in names if UNIT.fullmatch(name)]
 
 
+def _an_object(fields):
+    """What is wrong with saved answers that are no JSON object."""
+    return None if isinstance(fields, dict) else "it is not a JSON object"
+
+
 def began(store):
     """Whether a first install began here and is not recorded yet: the
     shared installer's mark in its saved answers, which it takes out once
     ``state.json`` is written. Answers that cannot be read are refused."""
 
-    def checked(fields):
-        return None if isinstance(fields, dict) else "it is not a JSON object"
-
     try:
-        return BEGAN in load(store, paths.FILES.answers, checked)
+        return BEGAN in load(store, paths.FILES.answers, _an_object)
     except FileNotFoundError:
         return False
     except ValueError as error:
@@ -341,11 +343,28 @@ def unfinished(store):
         what = "a restart of Sync is still pending"
     else:
         return None
-    # No other release's installer repairs this one.
-    return (
-        f"An install or repair has not finished: {what}",
-        f"Run the installer of {release} again.",
-    )
+    what = f"An install or repair has not finished: {what}"
+    # No other release's installer repairs this one, nor does it without the
+    # saved answers (``install.Installer.look``).
+    if why := _unusable_answers(store):
+        return what, (
+            f"The installer cannot repair this host: {paths.FILES.answers} {why}. "
+            f"With no copy of that file, stop here and ask for help: {HELP}. With "
+            "one, put it back (root's, mode 0600), and run the installer of "
+            f"{release} again."
+        )
+    return what, f"Run the installer of {release} again."
+
+
+def _unusable_answers(store):
+    """Why the shared installer cannot use its saved answers, or nothing."""
+    try:
+        load(store, paths.FILES.answers, _an_object)
+    except FileNotFoundError:
+        return "is not there"
+    except ValueError as error:
+        return f"cannot be used: {error}"
+    return ""
 
 
 def read_record(store):

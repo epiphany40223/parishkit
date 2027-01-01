@@ -75,6 +75,13 @@ class FakeSystemctl:
     broken: set = field(default_factory=set)
     health: dict = field(default_factory=dict)
     started: list = field(default_factory=list)
+    # As systemd 255 counts restarts (service.c): ``restarts`` of each service;
+    # those whose next start clears it (``stopped``), since they were stopped
+    # while they ran; and those that wait to be restarted (``looping``), which a
+    # stop ends with the count kept.
+    restarts: dict = field(default_factory=dict)
+    stopped: set = field(default_factory=set)
+    looping: set = field(default_factory=set)
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is systemctl's own argument list."""
@@ -134,6 +141,7 @@ class FakeSystemctl:
     def boot(self):
         """Start the host: nothing ran before this."""
         self.active, self.loaded = set(), self.generate()
+        self.restarts, self.stopped, self.looping = {}, set(), set()
         for service in self.loaded:
             self._start(service)
 
@@ -143,10 +151,14 @@ class FakeSystemctl:
             return False
         lines = self.loaded[service].splitlines()
         held = [line for line in lines if line.startswith(CONDITION)]
-        if service in self.active or any(
+        # A start job for one that waits to be restarted only waits with it.
+        if service in self.active | self.looping or any(
             self.there(line.removeprefix(CONDITION)) for line in held
         ):
             return True
+        if service in self.stopped:
+            self.restarts.pop(service, None)
+            self.stopped.discard(service)
         self.started.append(service)
         name = service.removesuffix(".service")
         if service not in self.broken:
@@ -155,9 +167,29 @@ class FakeSystemctl:
                 self.podman.run_unit(name, lines)
         return True
 
+    def crash(self, service, comes_back=True):
+        """Have a service that runs fail once. systemd restarts it, whatever its
+        conditions say now; if it does not come back, it waits for the next try."""
+        self.restarts[service] = self.restarts.get(service, 0) + 1
+        if not comes_back:
+            self.looping.add(service)
+            self.active.discard(service)
+            self.podman.containers.pop(service.removesuffix(".service"), None)
+
+    def _reset_failed(self, service):
+        """Forget a service's restarts; whether systemd knew it."""
+        self.restarts.pop(service, None)
+        self.stopped.discard(service)
+        return service in self.loaded
+
     def _stop(self, service):
-        """Stop one service, and its container with it."""
+        """Stop one service, and its container with it. It cancels a job that
+        starts the service."""
+        self.jobs = [job for job in self.jobs if job[1] != service]
         if service not in self.stubborn:
+            if service in self.active:
+                self.stopped.add(service)
+            self.looping.discard(service)
             self.active.discard(service)
             self.podman.containers.pop(service.removesuffix(".service"), None)
         return service in self.loaded
@@ -166,7 +198,9 @@ class FakeSystemctl:
         """Answer a call that bash makes of systemctl."""
         *known, services = argv
         known, services = tuple(known), services.split()
-        for verb, act in (("start", self._start), ("stop", self._stop)):
+        verbs = {"start": self._start, "stop": self._stop}
+        verbs["reset-failed"] = self._reset_failed
+        for verb, act in verbs.items():
             if known == (*oneoff.SYSTEMCTL_ALL, verb):
                 found = [act(service) for service in services]
                 return ended(Outcome(0 if all(found) else 5), call)
@@ -200,13 +234,17 @@ class FakeSystemctl:
             [
                 each
                 for each in services
-                if each in self.active or each.removesuffix(".service") in running
+                if each in self.active | self.looping
+                or each.removesuffix(".service") in running
             ]
         )
 
     def _up(self, services):
         """Active."""
         for each in services:
+            if self.restarts.get(each) or each in self.looping:
+                said = f"{each} stopped again after it was started\n"
+                return Outcome(1, said.encode())
             if each not in self.active:
                 return Outcome(1, f"{each} did not start\n".encode())
         return Outcome(0)

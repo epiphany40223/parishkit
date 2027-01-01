@@ -230,8 +230,11 @@ and going back by hand stays, as a recovery tool.
 
 **The start hold.** Every container unit of Sync's, Caddy's included, carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
-systemd skips the unit, at boot and when it or a unit that wants it restarts,
-so Sync never starts on a database that is between releases. Caddy is held
+systemd does not start the unit, at boot, by hand or for a unit that wants it,
+so a Sync that is down stays down while its database is between releases. The
+hold does not end a crash loop: systemd checks no condition when it restarts a
+unit that failed. So the tools stop the units too, and change nothing before
+they are down. Caddy is held
 too: one that a boot started under the hold would keep its old unit and image,
 since starting a unit that is active does nothing. So a held host serves no
 page at all; maintenance mode's comes from the portal, before it is stopped.

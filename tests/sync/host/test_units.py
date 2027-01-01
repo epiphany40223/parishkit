@@ -65,6 +65,7 @@ def installed(target=ONE, kind=SyncHost, recorded=True):
     fields = {"release": ONE.tag, "version": ONE.version, "sync_image": ONE.image}
     if recorded:
         host.plant(paths.STATE, json.dumps(fields).encode() + b"\n")
+        host.plant(paths.FILES.answers, b'{"answers": {}}\n')
     host.podman.images |= {IMAGE, NEXT, CADDY}
     host.systemctl.boot()
     return host
@@ -120,6 +121,27 @@ def test_a_job_of_systemds_is_waited_for_before_anything_changes(host):
     with pytest.raises(HookFailed, match=f"{SYNC} still had a job of .* within 60 s"):
         units.hold_and_stop(Hook(host))
     assert not state.held(host.durable()) and running(host)
+
+
+def test_going_back_ends_a_start_that_still_runs(host):
+    # Sync is unhealthy, which ends the wait, while Caddy's start job goes on, for
+    # up to 300 s: longer than the wait for jobs.
+    host.systemctl.active.discard(FRONT)
+    host.podman.containers.pop("parishkit-sync-caddy")
+    host.systemctl.jobs = [(7, FRONT, "start", "running")]
+    with pytest.raises(HookFailed, match="still had a job"):
+        units.hold_and_stop(Hook(host))
+    units.hold_and_stop(Hook(host), going_back=True)
+    assert state.held(host.durable()) and running(host) == set()
+    assert host.systemctl.jobs == []
+
+
+def test_a_crash_loop_ends_with_the_stop_not_with_the_hold(host):
+    host.systemctl.crash(SYNC, comes_back=False)
+    state.place_hold(host.durable())
+    assert SYNC in host.systemctl.looping
+    units.hold_and_stop(Hook(host))
+    assert host.systemctl.looping == set() and running(host) == set()
 
 
 def test_a_unit_that_does_not_stop_fails_and_sync_stays_held(host):
@@ -180,7 +202,7 @@ def test_the_units_directory_that_cannot_be_read_refuses(host):
 
 
 def test_more_units_than_a_call_takes_are_refused(host):
-    for number in range(calls.MOST_SERVICES):
+    for number in range(oneoff.MOST_SERVICES):
         name = f"parishkit-sync-{number}.container"
         host.plant(paths.QUADLET_DIR / name, b"[Container]\n")
     with pytest.raises(HookFailed, match="has more than 32 containers"):
@@ -272,6 +294,37 @@ def test_every_installed_container_unit_is_started_not_the_pair_by_name(host):
         started(host)
 
 
+def test_a_good_release_starts_though_the_last_one_was_in_a_crash_loop(host):
+    # systemd keeps its count of restarts when a stop ends the loop, and through
+    # the next start: it is no failure of this start's.
+    for _ in range(3):
+        host.systemctl.crash(SYNC, comes_back=False)
+    units.hold_and_stop(Hook(host))
+    assert host.systemctl.restarts == {SYNC: 3}
+    put(host, TWO)
+    state.record_pending(host.durable(), ["daemon-reload"])
+    started(host)
+    assert NEXT in {made.image for made in host.podman.containers.values()}
+
+
+def test_a_sync_that_crashed_once_and_runs_well_is_healthy(host):
+    # As ``barrier_off`` starts it: it runs, so the start does nothing.
+    host.systemctl.crash(SYNC)
+    host.systemctl.started.clear()
+    units.start(Hook(host))
+    assert host.systemctl.started == []
+    assert state.read_pending(host.durable()) == ()
+
+
+def test_a_reset_that_fails_changes_nothing(host):
+    # systemd does not know a unit that it has not read since it was installed.
+    host.plant(MINE, b"[Container]\nImage=example.org/mine\n")
+    units.hold_and_stop(Hook(host))
+    notes = started(host)
+    assert running(host) == {"parishkit-sync", "parishkit-sync-caddy"}
+    assert notes[-1].startswith("parishkit-sync-mine.service is not active")
+
+
 def test_a_unit_that_is_not_syncs_cannot_fail_the_start(host):
     host.plant(MINE, b"[Container]\nImage=example.org/mine\n")
     units.hold_and_stop(Hook(host))
@@ -336,9 +389,16 @@ def test_what_a_boot_will_run_is_flushed_before_the_hold_goes(host):
     # R-DUR-6, with what says which release it is (R-DUR-25).
     units.hold_and_stop(Hook(host))
     host.plant(paths.CHANGING, CUT)
+    # A later release's unit, which only the record of what it installed names.
+    more = paths.QUADLET_DIR / "parishkit-sync-jobs.container"
+    host.plant(more, b"[Container]\nImage=" + IMAGE.encode() + b"\n")
+    known = json.loads(host.read(paths.HOST_FILES))
+    known["files"][str(more)] = ["0" * 64]
+    host.plant(paths.HOST_FILES, json.dumps(known).encode() + b"\n")
+    state.record_pending(host.durable(), ["daemon-reload"])
     host.operations.clear()
     started(host)
-    needed = {paths.CHANGING, paths.STATE, paths.CADDYFILE, paths.SYNC_YAML}
+    needed = {more, paths.CHANGING, paths.STATE, paths.CADDYFILE, paths.SYNC_YAML}
     needed |= {paths.HOST_COMMAND, *paths.UNITS}
     assert needed | {path.parent for path in needed} <= flushes(host)
 
@@ -549,6 +609,24 @@ def test_a_change_that_finished_is_settled_whatever_its_mark_says(host):
     assert f"--now --to {TWO.tag}" in said[1]
 
 
+@pytest.mark.parametrize("held", [paths.HOLD, paths.PENDING])
+@pytest.mark.parametrize(
+    ("answers", "why"), [(None, "is not there"), (b"[]\n", "it is not a JSON object")]
+)
+def test_without_its_saved_answers_the_installer_is_not_the_way(
+    host, held, answers, why
+):
+    # It refuses to repair a host without them (``install.Installer.look``).
+    if answers is None:
+        host.fs_unlink(paths.FILES.answers)
+    else:
+        host.plant(paths.FILES.answers, answers)
+    what, way = told(host, (held, b""))
+    assert "has not finished" in what
+    assert f"{paths.FILES.answers} " in way and why in way
+    assert f"ask for help: {state.HELP}" in way and "put it back" in way
+
+
 def test_a_host_with_nothing_unfinished_is_told_nothing(host):
     assert state.unfinished(host.durable()) is None
     bare = SyncHost()
@@ -589,8 +667,8 @@ def test_a_signal_during_a_wait_goes_on_as_it_is(host):
 
 
 def test_every_shipped_container_unit_is_held_by_the_start_hold():
-    # systemd starts none of them while the hold is there, at boot or after a
-    # crash: every one, also one that a later release adds.
+    # systemd starts none of them while the hold is there, at boot or by a start:
+    # every one, also one that a later release adds.
     assert {"parishkit-sync.container", "parishkit-sync-caddy.container"} <= {
         *CONTAINERS
     }
@@ -627,7 +705,13 @@ def test_the_waits_limits_are_the_units_own_values():
         )
         verdicts.append(begin + tries * (every + each))
     assert calls.limit("wait healthy") == starts + max(verdicts) == 930
-    assert calls.limit("wait down") == 45 * len(CONTAINERS)
+    stops = [value(name, "Service", "TimeoutStopSec") for name in CONTAINERS]
+    assert calls.limit("wait down") == sum(stops) == 90
+    for name, stop in zip(CONTAINERS, stops, strict=True):
+        # Podman kills the container before systemd gives the stop up. Its own
+        # limit is 10 s, unless the unit gives another.
+        text = (SHIPPED / name).read_text()
+        assert int((re.findall(r"--stop-timeout=([0-9]+)", text) or [10])[0]) < stop
 
 
 def spent(host, work):
@@ -684,4 +768,4 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
         assert re.search(row, plan), (name, total)
 
 
-SUMS = {"barrier_off": 1290, "start": 1950, "first_start": 5570}
+SUMS = {"barrier_off": 1360, "start": 2020, "first_start": 5640}

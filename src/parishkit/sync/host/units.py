@@ -1,21 +1,25 @@
 """Sync held, stopped and started: the one way the hooks do each.
 
-**The hold** (R-DUR-16, ``state``) keeps every container of Sync's from
+**The hold** (R-DUR-16, ``state``) keeps a container of Sync's that is down from
 starting: each of its container units has ``ConditionPathExists=!`` of it, so
-neither a boot, nor Caddy's unit, which wants Sync's, nor a restart after a
-crash starts one. A run that is killed or that fails leaves it, until a run ends
-the work. In this order, each step flushed before the next:
+neither a boot, nor Caddy's unit, which wants Sync's, nor anybody's start
+starts one. It does not end a crash loop: systemd looks at no condition when it
+restarts a unit that failed. Only the stop does. A run that is killed or that
+fails leaves the hold, until a run ends the work. In this order, each step
+flushed before the next:
 
 - ``hold_and_stop``: systemd has no job left for Sync's units (R-PROC-20); the
   hold, also an earlier run's, is written and flushed (R-DUR-4); the services are
   stopped; and the call returns once they are down and no container of theirs
-  runs. From then on the caller may change files and the database.
+  runs. From then on the caller may change files and the database. **Going
+  back** it waits for no job, and holds and stops at once.
 - ``network``: still behind the hold. Podman's network is there for
   ``hostfiles.trusted_proxies``, which the caller calls next.
 - ``start``: ``restart`` joins the pending list; what the next boot will run, and
-  what says which release that is, is flushed (R-DUR-6); the hold is lifted; the
-  services are started; and the call returns once the hold is gone and each is
-  active and healthy (R-DUR-17). ``restart`` is then cleared.
+  what says which release that is, is flushed (R-DUR-6); the hold is lifted;
+  systemd's count of the services' restarts is reset; they are started; and the
+  call returns once the hold is gone and each is active and healthy (R-DUR-17).
+  ``restart`` is then cleared.
 
 A cut before the hold is lifted leaves Sync held. One after it leaves files and a
 database that belong together, so a boot then starts what is right, on a first
@@ -42,7 +46,7 @@ from . import calls, hostfiles, oneoff, paths, state
 
 # The limits of the hooks that start Sync, which a test adds up from every call
 # in them (the plan's "The time limits of the hooks that wait").
-LIMITS = {"start": 2000.0, "barrier_off": 1500.0, "first_start": 5600.0}
+LIMITS = {"start": 2100.0, "barrier_off": 1500.0, "first_start": 5700.0}
 # What a wait's line begins with, before the services it waits for.
 WAITING = "Waiting for "
 # What says which release runs, whichever of them is there.
@@ -70,10 +74,10 @@ def containers(store):
     if paths.QUADLET_DIR in found:
         raise failure(store, f"{paths.QUADLET_DIR} cannot be read, or is no directory")
     found = [path for path in found if path.suffix == ".container"]
-    if len(found) > calls.MOST_SERVICES:
+    if len(found) > oneoff.MOST_SERVICES:
         raise failure(
             store,
-            f"{paths.QUADLET_DIR} has more than {calls.MOST_SERVICES} containers "
+            f"{paths.QUADLET_DIR} has more than {oneoff.MOST_SERVICES} containers "
             f"with names that start with {state.UNIT_PREFIX}",
         )
     ours = {*map(str, paths.UNITS), *hostfiles.read_record(store)[0]["files"]}
@@ -131,12 +135,16 @@ def stop(context, services):
     raise failure(context.store, why)
 
 
-def hold_and_stop(context):
+def hold_and_stop(context, going_back=False):
     """Have Sync held and down. On a first install, before any unit is there,
-    it only places the hold."""
+    it only places the hold.
+
+    ``going_back`` is for a run that undoes its own start: a start job may then
+    still run, for longer than the wait for jobs, and may be what has to end. A
+    stop cancels it."""
     store = context.store
     ours, others = containers(store)
-    if ours or others:
+    if (ours or others) and not going_back:
         must(context, "wait idle", "still had a job of systemd's", [*ours, *others])
     try:
         state.place_hold(store)
@@ -205,6 +213,11 @@ def start(context):
         "meanwhile, the wait goes on without it, and no other run can begin until it "
         "ends."
     )
+    # systemd counts a service's restarts since it was last stopped while it ran,
+    # so one that runs well, or that was stopped in a crash loop, may have some
+    # from before this start. Resetting one that systemd does not know fails,
+    # which changes nothing.
+    ask(context, "reset failed", "resetting the count of restarts", every)
     began = ask(context, "start", f"starting {' '.join(every)}", every)
     if why := wait(context, "wait healthy", "was not up and healthy", ours):
         if status(began) != 0:

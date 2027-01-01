@@ -78,6 +78,7 @@ def host_with(fields=FIELDS, record=None, podman=True):
     store = host.durable()
     if fields is None:
         store.remove(paths.STATE)
+        store.remove(paths.FILES.answers)
     else:
         statefiles.write_state(store, paths.FILES, fields)
     if record is not None:

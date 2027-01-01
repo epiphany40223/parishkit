@@ -88,8 +88,16 @@ NONE = {SYNC: [""], "name=^(systemd-)?parishkit-sync-caddy$": [""]}
         ("down", [DOWN], NONE, ""),
         ("down", [FAILED], NONE, ""),
         ("down", [UP, DOWN], NONE, f"Waiting for {ONE}\n"),
-        # Its container outlives its service.
-        ("down", [DOWN], NONE | {SYNC: ["f00d\n", ""]}, f"Waiting for {ONE}\n"),
+        # Its container outlives its service, in any state that has a process.
+        ("down", [DOWN], NONE | {SYNC: ["running\n", ""]}, f"Waiting for {ONE}\n"),
+        ("down", [DOWN], NONE | {SYNC: ["paused\n", ""]}, f"Waiting for {ONE}\n"),
+        (
+            *("down", [DOWN]),
+            NONE | {SYNC: ["exited\nstopping\n", "exited\n"]},
+            f"Waiting for {ONE}\n",
+        ),
+        # One that only its record is left of is down.
+        ("down", [DOWN], NONE | {SYNC: ["exited\nstopped\ncreated\n"]}, ""),
         ("up", [UP], {}, ""),
         # What systemd says while it has a job for it is from before: a restart
         # counted then is none of this start's.

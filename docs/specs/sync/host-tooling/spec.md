@@ -1320,10 +1320,11 @@ narrower check (`command.flow_holds`).
   `bash` opens the file and becomes Podman (`oneoff.READ`). The run-time check
   reads the Podman call inside, and refuses any other use of bash but the
   quadlet generator's dry run and the calls below.
-- **Several services at once.** `systemctl --no-block start` or `stop`, and
-  which of them are not active, run through `bash` with the services in one
-  argument, which the table takes only in the form of Sync's own units' names,
-  at most 32 (`calls.MOST_SERVICES`).
+- **Several services at once.** `systemctl --no-block start`, `stop` or
+  `reset-failed`, and which of them are not active, run through `bash` with the
+  services in one argument, which the shell splits. So the table and the
+  run-time check both take only names of the form of Sync's own units there, at
+  most 32 (`oneoff.SERVICES`).
 - **The waits** (`oneoff.WAITS`) are `bash` loops that ask, and sleep for 2 s
   while the answer is "not yet" ([How the hooks
   wait](../deployment/tasks.md#how-the-hooks-wait)). Each looks at all its
@@ -1333,9 +1334,9 @@ narrower check (`command.flow_holds`).
   included, is from before. No answer fails the wait. What it waited for is
   its output, so a wait that passes its limit names it:
   - `idle`: no job;
-  - `down`: inactive or failed, and no container of its name runs, since one may
-    outlive its service;
-  - `up`: active; a service that systemd restarted has failed;
+  - `down`: inactive or failed, and no container of its name has a process
+    (running, paused or stopping), since one may outlive its service;
+  - `up`: active; a service that systemd restarted since the start has failed;
   - `healthy`: as `up`, with the hold gone and Podman calling the container
     `healthy`. `starting` is "not yet", and anything else has failed.
 
@@ -1346,7 +1347,9 @@ Each line is done, and flushed where it writes, before the next:
 
 1. **`hold_and_stop`:** systemd has no job for Sync's container units, at most
    60 s; the hold is written and flushed, also over an earlier run's; they are
-   stopped, and the wait for `down` ends.
+   stopped, and the wait for `down` ends. **Going back** (`going_back`) it does
+   not wait for a job, but holds and stops at once: the start that failed may
+   have left Caddy's start job running, for up to 300 s, and a stop cancels it.
 2. The caller changes files and the database.
 3. **`network`:** refused without the hold, and until Sync is down. A
    `daemon-reload` that is owed is made. The network's service is then
@@ -1357,15 +1360,19 @@ Each line is done, and flushed where it writes, before the next:
 4. **`start`:** a reload still owed is made; `restart` joins `pending`; the
    R-DUR-6 set is flushed (with the `changing` record, `state.json` or the
    saved answers, whichever there is: they say which release this is); the hold
-   is lifted; the units are started; the wait for `healthy` ends; and `restart`
-   is cleared.
+   is lifted; `systemctl reset-failed` clears the units' counts of restarts,
+   its own status ignored; they are started; the wait for `healthy` ends; and
+   `restart` is cleared. systemd clears such a count by itself only at the first
+   start after a stop that found the unit running. Without the reset, a good
+   release after one in a crash loop, or a Sync that crashed once last week and
+   runs well, would be called failed.
 
 **A cut**, be it a kill, a power cut or a failure, leaves:
 
 | Cut | The host | After a boot |
 |---|---|---|
 | before the hold is on the disk | Sync runs as it did | the same |
-| from the hold until it is lifted | held; the stop may still be going on | nothing of Sync's runs |
+| from the hold until it is lifted | held; the stop may still be going on, and until it a crash loop goes on | nothing of Sync's runs |
 | from there until the units are started | down, with no hold; `restart` is pending | Sync starts, with files and a database that belong together |
 | until `restart` is cleared | starting or running; `restart` is pending | the same |
 
@@ -1392,6 +1399,7 @@ the host command alike, by what is there, the first that applies:
 | a `changing` record marked failed, whose new release `state.json` does not name | `sudo parishkit-sync-update --resume` |
 | any other `changing` record | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
 | the hold, or a pending list | The installer of the release that `state.json` names |
+| the same, with `answers.json` lost or damaged | A copy of that file put back, and then that installer, which refuses without it; with no copy, help |
 
 The `changing` record comes before the hold and the pending list because an
 update starts its new release before `state.json` names it: killed there, it
@@ -1403,7 +1411,7 @@ recovery tool joins the table with the task that writes it (14.5).
 for at most 16 minutes if it waits for Sync to start, and 61 if it pulls an
 image (`oneoff.minutes`: the limit and the grace). The host command's refusal
 says so, and `start` says it before it waits. The shared tools' own refusals do
-not yet say how long.
+not yet say how long (the deployment plan's task 12.3).
 
 ## The installer
 
@@ -2157,8 +2165,11 @@ and its fake programs (Sync's is `SyncHost`, in `tests/sync/host`):
    what each loop reads of a real unit and container, from held to healthy to
    down, and that restarting a network's service makes again a network that
    somebody removed, where starting it does not. For these it installs one
-   network and one container unit in `/run/containers/systemd`, named for the
-   run, and stops and removes each by exact name.
+   network or one container unit at a time in `/etc/containers/systemd`, which is
+   where Podman 4.9.3's generator looks, named for the test. It fails if a file
+   of that name is there already, and stops and removes each by exact name. It
+   proves too that systemd keeps its count of restarts through a stop in a crash
+   loop and the next start, and that `reset-failed` clears it.
    Sync's release evidence does not require the job, so a run
    in which it was skipped or is missing still counts; one in which it
    failed does not, as for any failed Sync job: a red fact means the

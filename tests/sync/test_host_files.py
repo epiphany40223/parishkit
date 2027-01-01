@@ -220,6 +220,7 @@ def test_the_containers_use_only_known_keys():
             "RestartSteps",
             "RestartMaxDelaySec",
             "TimeoutStartSec",
+            "TimeoutStopSec",
         }
         assert set(sections["Install"]) == {"WantedBy"}
 

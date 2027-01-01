@@ -82,6 +82,7 @@ def installed(log_dir=True):
     if log_dir:
         host.plant_dir(paths.LOG_DIR, mode=0o700)
     statefiles.write_state(host.durable(), paths.FILES, FIELDS)
+    host.plant(paths.FILES.answers, b'{"answers": {}}\n')
     host.podman.images.add(IMAGE)
     return host
 
@@ -737,6 +738,7 @@ def test_a_lock_that_a_killed_run_left_says_how_long_it_can_be(host):
 
 def test_without_an_installation_nothing_is_run(host):
     host.fs_unlink(paths.STATE)
+    host.fs_unlink(paths.FILES.answers)
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])
     assert tool.NOT_INSTALLED in out

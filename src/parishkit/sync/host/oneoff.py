@@ -61,7 +61,7 @@ from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import Call
 
 from . import paths
-from .state import by_digest
+from .state import UNIT_PREFIX, by_digest
 
 # Every one-off's name starts so (the installer and the end-to-end test
 # look for it), then the run's process ID, or the one-off's number in it,
@@ -157,6 +157,8 @@ DRY_RUN = (str(paths.BASH), "-c", DRY, "bash")
 # them each time round, so it ends with 0 only if one look found every one right.
 # No answer ends it, and so does a clear "no"; a job of systemd's for the service,
 # queued or running, is always "not yet", since what it says until then is old.
+# Its count of restarts is from after the start only because ``units.start`` has
+# it reset first: systemd keeps it through a stop that ends a crash loop.
 # What it waits for, and why it gave up, is its output.
 LOOP = """last= show={{{{.State.Health.Status}}}}
 while :; do
@@ -176,11 +178,19 @@ while :; do
 done"""
 # systemd has no job for them.
 IDLE = "      *) ;;"
-# They are down, and no container of theirs runs: one may outlive its service.
-# Podman's units name a container after the unit, or else with "systemd-" first.
+# They are down, and no container of theirs has a process: one may outlive its
+# service, also paused or stopping, which Podman 4.9's ``ps`` leaves out without
+# ``--all`` (and "stopping" is no status that it can filter on). Podman's units
+# name a container after the unit, or else with "systemd-" first.
 DOWN = r"""      *ActiveState=inactive*|*ActiveState=failed*)
-        left=$("$2" ps --quiet --filter "name=^(systemd-)?$name\$") || exit 1
-        [ -z "$left" ] || waiting="$waiting $unit" ;;
+        left=$("$2" ps --all --format "{{.State}}" --filter "name=^(systemd-)?$name\$")
+        [ $? = 0 ] || exit 1
+        for state in $left; do
+          case $state in
+            created|stopped|exited|removing) ;;
+            *) waiting="$waiting $unit"; break ;;
+          esac
+        done ;;
       *) waiting="$waiting $unit" ;;"""
 # They are up: a unit that systemd restarted, or is about to, has failed.
 FAILED_START = """      *NRestarts=[1-9]*|*SubState=auto-restart*)
@@ -215,11 +225,16 @@ WAITS = {
     "up": _wait(UP),
     "healthy": _wait(HEALTHY),
 }
+# The services that a call about several may name, in its one last argument: the
+# script has the shell split it, so nothing else may be in it.
+MOST_SERVICES = 32
+SERVICE = UNIT_PREFIX + r"[a-z0-9-]*\.service"
+SERVICES = f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}"
 # systemctl asked to do one thing, ``$2``, to several services, without waiting.
 # One it cannot do it to does not stop the others: a wait tells how each ended.
 ALL = 'exec "$1" --no-block "$2" $3'
 SYSTEMCTL_ALL = (str(paths.BASH), "-c", ALL, "bash", str(paths.SYSTEMCTL))
-VERBS = ("start", "stop")
+VERBS = ("reset-failed", "start", "stop")
 # Which of some services are not active now, each on a line.
 ASK = 'for unit in $2; do "$1" is-active --quiet "$unit" || echo "$unit"; done'
 NOT_ACTIVE = (str(paths.BASH), "-c", ASK, "bash", str(paths.SYSTEMCTL))
@@ -274,8 +289,12 @@ def check(call):
         )
     argv = tuple(program(call))
     known = [(*SYSTEMCTL_ALL, verb) for verb in VERBS]
-    known += [(*DRY_RUN, str(paths.GENERATOR)), *WAITS.values(), NOT_ACTIVE]
+    known += [*WAITS.values(), NOT_ACTIVE]
+    if argv[:-1] == (*DRY_RUN, str(paths.GENERATOR)):
+        return
     if argv[:-1] in known:
+        if not re.fullmatch(SERVICES, argv[-1]):
+            raise Unsafe(f"{call.what}: not services of Sync's: {shown(argv[-1])}")
         return
     if posixpath.basename(argv[0]) == "bash":
         # Only as READ has it, and only to become Podman.

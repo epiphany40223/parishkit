@@ -351,7 +351,13 @@ def test_a_removal_that_fails_names_the_one_off_and_the_way_out(host):
         migrated(host)
 
 
-# bash, which only opens the file a one-off reads.
+# bash, which only opens the file a one-off reads, or asks after Sync's services.
+NOT_SERVICES = (
+    *("ssh.service", "*", "parishkit-sync*.service", "$(reboot).service"),
+    *("--root=/x parishkit-sync.service", "parishkit-sync.service ssh.service"),
+    *("parishkit-sync.service\nssh.service", "parishkit-sync.service\n"),
+    " ".join(["parishkit-sync.service"] * (oneoff.MOST_SERVICES + 1)),
+)
 
 
 def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
@@ -374,6 +380,10 @@ def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
         (*oneoff.SYSTEMCTL_ALL, "disable", "parishkit-sync.service"),
         (*oneoff.SYSTEMCTL_ALL, "stop"),
         (*oneoff.WAITS["up"], "parishkit-sync.service", "more"),
+        # The shell splits the last argument, so only Sync's services may be in it.
+        *((*oneoff.SYSTEMCTL_ALL, "stop", services) for services in NOT_SERVICES),
+        *((*oneoff.WAITS["down"], services) for services in NOT_SERVICES),
+        *((*oneoff.NOT_ACTIVE, services) for services in NOT_SERVICES),
         (*oneoff.WAITS["up"][:4], "/usr/bin/true", "/x", "/y", "a.service"),
         ("/bin/bash", *oneoff.READING[1:], "/x", "/usr/bin/podman", "ps"),
     ],
