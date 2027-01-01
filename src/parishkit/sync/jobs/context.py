@@ -166,6 +166,10 @@ class Outbox:
         long = [form for form in forms if len(form) >= SHORTEST_SECRET]
         self._secrets = sorted(long, key=len, reverse=True)
 
+    def clean(self, text: str) -> str:
+        """Text without the credentials, for what is no event."""
+        return scrub(text, self._secrets)
+
     def send(self, kind: type[Event], **fields: Any) -> None:
         """Send an event now. A wrong value raises ``ValueError``."""
         self._write(encode(kind(**scrub(fields, self._secrets))))

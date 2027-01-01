@@ -1086,16 +1086,57 @@ def test_logging_is_put_back():
     assert sync.handlers == before
 
 
+def test_credentials_are_taken_out_of_what_is_printed(monkeypatch, capsys):
+    """In pieces, as bytes and in a last line without an end; also by what
+    keeps the stream after the job."""
+    kept = []
+
+    def job(ctx):
+        """Prints its key in every way."""
+        key = ctx.credentials["lists"]
+        print("a", key[:5], end="", sep="")
+        print(key[5:], "b")
+        sys.stdout.buffer.write(key.encode() + b"\xff\n")
+        sys.stderr.write(f"c {key}")
+        kept.append(sys.stderr)
+
+    before = sys.stdout, sys.stderr
+    monkeypatch.setattr(working, "sync_lists", job)
+    status, *_ = run(started())
+    assert status == 0 and (sys.stdout, sys.stderr) == before
+    said = capsys.readouterr()
+    assert said.out == "a[redacted] b\n[redacted]\N{REPLACEMENT CHARACTER}\n"
+    assert said.err == "c [redacted]"
+    print("later", file=kept[0])
+    assert capsys.readouterr().err == "later\n"
+
+
+def test_a_printed_line_without_end_is_passed_on(capsys):
+    """Its memory is bounded."""
+    with worker.printing_to(Outbox(lambda line: None)):
+        print("x" * (worker.LONGEST_LINE + 1), end="")
+        assert len(capsys.readouterr().out) == worker.LONGEST_LINE + 1
+
+
 # ---- What the source must not do ---------------------------------------------
 
 
 def test_nothing_starts_the_worker():
-    """Nothing in Sync names it until #2214's task 5, and nothing passes the
+    """Nothing in Sync names it but a step's thread, which nothing starts
+    until #2214's task 6 (``test_nothing_starts``), and nothing passes the
     ``bind`` that is there for these tests."""
     for path in SOURCE.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
-        if path != SOURCE / "worker.py":
-            assert "sync.worker" not in text and "import worker" not in text, path
+        if path == SOURCE / "jobs" / "supervise.py":
+            assert "bind" not in text and "worker.main" not in text
+        elif path != SOURCE / "worker.py":
+            found = {
+                alias.name
+                for node in ast.walk(ast.parse(text))
+                if isinstance(node, ast.Import | ast.ImportFrom)
+                for alias in node.names
+            }
+            assert "sync.worker" not in text and "worker" not in found, path
         else:
             assert text.count("bind=") == 1 and 'bind="",' in text
             assert "sys.exit(main())" in text
