@@ -11,13 +11,11 @@ every one of them meets, in one place. Tracking:
 host command, end-to-end test) and
 [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (updater).
 The process-safety and timeout rules here are written for Sync's host
-tools. Sync's job runner keeps its own cancel rules (TERM to the run's
-group, a grace, then KILL; see
-[jobs](../jobs/spec.md#job-control) and its
-[child processes](../jobs/spec.md#child-processes)); whether it adopts
-R-PROC-4 to R-PROC-6, and making these rules general for every ParishKit
-product, is
-[#2638](https://github.com/epiphany40223/parishkit/issues/2638). Every
+tools. They meet ParishKit's
+[process-safety rules](../../process-safety/spec.md) (`PS-R-…`) and are
+stricter in places; each R-PROC requirement cites those it meets. Sync's job
+runner follows the same shared rules in its own way (see
+[jobs](../jobs/spec.md#supervision)). Every
 timeout here is logged with what timed out, the limit and the elapsed time,
 the rule each product's specs already apply to their own timeouts.
 
@@ -2722,50 +2720,56 @@ makes unnecessary, kept so its number is not reused.
 
 ### Process and signal safety
 
+The `PS-R-…` rules cited are ParishKit's
+[process-safety rules](../../process-safety/spec.md).
+
 - **R-PROC-1** Every program runs under a limit and a grace; a timeout is
-  reported with what, the limit and the elapsed time.
+  reported with what, the limit and the elapsed time (PS-R-012, PS-R-014).
 - **R-PROC-2** HUP, INT and TERM are acted on at once, also mid-call: the
   call is stopped, cleanup runs, the exit is 128+signal; a Ctrl-C at a
-  terminal call reaches the call.
+  terminal call reaches the call (PS-R-016).
 - **R-PROC-3** Stopping is TERM, then CONT (a stopped member acts on TERM
-  only once resumed), the grace, KILL to the group, then reap (R-PROC-6).
+  only once resumed), the grace, KILL to the group, then reap (R-PROC-6)
+  (PS-R-013).
 - **R-PROC-4** Only children this process spawned are signalled, through
   their pidfds; a group only as [Processes](#processes-and-signals)
   states (its own spawned child's group, greater than 1, not ours, still
   that child's); no PID or group ever comes from output, a file or the
-  environment.
-- **R-PROC-5** Nothing is signalled once it may have been reaped.
+  environment (PS-R-006, PS-R-008).
+- **R-PROC-5** Nothing is signalled once it may have been reaped (PS-R-009).
 - **R-PROC-6** A group is signalled only while its leader is unreaped, and
-  the leader is reaped only once the group has no running member.
+  the leader is reaped only once the group has no running member
+  (PS-R-009, PS-R-013).
 - **R-PROC-7** A terminal call reads the terminal as the foreground group
-  and keeps its limit.
+  and keeps its limit (PS-R-012).
 - **R-PROC-8** A signal that arrives while a child is being started stops
-  that child once it is recorded, and only it.
+  that child once it is recorded, and only it (PS-R-016).
 - **R-PROC-9** Once a signal arrives, later ones are counted, never set to
-  "ignore", and cleanup runs to its end, every step tried.
+  "ignore", and cleanup runs to its end, every step tried (PS-R-016).
 - **R-PROC-10** A one-off whose client ended any way but cleanly is removed
   by its exact name; until then it counts as running; a removal that fails
-  is said, naming it.
+  is said, naming it (PS-R-010).
 - **R-PROC-11** What a run killed outright left (extraction containers,
   working directories, `.partial` files) is found by exact name and
   removed by the next run; an atomic write's temporaries, by the next
-  installer run, as R-DUR-26 says.
+  installer run, as R-DUR-26 says (PS-R-010).
 - **R-PROC-12** *Retired:* no host-command child of the installer
   (R-LCK-10).
 - **R-PROC-13** A reader that has gone neither kills a run nor stops its
-  cleanup.
+  cleanup (PS-R-005).
 - **R-PROC-14** A signal ignored or blocked at start is still handled;
-  children start with an empty mask and default dispositions.
+  children start with an empty mask and default dispositions
+  (PS-R-003, PS-R-016).
 - **R-PROC-15** *Retired:* no host-command child of the installer
   (R-LCK-10).
 - **R-PROC-16** The process tests run in a PID namespace of their own, and
-  their harness refuses any signal to a target it did not start.
+  their harness refuses any signal to a target it did not start (PS-R-017).
 - **R-PROC-17** No test that can start a tool or reach a signal runs
   anywhere but in its CI job or a container; elsewhere it is left out at
   collection, saying so, never skipped, and one named on the command line
-  is refused before its module is imported.
+  is refused before its module is imported (PS-R-018).
 - **R-PROC-18** *(New)* `SIGCHLD` is at its default before any child
-  starts, whatever the tool inherited.
+  starts, whatever the tool inherited (PS-R-003).
 - **R-PROC-19** *(New)* A group that KILL and a grace do not empty is
   reported (what, limit, elapsed) and its leader left unreaped; nothing is
   then signalled by number. The tool exits with status 1, saying the run
@@ -2774,11 +2778,16 @@ makes unnecessary, kept so its number is not reused.
   holds the lock, while systemd has a job for Sync's units (R-PROC-20) or
   while a one-off exists (R-LCK-12); a stuck process that does none of
   these is not detected.
+  This is the exception
+  [PS-R-015](../../process-safety/spec.md#limits-stopping-and-reaping)
+  allows, named here for Sync's host tools: every child is waited for and
+  reaped but the leader of such a group.
 - **R-PROC-20** *(New)* systemd's units are started and stopped without
   blocking and polled against a deadline; a run waits, bounded, while
-  systemd has a job queued or running for Sync's units, then refuses.
+  systemd has a job queued or running for Sync's units, then refuses
+  (PS-R-012).
 - **R-PROC-21** *(New)* Children get a constructed environment and write
-  their output to files, never to a pipe.
+  their output to files, never to a pipe (PS-R-002, PS-R-005).
 - **R-PROC-22** *(New)* A call's output is bounded (a quiet call's is
   its standard error alone): its file is watched while the call runs, a
   stop's grace included, looked at once more when its leader ends, and
@@ -2786,7 +2795,8 @@ makes unnecessary, kept so its number is not reused.
   call is said and stopped (TERM, CONT and KILL with no grace between,
   or KILL at once mid-grace) and fails; at most that much is read back,
   with a line saying how much was cut. The cases left unwatched are
-  named in [Processes and signals](#processes-and-signals).
+  named in [Processes and signals](#processes-and-signals). PS-R-005
+  sends output to a file; this adds the bound.
 
 ### Refusals and state checks
 
