@@ -214,8 +214,10 @@ def tree(tmp_path):
     browser.mkdir(parents=True)
     # An empty config of its own: --rootdir alone would still load one above.
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
-    for name in ("conftest.py", "sync/__init__.py", "sync/conftest.py", "sync/oidc.py"):
-        shutil.copy(ROOT / "tests" / name, tmp_path / "tests" / name)
+    shutil.copy(ROOT / "tests" / "conftest.py", tmp_path / "tests" / "conftest.py")
+    # Sync's conftest, and what it imports.
+    for name in ("__init__.py", "conftest.py", "oidc.py", "worker_site.py"):
+        shutil.copy(SYNC / name, tmp_path / "tests" / "sync" / name)
     for name in ("__init__.py", "conftest.py", "shards.py", "tripwire.js"):
         shutil.copy(SYNC / "browser" / name, browser / name)
     (browser / "test_a.py").write_text("def test_one():\n    pass\n")
