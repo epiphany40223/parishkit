@@ -122,7 +122,9 @@ def test_between_two_restarts_the_installed_unit_says_it(host):
     assert before.running_release(Hook(host)) == ONE.image
 
 
-@pytest.mark.parametrize("ended", ["created", "exited", "removing", "stopped"])
+@pytest.mark.parametrize(
+    "ended", ["created", "exited", "removing", "stopped", "unknown"]
+)
 def test_a_container_without_a_process_counts_while_systemd_keeps_sync_up(host, ended):
     host.podman.containers[SYNC] = Container(ONE.image, running=False, ended=ended)
     assert before.running_release(Hook(host)) == ONE.image
@@ -131,7 +133,24 @@ def test_a_container_without_a_process_counts_while_systemd_keeps_sync_up(host, 
         before.running_release(Hook(host))
 
 
-@pytest.mark.parametrize("state_of", ["failed", "inactive", "deactivating", ""])
+@pytest.mark.parametrize(
+    "state_of", ["active", "activating", "deactivating", "reloading"]
+)
+def test_every_state_of_a_service_that_systemd_keeps_up_counts(host, state_of):
+    del host.podman.containers[SYNC]
+    said = Outcome(0, f"ActiveState={state_of}\n".encode())
+    host.systemctl.scripted["show"] = [said]
+    assert before.running_release(Hook(host)) == ONE.image
+
+
+@pytest.mark.parametrize("runs", ["running", "paused", "stopping"])
+def test_a_container_with_a_process_needs_no_word_of_systemds(host, runs):
+    host.podman.containers[SYNC] = Container(TWO.image, running=False, ended=runs)
+    assert before.running_release(Hook(host)) == TWO.image
+    assert len(host.calls) == 1
+
+
+@pytest.mark.parametrize("state_of", ["failed", "inactive", ""])
 def test_a_sync_that_somebody_stopped_is_refused(host, state_of):
     del host.podman.containers[SYNC]
     said = Outcome(0, f"ActiveState={state_of}\n".encode())
@@ -141,15 +160,40 @@ def test_a_sync_that_somebody_stopped_is_refused(host, state_of):
     assert says(no).endswith("To start it: sudo systemctl start parishkit-sync.service")
 
 
-@pytest.mark.parametrize(
-    ("record", "what"), [(None, "An install or a repair"), ({}, "An update")]
-)
-def test_a_held_sync_is_refused_though_it_still_runs(host, record, what):
+def test_a_sync_held_by_an_unfinished_repair_needs_its_installer_again(host):
+    # Though it still runs.
     state.place_hold(host.durable())
+    hook = Hook(host)
     with pytest.raises(HookFailed, match="held stopped") as no:
-        before.running_release(Hook(host, record))
-    assert says(no).startswith(what) and state.HELP in says(no)
-    assert host.calls == []
+        before.running_release(hook)
+    assert says(no).startswith("An install or repair has not finished")
+    assert says(no).endswith(f"Run the installer of {ONE.tag} again.")
+    assert hook.notes == [] and host.calls == []
+
+
+def test_what_is_too_long_for_the_refusal_is_in_the_log(host):
+    state.place_hold(host.durable())
+    host.fs_unlink(paths.FILES.answers)
+    hook = Hook(host)
+    with pytest.raises(HookFailed, match="the log says what to do") as no:
+        before.running_release(hook)
+    (note,) = hook.notes
+    assert says(no) and "put it back (root's, mode 0600)" in note
+
+
+def test_a_held_sync_with_a_damaged_state_says_so(host):
+    hook = Hook(host)
+    state.place_hold(host.durable())
+    host.plant(paths.STATE, b"{")
+    with pytest.raises(HookFailed, match="has not finished"):
+        before.running_release(hook)
+
+
+def test_an_update_that_is_held_is_for_another_updater(host):
+    state.place_hold(host.durable())
+    with pytest.raises(HookFailed, match="An update .* held stopped") as no:
+        before.running_release(Hook(host, {}))
+    assert state.HELP in says(no) and host.calls == []
 
 
 @pytest.mark.parametrize("image", ["docker.io/library/nginx:1", "sha256:" + "a" * 64])
@@ -226,6 +270,16 @@ def test_what_state_json_names_stays_whatever_the_records_name(host):
     assert host.podman.images == whole(ONE, OLDER)
 
 
+def test_state_jsons_caddy_image_stays_though_an_old_release_names_it(host):
+    has(host, ONE, OLDER)
+    host.plant(
+        paths.STATE,
+        json.dumps(STATE | {"caddy_image": CADDY[OLDER.tag]}).encode() + b"\n",
+    )
+    before.prune(Hook(host), ONE, TWO)
+    assert host.podman.images == whole(ONE) | {CADDY[OLDER.tag]}
+
+
 def test_a_caddy_image_that_an_old_release_shares_stays(host):
     # By whatever tag each names it: no container uses the one that comes.
     has(host, ONE, TWO, OLDER)
@@ -233,6 +287,85 @@ def test_a_caddy_image_that_an_old_release_shares_stays(host):
     host.podman.registry[OLDER.image][1][hostfiles.CADDY_LABEL] = shared
     before.prune(Hook(host), ONE, TWO)
     assert host.podman.images == whole(ONE, TWO) | {CADDY[OLDER.tag]}
+
+
+def test_the_running_release_stays_though_state_json_names_another(host):
+    # And though no container uses it: Sync is between two restarts.
+    has(host, ONE, OLDER)
+    fields = {"sync_image": OLDER.image, "caddy_image": CADDY[OLDER.tag]}
+    host.plant(paths.STATE, json.dumps(STATE | fields).encode() + b"\n")
+    host.podman.containers.clear()
+    plant_units(host, OLDER)
+    before.prune(Hook(host), ONE, TWO)
+    assert host.podman.images == whole(ONE, OLDER)
+
+
+def plant_units(host, target):
+    """Have the installed units name the images of ``target``."""
+    names = zip(hostfiles.CONTAINERS, (target.image, CADDY[target.tag]), strict=True)
+    for name, image in names:
+        text = f"[Container]\nImage={image}\nPull=never\n"
+        host.plant(paths.QUADLET_DIR / name, text.encode())
+
+
+def test_what_the_installed_units_name_stays(host):
+    # Podman never pulls it again, and no container uses it just now.
+    has(host, ONE, OLDER)
+    host.podman.containers.clear()
+    plant_units(host, OLDER)
+    before.prune(Hook(host), ONE, TWO)
+    assert host.podman.images == whole(ONE, OLDER)
+
+
+def test_with_a_unit_that_cannot_be_read_no_image_goes(host):
+    has(host, OLDER)
+    host.fs_unlink(UNIT)
+    host.plant_link(UNIT, "/etc/passwd")
+    hook = Hook(host)
+    before.prune(hook, ONE, TWO)
+    (note,) = hook.notes
+    assert "cannot be read" in note and whole(OLDER) <= host.podman.images
+
+
+@pytest.mark.parametrize("named", [7, ["x"], {"x": 1}])
+def test_a_state_json_that_names_no_text_is_only_said(host, named):
+    has(host, OLDER)
+    hook = Hook(host)
+    hook.state["caddy_image"] = named
+    before.prune(hook, ONE, TWO)
+    (note,) = hook.notes
+    assert "no text" in note and whole(OLDER) <= host.podman.images
+
+
+def test_old_images_that_cannot_go_do_not_keep_the_others(host):
+    many = [a_release(f"0.{n}.0", letter) for n, letter in enumerate("23456789")]
+    CADDY.update({each.tag: each.paired["caddy_image"] for each in many})
+    has(host, *many)
+    stuck, unread, rest = many[:3], many[3], many[4:]
+    for n, each in enumerate(stuck):
+        host.podman.containers[f"mine-{n}"] = Container(each.image)
+    hook = Hook(host)
+
+    def run(call):
+        """The holder's, but that one image cannot be read."""
+        if call.argv[1:3] == ("image", "inspect") and call.argv[3] == unread.image:
+            raise HookFailed("no answer")
+        return Hook.run(hook, call)
+
+    hook.run = run
+    before.prune(hook, ONE, TWO)
+    # Of the three that a container uses, Caddy's image goes all the same.
+    left = {each.image for each in stuck} | whole(unread)
+    assert host.podman.images == whole(ONE) | left and len(rest) == 4
+
+
+def test_an_image_with_another_name_is_not_said_to_be_removed(host):
+    has(host, OLDER)
+    host.podman.also_named.add(OLDER.image)
+    hook = Hook(host)
+    before.prune(hook, ONE, TWO)
+    assert f"{OLDER.image} has another name on this server" in hook.notes[-1]
+    assert not any(f"Removed {OLDER.image}" in note for note in hook.notes)
 
 
 def test_an_image_that_a_container_uses_stays_and_nothing_is_refused(host):
@@ -340,14 +473,20 @@ def test_a_signal_ends_the_clean_up(host):
 
 def test_the_clean_up_ends_within_its_limit(host):
     # Each call at its limit and its grace; the plan's table has the sum.
-    many = [a_release(f"0.{n}.0", letter) for n, letter in enumerate("23456789")]
+    many = [a_release(f"0.{n}.0", letter) for n, letter in enumerate("23456789ef")]
     CADDY.update({each.tag: each.paired["caddy_image"] for each in many})
     has(host, *many)
     before.prune(Hook(host), ONE, TWO)
-    assert sum(call.limit + call.grace for call in host.calls) == 1460
-    assert before.LIMITS["prune"] == 1500
     left = host.podman.images - whole(ONE)
     assert len(left) == 2 * (len(many) - before.MOST_REMOVED)
+    # The longest: none of Sync's own images goes.
+    has(host, *many)
+    for each in many:
+        host.podman.containers[each.tag] = Container(each.image)
+    host.calls.clear()
+    before.prune(Hook(host), ONE, TWO)
+    assert sum(call.limit + call.grace for call in host.calls) == 2780
+    assert before.LIMITS["prune"] == 2900
 
 
 # The room, and the images.
@@ -364,14 +503,45 @@ def test_the_clean_up_ends_within_its_limit(host):
 def test_the_images_count_unless_they_are_here(host, there, size):
     host.podman.images |= {*there}
     host.plant_dir(paths.STORAGE_DIR)
+    host.plant_dir(paths.STAGING_DIR)
     needs = before.disk_needs(Hook(host), TWO)
-    assert needs == {paths.STORAGE_DIR: preflight.MARGIN + size}
+    images = {paths.STORAGE_DIR: preflight.MARGIN + size}
+    assert needs == images | ({paths.STAGING_DIR: size // 2} if size else {})
 
 
-def test_the_room_is_asked_of_the_deepest_directory_there_is(host):
-    # The engine opens it, and refuses one that is not there.
-    (where,) = before.disk_needs(Hook(host), TWO)
-    assert where in paths.STORAGE_DIR.parents and host.stat(where) is not None
+def test_the_room_is_asked_where_podman_says_and_behind_its_links(host):
+    # Somebody moved Podman's storage to a larger disk, each in their own way.
+    host.plant_dir("/srv/big/storage")
+    host.plant_dir("/srv/tmp")
+    host.plant_dir(paths.STORAGE_DIR.parent)
+    host.plant_link(paths.STORAGE_DIR, "/srv/big/storage")
+    host.podman.store["imageCopyTmpDir"] = "/srv/tmp"
+    needs = before.disk_needs(Hook(host), TWO)
+    assert list(map(str, needs)) == ["/srv/big/storage", "/srv/tmp"]
+    host.podman.store["graphRoot"] = "/srv/other/storage"
+    # Not there yet: the deepest directory that is, which the engine can open.
+    assert str(next(iter(before.disk_needs(Hook(host), TWO)))) == "/srv"
+
+
+def test_one_directory_for_both_has_both_needs(host):
+    host.plant_dir("/srv")
+    host.podman.store |= {"graphRoot": "/srv", "imageCopyTmpDir": "/srv"}
+    needs = before.disk_needs(Hook(host), TWO)
+    both = preflight.MARGIN + preflight.IMAGES + before.STAGED
+    assert list(needs.values()) == [both]
+
+
+def test_a_podman_that_names_no_staging_directory_uses_its_own(host):
+    host.plant_dir(paths.STAGING_DIR)
+    del host.podman.store["imageCopyTmpDir"]
+    assert paths.STAGING_DIR in before.disk_needs(Hook(host), TWO)
+
+
+@pytest.mark.parametrize("store", [None, {}, {"graphRoot": 7}, {"graphRoot": "x"}])
+def test_a_podman_that_does_not_say_where_refuses(host, store):
+    host.podman.store = store
+    with pytest.raises(HookFailed, match="gave no answer|at no plain path"):
+        before.disk_needs(Hook(host), TWO)
 
 
 def test_a_podman_that_does_not_say_what_it_has_refuses(host):

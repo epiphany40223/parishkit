@@ -204,7 +204,7 @@ def answer(run, name, what, /, **fields):
     """What the call ``name`` wrote; ``HookFailed`` unless it ended with 0."""
     ended = calls.result(run, name, what, **fields)
     if status(ended) != 0:
-        program = "systemctl" if name == "reload" else "podman"
+        program = PurePosixPath(calls.CALLS[name][0]).name
         raise HookFailed(f"{what} failed: {said(ended, program)}")
     return ended.output or b""
 

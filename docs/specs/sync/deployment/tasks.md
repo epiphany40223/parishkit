@@ -1195,7 +1195,7 @@ today's values, in seconds:
 | Hook | Made of | Sum | Declared |
 |---|---|---|---|
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
-| `prune` | an old extraction container removed, the list of images, and for each of four old releases its label read and two images removed, in at most 120 each | 1,460 | 1,500 |
+| `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,432 | 2,600 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
@@ -1414,6 +1414,11 @@ also use; it merges outside the nightly release cutoff.
     stop Sync, so that is accepted for the first release; 10.1 says it.
   - **`--record-running` refuses** until a later task has the check that Sync serves.
     The first to need it are 13.4 and 14.5.
+  - **What every later release keeps** for this updater is [one
+    list](spec.md#what-every-later-release-keeps), which 15.2 tests.
+  - **Left to the shared tools,** after 2027-01-12: a server that is some 80 releases
+    behind cannot hand over by itself, as the resolution reads every record between
+    within its limit. Accepted for now; `--install-self` is the way out (10.1).
 - [ ] 13.1b **An updater that hands over** (about 700; needs 13.1a; shared paths:
   `deploy/sync/`; `Refs #2226`). `update` (new): the tool, `--check` and
   `--check-host`. `tools.TOOLS` gains `parishkit-sync-update`, and the Dockerfile
@@ -1542,7 +1547,8 @@ also use; it merges outside the nightly release cutoff.
   dry run builds and checks them all. The job that signs is the job that
   builds, as in `release.yml`. No asset holds a test module. The environment
   approval stays. The workflow also rebuilds the updater, and refuses a release
-  whose image has other bytes. R-REF-7, R-OTH-20, 21.
+  whose image has other bytes. A test holds the record and the image to [what every
+  later release keeps](spec.md#what-every-later-release-keeps). R-REF-7, R-OTH-20, 21.
 - [ ] 10.1 **The install guide** (about 250; needs 15.2; `Refs #2225`)
   `docs/guides/sync-install.md`: prerequisites; the one-command script; and
   the manual way, from a private download directory after checking the
@@ -1559,7 +1565,9 @@ also use; it merges outside the nightly release cutoff.
   commands; what to do when the check fails (`sudo rm -f` the fresh copy); and
   the two ways out when Sync or its updater is broken: a repair (the installed
   release's installer again), and, for an updater that cannot hand over, a
-  newer release's updater run by hand with `--install-self`. It also says that
+  newer release's updater run by hand with `--install-self`. That is also the way
+  for a server that is some 80 releases behind, and `--record-running` is none: the
+  first updater refuses it. It also says that
   nobody is told yet when an update is refused or fails, and how to look for
   oneself: the updater's log and its status file. 13.5 and 14.5 add updates and
   going back.

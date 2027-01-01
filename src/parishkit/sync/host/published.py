@@ -106,10 +106,14 @@ class Releases:
         last = releases.parts(version)
         kept = [each for each in newer if releases.parts(each[1]) > last]
         if not kept and last > releases.parts(running.version):
+            again = "It is no longer published itself, so it cannot be tried again."
+            if (failed, version) in newer:
+                # No full stop, which would be copied with the tag.
+                again = f"To try it again once the cause is gone: {state.UPDATE} "
+                again += f"--now --to {failed}"
             self.run.say(
                 f"{failed} is not installed by itself on this server, and nothing "
-                "newer is published. To try it again once the cause is gone: "
-                f"{state.UPDATE} --now --to {failed}"
+                f"newer is published. {again}"
             )
         return kept
 

@@ -2182,10 +2182,10 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 
 | Hook | What it does |
 |---|---|
-| `running_release` | answers with the image of Sync's container, if that has a process, however Sync is: healthy or not, or still starting. Without a process, as between two restarts of a Sync that keeps crashing, it still answers while systemd has the service `active`, `activating` or `reloading`. If there is no container then, the `Image=` of the installed unit is the answer. A Sync that is held, that somebody stopped, or that runs an image of another name is refused |
+| `running_release` | answers with the image of Sync's container, if that has a process, however Sync is: healthy or not, or still starting. Without a process, as between two restarts of a Sync that keeps crashing, it still answers while systemd has the service `active`, `activating`, `deactivating` or `reloading`. (`deactivating` is also a service that somebody stops just now: the newer updater asks again.) If there is no container then, the `Image=` of the installed unit is the answer. A Sync that is held, that somebody stopped, or that runs an image of another name is refused, and after an unfinished install or repair told to run that installer again |
 | `busy` | never: a hand-over interrupts nothing, and the next updater asks for itself |
 | `prune` | removes what earlier runs left (below) |
-| `disk_needs` | asks for room for the release's images, unless both are here, and the margin, where Podman keeps its images |
+| `disk_needs` | asks for room for the release's images, unless both are here, and the margin, where Podman keeps its images; and for what a pull downloads first, 512 MiB, where Podman puts that (below) |
 | `images` | Sync's image and the Caddy image that the release's record names |
 | `preflight` | always refuses: this updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run |
 | `schema_read`, `barrier_on`, `barrier_off`, `backup`, `change`, `health`, `page`, `notify` | refuse too, as a second guard, and make no call |
@@ -2195,12 +2195,23 @@ and old images. A part that fails is only said, and the others are done all the 
 if it matters, the check of the disk that follows refuses. Of the images:
 
 - An image of Sync's is known by its name. Those of the running release, of the one
-  that comes and of `state.json` stay. Podman itself refuses to remove one that a
-  container uses, running or not.
+  that comes, of `state.json` and of the installed units stay: Podman never pulls a
+  unit's again (`Pull=never`). If one of these cannot be told, no image is removed.
+  Podman itself refuses to remove one that a container uses, running or not.
 - Caddy's name alone says nothing, since the server may use Caddy for something else.
   So only a Caddy image that an old image of Sync's names in its label goes, and before
   that one. Then a run that is cut still finds it the next time.
-- One run removes the images of four releases at most, which bounds its time.
+- One run removes the images of four releases at most, and tries eight, which bounds
+  its time. One that cannot be read or removed does not keep the next from it.
+- Of an image that somebody gave another name too, Podman only takes off the name by
+  digest. The log says so, and not that the image was removed.
+
+**Where Podman keeps things** it says itself (`podman info`): its images
+(`graphRoot`), and where a pull puts what it downloads, compressed, before it unpacks
+it (`imageCopyTmpDir`, `/var/tmp` unless configured). Somebody may have moved either to
+a larger disk, by its configuration or with a link. Podman names the path with the link
+in it, and the engine opens none. So the hook gives the engine the path that `realpath`
+finds, or the deepest directory of it that there is.
 
 **`published`** finds and verifies releases as the shared `resolve` does. What runs is
 the release of `state.json`, if its verified record names the running image; any other
@@ -2210,6 +2221,12 @@ refuses until an updater can check that Sync serves.
 
 Nobody is told yet when a run is refused or fails: that is in the updater's log and its
 status file alone.
+
+What a later release must be for this updater to take it is [one
+list](../deployment/spec.md#what-every-later-release-keeps). A server that is some 80
+releases behind cannot hand over by itself, since the shared resolution reads the
+record of each within its limit. A person then runs the newer updater's
+`--install-self`.
 
 ## Backup and restore
 

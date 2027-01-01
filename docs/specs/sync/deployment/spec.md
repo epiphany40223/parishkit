@@ -491,6 +491,28 @@ place; from then on it replaces itself.
 - **About page:** the UI shows the current version, available versions and
   release notes, fetched live from GitHub Releases.
 
+### What every later release keeps
+
+The first release's updater stays on a server until it has handed a run over once.
+It can't be changed there, so every later release must be one that it can take. The
+release workflow refuses a release that breaks a rule of this list
+([15.2](tasks.md#for-the-first-release-001-and-the-test-install)):
+
+- **A published release stays.** It is never deleted, and never published again with
+  another image. An updater reads the record of the release that runs, each time.
+- **Its tag** is `sync-vX.Y.Z`. Its assets are `release.json` and the bundle beside
+  it, signed by `sync-release.yml` at that tag, and so are the image's signature and
+  its two attestations ([Verification](#verification)).
+- **Its record** is of the product `sync`. It names `sync_image`, from
+  `ghcr.io/epiphany40223/parishkit-sync`, and `caddy_image`, from
+  `docker.io/library/caddy`, each by digest, and `updater`.
+- **Its updater** takes hand-off number 1. In the image it is one file below
+  `/usr/local/share/parishkit-sync/`, but not in `host/`. It is root's, writable by
+  nobody else, with a single name and at most 16 MiB, and has the record's sha256.
+- **The image** names its version in the label `org.opencontainers.image.version`,
+  without the tag's `sync-v`, its Caddy image in `io.parishkit.sync.caddy-image`, and
+  its architecture as `amd64`.
+
 Tracking: [#2226](https://github.com/epiphany40223/parishkit/issues/2226).
 
 ## The image's commands for the host

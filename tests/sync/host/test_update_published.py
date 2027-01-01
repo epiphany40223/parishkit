@@ -177,7 +177,7 @@ def test_a_newer_release_gets_the_run_while_sync_goes_on(host):
     assert calls.EXTRACT not in host.podman.containers
     assert host.stat(paths.UPDATE_WORK_DIR) is None
     assert {call[0] for call in host.podman.calls} <= {
-        *("ps", "image", "pull", "create", "cp", "rm"),
+        *("ps", "image", "info", "pull", "create", "cp", "rm"),
     }
 
 
@@ -361,6 +361,20 @@ def test_a_timers_run_takes_only_what_the_policy_lets_through(host, source):
     assert source.resolve(None, ONE) is ONE
 
 
+def test_a_failed_release_that_was_withdrawn_is_not_offered_again(host, source):
+    listed(host, ONE)
+    source.run.state["failed"] = {"release": TWO.tag}
+    assert source.resolve(None, ONE) is ONE
+    (said,) = source.run.said
+    assert "no longer published itself" in said and "--to" not in said
+
+
+def test_a_storage_behind_a_link_gets_the_run_all_the_same(host):
+    host.plant_dir("/srv/storage")
+    host.plant_link(paths.STORAGE_DIR, "/srv/storage")
+    assert handed_over(host)[3] == "handoff"
+
+
 def test_a_release_that_failed_here_waits_for_its_name_or_a_newer_one(host, source):
     source.run.state["failed"] = {"release": TWO.tag}
     assert source.resolve(None, ONE) is ONE
@@ -387,6 +401,14 @@ def test_what_this_updater_does_not_do_is_refused(host, source):
     assert host.calls == []
 
 
-def test_the_resolution_ends_before_the_engines_own_limit(source):
-    assert published.RESOLVE_LIMIT < hooks.SHORT
-    assert source._resolver(ONE.version, published.RESOLVE_LIMIT).limit == 240
+def test_the_resolution_ends_before_the_engines_own_limit(source, monkeypatch):
+    limits, plain = [], source._resolver
+
+    def resolver(version, limit=None):
+        """The source's own, whose limit is noted."""
+        limits.append(limit)
+        return plain(version, limit)
+
+    monkeypatch.setattr(source, "_resolver", resolver)
+    source.resolve(None, ONE)
+    assert limits == [published.RESOLVE_LIMIT] and limits[0] < hooks.SHORT

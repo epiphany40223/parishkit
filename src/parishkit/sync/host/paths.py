@@ -123,6 +123,8 @@ UPDATE_COSIGN_HOME = UPDATE_WORK_DIR / "home"
 # container; and the kernel's tables of its swap and its memory.
 GETENT = PurePosixPath("/usr/bin/getent")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+# A path with its links followed, for the updater (``before``).
+REALPATH = PurePosixPath("/usr/bin/realpath")
 SS = PurePosixPath("/usr/bin/ss")
 DETECT_VIRT = PurePosixPath("/usr/bin/systemd-detect-virt")
 SWAPS = PurePosixPath("/proc/swaps")
@@ -162,6 +164,8 @@ UNITS = tuple(
     )
 )
 STORAGE_DIR = PurePosixPath("/var/lib/containers/storage")
+# Where a pull first puts what it downloads, if Podman does not say.
+STAGING_DIR = PurePosixPath("/var/tmp")
 VOLUMES_DIR = STORAGE_DIR / "volumes"
 VOLUME_DATA = "_data"
 # The swapfile the installer makes (14.2) on a host without swap: a name

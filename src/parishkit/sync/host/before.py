@@ -15,10 +15,11 @@ that is unhealthy or that keeps crashing, and what ``prune`` cannot do is only s
 """
 
 import re
+from pathlib import PurePosixPath
 
 from parishkit.hosttools import hooks
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.output import reason, shown
+from parishkit.hosttools.output import SHOWN_LIMIT, reason, shown
 from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import said, status
 
@@ -28,19 +29,26 @@ from . import calls, hostfiles, oneoff, paths, preflight, release, state
 # that installed something.
 REFUSES = ("schema_read", "barrier_on", "barrier_off", "backup", "change")
 REFUSES += ("health", "page")
-# What a container's state says when it has no process: its service tells then.
-NO_PROCESS = ("", "created", "exited", "removing", "stopped")
+# Podman's words for a container that has a process. In any other state its service
+# tells.
+HAS_PROCESS = ("running", "paused", "stopping")
 # systemd's states of a service that it keeps running: up, or about to start again.
-KEPT_UP = ("active", "activating", "reloading")
-# Sync's unit, as it is installed, and the line of it that names the image.
+# Between two restarts it is "deactivating" too, for a moment, as is one that a
+# person stops. That one passes as well: the newer updater asks again.
+KEPT_UP = ("active", "activating", "deactivating", "reloading")
+# Sync's unit, as it is installed, and the line of a unit that names its image.
 UNIT = paths.QUADLET_DIR / hostfiles.CONTAINERS[0]
 IMAGE_LINE = re.compile(rb"^Image=(.*)$", re.MULTILINE)
-# The most releases whose images one run removes: there is one, unless runs were cut.
-MOST_REMOVED = 4
+# The most releases whose images one run removes (there is one, unless runs were
+# cut), and the most that it tries, since one may not go.
+MOST_REMOVED, MOST_TRIED = 4, 8
+# What a pull needs, in bytes, where Podman first puts what it downloads: one image
+# at a time, compressed, of the two that ``preflight.IMAGES`` counts.
+STAGED = preflight.IMAGES // 2
 # The limits of the hooks that change the host, in seconds. ``prune``'s is added up
 # from its calls by a test; the others make none.
 LIMITS = {
-    "prune": 1500.0,
+    "prune": 2900.0,
     **dict.fromkeys(("barrier_on", "barrier_off", "backup", "change"), hooks.SHORT),
 }
 
@@ -52,14 +60,10 @@ def running_release(context):
     refused. (The engine shows 200 characters of a refusal.)"""
     store = context.store
     if state.held(store):
-        what = "An install or a repair" if context.record is None else "An update"
-        raise HookFailed(
-            f"{what} of Sync did not finish, so it is held stopped. Ask for help: "
-            f"{state.HELP}"
-        )
+        raise HookFailed(_held(context))
     found = _asked(context, "container", "asking for Sync's container").split()
     runs, image = found if len(found) == 2 else ("", None)
-    if runs in NO_PROCESS:
+    if runs not in HAS_PROCESS:
         what = "asking systemd for Sync's service"
         kept = _asked(context, "service", what).strip().removeprefix("ActiveState=")
         if kept not in KEPT_UP:
@@ -73,20 +77,45 @@ def running_release(context):
     return image
 
 
-def _asked(context, name, what):
+def _held(context):
+    """What to do about a Sync that is held. After an install or a repair that is
+    ``state.unfinished``'s, in the log whole if it is too long for the refusal. An
+    update that this updater is asked to go on with is for none but a newer one."""
+    if context.record is not None:
+        what = "An update of Sync did not finish, so it is held stopped."
+        return f"{what} Ask for help: {state.HELP}"
+    try:
+        found = state.unfinished(context.store)
+    except state.Refused as refused:
+        found = ("An install or repair has not finished", str(refused))
+    whole = ". ".join(found or ("Sync was held, and is not any more", "Try again."))
+    if len(whole) <= SHOWN_LIMIT:
+        return whole
+    context.note(whole)
+    return "An install or repair of Sync has not finished: the log says what to do"
+
+
+def _asked(context, name, what, **fields):
     """What the call ``name`` wrote, as text."""
-    return hostfiles.answer(context.run, name, what).decode("utf-8", "replace")
+    data = hostfiles.answer(context.run, name, what, **fields)
+    return data.decode("utf-8", "replace")
+
+
+def _unit_images(store, unit):
+    """The images that an installed unit of Sync's names."""
+    try:
+        found = IMAGE_LINE.findall(store.read(unit, hostfiles.TEXT_LIMIT))
+    except OSError as error:
+        raise HookFailed(f"{unit} cannot be read ({reason(error)})") from None
+    return [image.decode("utf-8", "replace").strip() for image in found]
 
 
 def _unit_image(store):
-    """The image that Sync's installed unit names."""
-    try:
-        found = IMAGE_LINE.findall(store.read(UNIT, hostfiles.TEXT_LIMIT))
-    except OSError as error:
-        raise HookFailed(f"{UNIT} cannot be read ({reason(error)})") from None
+    """The one image that Sync's own unit names."""
+    found = _unit_images(store, UNIT)
     if len(found) != 1:
         raise HookFailed(f"{UNIT} does not name one image")
-    return found[0].decode("utf-8", "replace").strip()
+    return found[0]
 
 
 def busy(context):
@@ -99,22 +128,23 @@ def prune(context, running, target):
     that files are copied out of, and the images of releases that neither runs nor
     comes. Whatever of it fails is only said: the check of the disk, which follows,
     refuses if it matters."""
-    releases = (running, target)
-    kept = {image for each in releases for image in (each.image, *each.paired.values())}
-    kept |= {context.state.get(field) for field in ("sync_image", hostfiles.CADDY)}
-    kept = {_untagged(image) for image in kept if image}
     for part in (
         lambda: _sweep(context),
         lambda: hostfiles.discard(
             context.run, "removing an earlier extraction container"
         ),
-        lambda: _remove_images(context, kept),
+        lambda: _remove_images(context, _kept(context, running, target)),
     ):
         try:
             part()
         except (HookFailed, OSError) as error:
-            why = error.reason if isinstance(error, HookFailed) else reason(error)
-            context.note(f"{why.rstrip('.')}. The update goes on without that.")
+            _goes_on(context, error)
+
+
+def _goes_on(context, error):
+    """Say what of ``prune`` failed."""
+    why = error.reason if isinstance(error, HookFailed) else reason(error)
+    context.note(f"{why.rstrip('.')}. The update goes on without that.")
 
 
 def _sweep(context):
@@ -128,13 +158,29 @@ def _untagged(image):
     return re.sub(r":[\w.-]+@", "@", image)
 
 
+def _kept(context, running, target):
+    """The images that must stay, as Podman names them: the running release's, the
+    target's, those of ``state.json``, and those that the installed units name, which
+    Podman never pulls again (``Pull=never``). ``HookFailed`` if they cannot all be
+    told, and then none is removed."""
+    kept = [image for each in (running, target) for image in images(context, each)]
+    kept += [context.state.get(field) for field in ("sync_image", hostfiles.CADDY)]
+    for unit in state.installed_units(context.store):
+        kept += _unit_images(context.store, unit)
+    kept = [image for image in kept if image is not None]
+    if not all(isinstance(image, str) for image in kept):
+        raise HookFailed(f"{paths.STATE} names an image that is no text")
+    return {_untagged(image) for image in kept}
+
+
 def _remove_images(context, kept):
     """Remove the images of other releases than those of ``kept``. Podman itself
     refuses to remove one that a container uses.
 
     An image of Sync's is known by its name. Caddy's is not: this server may have
     Caddy for something else. So only that goes which an old image of Sync's names,
-    and first, so that a run that is cut still finds it."""
+    and first, so that a run that is cut still finds it. One that cannot go, or be
+    read, does not keep the next from it."""
     what = "listing Podman's images"
     found = hostfiles.parsed(hostfiles.answer(context.run, "images", what), what)
     try:
@@ -142,13 +188,25 @@ def _remove_images(context, kept):
         old = sorted(name for name in there - kept if release.is_image(name))
     except (AttributeError, TypeError):
         raise HookFailed(f"{what} gave no names") from None
-    for image in old[:MOST_REMOVED]:
-        caddy = _untagged(_caddy_of(context, image))
-        if caddy in there - kept:
-            if not _removed(context, caddy):
-                continue
-            there.discard(caddy)
-        _removed(context, image)
+    may_go, removed = there - kept, 0
+    for image in old[:MOST_TRIED]:
+        if removed == MOST_REMOVED:
+            return
+        try:
+            removed += _release_removed(context, image, may_go)
+        except HookFailed as error:
+            _goes_on(context, error)
+
+
+def _release_removed(context, image, may_go):
+    """Remove an old image of Sync's, and before it the Caddy image that it names, if
+    that is among ``may_go``; whether Sync's is gone."""
+    caddy = _untagged(_caddy_of(context, image))
+    if caddy in may_go:
+        if not _removed(context, caddy):
+            return False
+        may_go.discard(caddy)
+    return _removed(context, image)
 
 
 def _caddy_of(context, image):
@@ -165,19 +223,24 @@ def _caddy_of(context, image):
 
 
 def _removed(context, image):
-    """Remove an image, and say so; whether it is gone."""
+    """Remove an image, and say so; whether it is gone by this name. Of one that
+    somebody gave another name too, Podman takes only this name."""
     what = f"removing the image {image}"
     ended = calls.result(context.run, "remove image", what, pinned=image)
     if status(ended) != 0:
         context.note(f"{what} failed: {said(ended, 'podman')}. It is left as it is.")
         return False
-    context.note(f"Removed {image}: no release here uses it any more.")
+    if re.search(rb"^Deleted: ", ended.output or b"", re.MULTILINE):
+        context.note(f"Removed {image}: no release here uses it any more.")
+    else:
+        context.note(f"{image} has another name on this server, so its data stays.")
     return True
 
 
 def disk_needs(context, target):
     """Room for the target's images, unless they are here, and the margin, where
-    Podman keeps its images. This updater copies no database."""
+    Podman keeps its images; and for what a pull downloads first, where Podman puts
+    that. This updater copies no database."""
     wanted = {"sync_image": target.image, **target.paired}
     try:
         pulls = preflight.images_needed(
@@ -185,9 +248,43 @@ def disk_needs(context, target):
         )
     except oneoff.OneOffError as error:
         raise HookFailed(str(error)) from None
-    places = (paths.STORAGE_DIR, *paths.STORAGE_DIR.parents)
-    where = next(at for at in places if present(context.store, at))
-    return {where: preflight.MARGIN + (preflight.IMAGES if pulls else 0)}
+    images_at, staged_at = _podmans_places(context)
+    needs = {images_at: preflight.MARGIN + (preflight.IMAGES if pulls else 0)}
+    if pulls:
+        # No margin of its own: on one filesystem the two needs are added up.
+        needs[staged_at] = needs.get(staged_at, 0) + STAGED
+    return needs
+
+
+def _podmans_places(context):
+    """Where Podman keeps its images, and where a pull first puts what it downloads,
+    each as the engine can open it: with no link in it, which somebody may have put
+    there when a disk was full, and the deepest directory of it that there is."""
+    what = "asking Podman where it keeps images"
+    found = hostfiles.parsed(hostfiles.answer(context.run, "podman info", what), what)
+    store = found.get("store") if isinstance(found, dict) else None
+    if not isinstance(store, dict) or not store.get("graphRoot"):
+        raise HookFailed(f"{what} gave no answer")
+    return [
+        _real(context, where)
+        for where in (
+            store["graphRoot"],
+            store.get("imageCopyTmpDir") or str(paths.STAGING_DIR),
+        )
+    ]
+
+
+def _real(context, where):
+    """The directory ``where`` with its links followed, or the deepest above it that
+    there is."""
+    what = "looking where Podman keeps images"
+    try:
+        answer = _asked(context, "real path", what, place=where)
+    except ValueError:
+        raise HookFailed(f"Podman keeps images at no plain path: {where}") from None
+    found = PurePosixPath(answer.removesuffix("\n"))
+    places = (found, *found.parents)
+    return next(at for at in places if present(context.store, at))
 
 
 def images(context, target):

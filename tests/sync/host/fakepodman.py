@@ -31,8 +31,11 @@ answers the calls the tools make, as Podman 4.9 does:
   container that the pattern finds, running or not, its state and its image;
 - ``image ls --format json``: a JSON array of an object for each image, with its
   ``Names``, a digest's without a tag beside it, and one that has no name;
-- ``image rm IMAGE``: 0 once the image is gone; 1 for one that is not there, 2 for
+- ``image rm IMAGE``: 0 once the image is gone, with a "Deleted" line, or for one
+  with another name only this name, without it; 1 for one that is not there, 2 for
   one that a container uses;
+- ``info --format json``: of all that Podman tells, its ``store``: where it keeps
+  images, as configured, no link followed, and where it stages a pull;
 - ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
   minds the container (``minder``), 0 for one that does not run; 125 if it is
   not there;
@@ -148,6 +151,15 @@ class FakePodman:
     calls: list = field(default_factory=list)
     started: list = field(default_factory=list)
     version: str = "4.9.3"
+    # Where it keeps images, and where a pull first puts what it downloads; and the
+    # images, by digest, that have another name too.
+    store: dict = field(
+        default_factory=lambda: {
+            "graphRoot": str(paths.STORAGE_DIR),
+            "imageCopyTmpDir": str(paths.STAGING_DIR),
+        }
+    )
+    also_named: set = field(default_factory=set)
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is Podman's own argument list,
@@ -181,6 +193,9 @@ class FakePodman:
             return ended(self._pull(arguments[2]), call)
         if arguments[:2] == ("image", "inspect") and len(arguments) == 3:
             return ended(self._inspect(arguments[2]), call)
+        if arguments == ("info", "--format", "json"):
+            said = {"host": {}, "store": self.store, "version": {}}
+            return ended(Outcome(0, json.dumps(said).encode()), call)
         if arguments == ("image", "ls", "--format", "json"):
             listed = [{"Names": [untagged(each)]} for each in sorted(self.images)]
             said = json.dumps([*listed, {"Id": "0" * 64}]).encode()
@@ -286,10 +301,12 @@ class FakePodman:
         there = {each for each in self.images if untagged(each) == image}
         if not there:
             return Outcome(ABSENT, f"Error: {image}: image not known\n".encode())
-        if image in {untagged(each.image) for each in self.containers.values()}:
+        used = {untagged(each.image) for each in self.containers.values()}
+        if image in used - self.also_named:
             return Outcome(2, b"Error: image used by 0123: image is in use by a co")
         self.images -= there
-        return Outcome(0, f"Untagged: {image}\n".encode())
+        gone = "" if image in self.also_named else f"Deleted: {'0' * 64}\n"
+        return Outcome(0, f"Untagged: {image}\n{gone}".encode())
 
     def _network(self, name):
         """A network, as Podman describes it."""

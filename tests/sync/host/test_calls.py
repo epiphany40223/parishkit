@@ -46,6 +46,7 @@ GIVEN = {
     "yaml": str(paths.WORK_DIR / calls.YAML),
     "services": "parishkit-sync.service parishkit-sync-caddy.service",
     "zipapp": f"{paths.IMAGE_SHARE}/parishkit-sync-update",
+    "place": "/srv/big disk/containers",
 }
 
 
@@ -100,6 +101,10 @@ def test_nothing_near_a_call_is_held(name):
         ("start", {"services": " ".join(["parishkit-sync.service"] * 33)}),
         ("wait down", {"services": "parishkit-sync.service; reboot"}),
         ("wait healthy", {"services": "parishkit-sync.service\nx"}),
+        ("real path", {"place": "--help"}),
+        ("real path", {"place": "srv"}),
+        ("real path", {"place": "/srv\n/x"}),
+        ("real path", {"place": None}),
         ("copy files", {"copied": "/etc"}),
         ("dry run", {"units": str(paths.QUADLET_DIR)}),
         ("copy updater", {"updater": GIVEN["updater"], "zipapp": "/etc/shadow"}),

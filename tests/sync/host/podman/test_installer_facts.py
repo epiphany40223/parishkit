@@ -23,8 +23,11 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
 - ``podman pull --quiet`` ends with 0, and with 125 for a digest the registry
   does not know; ``podman image exists`` with 0 and 1;
 - ``podman image ls --format json`` has each image's names, a digest's without a tag
-  beside it; ``podman ps`` names a container's image in the same way; and ``podman
-  image rm`` ends with 2 while a container uses the image, then 0, then 1;
+  beside it; ``podman ps`` names a container's image in the same way, and says
+  "created" or "running"; ``podman image rm`` ends with 2 while a container uses
+  the image, with 0 and no "Deleted" line for one of two names, with 0 and that line
+  for the last, and with 1 for one that is not there;
+- ``podman info --format json`` names where it keeps images and stages a pull;
 - ``podman rm --force`` of a container that is not there ends with 0 or 1;
 - ``podman network inspect`` prints a JSON array of the one network, with its
   one IPv4 subnet in ``subnets``, and fails for one that is not there.
@@ -33,9 +36,9 @@ Each call is run as the installer will run it: by absolute path, in its
 base environment, with standard output and error read apart. What it
 starts: Podman (which pulls the pinned image only if ``test_helpers``
 has not already), the generator and the bash that becomes it. What it
-removes: the containers it creates, never started, and the one network,
-each by exact name, and the pinned image, which it pulls again. It sends no
-signal (the conftest's harness refuses every one).
+removes: the containers it makes, the one network and the one tiny image, each by
+its own exact name, never the pinned image. One container runs, and Podman stops
+it; the tests send no signal (the conftest's harness refuses every one).
 """
 
 from ..tiers import require
@@ -46,6 +49,7 @@ import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import stat  # noqa: E402
+import tarfile  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -249,12 +253,13 @@ def test_a_container_keeps_its_image_from_being_removed(image):
     status, output, errors = call(PODMAN, "image", "ls", "--format", "json")
     assert status == 0, errors
     names = [one.get("Names") or () for one in json.loads(output)]
-    assert untagged in {each for some in names for each in some}, output
+    (ours,) = [set(some) for some in names if untagged in some]
+    # Podman would only take this name off an image that has another.
+    assert ours == {untagged}, output
     status, _, errors = call(PODMAN, "create", "--name", name, image)
     try:
         assert status == 0, errors
-        only = ("--filter", f"name=^{name}$", "--format", "{{.State}} {{.Image}}")
-        listed = call(PODMAN, "ps", "--all", "--sync", *only)
+        listed = state_of(name)
         refused = call(PODMAN, "image", "rm", untagged)
     finally:
         failure = removed(name)
@@ -262,14 +267,54 @@ def test_a_container_keeps_its_image_from_being_removed(image):
     assert listed[:2] == (0, f"created {untagged}\n"), listed
     assert refused[0] == 2, refused
     assert call(PODMAN, "image", "exists", image)[0] == 0
+
+
+def state_of(name):
+    """What ``before`` asks of Sync's container, of the one named ``name``."""
+    only = ("--filter", f"name=^{name}$", "--format", "{{.State}} {{.Image}}")
+    return call(PODMAN, "ps", "--all", "--sync", *only)
+
+
+def test_a_container_that_runs_is_said_to(image):
+    name = f"pk-podman-running-fact-{os.getpid()}-{time.time_ns()}"
+    alone = ("--detach", "--network", "none", "--log-driver", "none", "--name", name)
+    status, _, errors = call(PODMAN, "run", *alone, image, "sleep", "30")
     try:
-        assert call(PODMAN, "image", "rm", untagged)[0] == 0
-        assert call(PODMAN, "image", "exists", image)[0] == 1
-        assert call(PODMAN, "image", "rm", untagged)[0] == 1
+        assert status == 0, errors
+        listed = state_of(name)
     finally:
-        # Other tests use it too.
-        again = call(PODMAN, "pull", "--quiet", image, seconds=PULL_SECONDS)
-    assert again[0] == 0, again
+        failure = removed(name)
+    assert not failure, failure
+    untagged = re.sub(r":[\w.-]+@", "@", image)
+    assert listed[:2] == (0, f"running {untagged}\n"), listed
+
+
+def test_an_image_is_gone_only_with_its_last_name(tmp_path):
+    # A tiny image of its own, in place of the one that other tests use.
+    number = f"{os.getpid()}-{time.time_ns()}"
+    first, second = (f"localhost/pk-podman-fact-{number}:{n}" for n in (1, 2))
+    (tmp_path / "file").write_text("x")
+    with tarfile.open(tmp_path / "image.tar", "w") as made:
+        made.add(tmp_path / "file", "file")
+    status, _, errors = call(PODMAN, "import", str(tmp_path / "image.tar"), first)
+    assert status == 0, errors
+    try:
+        assert call(PODMAN, "tag", first, second)[0] == 0
+        untagged = call(PODMAN, "image", "rm", first)
+    finally:
+        gone = call(PODMAN, "image", "rm", second)
+    assert untagged[0] == 0 and gone[0] == 0, (untagged, gone)
+    assert f"Untagged: {first}" in untagged[1] and "Deleted: " not in untagged[1]
+    assert re.search(r"^Deleted: ", gone[1], re.MULTILINE), gone
+    assert call(PODMAN, "image", "rm", second)[0] == 1
+
+
+def test_podman_says_where_it_keeps_images():
+    status, output, errors = call(PODMAN, "info", "--format", "json")
+    assert status == 0, errors
+    store = json.loads(output)["store"]
+    assert os.path.isdir(store["graphRoot"]), store
+    assert os.path.isabs(store["imageCopyTmpDir"]), store
 
 
 def test_removing_a_container_that_is_not_there_is_no_failure():
