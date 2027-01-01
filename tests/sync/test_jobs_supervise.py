@@ -728,7 +728,9 @@ def test_a_shutdown_fits_in_the_limits_around_it():
     (podman,) = re.findall(r"^PodmanArgs=--stop-timeout=(\d+)$", unit, re.M)
     (systemd,) = re.findall(r"^TimeoutStopSec=(\d+)$", unit, re.M)
     graceful = gunicorn_conf.graceful_timeout
-    assert stop + loop.LOCK_WAIT < loop.STOP_LIMIT < graceful
+    assert stop + loop.LOCK_WAIT < loop.STOP_LIMIT
+    # It sees the stop this much later at most.
+    assert graceful > loop.STOP_LIMIT + loop.LOCK_WAIT + loop.POLL
     assert graceful < int(podman) < int(systemd)
     assert worker.LOCK_WAIT < supervise.SHUTDOWN_GRACE
 

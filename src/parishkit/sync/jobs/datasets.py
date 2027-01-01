@@ -133,15 +133,14 @@ def sweep() -> bool:
     none of them is left.
 
     For the scheduler alone, on its own thread (jobs spec, Datasets): once it
-    has settled what the last container left, before it starts a step, and
-    after each pass in which it recorded an end. It goes by the runs' rows, so
+    has settled what the last container left, before it starts a step, and then
+    in each of its passes, after it has recorded the ends. It goes by the runs' rows, so
     it deals with every way a run can end, and with what it missed before. A
     run with a stuck step has not ended, and what is left of that step may
     still write, so its data stays until Sync starts again.
 
     What can't be deleted is reported once and tried again at the next call.
-    A database that can't be read raises, and nothing is deleted. After either,
-    a sweep is still due.
+    A database that can't be read raises, and nothing is deleted.
     """
     # The directories first: one made after this isn't in the list, and the
     # run of one made before it is in the database by the time that is asked.

@@ -235,8 +235,8 @@ first ([Module API](#module-api)).
     complete stays in any case. That memory comes back with the first sweep
     after the run has ended.
   - **Deleting** is the scheduler's alone (`datasets.sweep`): after it has
-    settled what the last container left, and after it has recorded an end, as
-    often as it takes until a sweep has worked. It deletes the directory of
+    settled what the last container left, and then every few seconds, once it
+    has recorded the ends there are. It deletes the directory of
     every run that is not under way, which covers every way a run can end. A
     run with a [stuck](#never-twice-at-once) step has not ended: what is left of
     the step may still write, so its data stays until Sync starts again. A
@@ -624,12 +624,20 @@ is 20 s, as long as gunicorn's whole stop. So:
   start-up either, when log retention may be rebuilding the whole file: it
   waits, says so in the log, and starts no step until it has settled what the
   last container left.
+  - *Proposed:* what may pass is tried again every second for as long as it
+    takes: a lock, a failing disk or a full one. It is said at first and then
+    every 10 minutes. A statement that the database refuses won't pass, nor
+    will a damaged file: that counts as a failure of the scheduler, which ends
+    the worker ([above](#what-happens-when)).
+  - An end that can't be written doesn't keep the other jobs from their times,
+    though it keeps its own slot.
 - **A step's row is written before it starts.** If that write fails, the step
   does not start. If the start itself fails, the thread reports it and the
   step is recorded `failed` with the reason.
 - **The result decides when the job is free.** While it cannot be written,
   the row stays `running` and the job stays locked.
-- **At a shutdown** the scheduler tries until 14 s after it was told to stop.
+- **At a shutdown** the scheduler tries until 14 s after it has seen the stop,
+  which a wait for the lock can delay by 2 s.
   If the lock is still held, the row stays `running`, and the next start marks
   it `interrupted`, even if the step had succeeded. What happened is still on
   standard error, which journald keeps.

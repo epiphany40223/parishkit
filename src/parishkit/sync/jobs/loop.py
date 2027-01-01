@@ -6,10 +6,11 @@ to hold around it is there (#2214, tasks 6.1 and 6.4). That only one runs is
 its caller's part.
 
 Only this thread writes what became of a step, as its own thread never uses
-the database. While the database is locked or failing, everything here waits
-and is tried again: the steps run on, an end that can't be written is kept,
-and its job stays locked meanwhile. Any other failure ends the web worker, as
-a portal that silently runs nothing is worse than a restart.
+the database. While that is locked or can't be read or written, everything here
+waits and is tried again: the steps run on, an end that can't be written is
+kept, and its job stays locked meanwhile. Any other failure, also one of a
+statement that the database refuses, ends the web worker, as a portal that
+silently runs nothing is worse than a restart.
 
 It works in **passes** (``look``): at once when a step has ended or somebody
 calls ``wake``, and otherwise every few seconds.
@@ -23,7 +24,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, OperationalError, connection, transaction
 from django.utils import timezone
 
 from parishkit.sync import logbook, maintenance, notify, runtime
@@ -56,8 +57,11 @@ AGAIN = 1.0
 SAVE_EVERY = 2.0
 # Seconds that this thread waits for the database's lock, not the portal's 20.
 LOCK_WAIT = 2.0
-# Seconds from a stop of Sync until the last end must have been recorded.
+# Seconds from when a stop of Sync is seen until the last end must have been
+# recorded. It is seen ``LOCK_WAIT`` and ``POLL`` late at most.
 STOP_LIMIT = 14.0
+# Seconds after which trouble that lasts is said again.
+REMIND = 600.0
 # The ends that the administrators are told of, in a subject's words.
 BAD = {
     State.FAILED: "failed",
@@ -124,13 +128,14 @@ class Loop:
         # were running in it, until the administrators have been told.
         self._settled = False
         self._left: list[Step] = []
+        # Whether there was a tick since, and the run it made.
+        self._ticked = False
+        self._first_run: Run | None = None
         self._next_pass = self._clock()
         # When the last end must have been recorded, once Sync stops.
         self._stop_by: float | None = None
-        # The trouble there is with the database, and whether the barrier can't
-        # be seen: each is said once.
-        self._trouble = ""
-        self._blind = False
+        # What is in the way now, by where it is, and when that was last said.
+        self._said: dict[str, tuple[str, float]] = {}
 
     # ---- For other threads ---------------------------------------------------
 
@@ -145,10 +150,12 @@ class Loop:
     def steps(self) -> tuple[int, int]:
         """How many steps run, without the stuck ones, and how many are stuck.
 
-        A step counts from before the look at the maintenance barrier that
-        lets it start until its end is in the database. So whoever raises the
-        barrier and then finds 0 knows that none starts any more. The first
-        number can be 1 for a moment when nothing starts.
+        Whoever raises the maintenance barrier and then finds 0 knows that
+        none starts any more, also of a run that had started. So a step counts
+        until its end is in the database, and the first number is at least 1
+        in two more cases, though nothing may run: in a pass, from before its
+        look at the barrier, and after one that failed, as it may have been
+        about to start the next step of a run, until one succeeds.
         """
         return self._counts
 
@@ -181,92 +188,115 @@ class Loop:
     def look(self) -> bool:
         """Do what there is to do now. False once Sync stops and every end is
         recorded, or there is no more time for it."""
-        if self._stop_by is None and not self._alive():
-            self._stop_by = self._clock() + STOP_LIMIT
+        self._see_a_stop()
         if self._stop_by is not None and self._clock() >= self._stop_by:
             return False
         if self._wake.is_set() or self._clock() >= self._next_pass:
             # Cleared first: what comes during the pass gets another.
             self._wake.clear()
-            self._guarded(self._pass)
+            # Only a pass says how things are. Saving progress in between does
+            # not: it mostly has nothing to write.
+            if self._worked(self._pass):
+                self._next_pass = self._clock() + EVERY
+                self._said.pop("database", None)
+                self._count()
+            else:
+                self._next_pass = self._clock() + AGAIN
+                self._count(at_least=1)
         elif self._stop_by is None:
-            self._guarded(self._save_progress)
+            self._worked(self._save_progress)
         return self._stop_by is None or bool(self._active)
 
-    def _guarded(self, work: Callable[[], None]) -> None:
-        """Do some work with the database. If that is locked or fails, say so
-        once and try again soon."""
-        self._next_pass = self._clock() + EVERY
+    def _see_a_stop(self) -> None:
+        """Note when Sync's web worker is told to stop."""
+        if self._stop_by is None and not self._alive():
+            self._stop_by = self._clock() + STOP_LIMIT
+
+    def _worked(self, work: Callable[[], None]) -> bool:
+        """Do some work with the database, and say whether it could be done.
+        Only what may pass is caught: a lock, a failing or a full disk."""
         try:
             self._be_patient()
             work()
-        except DatabaseError as error:
-            self._next_pass = self._clock() + AGAIN
-            self._report(f"Sync's database can't be used now ({error}).")
+        except OperationalError as error:
+            self._report("database", f"Sync's database can't be used now ({error}).")
             # A broken connection is replaced by the next use.
             with suppress(DatabaseError):
                 connection.close_if_unusable_or_obsolete()
-        else:
-            self._trouble = ""
-        finally:
-            self._count()
+            return False
+        return True
 
     def _be_patient(self) -> None:
-        """Wait for the lock for ``LOCK_WAIT`` at most on this thread's
-        connection, which may be a new one, and no longer than a stop allows."""
+        """Before each write: wait for the lock for ``LOCK_WAIT`` at most on
+        this thread's connection, which may be a new one, and no longer than a
+        stop allows, which may have come meanwhile."""
+        self._see_a_stop()
         wait = LOCK_WAIT
         if self._stop_by is not None:
             wait = min(wait, max(0.0, self._stop_by - self._clock()))
         with connection.cursor() as cursor:
             cursor.execute(f"PRAGMA busy_timeout = {int(wait * 1000)}")
 
-    def _report(self, trouble: str) -> None:
-        """Say what is in the way, once until it has passed."""
-        if trouble != self._trouble:
-            self._trouble = trouble
+    def _report(self, place: str, trouble: str) -> None:
+        """Say what is in the way, and again every ``REMIND`` while it lasts."""
+        before, when = self._said.get(place, ("", 0.0))
+        if trouble != before or self._clock() - when >= REMIND:
+            self._said[place] = (trouble, self._clock())
             LOGGER.error("%s The scheduler tries again.", trouble)
 
-    def _count(self, more: int = 0) -> None:
+    def _count(self, at_least: int = 0) -> None:
         """Share the numbers of steps."""
-        self._counts = (len(self._active) + more, len(self._stuck))
+        self._counts = (max(len(self._active), at_least), len(self._stuck))
 
     def _pass(self) -> None:
         """All there is to do, in the one order that is safe. A database that
-        fails ends the pass wherever it is, and the next one begins anew."""
+        fails ends the pass wherever it is, and the next one begins anew. But
+        an end that can't be written doesn't keep the other jobs from theirs:
+        its own job stays locked, and the pass fails once it is done."""
         if not self._settled:
             if self._stop_by is not None:
                 return
             self._settle()
-        self._record_ends()
-        if self._stop_by is not None:
-            return
+        failure = self._record_ends()
+        if self._stop_by is None:
+            self._go_on()
+        if failure is not None:
+            raise failure
+
+    def _go_on(self) -> None:
+        """The part of a pass that a stop leaves out."""
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
         # A step that starts below is counted before the barrier is looked at.
-        self._count(1)
+        self._count(at_least=1)
         # One look for the whole pass, and no new run without a tick that
         # succeeded. Or a queued run could start before the tick has seen that
         # it stands for the times its jobs missed.
         barrier = self._barrier()
-        run = None if barrier else queue.tick(self._now())
+        if not barrier:
+            self._be_patient()
+            run = queue.tick(self._now())
+            if not self._ticked:
+                self._ticked, self._first_run = True, run
         if self._left:
-            self._tell_what_was_left(run, barrier)
+            self._tell_what_was_left()
         self._start_steps(new_runs=not barrier)
         self._save_progress()
 
     def _barrier(self) -> bool:
         """Whether an update is under way. One that can't be seen is up."""
         try:
-            up, self._blind = maintenance.active(), False
+            up = maintenance.active()
         except OSError as error:
-            if not self._blind:
-                LOGGER.error(
-                    "Sync can't tell whether an update is under way (%s), so no "
-                    "new run starts.",
-                    error.strerror or type(error).__name__,
-                )
-            up = self._blind = True
+            why = error.strerror or type(error).__name__
+            self._report(
+                "barrier",
+                f"Sync can't tell whether an update is under way ({why}), so no new "
+                "run starts.",
+            )
+            return True
+        self._said.pop("barrier", None)
         return up
 
     # ---- After a restart -----------------------------------------------------
@@ -286,10 +316,11 @@ class Loop:
                     step.started_at,
                 )
 
-    def _tell_what_was_left(self, run: Run | None, barrier: bool) -> None:
+    def _tell_what_was_left(self) -> None:
         """Tell the administrators of the steps that were running as Sync
-        ended, and which jobs run again. The first tick has decided that, or
-        will once an update has ended."""
+        ended, and which jobs run again. The first tick has decided that, also
+        if this is tried again after another, or will once an update has
+        ended."""
         entries = catalog.entries()
         lines = [
             "Each of these may have finished. Check what it did before you run it "
@@ -299,15 +330,16 @@ class Loop:
             f"- {queue.title(queue.key_of(step), entries)} (run {step.run_id})"
             for step in self._left
         ]
-        if barrier:
+        if not self._ticked:
             lines.append(
                 "An update is under way. Once it has ended, Sync decides which jobs "
                 "run again at once, and the run history shows it."
             )
         else:
+            run = self._first_run
             steps = [] if run is None else run.steps.filter(asked=True)
-            again = [step for step in steps if step.catch_up]
             waits = [step for step in steps if step.state == State.SKIPPED]
+            again = [step for step in steps if step.catch_up and step not in waits]
             names = [queue.title(queue.key_of(step), entries) for step in again]
             if names:
                 lines.append(
@@ -330,12 +362,11 @@ class Loop:
         so without the database nothing starts."""
         entries = catalog.entries()
         while self._alive():
+            self._be_patient()
             step = queue.start_next(self._now(), self._limit, new_runs=new_runs)
             if step is None:
                 return
             self._launch(step, entries)
-            # The step is there, and another may start.
-            self._count(1)
 
     def _launch(self, step: Step, entries: dict[JobKey, Entry]) -> None:
         """Start the thread of a step whose row says ``running``."""
@@ -371,9 +402,11 @@ class Loop:
                 continue
             if self._clock() - active.saved_at < SAVE_EVERY:
                 continue
+            # First, so that a try that fails isn't repeated at the next look.
+            active.saved_at = self._clock()
             if values := kept(live):
                 Step.objects.filter(pk=active.step.pk).update(**values)
-            active.saved, active.saved_at = live, self._clock()
+            active.saved = live
 
     def _ended(self, active: Active, outcome: Outcome) -> None:
         """Note and log an end as soon as it is seen, whatever the database
@@ -393,9 +426,9 @@ class Loop:
                 f" [{outcome.where}]" if outcome.where else "",
             )
 
-    def _record_ends(self) -> None:
+    def _record_ends(self) -> OperationalError | None:
         """Write every end that isn't yet. Each is tried, so that one that
-        can't be written doesn't keep the others; then the failure counts."""
+        can't be written doesn't keep the others. Return the last failure."""
         failure = None
         for active in list(self._active.values()):
             if active.outcome is None:
@@ -405,15 +438,14 @@ class Loop:
             try:
                 self._be_patient()
                 self._record(active)
-            except DatabaseError as error:
+            except OperationalError as error:
                 failure = error
                 continue
             del self._active[active.step.pk]
             if active.outcome.stuck:
                 self._stuck.add(active.step.pk)
             self._tell_of(active)
-        if failure is not None:
-            raise failure
+        return failure
 
     def _record(self, active: Active) -> None:
         """Write one end, and what follows from it for its run."""

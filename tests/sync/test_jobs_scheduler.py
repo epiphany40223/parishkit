@@ -11,12 +11,12 @@ from contextlib import closing
 from datetime import timedelta
 
 import pytest
-from django.db import OperationalError, connection, connections
+from django.db import IntegrityError, OperationalError, connection, connections
 
 from parishkit import pk_cron_runner
 from parishkit.pk_cron_runner import JobResult
 from parishkit.sync import maintenance, notify, runtime
-from parishkit.sync.jobs import datasets, loop, queue, supervise
+from parishkit.sync.jobs import catalog, datasets, loop, queue, supervise
 from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live, Outcome, StepThread
@@ -123,6 +123,11 @@ class Stage:
         self.seconds += later
         return self.loop.look()
 
+    def look_for(self, seconds):
+        """Look as the thread does, every ``POLL``, with nobody waking it."""
+        for _ in range(int(seconds / loop.POLL)):
+            self.look(loop.POLL)
+
     def jobs(self):
         """The jobs started so far."""
         return [(each.order.module, each.order.job) for each in self.threads]
@@ -216,6 +221,33 @@ def test_an_end_is_logged_with_its_step_and_the_place_of_a_crash(stage, caplog):
     assert line.getMessage().endswith(
         "failed after 3.0 s. It failed. [jobs/x.py:3 in run]"
     )
+
+
+def test_the_schedule_is_kept_with_nobody_waking_the_loop(stage):
+    """Looked at every quarter of a second, as the thread does, for two hours
+    with a job due every 30 minutes."""
+    turn_on(CALENDARS, schedule="every 30m")
+    play = stage()
+    for turn in range(1, 5):
+        play.look_for(1800)
+        assert len(play.threads) == turn
+        play.threads[-1].end()
+    play.look()
+    assert set(Run.objects.values_list("outcome", flat=True)) == {"succeeded"}
+
+
+def test_an_end_that_went_well_is_logged_with_the_jobs_own_words(stage, caplog):
+    """At a level that the console leaves out."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    play.threads[0].end(summary="12 calendars")
+    with caplog.at_level(logging.INFO, logger=loop.__name__):
+        play.look(3)
+    (line,) = [r for r in caplog.records if r.name == loop.__name__]
+    assert line.levelno == logging.INFO
+    assert line.getMessage().endswith("succeeded after 3.0 s. 12 calendars")
 
 
 def test_progress_is_saved_every_two_seconds_if_it_changed(stage):
@@ -386,6 +418,43 @@ def test_the_administrators_are_told_what_was_left_and_what_runs_again(stage, se
     assert len(sent) == 1
 
 
+def test_the_notice_says_what_the_first_tick_decided(stage, sent, monkeypatch):
+    """Also if it can't be written in that pass, and is in a later one."""
+    left_behind()
+    play = stage()
+    play.start = NOW + HOUR + timedelta(minutes=10)
+    with monkeypatch.context() as patch:
+        # The tick's own look at them comes first.
+        real, calls = catalog.entries, []
+
+        def second_fails():
+            """Fail once the tick is done."""
+            calls.append(Run.objects.filter(kind="schedule").count())
+            if calls[-1] == 2:
+                raise LOCKED
+            return real()
+
+        patch.setattr(catalog, "entries", second_fails)
+        play.look()
+    assert sent == [] and play.threads == []
+    play.look(loop.AGAIN)
+    ((_, body),) = sent
+    assert "interrupted or missed: Google Groups sync." in body
+    assert "It runs next at 9:00 AM." in body
+
+
+def test_the_notice_names_no_job_that_was_skipped_at_once(stage, sent):
+    """Its catch-up can't run, as the download is off."""
+    first, _ = left_behind()
+    setting(DOWNLOAD, enabled=False)
+    play = stage()
+    play.start = NOW + HOUR + timedelta(minutes=10)
+    play.look()
+    ((_, body),) = sent
+    assert "catches up" not in body and f"(run {first})" in body
+    assert "Google Groups sync: It needs data from ParishSoft download sync" in body
+
+
 def test_during_an_update_the_notice_says_that_it_is_decided_later(
     stage, sent, monkeypatch
 ):
@@ -467,7 +536,8 @@ def test_a_tick_that_fails_lets_nothing_start(stage, monkeypatch):
     play = stage()
     play.start = NOW + 25 * HOUR + timedelta(minutes=30)
     play.look()
-    assert play.threads == [] and play.loop.steps() == (0, 0)
+    # Nobody is told 0 until a pass has succeeded.
+    assert play.threads == [] and play.loop.steps() == (1, 0)
     for _ in range(3):
         play.look(loop.EVERY)
         for thread in play.threads:
@@ -477,7 +547,7 @@ def test_a_tick_that_fails_lets_nothing_start(stage, monkeypatch):
 
 
 def test_a_barrier_that_can_not_be_seen_is_up(stage, monkeypatch, caplog):
-    """It is said once."""
+    """It is said once, and again if it happens again."""
     turn_on(CALENDARS)
     queue.run_now(CALENDARS, PAT, NOW)
     play = stage()
@@ -489,6 +559,32 @@ def test_a_barrier_that_can_not_be_seen_is_up(stage, monkeypatch, caplog):
     assert sum("Input/output error" in line for line in caplog.messages) == 1
     play.look(loop.EVERY)
     assert len(play.threads) == 1
+    failing(monkeypatch, maintenance, "active", error=OSError(5, "Input/output error"))
+    play.look(loop.EVERY)
+    assert sum("Input/output error" in line for line in caplog.messages) == 2
+
+
+@pytest.mark.parametrize("what", [(datasets, "sweep"), (queue, "start_next")])
+def test_between_two_steps_of_a_run_nobody_is_told_zero(stage, monkeypatch, what):
+    """Behind the barrier, with the first step's end stored and a pass that
+    then fails: the next one starts the second step. Zero is final."""
+    turn_on(DOWNLOAD, GROUPS)
+    queue.run_now(GROUPS, PAT, NOW)
+    play = stage()
+    play.look()
+    monkeypatch.setattr(maintenance, "active", lambda: True)
+    play.threads[0].end()
+    with monkeypatch.context() as patch:
+        failing(patch, *what)
+        for _ in range(8):
+            play.look(loop.POLL)
+            assert play.loop.steps() == (1, 0)
+        assert state(play.threads[0].order.step) == "succeeded"
+    play.look(loop.AGAIN)
+    assert play.jobs() == [DOWNLOAD, GROUPS]
+    play.threads[1].end()
+    play.look()
+    assert play.loop.steps() == (0, 0)
 
 
 def test_a_step_counts_before_the_barrier_is_looked_at(stage, monkeypatch):
@@ -505,11 +601,98 @@ def test_a_step_counts_before_the_barrier_is_looked_at(stage, monkeypatch):
         lambda *a, **k: seen.append(play.loop.steps()) or real(*a, **k),
     )
     play.look()
-    assert seen == [(1, 0), (1, 0), (2, 0)]
+    assert seen == [(1, 0)] * 3
     assert play.loop.steps() == (1, 0)
 
 
 # ---- A database that is locked -----------------------------------------------
+
+
+def test_a_lock_is_said_at_first_and_then_every_ten_minutes(stage, monkeypatch, caplog):
+    """Not at every try, as Sync starts and as a step ends, with the progress
+    of a step saved in between. It is tried again every second."""
+    turn_on(CALENDARS, DOWNLOAD)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.run_now(DOWNLOAD, PAT, NOW)
+    play = stage(limit=2)
+
+    def said():
+        """How often it was said."""
+        return sum("can't be used" in line for line in caplog.messages)
+
+    with monkeypatch.context() as patch:
+        calls = failing(patch, queue, "settle")
+        play.look_for(10)
+        assert len(calls) == 10 and said() == 1
+    play.look_for(1)
+    assert len(play.threads) == 2
+    with monkeypatch.context() as patch:
+        calls = failing(patch, queue, "finish")
+        play.threads[0].end()
+        play.look_for(loop.REMIND - 1)
+        assert said() == 2 and len(calls) > 500
+        play.look_for(2)
+        assert said() == 3
+    play.look_for(1)
+    assert state(play.threads[0].order.step) == "succeeded"
+
+
+def test_other_trouble_is_said_at_once(stage, monkeypatch, caplog):
+    """A disk that is full now, where it was a lock before."""
+    play = stage()
+    for text in ("database is locked", "database or disk is full"):
+        with monkeypatch.context() as patch:
+            failing(patch, queue, "tick", error=OperationalError(text))
+            play.look_for(3)
+    said = [line for line in caplog.messages if "can't be used" in line]
+    assert ["full" in line for line in said] == [False, True]
+
+
+def test_a_failed_save_of_progress_waits_too(stage, monkeypatch):
+    """Or each look would wait for the lock."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    play.threads[0].live = Live(peak=7)
+    calls = failing(monkeypatch, loop, "kept", times=1)
+    play.look_for(1)
+    assert len(calls) == 1 and Step.objects.get().peak_memory is None
+    play.look_for(2)
+    assert len(calls) == 2 and Step.objects.get().peak_memory == 7
+
+
+def test_a_connection_that_failed_is_replaced(stage, monkeypatch):
+    """Else a broken one would stay for ever. Otherwise it is kept."""
+    closed, play = [], stage()
+    monkeypatch.setattr(
+        connections["default"],
+        "close_if_unusable_or_obsolete",
+        lambda: closed.append(1),
+    )
+    play.look()
+    assert closed == []
+    failing(monkeypatch, queue, "tick", times=1)
+    play.look(loop.EVERY)
+    play.look(loop.AGAIN)
+    assert closed == [1]
+
+
+def test_an_end_that_can_not_be_written_keeps_no_job_from_its_time(stage, monkeypatch):
+    """Nor are the looks at the barrier or the datasets held up. What is saved
+    of the step stays as it was: its end comes with the rest."""
+    turn_on(CALENDARS, DOWNLOAD)
+    setting(CALENDARS, schedule="every 30m")
+    queue.run_now(DOWNLOAD, PAT, NOW)
+    play = stage(limit=2)
+    play.look()
+    failing(monkeypatch, queue, "finish")
+    play.threads[0].live = Live(peak=7)
+    play.threads[0].end()
+    play.look_for(1800)
+    assert play.jobs() == [DOWNLOAD, CALENDARS]
+    step = Step.objects.get(pk=play.threads[0].order.step)
+    assert (step.state, step.peak_memory) == ("running", None)
 
 
 def test_an_end_that_can_not_be_written_is_kept(stage, monkeypatch):
@@ -566,13 +749,21 @@ def test_without_its_row_no_step_starts(stage, monkeypatch):
     assert len(play.threads) == 1
 
 
-def test_any_other_failure_ends_the_web_worker(stage, monkeypatch):
-    """Without the error's text, which could hold anything."""
+@pytest.mark.parametrize("error", [KeyError("a name"), IntegrityError("a name")])
+@pytest.mark.parametrize("what", ["tick", "finish"])
+def test_any_other_failure_ends_the_web_worker(stage, monkeypatch, what, error):
+    """Also a statement that the database refuses: that won't pass. Without
+    the error's text, which could hold anything."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
     play = stage()
-    failing(monkeypatch, queue, "tick", error=KeyError("a name"))
+    play.look()
+    play.threads[0].end()
+    failing(monkeypatch, queue, what, error=error)
     play.loop.run()
     (why,) = play.given_up
-    assert why.startswith("the scheduler failed: KeyError") and "a name" not in why
+    assert why.startswith(f"the scheduler failed: {type(error).__name__}")
+    assert "a name" not in why
 
 
 # ---- Bad ends ----------------------------------------------------------------
@@ -676,8 +867,7 @@ def test_a_stop_that_comes_during_a_pass_starts_nothing(stage, monkeypatch):
     queue.run_now(CALENDARS, PAT, NOW)
     play = stage()
     monkeypatch.setattr(maintenance, "active", lambda: setattr(play, "up", False))
-    assert play.look()
-    assert play.threads == [] and not play.look()
+    assert not play.look() and play.threads == []
 
 
 def test_a_stop_waits_no_longer_than_its_limit(stage, monkeypatch, caplog):
@@ -733,6 +923,47 @@ def test_each_wait_of_a_stop_ends_with_the_limit(stage, monkeypatch):
     assert not play.look()
 
 
+def test_a_stop_that_comes_while_it_waits_for_the_lock_is_seen(stage, monkeypatch):
+    """Before the next write, so its limit begins one wait late at most."""
+    turn_on(CALENDARS, DOWNLOAD)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.run_now(DOWNLOAD, PAT, NOW)
+    play, stopped = stage(limit=2), []
+    play.look()
+
+    def waits_in_vain(active):
+        """The lock is held, and the stop comes in the first wait."""
+        if not stopped:
+            stopped.append(play.seconds)
+            play.up = False
+        play.seconds += min(waited() / 1000, loop.LOCK_WAIT)
+        raise LOCKED
+
+    monkeypatch.setattr(play.loop, "_record", waits_in_vain)
+    for thread in play.threads:
+        thread.end()
+    while play.look(loop.POLL):
+        pass
+    late = loop.LOCK_WAIT + 2 * loop.POLL
+    assert play.seconds - stopped[0] <= loop.STOP_LIMIT + late
+
+
+def test_a_stop_saves_no_more_progress(stage):
+    """The time is for the ends, which bring the last of it."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    play.up = False
+    play.threads[0].live = Live(peak=7)
+    for _ in range(12):
+        assert play.look(loop.POLL)
+    assert Step.objects.get().peak_memory is None
+    play.threads[0].end(State.INTERRUPTED, reason="Sync was stopped.")
+    assert not play.look(loop.POLL)
+    assert Step.objects.get().peak_memory == 7
+
+
 def test_a_stop_before_anything_was_settled_settles_nothing(stage):
     """The next start does."""
     planted(CALENDARS)
@@ -779,7 +1010,9 @@ def test_a_lock_held_by_another_connection_only_delays_it(
     """At the start, while a step ends, and as Sync stops: the thread goes on,
     waits for a short while only, and ends by itself."""
     monkeypatch.setattr(loop, "LOCK_WAIT", 0.1)
-    monkeypatch.setattr(loop, "AGAIN", 0.1)
+    # As in production, a try comes well after the look that follows a failure.
+    monkeypatch.setattr(loop, "POLL", 0.02)
+    monkeypatch.setattr(loop, "AGAIN", 0.4)
     turn_on(CALENDARS, DOWNLOAD)
     queue.run_now(CALENDARS, PAT, NOW)
     queue.run_now(DOWNLOAD, PAT, NOW)
