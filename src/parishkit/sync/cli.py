@@ -191,16 +191,16 @@ UNOPENED = (
     "the database could not be opened. On an existing installation, check "
     "that its data volume is mounted and that the configured database path "
     "is right; do not run migrate, which would create a new, empty "
-    "database. Only a new installation runs parishkit-sync migrate to "
+    "database. Only a new installation runs sudo parishkit-sync migrate to "
     "create it."
 )
 UNMIGRATED = (
     "module config upgrades could not use the database. Run "
-    "parishkit-sync migrate, then start again."
+    "sudo parishkit-sync migrate, then start again."
 )
 UNUSABLE = (
     "module config upgrades could not use the database: it may be locked, "
-    "full or read-only, or need parishkit-sync migrate. Fix that, then "
+    "full or read-only, or need sudo parishkit-sync migrate. Fix that, then "
     "start again."
 )
 

@@ -38,8 +38,8 @@ def encrypt_stub_values(apps, schema_editor):
     if ring is None:
         raise RuntimeError(
             "Stored secrets must be encrypted, but there is no credential "
-            "master key. Run “parishkit-sync create-key” on the host, then "
-            "run “parishkit-sync migrate” again; nothing has changed."
+            "master key. Run “sudo parishkit-sync create-key” on the host, then "
+            "run “sudo parishkit-sync migrate” again; nothing has changed."
         )
     for row in rows:
         sealed = ring.encrypt(check_name(row.name), row.value.encode("utf-8"))

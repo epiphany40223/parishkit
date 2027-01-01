@@ -1035,7 +1035,7 @@ def test_a_replaced_code_says_it_no_longer_works(client):
     page = text(client.get("/setup/"))
     assert "This setup code no longer works" in page
     assert "A newer setup code replaced it" in page
-    assert "<code>parishkit-sync recover setup-token</code>" in page
+    assert "<code>sudo parishkit-sync recover setup-token</code>" in page
     assert 'name="code"' in text(client.get("/setup/"))
 
 

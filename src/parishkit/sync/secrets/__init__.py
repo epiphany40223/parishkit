@@ -51,7 +51,7 @@ __all__ = [
 ]
 
 # What an operator runs on the host to make the first key.
-CREATE_KEY_COMMAND = "parishkit-sync create-key"
+CREATE_KEY_COMMAND = "sudo parishkit-sync create-key"
 
 
 class NoMasterKey(KeyringError):

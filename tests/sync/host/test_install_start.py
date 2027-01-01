@@ -182,6 +182,8 @@ def test_a_command_that_fails_leaves_sync_held(tmp_path, name, first):
         assert advice.startswith("Run the installer again. If the same happens again")
     assert state.HELP in advice and str(paths.INSTALL_LOG) in advice
     assert "Delete nothing" in advice and len(advice) <= 1000
+    # What to take out of the log is in the summary's line, which begins so.
+    assert "“The portal's public name:” shows both" in advice
     del host.podman.answers[name]
     again(host, NAME)
 

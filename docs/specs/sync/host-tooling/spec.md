@@ -2139,7 +2139,8 @@ form:
 
 Any other line is counted and left out. No one-off of these has Sync's keys. The advice
 is to run the installer again, and if the same happens, to ask for help with the end of
-the log and to delete nothing. The other one-offs, `bootstrap` and `create-key`, show the
+the log and to delete nothing. It names the line of the log that has the portal's name
+and the server's address, to be taken out first. The other one-offs, `bootstrap` and `create-key`, show the
 same one line. An error that `bootstrap` did not foresee says nothing of `sync.yaml`, so
 nobody is told to change it.
 

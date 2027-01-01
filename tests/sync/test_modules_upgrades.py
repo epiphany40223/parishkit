@@ -416,7 +416,7 @@ def test_serve_refuses_an_unmigrated_database_with_no_modules(
     runtime.initialize_database(real_database)
     assert cli.serve() == 2
     err = capsys.readouterr().err
-    assert "Run parishkit-sync migrate" in err and "could not be opened" not in err
+    assert "Run sudo parishkit-sync migrate" in err and "could not be opened" not in err
     assert "gunicorn" not in gunicorn
 
 
@@ -431,7 +431,7 @@ def test_serve_refuses_a_missing_database_with_no_modules(
     assert cli.serve() == 2
     err = capsys.readouterr().err
     assert "could not be opened" in err and "data volume is mounted" in err
-    assert "database path" in err and "Run parishkit-sync migrate" not in err
+    assert "database path" in err and "Run sudo parishkit-sync migrate" not in err
     assert not real_database.exists() and "gunicorn" not in gunicorn
 
 

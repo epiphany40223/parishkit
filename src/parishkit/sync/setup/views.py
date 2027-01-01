@@ -70,7 +70,7 @@ DONE = "sync_setup_done"
 # One-shot: the provider kind, set when this browser has just finished.
 FINISHED = "sync_setup_finished"
 # The host command that issues a new code, before or after setup.
-RECOVER = "parishkit-sync recover setup-token"
+RECOVER = "sudo parishkit-sync recover setup-token"
 
 STEPS = {
     SETUP: ("provider", "administrator", "escrow", "timezone", "finish"),
