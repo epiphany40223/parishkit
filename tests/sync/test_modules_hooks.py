@@ -194,6 +194,14 @@ def test_the_schedule_tab_lists_every_job_in_the_manifests_order(signed_in):
     ]
 
 
+def test_the_schedule_tab_says_when_a_producer_runs(signed_in):
+    """It has no schedule; a job that has one says nothing of the kind."""
+    words = '<span class="cf-row-sub">Runs when another job needs its data</span>'
+    html = body(signed_in.get("/modules/parishsoft/?tab=schedule"))
+    assert html.count(words) == 1 and 'id="cf-run-sync"' in html
+    assert words not in body(signed_in.get(f"{PAGE}?tab=schedule"))
+
+
 # ---- The planned modules ------------------------------------------------------
 
 

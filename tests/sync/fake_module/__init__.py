@@ -20,7 +20,7 @@ from parishkit.sync.modules.schema import ConfigModel, Record
 MANIFEST_PATH = "sync.fake_module.MANIFEST"
 # A job for the made-up modules, as each needs one. There is no such
 # function: nothing but a job's own process may import it.
-SYNC_JOB = Job("sync", "Sync", "hourly", 600, 120, "fake.jobs.sync")
+SYNC_JOB = Job("sync", "Sync", "every 1h", 600, 120, "fake.jobs.sync")
 
 
 class Tone(Enum):
@@ -190,6 +190,6 @@ MANIFEST = Manifest(
     upgrades={1: upgrade_1, 2: upgrade_2},
     jobs=(
         SYNC_JOB,
-        Job("report", "Weekly report", "weekly", 300, 60, "fake.jobs.report"),
+        Job("report", "Weekly report", "weekly mon 06:00", 300, 60, "fake.jobs.report"),
     ),
 )

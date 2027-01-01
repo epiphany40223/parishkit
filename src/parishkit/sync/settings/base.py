@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "parishkit.sync.secrets",
     "parishkit.sync.setup",
     "parishkit.sync.modules",
+    "parishkit.sync.jobs",
     # The log table and its handler (see the logging spec).
     "parishkit.sync.logbook",
 ]

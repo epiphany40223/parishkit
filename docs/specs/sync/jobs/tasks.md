@@ -46,7 +46,8 @@ fake module.
 
 | Path | Holds |
 |---|---|
-| `jobs/models.py` | `JobSetting`, `Run`, `Step`, `PreviewDocument` |
+| `jobs/models.py` | `JobSetting`, `JobClock`, `Run`, `Step`, `PreviewDocument` |
+| `jobs/catalog.py` | Each job's values in force: the manifest's or the administrator's |
 | `jobs/schedule.py` | Schedule text, due times |
 | `jobs/graph.py` | Which producers a run needs, and their order |
 | `jobs/queue.py` | Queueing, the next step, place and reason, skips |
@@ -130,35 +131,36 @@ Only a Linux test can show these:
     - Real processes, in a new container-only file: a member that ignores TERM; one left behind by a clean exit; a full pipe during a stop (V6); output in a tight loop (V10); and a process in a session of its own that holds the output pipe open after the group has gone, which delays nothing; and the kept handle, still unreaped after a garbage collection and another `Popen`.
   - [x] **1.6** Spec: the [pk-cron-runner spec](../../pk-cron-runner/spec.md), whose two notes on #2672 this ends.
 
-- [ ] **2** Tables, schedules, graph and queue (`pr/sync-jobs-storage`, Refs #2214)
-  - [ ] **2.1** `jobs/models.py` and its migration:
+- [x] **2** Tables, schedules, graph and queue (`pr/sync-jobs-storage`, Refs #2214)
+  - [x] **2.1** `jobs/models.py` and its migration:
     - `JobSetting` (module, job, enabled, schedule, timeout, stall timeout; each empty until an administrator changes it from the manifest's);
+    - `JobClock` (module, job, the schedule it was counted under, up to when it is settled, skips in a row, when those last raised an alert and the skips since), the scheduler's own record of each job that is on. It is apart from the runs because those are deleted with the logs, and a weekly job could then not tell a missed time from none;
     - `Run` (kind: schedule, manual or preview; who; queued, started and ended times; who asked to cancel, and when; outcome);
-    - `Step` (run, order, module, job, state, reason, config revision, times, counts, peak memory, last progress, and whether its group is stuck);
+    - `Step` (run, order, module, job, whether it was due or asked for itself, Preview or not, state, reason, the job's own summary, config revision, times, counts, peak memory, last progress, and whether its group is stuck);
     - `PreviewDocument` (run, module, the previewed record's id or none, document).
 
-    A unique index allows one running non-Preview step per job. No process ID is stored.
+    A unique index allows one running non-Preview step per job. No process ID is stored. Preview results get a table of their own in 9.2, since they outlive the document.
     _Spec: spec.md#model, spec.md#never-twice-at-once_
-  - [ ] **2.2** Registration also checks a job's default schedule (2.3). `Job.run`, one producer per dataset, no cycles and the timeout bounds (PS-R-012) come from modules 4.3; `JobSetting` holds an administrator's values to the same bounds.
+  - [x] **2.2** Registration also checks a job's default schedule (2.3), and that the job of a module that produces a dataset has none, while every other job has one. `Job.run`, one producer per dataset, no cycles and the timeout bounds (PS-R-012) come from modules 4.3; `JobSetting` holds an administrator's values to the same bounds.
     _Files: `modules/manifest.py`, the fake module_
-  - [ ] **2.3** `jobs/schedule.py`: `every 30m`, `every 4h`, `daily 07:00` and `weekly mon 06:00`, in the parish's time zone (see [Q1](#open-questions)). Gives the words the pages show and the next due time. A time the clocks skip runs at the next minute that exists; one they repeat runs once.
+  - [x] **2.3** `jobs/schedule.py`: `every 30m`, `every 4h`, `daily 07:00` and `weekly mon 06:00`, in the parish's time zone (see [Q1](#open-questions)). Gives the words the pages show and the next due time. A time the clocks skip runs at the next minute that exists; one they repeat runs once.
     _Spec: spec.md#scheduling_
-  - [ ] **2.4** `jobs/graph.py` and `jobs/queue.py`: a tick's due jobs and the producers they need, in order; the overlap skip with its reason, decided by the queue before the unique index could refuse; the alert after three skips in a row; first in, first out under the concurrency limit; a queued run's place and the reason it waits. Plain functions over the database and a given time.
+  - [x] **2.4** `jobs/graph.py` and `jobs/queue.py`: a tick's due jobs and the producers they need, in order; the overlap skip with its reason, decided by the queue before the unique index could refuse; a producer that waits for its own running step in another run, rather than skip its consumers; the alert after three skips in a row, at most one a day for each job; first in, first out under the concurrency limit; a queued run's place and the reason it waits. Plain functions over the database and a given time. Starting a step, recording its end or that it is stuck, and saving a cancel are here too, since they decide which later steps are skipped or end; 6.3 and 6.4 call them.
     _Spec: spec.md#scheduling, spec.md#datasets, spec.md#concurrency_
-  - [ ] **2.5** Tests (any machine): `tests/sync/test_jobs_schedule.py`, with both clock changes; `test_jobs_queue.py`, where the unique index refuses a second running step and a Preview neither holds nor checks it; `test_modules_registry.py`, for the new refusals.
+  - [x] **2.5** Tests (any machine): `tests/sync/test_jobs_schedule.py`, with both clock changes; `test_jobs_tables.py`, where the unique index refuses a second running step; `test_jobs_queue.py`, where a Preview neither holds a job nor checks it; `test_modules_registry.py`, for the new refusals. `test_jobs_queue.py` also shows that nothing starts: no file of the app imports what could start a process, thread or timer, and nothing calls the queue until 6.
 
 - [ ] **3** The child, its protocol and `ctx` (`pr/sync-jobs-worker`, Refs #2214)
-  - [ ] **3.1** `jobs/protocol.py`: the events as JSON lines, with a reader that never blocks, bounds a line at 64 KiB, and logs and skips a malformed or unknown event. It adds a `change` event (what, to whom, why), for Preview's list.
+  - [ ] **3.1** `jobs/protocol.py`: the events as JSON lines, with a reader that never blocks, bounds a line at 64 KiB, and logs and skips a malformed or unknown event. It adds a `change` event (what, to whom, why), for Preview's list. Names of people go only there: the `reason` and `summary` of a `result`, and a `progress` message, hold no personal data (no name or address of a person), since a reason is copied to other steps, the log and alerts, and all three stay with the history. Say so where a module's author reads it.
     _Spec: spec.md#progress-protocol_
-  - [ ] **3.2** `worker.py`, in this order: `PR_SET_PDEATHSIG` with SIGKILL, then exit unless its parent's number is the one in its arguments; raise `oom_score_adj` by 500; start Django; read the step; run the job's function; send `result`. TERM raises in the main thread, so `finally` blocks run. Its arguments are the step, the bootstrap paths, its parent's number and its pipe's, never a secret.
+  - [ ] **3.2** `worker.py`, in this order: `PR_SET_PDEATHSIG` with SIGKILL, then exit unless its parent's number is the one in its arguments; raise `oom_score_adj` by 500; start Django; read the step; run the job's function; send `result`. An exception of the job's gives a reason with its type only, as its text could hold anything. TERM raises in the main thread, so `finally` blocks run. Its arguments are the step, the bootstrap paths, its parent's number and its pipe's, never a secret.
     _Spec: spec.md#child-processes, spec.md#how-a-step-dies-with-its-supervisor_
   - [ ] **3.3** `jobs/context.py`: everything in [Module API](spec.md#module-api) but datasets.
-    - `ctx.config` comes from `storage.current()`, or in a Preview of the step's module from its `PreviewDocument`; `storage.current()`'s `Damaged` refusal is a failed step with that reason.
+    - `ctx.config` comes from `storage.current()`, or in a Preview of the step's module from its `PreviewDocument`. `storage.current()` gains the number of the revision to read, and the child passes the step's `config_revision`, which `queue.start` has set. So a save between the step's start and the child's read changes nothing: the run uses, and its history names, the revision that was newest as the step started. Revisions are never changed or deleted, so that one is still there. The checks stay those of `storage.current()`, and its `Damaged` refusal is a failed step with that reason.
     - `ctx.preview_record` comes from the run's `PreviewDocument`, in a step of its module; otherwise `None`.
     - `ctx.credentials` comes from `Manifest.credentials` and `Manifest.core_credentials`, through `secrets.slots` (the latter as the owner `core`'s slots).
     - `ctx.mail` records in a Preview. A real send fails with a plain reason until [#2468](https://github.com/epiphany40223/parishkit/issues/2468) adds the mail settings.
     - `ctx.heartbeat()` is called by working code, never by a timer. ParishSoft's paging reports through a callback.
-  - [ ] **3.4** Tests, any machine: the protocol with cut, huge and hostile lines; `ctx` in-process against the fake module; a structural test that no module starts a process of its own or a new session. Container only, `test_jobs_worker_process.py`: a real step; TERM runs its clean-up; the environment holds nothing unexpected (PS-R-002), nor do the arguments (Sync's own rule); the parent-death signal (V2).
+  - [ ] **3.4** Tests, any machine: the protocol with cut, huge and hostile lines; a config saved after the step started, where the child still reads the step's own revision; `ctx` in-process against the fake module; a structural test that no module starts a process of its own or a new session. Container only, `test_jobs_worker_process.py`: a real step; TERM runs its clean-up; the environment holds nothing unexpected (PS-R-002), nor do the arguments (Sync's own rule); the parent-death signal (V2).
 
 - [ ] **4** Datasets (`pr/sync-jobs-datasets`, Refs #2214)
   - [ ] **4.1** `jobs/datasets.py`: JSON Lines, one record at a time both ways, in `/tmp/parishkit-sync/runs/<run>/` (0700). A dataset is written under a temporary name and renamed when its step succeeds, so a consumer never sees half of one. A step may open only what its module declares.
@@ -170,7 +172,7 @@ Only a Linux test can show these:
   - [ ] **5.1** `jobs/supervise.py`: a thread that starts one step with `run_job` and stays until it has ended. Its `watch` reads the progress pipe, samples memory and CPU from `/proc`, and returns a stop for a cancel, a stall, a drain or a shutdown (it reads `worker.alive` itself). After the group has gone it reads the progress pipe once more without waiting and closes it. It shares progress and the result in memory and never uses the database; a test fails any query it makes.
     _Spec: spec.md#who-signals, spec.md#stopping-never-waits-for-the-database_
   - [ ] **5.2** The total timeout is `JobConfig.timeout` with a 30 s `stop_grace`; the stall timeout is `watch`'s. Each gives its own state and a record of what, the limit and the elapsed time, from `on_stop`, as every stop does: queued for the log and written to standard error before the first signal (PS-R-012, PS-R-014). An output-limit stop is `failed`, with that reason.
-  - [ ] **5.3** A group that is not finished (1.3) is reported as stuck. A start that fails is reported with its reason.
+  - [ ] **5.3** A group that is not finished (1.3) is reported as stuck, with the state that says why the step was being stopped. If the step had reported `succeeded` and exited 0, that state is `succeeded`, and `queue.stick` counts the step as failed (6.4). A start that fails is reported with its reason.
   - [ ] **5.4** Ending the worker: one function writes the error to standard error, flushes the log for at most 2 s, then calls `os._exit(1)`. It is the last resort of a step's thread and of the scheduler's.
     _Spec: spec.md#what-happens-when_
   - [ ] **5.5** Tests, any machine, `test_jobs_supervise.py`, with a fake runner and clock: every reason for a stop, two at once, a shutdown during a cancel's grace, a cancel as the step succeeds, a stuck group, a failed start, a thread that fails; and `scheduler.start()` still starts nothing. Container only, `test_jobs_supervise_process.py`: a cancel, a stall and a timeout against real children that ignore TERM.
@@ -181,16 +183,16 @@ Only a Linux test can show these:
   - [ ] **6.2** `scheduler.py`, in this order:
     - checks for Linux with gunicorn as process 1, and otherwise starts nothing and says so;
     - takes the `flock` in the data volume, or refuses to start the worker. No child inherits the lock;
-    - settles what the last container left, trying again for as long as the database is locked or failing, which is never a failure of its own;
+    - settles what the last container left **before its first `queue.tick` or `queue.start_next`**, in one transaction. Until then a step left `running` holds a slot, but with a limit above 1 `start_next` would start other steps, even later ones of the same run, whose datasets are gone; and where Sync ended between two steps, no step holds the slot, so it would with a limit of 1 too. Each step still `running` ends through `queue.finish` as `interrupted`, which ends the later steps of its run too. `finish` does not reach two other cases: a run that has started but has no step running, whose queued steps become `interrupted`, and a queued Preview, likewise with its document. Both go through `queue.end_queued` and then need `queue.end_if_done`, which ends the run, gives its outcome and deletes the document. A stuck step is settled like any other `running` one, which gives its run its end at last. It tries again for as long as the database is locked or failing, which is never a failure of its own;
     - ticks, starting nothing while the maintenance barrier is up.
 
     If it fails, it ends the worker (5.4).
     _Spec: spec.md#after-a-restart, spec.md#never-twice-at-once_
   - [ ] **6.3** Recording, all on the scheduler's thread and a connection with a 2 s lock wait: a step's row before its thread starts, progress at most every 2 s, and results, kept and tried again until written. Logs carry the run, step and source `job`. A failed, timed out or interrupted step notifies through `notify.send`, which must stay quick when #2468 makes it a network call.
     _Spec: spec.md#stopping-never-waits-for-the-database, ../logging/spec.md_
-  - [ ] **6.4** `scheduler.cancel(run, actor)`: the request is saved on the run and audited. A queued run leaves the queue at once; a running step's thread is told, in memory, after the transaction commits. The scheduler reads the request again after it registers a thread, and in the transaction that writes each step's `running` row. A stuck step stays `running` and marked, its job locked, its concurrency slot freed, with an alert that says a restart may need a reboot.
+  - [ ] **6.4** `scheduler.cancel(run, actor)` calls `queue.cancel`, which saves the request and ends what no later result would, and adds the audit record in the same transaction. A running step's thread is told, in memory, after that commits. The scheduler reads the request again after it registers a thread, and in the transaction that writes each step's `running` row. A stuck step is recorded through `queue.stick`, with the state that says why it was being stopped: it stays `running` and marked, its job locked, its concurrency slot freed, its consumers skipped, and in a cancelled run every queued step ended. A step that reported success but left a group that KILL did not empty is passed as `succeeded`, and is recorded as failed because something it started could not be stopped. An alert says that a restart may need a reboot.
     _Spec: spec.md#job-control, spec.md#never-twice-at-once_
-  - [ ] **6.5** Tests, any machine, `test_jobs_scheduler.py`: every row of [After a restart](spec.md#after-a-restart), with a `killpg` that fails the test if called; each limit smaller than the one around it; a second fork and a re-exec refused; the two start checks in order; a cancel after the `running` row is written but before the thread is registered; a cancel after a step has ended but before its result is recorded, where the next step never starts; the database locked by another connection at start-up, and while a step starts, runs, ends and is stopped by a shutdown; and, until 7 lands, that the production settings install no module.
+  - [ ] **6.5** Tests, any machine, `test_jobs_scheduler.py`: every row of [After a restart](spec.md#after-a-restart), with a `killpg` that fails the test if called; with a limit of 2 and a database that refuses the settling at first, no step starts before it has succeeded; each limit smaller than the one around it; a second fork and a re-exec refused; the two start checks in order; a cancel after the `running` row is written but before the thread is registered; a cancel after a step has ended but before its result is recorded, where the next step never starts; the database locked by another connection at start-up, and while a step starts, runs, ends and is stopped by a shutdown; and, until 7 lands, that the production settings install no module.
   - [ ] **6.6** Tests in `tests/sync/host/podman/test_job_lifetime.py`, with `serve` as process 1 and a fake module:
     - a step starts a grandchild in a session of its own; killing the worker ends them all, and the next start marks the step `interrupted` (V1);
     - Podman's stop timeout (V3), also with the database locked throughout (V9);
@@ -210,7 +212,7 @@ Only a Linux test can show these:
 - [ ] **8** Run now, Cancel and the live view (`pr/sync-jobs-live`, Refs #2214; after #2460)
   - [ ] **8.1** The progress read: each step's state, phase, counts, memory and CPU; a queued run's place and reason. Passive (UI-S-003).
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **8.2** The Runs page's jobs table with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancelling…", using #2460's polling.
+  - [ ] **8.2** The Runs page's jobs table (a job that makes a dataset has no next run: it says "Runs when another job needs its data", where the prototype shows the download every hour) with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancelling…", using #2460's polling.
   - [ ] **8.3** Run now and Cancel are audited with the administrator. What the scheduler does by itself is audited as `schedule`, and the Audit page's actor filter gains "Sync (on a schedule or the host)", matching that and the host's actors; the test that pins its absence goes. Scheduled runs are in the run history, not the audit trail.
   - [ ] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype.
 
@@ -225,19 +227,19 @@ Only a Linux test can show these:
 
     The document is deleted when the run ends and at start-up.
     _Spec: spec.md#preview-runs_
-  - [ ] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. Results are kept as [Q3](#open-questions) decides.
+  - [ ] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. Results are kept as [Q3](#open-questions) decides. When they go, the `progress`, `reason` and `summary` of that Preview's steps are cleared in the same transaction, in case a module put a person's name there after all.
     _Spec: ../ui/spec.md#configuration-form_
   - [ ] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
 
 - [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, Refs #2214)
   - [ ] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a stuck group and jobs that cannot run here. `prototypes/shell.html` still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. The broken-references alert uses modules 4.1's `references.broken(uses)`.
+  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. In `prototypes/shell.html`, the ParishSoft download's row still says "every hour", with a next run: it has neither (8.2). The file still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. Its alert for three skips blames a download that was still running, which no longer skips anything: show another reason. The broken-references alert uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_
   - [ ] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 
 - [ ] **11** The Schedule tab and close out (`pr/sync-jobs-schedule`, Closes #2214)
-  - [ ] **11.1** Each module's Schedule tab: On or Off, schedule and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values.
+  - [ ] **11.1** Each module's Schedule tab: On or Off, schedule (but for a job that makes a dataset) and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values. An update can leave a stored value that `JobSetting.clean` refuses: a schedule of a job that now makes a dataset, or in a form no longer read. The save clears such a schedule before it checks, so turning the job On or Off is never refused for a value the page doesn't even show.
     _Spec: spec.md#scheduling, ../modules/spec.md#manifest_
   - [ ] **11.2** The Settings section for the maximum concurrent module runs (1 to 3, default 1), with what each needs in memory.
     _Spec: spec.md#concurrency, ../core/spec.md#settings_

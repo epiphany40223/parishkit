@@ -347,8 +347,8 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
   where it is fixed. The catalogue covers:
   - a failed run;
   - rules that use a reference no longer in ParishSoft;
-  - a job skipped three ticks in a row because its producer was still
-    running ([jobs](../jobs/spec.md#datasets));
+  - a job skipped three times in a row, with the reason
+    ([jobs](../jobs/spec.md#datasets));
   - a stopped run that may still be running, so its job stays locked
     ([jobs](../jobs/spec.md#never-twice-at-once));
   - a module turned off after its configuration upgrade failed;
@@ -511,7 +511,9 @@ its module's schema. The example's fields are illustrative; the
   own slots that the module uses come first.
 - **Schedule tab** (a module's page only): its jobs, each with Run now.
   Until [#2214](https://github.com/epiphany40223/parishkit/issues/2214) Run
-  now is unavailable, and the tab says that nothing runs yet.
+  now is unavailable, and the tab says that nothing runs yet. A job that
+  makes a dataset has no schedule, and its row says "Runs when another job
+  needs its data".
 - **Actions:** Save, Preview this change, and a link back to the module,
   above a reserved status line. Save is unavailable with "No changes to
   save" until something changes.

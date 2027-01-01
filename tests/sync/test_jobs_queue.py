@@ -1,0 +1,1169 @@
+"""What is due, what runs next and why the rest waits (jobs spec; #2214 task
+2.4), against the planned modules (``planned_jobs``). Nothing here starts a
+process."""
+
+import ast
+import logging
+import threading
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+
+import parishkit.sync
+from parishkit.sync import notify, scheduler
+from parishkit.sync.core.models import CoreSettings
+from parishkit.sync.jobs import graph, queue
+from parishkit.sync.jobs.graph import JobKey
+from parishkit.sync.jobs.models import (
+    ACTIVE,
+    JobClock,
+    JobSetting,
+    Kind,
+    PreviewDocument,
+    Run,
+    State,
+    Step,
+)
+from parishkit.sync.modules import storage
+from parishkit.sync.modules.models import ModuleState
+from parishkit.sync.modules.storage import Refused
+
+from .fake_module.planned import PATHS
+from .planned_jobs import (
+    CALENDARS,
+    CONTACTS,
+    DOWNLOAD,
+    EVERY,
+    GROUPS,
+    NOW,
+    REPORT,
+    ROSTERS,
+    install_chain,
+    planted,
+    setting,
+    turn_on,
+)
+
+SOURCE = Path(parishkit.sync.__file__).parent
+HOUR = timedelta(hours=1)
+MINUTE = timedelta(minutes=1)
+pytestmark = pytest.mark.usefixtures("planned")
+
+
+def tick_from(start=NOW, *, after=HOUR):
+    """Start the clocks at ``start``, then tick ``after`` it."""
+    assert queue.tick(start) is None
+    return queue.tick(start + after)
+
+
+def steps(run):
+    """A run's steps as (job, state), in order."""
+    return [(queue.key_of(step), step.state) for step in run.steps.order_by("position")]
+
+
+def step_of(run, key):
+    """One job's step in a run."""
+    return run.steps.get(module=key.module, job=key.job)
+
+
+def start(limit=1, now=NOW):
+    """Start the next step and return it."""
+    return queue.start_next(now, limit)
+
+
+def finish(step, state=State.SUCCEEDED, now=NOW, **values):
+    """End a step."""
+    queue.finish(step, state, now, **values)
+
+
+def run_all(limit=1):
+    """Run the whole queue, each step succeeding, and say what ran."""
+    ran = []
+    while (step := start(limit)) is not None:
+        ran.append((step.run_id, queue.key_of(step)))
+        finish(step)
+    return ran
+
+
+# ---- Nothing starts ----------------------------------------------------------
+
+
+STARTERS = {
+    "_thread",
+    "asyncio",
+    "concurrent",
+    "importlib",
+    "multiprocessing",
+    "os",
+    "pty",
+    "sched",
+    "signal",
+    "subprocess",
+    "threading",
+}
+
+
+def imports(path):
+    """Every module a file imports, with the names taken from it."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = "." * node.level + (node.module or "")
+            found |= {base} | {f"{base}.{alias.name}" for alias in node.names}
+    return found
+
+
+# Parts of a package, by their whole names: what runs a job or a child.
+RUNNERS = {
+    "django.utils.module_loading",
+    "parishkit.child_start",
+    "parishkit.pk_cron_runner",
+}
+
+
+def test_nothing_starts():
+    """The tables and the queue bring no process, thread or timer: no file of
+    theirs imports what could start one or runs code as Django starts
+    (``ready``), nothing else in Sync calls the queue, and the scheduler's
+    seam is still empty (until #2214's task 6)."""
+    files = sorted((SOURCE / "jobs").rglob("*.py"))
+    assert {"queue.py", "models.py", "schedule.py"} <= {path.name for path in files}
+    for path in files:
+        found = imports(path)
+        assert not {name.split(".")[0] for name in found} & STARTERS, path
+        assert not found & RUNNERS, path
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        names = {
+            getattr(node, "name", getattr(node, "id", "")) for node in ast.walk(tree)
+        }
+        assert not names & {"ready", "__import__"}, path
+    for path in SOURCE.rglob("*.py"):
+        if path not in files:
+            assert not any("jobs.queue" in name for name in imports(path)), path
+    turn_on(*EVERY)
+    before = threading.enumerate()
+    scheduler.start()
+    assert threading.enumerate() == before
+    assert not JobClock.objects.exists() and not Run.objects.exists()
+
+
+# ---- A chain of producers ----------------------------------------------------
+
+
+def test_a_skip_passes_through_the_whole_chain(settings):
+    """Made with the run, and when a step fails; each once."""
+    chained = install_chain(settings)
+    run = queue.run_now(chained[2], "pat@example.org", NOW)
+    finish(start(), State.FAILED)
+    assert [state for _, state in steps(run)] == ["failed", "skipped", "skipped"]
+    setting(chained[1], enabled=False)
+    queue.tick(NOW)
+    run = queue.tick(NOW + HOUR)
+    # Nobody can use the download now, so it is left out.
+    assert steps(run) == [(chained[1], "skipped"), (chained[2], "skipped")]
+
+
+# ---- What is due -------------------------------------------------------------
+
+
+def test_a_tick_queues_the_due_jobs_and_their_producers():
+    """In one run; the download is there for its data, not for itself."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    setting(ROSTERS, schedule="every 4h")
+    run = tick_from()  # 8:10, past 8:00
+    assert (run.kind, run.actor, run.queued_at) == ("schedule", "", NOW + HOUR)
+    assert steps(run) == [
+        (DOWNLOAD, "queued"),
+        (GROUPS, "queued"),
+        (ROSTERS, "queued"),
+    ]
+    assert [s.asked for s in run.steps.order_by("position")] == [False, True, True]
+    run_all()
+    # An hour later the rosters aren't due, and nothing is at once after.
+    later = queue.tick(NOW + 2 * HOUR)
+    assert steps(later) == [(DOWNLOAD, "queued"), (GROUPS, "queued")]
+    assert queue.tick(NOW + 2 * HOUR) is None
+
+
+def test_jobs_due_at_the_same_moment_keep_one_order():
+    """The modules' order, whatever order the rows were saved in."""
+    turn_on(*EVERY[::-1])
+    run = tick_from()
+    assert [key for key, _ in steps(run)] == EVERY
+    assert [step.position for step in run.steps.order_by("id")] == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_job_that_is_new_or_turned_on_missed_nothing():
+    """It starts with its next time, not with one before it was on."""
+    turn_on(CALENDARS, schedule="daily 07:00")
+    assert queue.tick(NOW) is None
+    turn_on()
+    assert queue.tick(NOW + MINUTE) is None and not JobClock.objects.exists()
+    turn_on(CALENDARS, schedule="daily 07:00")
+    week = NOW + timedelta(days=7)
+    assert queue.tick(week) is None
+    assert queue.tick(week + 23 * HOUR) is None
+    assert queue.tick(week + 24 * HOUR) is not None
+
+
+def test_a_changed_schedule_counts_from_the_change():
+    """The new one's earlier times were never missed."""
+    turn_on(CALENDARS, schedule="weekly mon 06:00")
+    queue.tick(NOW)
+    setting(CALENDARS, schedule="daily 05:00")
+    assert queue.tick(NOW + 48 * HOUR) is None
+    assert queue.tick(NOW + 72 * HOUR) is not None
+
+
+def test_times_missed_while_sync_was_down_run_once():
+    """However many there were (the spec's Q2, as proposed)."""
+    turn_on(CALENDARS)
+    back = NOW + timedelta(days=9)
+    run = tick_from(after=timedelta(days=9))
+    assert steps(run) == [(CALENDARS, "queued")]
+    run_all()
+    assert queue.tick(back + MINUTE) is None
+
+
+def test_a_time_missed_on_the_night_the_clocks_change_is_not_lost():
+    """2:30 on March 8 isn't on the clock; the job runs at 3:00, once."""
+    turn_on(CALENDARS, schedule="daily 02:30")
+    queue.tick(datetime(2026, 3, 8, 6, tzinfo=UTC))  # 1:00 EST
+    three = datetime(2026, 3, 8, 7, tzinfo=UTC)
+    assert queue.tick(three - MINUTE) is None
+    assert queue.tick(three) is not None
+    run_all()
+    assert queue.tick(three + 12 * HOUR) is None
+
+
+def test_a_time_the_clocks_repeat_runs_once():
+    """1:30 on November 1 comes twice."""
+    turn_on(CALENDARS, schedule="daily 01:30")
+    queue.tick(datetime(2026, 11, 1, 5, tzinfo=UTC))  # 1:00 EDT
+    first = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    assert queue.tick(first) is not None
+    run_all()
+    assert queue.tick(first + HOUR) is None
+
+
+def test_a_changed_parish_zone_moves_the_next_time():
+    """No day is lost; the day of the change can have two runs."""
+    turn_on(CALENDARS, schedule="daily 07:00")
+    queue.tick(NOW)  # Monday, 7:10 in New York: today's time has passed
+    CoreSettings.objects.update(timezone="America/Los_Angeles")
+    # It is 4:10 there, so Monday's 7:00 is still to come.
+    seven = datetime(2027, 1, 4, 15, tzinfo=UTC)
+    assert queue.tick(seven - MINUTE) is None
+    assert queue.tick(seven) is not None
+    run_all()
+    # Back in New York on Tuesday at 7:10: that day's time has just passed.
+    CoreSettings.objects.update(timezone="America/New_York")
+    assert queue.tick(NOW + 24 * HOUR) is not None
+    run_all()
+    assert queue.tick(NOW + 47 * HOUR) is None
+
+
+def test_a_server_clock_put_back_does_not_stop_the_schedule():
+    """A small step back runs nothing twice; a large one starts afresh."""
+    turn_on(CALENDARS)
+    tick_from()
+    run_all()
+    assert queue.tick(NOW + HOUR - 11 * MINUTE) is None  # 7:59
+    assert queue.tick(NOW + HOUR) is None
+    past = NOW - timedelta(days=300)
+    assert queue.tick(past) is None
+    assert queue.tick(past + HOUR) is not None
+
+
+# ---- Overlaps ----------------------------------------------------------------
+
+
+def test_a_due_job_still_running_is_skipped_with_its_reason(
+    caplog, django_capture_on_commit_callbacks
+):
+    """The queue decides, before the unique index could refuse; the other
+    jobs of the run go on."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    first = tick_from()
+    finish(start())
+    assert queue.key_of(start()) == GROUPS
+    finish(step_of(first, GROUPS))
+    running = start()
+    with (
+        caplog.at_level(logging.WARNING, logger=queue.__name__),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        second = queue.tick(NOW + 2 * HOUR)
+    assert steps(second) == [
+        (DOWNLOAD, "queued"),
+        (GROUPS, "queued"),
+        (ROSTERS, "skipped"),
+    ]
+    reason = f"Ministry rosters sync was still running in run {first.pk}."
+    assert step_of(second, ROSTERS).reason == reason
+    assert caplog.messages == [f"Skipped: {reason}"]
+    finish(running)
+    run_all()
+    second.refresh_from_db()
+    assert second.outcome == "succeeded"
+
+
+def test_a_due_job_still_waiting_is_not_queued_again():
+    """Or a busy server's queue would grow without end."""
+    turn_on(CALENDARS)
+    first = tick_from()
+    second = queue.tick(NOW + 2 * HOUR)
+    assert steps(second) == [(CALENDARS, "skipped")]
+    assert step_of(second, CALENDARS).reason == (
+        f"Calendars sync was still waiting to start in run {first.pk}."
+    )
+    assert (second.outcome, second.ended_at, second.started_at) == (
+        "skipped",
+        NOW + 2 * HOUR,
+        None,
+    )
+
+
+def test_rosters_due_at_0205_wait_for_the_0200_download():
+    """Groups are due at 2:00 and rosters at 2:05, daily, while the 2:00
+    download still runs. Skipped, the rosters would lose the whole day."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    setting(GROUPS, schedule="daily 02:00")
+    setting(ROSTERS, schedule="daily 02:05")
+    two = datetime(2027, 1, 5, 7, tzinfo=UTC)  # 2:00 in New York
+    queue.tick(NOW)
+    groups = queue.tick(two)
+    download = start(2, two)
+    rosters = queue.tick(two + 5 * MINUTE)
+    assert steps(rosters) == [(DOWNLOAD, "queued"), (ROSTERS, "queued")]
+    # It waits for the other download, also with a slot free.
+    assert start(2, two + 5 * MINUTE) is None
+    assert queue.line(rosters, 2).reasons[step_of(rosters, DOWNLOAD).pk] == (
+        f"Waits for ParishSoft download sync in run {groups.pk} to finish."
+    )
+    finish(download)
+    assert run_all() == [
+        (groups.pk, GROUPS),
+        (rosters.pk, DOWNLOAD),
+        (rosters.pk, ROSTERS),
+    ]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_a_slow_producer_neither_grows_the_queue_nor_starves_anyone(limit):
+    """Two days of ticks, with jobs due far more often than the 77-minute
+    download allows. Each job that is due has at most one step active, and
+    the download at most one for each of those."""
+    consumers = [GROUPS, ROSTERS, CONTACTS, REPORT]
+    turn_on(DOWNLOAD, *consumers)
+    for key, often in zip(consumers, ("5m", "7m", "30m", "1h"), strict=True):
+        setting(key, schedule=f"every {often}")
+    done = dict.fromkeys(consumers, 0)
+    for minutes in range(0, 48 * 60, 5):
+        now = NOW + minutes * MINUTE
+        for step in queue.running_steps():
+            key = queue.key_of(step)
+            if now - step.started_at >= (77 if key == DOWNLOAD else 4) * MINUTE:
+                finish(step, now=now)
+                if key != DOWNLOAD:
+                    done[key] += 1
+        queue.tick(now)
+        while start(limit, now) is not None:
+            pass
+        active = [queue.key_of(s) for s in Step.objects.filter(state__in=ACTIVE)]
+        assert all(active.count(key) <= 1 for key in consumers)
+        assert active.count(DOWNLOAD) <= len(consumers)
+        assert Run.objects.filter(ended_at=None).count() <= len(consumers)
+    assert min(done.values()) >= 8
+
+
+def test_a_stuck_producer_skips_its_consumers():
+    """What can't be stopped may never end, so nothing waits for it, whether
+    it was stuck as the run was made or after."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    waiting = queue.run_now(ROSTERS, "pat@example.org", NOW)
+    stuck = planted(DOWNLOAD, stuck=True)
+    run = tick_from()
+    reason = (
+        "It needs data from ParishSoft download sync, which was skipped: "
+        f"ParishSoft download sync could not be stopped in run {stuck.run_id} and "
+        "may still be running."
+    )
+    assert steps(run)[:2] == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
+    assert step_of(run, GROUPS).reason == reason
+    assert start() is None
+    assert step_of(waiting, ROSTERS).reason == reason
+
+
+def test_a_producer_that_only_waits_elsewhere_is_no_obstacle():
+    """This run needs data of its own."""
+    turn_on(DOWNLOAD, GROUPS)
+    first = queue.add(Kind.MANUAL, [CONTACTS], graph.plan([CONTACTS]), NOW)
+    second = tick_from()
+    assert steps(second) == [(DOWNLOAD, "queued"), (GROUPS, "queued")]
+    turn_on(DOWNLOAD, GROUPS, CONTACTS)
+    assert run_all() == [
+        (first.pk, DOWNLOAD),
+        (first.pk, CONTACTS),
+        (second.pk, DOWNLOAD),
+        (second.pk, GROUPS),
+    ]
+
+
+def test_a_producer_nobody_wants_any_more_is_left_out():
+    """Its one consumer is skipped, so it would work for nothing."""
+    turn_on(DOWNLOAD, GROUPS)
+    tick_from()
+    second = queue.tick(NOW + 2 * HOUR)
+    assert steps(second) == [(GROUPS, "skipped")]
+
+
+def test_a_consumer_whose_producer_is_off_is_skipped():
+    """Off means off: it may not be set up yet."""
+    turn_on(GROUPS)
+    run = tick_from()
+    assert steps(run) == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
+    assert step_of(run, GROUPS).reason == (
+        "It needs data from ParishSoft download sync, which was skipped: "
+        "ParishSoft download sync is off."
+    )
+
+
+def test_three_skips_in_a_row_raise_one_alert(
+    caplog, django_capture_on_commit_callbacks
+):
+    """At the third, and not again at the fourth; a start ends the row."""
+    turn_on(CALENDARS)
+    tick_from()
+    alert = "notification: Calendars sync was skipped 3 times in a row"
+    with caplog.at_level(logging.WARNING):
+        for hours, sent in ((2, 0), (3, 0), (4, 1), (5, 1)):
+            with django_capture_on_commit_callbacks(execute=True):
+                queue.tick(NOW + hours * HOUR)
+            assert sum(alert in line for line in caplog.messages) == sent
+    assert JobClock.objects.get().skips == 4
+    start()
+    assert JobClock.objects.get().skips == 0
+
+
+def test_a_job_too_slow_for_its_schedule_raises_one_alert_a_day(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    """Due every 5 minutes and taking 20, it is skipped three turns in four,
+    and would alert 72 times a day. Neither its starts nor a changed schedule
+    bring the next alert forward, which says how many skips it stands for."""
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda level, *words: sent.append(words))
+    turn_on(CALENDARS, schedule="every 5m")
+    alerts, skipped = [], 0
+    for minutes in range(0, 3 * 24 * 60, 5):
+        now = NOW + minutes * MINUTE
+        if minutes == 12 * 60:
+            setting(CALENDARS, schedule="every 4m")
+        for step in queue.running_steps():
+            if now - step.started_at >= 20 * MINUTE:
+                finish(step, now=now)
+        with django_capture_on_commit_callbacks(execute=True):
+            run = queue.tick(now)
+        start(now=now)
+        if run is not None:
+            run.refresh_from_db()
+            skipped += run.outcome == "skipped"
+        if len(sent) > len(alerts):
+            alerts.append((now, skipped))
+    assert len(alerts) == len(sent) == 3
+    for (before, _), (after, _) in pairwise(alerts):
+        assert after - before >= 24 * HOUR
+    assert "since the last alert" not in sent[0][1]
+    since = alerts[1][1] - alerts[0][1]
+    assert since > 200
+    assert sent[1][1].endswith(f"It was skipped {since} times since the last alert.")
+
+
+def test_another_schedule_starts_the_row_of_skips_afresh(
+    django_capture_on_commit_callbacks,
+):
+    """Two skips under the old one and one under the new make no three."""
+    turn_on(CALENDARS)
+    tick_from()
+    for hours in (2, 3):
+        queue.tick(NOW + hours * HOUR)
+    assert JobClock.objects.get().skips == 2
+    setting(CALENDARS, schedule="every 30m")
+    queue.tick(NOW + 4 * HOUR)
+    assert JobClock.objects.get().skips == 0
+    queue.tick(NOW + 5 * HOUR)
+    clock = JobClock.objects.get()
+    assert (clock.skips, clock.unreported, clock.alerted_at) == (1, 3, None)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_failing_alert_changes_nothing_that_was_stored(monkeypatch):
+    """The step that the same call marks running must come back, or nobody
+    would start it and its row would hold the job."""
+
+    def broken(*args):
+        """A notification that can't be sent."""
+        raise RuntimeError("no network")
+
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    tick_from()
+    JobClock.objects.update(skips=2)
+    ModuleState.objects.filter(module="google-groups").update(enabled=False)
+    finish(start())
+    called = []
+    monkeypatch.setattr(notify, "send", lambda *args: called.append(1) or broken())
+    step = start()
+    assert called and queue.key_of(step) == CALENDARS
+    step.refresh_from_db()
+    assert step.state == "running"
+
+
+def test_a_clock_put_back_does_not_hold_alerts_up(django_capture_on_commit_callbacks):
+    """The last alert is then far ahead, and would count as recent for as
+    long as the clock was wrong."""
+    turn_on(CALENDARS)
+    tick_from()
+    for ahead, alerts in ((23 * HOUR, 0), (300 * 24 * HOUR, 1)):
+        now = NOW + 2 * HOUR if not alerts else NOW + 3 * HOUR
+        JobClock.objects.update(skips=2, alerted_at=now + ahead)
+        with django_capture_on_commit_callbacks(execute=True):
+            queue.tick(now)
+        assert (JobClock.objects.get().alerted_at == now) == bool(alerts)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_skip_that_can_not_be_logged_changes_nothing(monkeypatch):
+    """The caller goes on, and what else waited for the commit is done."""
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *words: sent.append(words))
+    monkeypatch.setattr(queue, "log_skip", lambda step, reason: 1 / 0)
+    turn_on(CALENDARS)
+    tick_from()
+    JobClock.objects.update(skips=2)
+    assert queue.tick(NOW + 2 * HOUR).outcome == "skipped"
+    assert len(sent) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_skip_rolled_back_is_neither_logged_nor_sent(monkeypatch, caplog):
+    """A record of it would be false. The turn isn't lost either: the clock
+    goes back too, and the next tick finds the job due."""
+    turn_on(CALENDARS)
+    tick_from()
+    JobClock.objects.update(skips=2)
+    before = JobClock.objects.values().get()
+    with monkeypatch.context() as patch, caplog.at_level(logging.WARNING):
+        patch.setattr(queue, "end_if_done", lambda run, now: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            queue.tick(NOW + 2 * HOUR)
+    assert caplog.messages == []
+    assert JobClock.objects.values().get() == before
+    assert Run.objects.count() == 1
+    with caplog.at_level(logging.WARNING):
+        assert queue.tick(NOW + 2 * HOUR).outcome == "skipped"
+    assert len(caplog.messages) == 2
+
+
+def test_a_tick_that_fails_settles_nothing(monkeypatch):
+    """The jobs are still due at the next one."""
+    turn_on(CALENDARS)
+    queue.tick(NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(queue, "add", lambda *args, **kwargs: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            queue.tick(NOW + HOUR)
+    assert JobClock.objects.get().settled_at == NOW
+    assert queue.tick(NOW + HOUR) is not None
+
+
+# Unknown, a folder of the zone data, too long (an OSError) and a ValueError.
+@pytest.mark.parametrize("name", ["Mars/Olympus", "America", "x" * 300, "../UTC"])
+def test_an_unknown_time_zone_makes_nothing_due_and_says_so_once(
+    name, monkeypatch, django_capture_on_commit_callbacks
+):
+    """Neither an exception at every tick nor runs at the wrong times. Once a
+    zone is chosen, the time missed runs once; Run now works throughout."""
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *words: sent.append(words))
+    monkeypatch.setattr(queue, "_reported_zone", None)
+    turn_on(CALENDARS, GROUPS, DOWNLOAD)
+    queue.tick(NOW)
+    CoreSettings.objects.update(timezone=name)
+    with django_capture_on_commit_callbacks(execute=True):
+        for hours in (1, 2, 3):
+            assert queue.tick(NOW + hours * HOUR) is None
+    ((level, subject, body),) = sent
+    assert (level, subject) == (logging.ERROR, "No scheduled job can run")
+    assert repr(name) in body
+    assert not Run.objects.exists()
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+    CoreSettings.objects.update(timezone="America/Chicago")
+    run = queue.tick(NOW + 3 * HOUR)
+    assert steps(run) == [(GROUPS, "skipped"), (CALENDARS, "queued")]
+    # If it happens again, it is said again.
+    CoreSettings.objects.update(timezone=name)
+    with django_capture_on_commit_callbacks(execute=True):
+        queue.tick(NOW + 4 * HOUR)
+    assert len(sent) == 2
+
+
+def test_a_job_turned_on_again_without_a_time_zone_missed_nothing():
+    """Only the time of the job that stayed on was missed."""
+    turn_on(CALENDARS, CONTACTS, schedule="daily 07:00")
+    queue.tick(NOW)
+    CoreSettings.objects.update(timezone="Mars/Olympus")
+    day = timedelta(days=1)
+    for minutes, on in enumerate(([CONTACTS], [CALENDARS, CONTACTS])):
+        turn_on(*on, schedule="daily 07:00")
+        assert queue.tick(NOW + day + minutes * MINUTE) is None
+    CoreSettings.objects.update(timezone="America/New_York")
+    run = queue.tick(NOW + day + HOUR)
+    assert [key for key, _ in steps(run)] == [DOWNLOAD, CONTACTS]
+
+
+def test_a_producer_that_keeps_failing_counts_for_its_consumers():
+    """A skip is a skip, whatever made it. The producer itself is never due,
+    and a person's run is no turn."""
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(NOW)
+    for hours in (1, 2):
+        queue.tick(NOW + hours * HOUR)
+        finish(start(), State.FAILED, reason="The key was refused.")
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+    finish(start(), State.FAILED)
+    assert JobClock.objects.get(module="google-groups").skips == 2
+    assert not JobClock.objects.filter(module="parishsoft").exists()
+
+
+# ---- Run now and Preview -----------------------------------------------------
+
+
+def test_run_now_queues_one_job_with_its_producers():
+    """By the person who asked."""
+    turn_on(DOWNLOAD, GROUPS)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    assert (run.kind, run.actor) == ("manual", "pat@example.org")
+    assert steps(run) == [(DOWNLOAD, "queued"), (GROUPS, "queued")]
+
+
+@pytest.mark.parametrize(
+    ("key", "code", "words"),
+    [
+        (JobKey("gone", "sync"), "unknown", "no such job"),
+        (ROSTERS, "off", "Ministry rosters sync is off"),
+        (CALENDARS, "blocked", "still running in run"),
+        (GROUPS, "blocked", "still waiting to start in run"),
+        (DOWNLOAD, "blocked", "ParishSoft download sync was still running"),
+    ],
+)
+def test_run_now_is_refused_with_its_reason(key, code, words):
+    """And leaves no run behind."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS, CONTACTS)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+    start(limit=2)
+    start(limit=2)
+    with pytest.raises(Refused, match=words) as raised:
+        queue.run_now(key, "pat@example.org", NOW)
+    assert raised.value.code == code
+    assert Run.objects.count() == 2
+
+
+def test_run_now_waits_for_a_producer_that_is_running():
+    """As a scheduled run does, rather than send the person away."""
+    turn_on(DOWNLOAD, GROUPS, CONTACTS)
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+    start()
+    run = queue.run_now(CONTACTS, "pat@example.org", NOW)
+    assert steps(run) == [(DOWNLOAD, "queued"), (CONTACTS, "queued")]
+
+
+def test_a_producer_runs_alone_only_when_a_person_asks():
+    """It has no schedule of its own, not even one saved by mistake."""
+    turn_on(DOWNLOAD)
+    setting(DOWNLOAD, schedule="every 1h")
+    assert tick_from() is None
+    assert not JobClock.objects.exists()
+    run = queue.run_now(DOWNLOAD, "pat@example.org", NOW)
+    assert steps(run) == [(DOWNLOAD, "queued")]
+
+
+def preview(key):
+    """Queue a Preview of a module's settings."""
+    run = queue.add(Kind.PREVIEW, [key], graph.plan([key]), NOW, actor="pat")
+    PreviewDocument.objects.create(run=run, module=key.module, document={"rules": []})
+    return run
+
+
+def test_a_preview_neither_holds_a_job_nor_checks_it():
+    """It runs beside the job's own run, even for a module that is off, with
+    producers of its own. It only takes a slot."""
+    turn_on(DOWNLOAD, GROUPS)
+    first = preview(GROUPS)
+    assert (start(3).run_id, start(3)) == (first.pk, None)
+    real = queue.run_now(GROUPS, "pat@example.org", NOW)
+    assert [start(3).run_id, start(3)] == [real.pk, None]
+    second = preview(GROUPS)
+    assert start(3).run_id == second.pk
+    assert Step.objects.filter(state="running", module="parishsoft").count() == 3
+    turn_on()
+    off = preview(ROSTERS)
+    assert step_of(off, ROSTERS).state == "queued"
+    assert start(4).run_id == off.pk
+
+
+def test_a_preview_starts_without_ending_a_row_of_skips():
+    """It is no turn of the job."""
+    turn_on(CALENDARS)
+    tick_from()
+    queue.tick(NOW + 2 * HOUR)
+    Step.objects.filter(state=State.QUEUED).update(state=State.CANCELLED)
+    preview(CALENDARS)
+    assert start().preview
+    assert JobClock.objects.get().skips == 1
+
+
+def test_a_previews_document_goes_when_its_run_ends():
+    """Its own module reads the document, and its producers a revision."""
+    storage.newest("parishsoft")
+    storage.newest("google-groups")
+    run = preview(GROUPS)
+    download = start()
+    assert download.config_revision == 1
+    finish(download)
+    step = start()
+    assert step.config_revision is None
+    assert PreviewDocument.objects.filter(run=run).exists()
+    finish(step)
+    assert not PreviewDocument.objects.exists()
+
+
+# ---- The next step -----------------------------------------------------------
+
+
+def test_the_queue_is_first_in_first_out_one_step_at_a_time():
+    """Runs queued at the same moment go in the order they came, and a run
+    is done before the next one starts."""
+    turn_on(*EVERY)
+    runs = [queue.run_now(key, "pat@example.org", NOW) for key in (ROSTERS, CALENDARS)]
+    assert start() is not None
+    assert start() is None  # the limit is reached
+    finish(Step.objects.get(state="running"))
+    assert run_all() == [(runs[0].pk, ROSTERS), (runs[1].pk, CALENDARS)]
+
+
+def test_a_second_slot_goes_to_the_first_step_that_can_use_it():
+    """Consumers wait for their producer, then run side by side."""
+    turn_on(*EVERY)
+    one = queue.run_now(GROUPS, "pat@example.org", NOW)
+    two = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    download = start(2)
+    assert queue.key_of(start(2)) == CALENDARS
+    assert start(2) is None
+    finish(download)
+    assert queue.key_of(start(2)) == GROUPS
+    assert start(2) is None
+    for run in (one, two):
+        finish(run.steps.get(state="running"))
+        run.refresh_from_db()
+        assert (run.outcome, run.started_at, run.ended_at) == ("succeeded", NOW, NOW)
+
+
+def test_a_step_waits_for_its_job_to_end_in_another_run():
+    """With free slots too: a job never overlaps itself."""
+    turn_on(*EVERY)
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+    second = queue.run_now(ROSTERS, "pat@example.org", NOW)
+    download = start(3)
+    assert start(3) is None
+    waits = queue.line(second, 3).reasons[step_of(second, DOWNLOAD).pk]
+    assert waits == (
+        f"Waits for ParishSoft download sync in run {download.run_id} to finish."
+    )
+    finish(download)
+    assert [queue.key_of(start(3)) for _ in range(2)] == [GROUPS, DOWNLOAD]
+
+
+def test_a_stuck_step_frees_its_slot_but_not_its_job():
+    """So the other jobs go on, and its own are skipped rather than left to
+    wait for what may never end."""
+    turn_on(CALENDARS, DOWNLOAD)
+    stuck = planted(CALENDARS, stuck=True)
+    planted(CALENDARS, State.QUEUED)
+    queue.run_now(DOWNLOAD, "pat@example.org", NOW)
+    assert queue.key_of(start()) == DOWNLOAD
+    skipped = Step.objects.get(state="skipped")
+    assert skipped.reason == (
+        f"Calendars sync could not be stopped in run {stuck.run_id} and may still "
+        "be running."
+    )
+    with pytest.raises(Refused, match="could not be stopped"):
+        queue.run_now(CALENDARS, "pat@example.org", NOW)
+
+
+def test_a_consumer_does_not_wait_for_a_producer_stuck_in_its_own_run():
+    """In a Preview too: each waits for what may never end. ``stick`` skips
+    them, and the queue would if only the mark were there."""
+    turn_on(*EVERY)
+    for ask in (lambda: queue.run_now(GROUPS, "pat@example.org", NOW), None):
+        run = ask() if ask else preview(GROUPS)
+        Step.objects.filter(pk=start().pk).update(stuck=True)
+        waits = queue.line(run, 1).reasons[step_of(run, GROUPS).pk]
+        assert waits == (
+            "It needs data from ParishSoft download sync, which could not be "
+            "stopped and may still be running."
+        )
+        assert start() is None
+        assert step_of(run, GROUPS).state == "skipped"
+        assert step_of(run, GROUPS).reason == waits
+
+
+def test_a_step_that_gets_stuck_lets_the_rest_of_its_run_go_on():
+    """All but the jobs that need its data. The run has no end or outcome
+    until the step has one."""
+    turn_on(*EVERY)
+    run = tick_from()
+    download = start()
+    why = "Stopped after 10 minutes, its time limit."
+    queue.stick(download, State.TIMED_OUT, NOW, reason=why)
+    assert dict(steps(run)) == {
+        DOWNLOAD: "running",
+        GROUPS: "skipped",
+        ROSTERS: "skipped",
+        CALENDARS: "queued",
+        CONTACTS: "skipped",
+        REPORT: "skipped",
+    }
+    assert step_of(run, GROUPS).reason == (
+        "It needs data from ParishSoft download sync, which could not be stopped "
+        f"and may still be running: {why}"
+    )
+    assert [key for _, key in run_all()] == [CALENDARS]
+    run.refresh_from_db()
+    assert (run.ended_at, run.outcome) == (None, "")
+    # As the next start of Sync will (task 6.2).
+    finish(download, State.INTERRUPTED)
+    download.refresh_from_db()
+    assert (download.stuck, download.reason) == (False, why)
+    run.refresh_from_db()
+    assert (run.ended_at, run.outcome) == (NOW, "interrupted")
+
+
+def test_a_step_that_succeeded_but_left_something_behind_has_failed():
+    """What it left may still change the data its consumers would read."""
+    turn_on(GROUPS, CALENDARS, DOWNLOAD)
+    run = tick_from()
+    download = start()
+    queue.stick(download, State.SUCCEEDED, NOW)
+    why = "Something it started could not be stopped."
+    assert (download.state, download.stuck) == ("running", True)
+    assert download.reason == why
+    assert step_of(run, GROUPS).state == "skipped"
+    assert step_of(run, GROUPS).reason.endswith(why)
+    assert step_of(run, CALENDARS).state == "queued"
+
+
+def test_a_cancelled_run_whose_step_gets_stuck_leaves_no_step_behind():
+    """Or each later turn of their jobs would be skipped for them."""
+    turn_on(GROUPS, ROSTERS, CALENDARS, DOWNLOAD)
+    run = tick_from()
+    download = start()
+    queue.cancel(run, "sam@example.org", NOW)
+    queue.stick(download, State.TIMED_OUT, NOW, reason="Cancelled.")
+    assert [state for _, state in steps(run)] == ["running"] + ["cancelled"] * 3
+    later = queue.tick(NOW + 2 * HOUR)
+    assert step_of(later, CALENDARS).state == "queued"
+    assert "could not be stopped" in step_of(later, GROUPS).reason
+
+
+def test_a_cancelled_run_that_waits_ends_at_once():
+    """No step of it will end and take the others along. A Preview's document
+    goes too, and the job can run again."""
+    turn_on(*EVERY)
+    for run in (queue.run_now(GROUPS, "pat@example.org", NOW), preview(GROUPS)):
+        queue.cancel(run, "sam@example.org", NOW + MINUTE)
+        assert steps(run) == [(DOWNLOAD, "cancelled"), (GROUPS, "cancelled")]
+        run.refresh_from_db()
+        assert (run.cancel_actor, run.cancel_at) == ("sam@example.org", NOW + MINUTE)
+        assert (run.ended_at, run.outcome) == (NOW + MINUTE, "cancelled")
+    assert not PreviewDocument.objects.exists()
+    assert start() is None
+    queue.run_now(GROUPS, "pat@example.org", NOW)
+
+
+def test_a_cancel_between_two_steps_keeps_the_result_of_the_first():
+    """The run has started, but no step of it runs."""
+    turn_on(*EVERY)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    finish(start())
+    queue.cancel(run, "sam@example.org", NOW)
+    assert steps(run) == [(DOWNLOAD, "succeeded"), (GROUPS, "cancelled")]
+    assert run.outcome == "cancelled"
+
+
+def test_a_cancel_after_a_step_got_stuck_ends_the_steps_that_wait():
+    """The stuck step has no end to come, so the run has none yet either."""
+    turn_on(GROUPS, CALENDARS, DOWNLOAD)
+    run = tick_from()
+    queue.stick(start(), State.TIMED_OUT, NOW, reason="Too slow.")
+    assert step_of(run, CALENDARS).state == "queued"
+    queue.cancel(run, "sam@example.org", NOW)
+    assert dict(steps(run)) == {
+        DOWNLOAD: "running",
+        GROUPS: "skipped",
+        CALENDARS: "cancelled",
+    }
+    assert (run.ended_at, run.outcome) == (None, "")
+
+
+def test_the_first_cancel_stays_and_an_ended_run_is_left_alone():
+    """Two people can press Cancel, or one as the run ends."""
+    turn_on(CALENDARS)
+    run = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    queue.cancel(run, "sam@example.org", NOW)
+    queue.cancel(run, "kim@example.org", NOW + MINUTE)
+    assert (run.cancel_actor, run.cancel_at) == ("sam@example.org", NOW)
+    finish(step, State.CANCELLED)
+    queue.cancel(run, "kim@example.org", NOW + MINUTE)
+    assert (run.cancel_actor, run.ended_at) == ("sam@example.org", NOW)
+    done = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    finish(start())
+    queue.cancel(done, "sam@example.org", NOW + MINUTE)
+    assert (done.cancel_actor, done.cancel_at) == ("", None)
+    assert (done.ended_at, done.outcome) == (NOW, "succeeded")
+
+
+def test_a_run_being_cancelled_starts_nothing_more():
+    """Neither beside the step that runs, nor after it. That step can still
+    succeed, if it ended before the cancel but its result was not saved."""
+    turn_on(GROUPS, CALENDARS, DOWNLOAD)
+    run = tick_from()
+    download = start()
+    queue.cancel(run, "sam@example.org", NOW)
+    assert step_of(run, CALENDARS).state == "queued"
+    assert start(limit=2) is None
+    finish(download)
+    assert dict(steps(run)) == {
+        DOWNLOAD: "succeeded",
+        GROUPS: "cancelled",
+        CALENDARS: "cancelled",
+    }
+    run.refresh_from_db()
+    assert run.outcome == "cancelled"
+
+
+def test_a_job_an_update_removed_is_skipped_and_its_settings_kept(settings):
+    """Its clock goes, its history and settings stay, and the queue goes on."""
+    turn_on(*EVERY)
+    gone = tick_from()
+    settings.SYNC_MODULES = [path for path in PATHS if "ROSTERS" not in path]
+    ran = [key for _, key in run_all()]
+    assert ROSTERS not in ran and len(ran) == 5
+    step = step_of(gone, ROSTERS)
+    assert (step.state, step.reason) == (
+        "skipped",
+        "This job is no longer part of Sync.",
+    )
+    queue.tick(NOW + HOUR + MINUTE)
+    assert not JobClock.objects.filter(module="rosters").exists()
+    assert JobSetting.objects.filter(module="rosters").exists()
+
+
+def test_a_job_turned_off_while_it_waits_does_not_run():
+    """Nor do the jobs that need its data."""
+    turn_on(*EVERY)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    ModuleState.objects.filter(module="parishsoft").update(enabled=False)
+    assert start() is None
+    assert steps(run) == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
+    assert "turned off before it started" in step_of(run, GROUPS).reason
+    run.refresh_from_db()
+    assert run.outcome == "skipped"
+
+
+def test_a_step_whose_producer_is_not_in_its_run_is_skipped():
+    """As when an update gave the dataset another producer."""
+    turn_on(*EVERY)
+    queue.add(Kind.MANUAL, [GROUPS], [GROUPS], NOW)
+    assert start() is None
+    assert "which this run doesn't have" in Step.objects.get().reason
+
+
+def test_a_step_records_the_config_it_started_with():
+    """Its module's newest revision then, made from the defaults if nobody
+    saved one: the child reads that number (task 3.3)."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    step.refresh_from_db()
+    assert (step.config_revision, step.started_at) == (1, NOW)
+
+
+# ---- Place and reason --------------------------------------------------------
+
+
+def test_a_queued_run_says_its_place_and_why_it_waits():
+    """In the Runs prototype's sense: first in line, and for what."""
+    turn_on(*EVERY)
+    runs = [
+        queue.run_now(key, "pat@example.org", NOW)
+        for key in (CALENDARS, GROUPS, CONTACTS)
+    ]
+
+    def reasons(run):
+        """A run's reasons, in its steps' order."""
+        return list(queue.line(run, 1).reasons.values())
+
+    assert [queue.line(run, 1).place for run in runs] == [1, 2, 3]
+    assert reasons(runs[0]) == ["Starts next."]
+    start()
+    runs[0].refresh_from_db()
+    assert [queue.line(run, 1).place for run in runs] == [None, 1, 2]
+    assert reasons(runs[0]) == []
+    assert reasons(runs[1]) == [
+        "Waits for a free slot: Sync runs one job at a time, and run "
+        f"{runs[0].pk} is running.",
+        "Starts when ParishSoft download sync in this run finishes.",
+    ]
+
+
+def test_with_more_slots_the_reason_names_every_run_in_them():
+    """Each once, without a stuck step, which holds none."""
+    turn_on(*EVERY)
+    planted(ROSTERS, stuck=True)
+    for key in (CALENDARS, GROUPS, CONTACTS):
+        last = queue.run_now(key, "pat@example.org", NOW)
+    first, second = start(2).run_id, start(2).run_id
+    Step.objects.filter(run=last, module="parishsoft").update(module="calendars")
+    Step.objects.filter(run=first).update(module="rosters", job="other")
+    waits = next(iter(queue.line(last, 2).reasons.values()))
+    assert waits == (
+        "Waits for a free slot: Sync runs 2 jobs at a time, and "
+        f"run {first} and run {second} are running."
+    )
+
+
+# ---- The end of a step -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("state", "words"),
+    [("failed", "failed"), ("timed_out", "timed out"), ("stalled", "stalled")],
+)
+def test_a_producer_that_gave_no_data_skips_its_consumers(state, words):
+    """The other jobs of the run go on, and the run takes the worst end."""
+    turn_on(*EVERY)
+    run = tick_from()
+    finish(start(), State(state), reason="ParishSoft refused the key.")
+    assert dict(steps(run)) == {
+        DOWNLOAD: state,
+        GROUPS: "skipped",
+        ROSTERS: "skipped",
+        CALENDARS: "queued",
+        CONTACTS: "skipped",
+        REPORT: "skipped",
+    }
+    assert step_of(run, GROUPS).reason == (
+        f"It needs data from ParishSoft download sync, which {words}: "
+        "ParishSoft refused the key."
+    )
+    run.refresh_from_db()
+    assert run.ended_at is None and run.outcome == ""
+    run_all()
+    run.refresh_from_db()
+    assert run.outcome == state
+
+
+@pytest.mark.parametrize("state", ["cancelled", "interrupted"])
+def test_after_a_cancel_or_an_interruption_no_later_step_starts(state):
+    """Those that finished keep their result."""
+    turn_on(*EVERY)
+    run = tick_from()
+    finish(start())
+    finish(start(), State(state))
+    assert [found for _, found in steps(run)] == ["succeeded"] + [state] * 5
+    assert step_of(run, CALENDARS).reason == "Not started."
+    run.refresh_from_db()
+    assert run.outcome == state
+
+
+def test_a_steps_results_are_kept():
+    """Its words, counts and peak memory."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    finish(
+        step,
+        now=NOW + MINUTE,
+        summary="Checked 12 calendars",
+        counts={"updated": 3},
+        peak_memory=148 * 1024 * 1024,
+    )
+    step.refresh_from_db()
+    assert (step.summary, step.counts, step.peak_memory, step.ended_at) == (
+        "Checked 12 calendars",
+        {"updated": 3},
+        148 * 1024 * 1024,
+        NOW + MINUTE,
+    )
+    assert step.progress == {}
+
+
+def test_results_that_are_not_given_stay_as_recorded():
+    """Such as those saved with the progress, when a step is settled after a
+    restart."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    kept = {"counts": {"added": 2}, "peak_memory": 5, "summary": "Two added"}
+    Step.objects.filter(pk=step.pk).update(**kept)
+    finish(step, State.INTERRUPTED, reason="Sync restarted.")
+    step.refresh_from_db()
+    assert {name: getattr(step, name) for name in kept} == kept
+    assert step.reason == "Sync restarted."
+
+
+def test_a_runs_outcome_is_its_worst_end():
+    """In the order the spec gives."""
+    order = [
+        "failed",
+        "timed_out",
+        "stalled",
+        "interrupted",
+        "cancelled",
+        "succeeded",
+        "skipped",
+    ]
+    for place, worst in enumerate(order):
+        assert queue.outcome(set(order[place:])) == worst
+
+
+def test_only_a_running_step_can_end_and_only_as_an_end():
+    """A result that is recorded twice would rewrite history."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    step = start()
+    with pytest.raises(ValueError, match="not an end"):
+        finish(step, State.QUEUED)
+    finish(step)
+    with pytest.raises(ValueError, match="not running"):
+        finish(step, State.FAILED)
+    with pytest.raises(ValueError, match="not running"):
+        queue.stick(step, State.FAILED, NOW, reason="")
+    with pytest.raises(ValueError, match="not an end"):
+        queue.stick(step, State.QUEUED, NOW)
+    step.refresh_from_db()
+    assert step.state == "succeeded"
+
+
+def test_deleting_an_old_run_takes_its_steps_and_document():
+    """As the logs' age limit will."""
+    run = preview(GROUPS)
+    run.delete()
+    assert not Step.objects.exists() and not PreviewDocument.objects.exists()

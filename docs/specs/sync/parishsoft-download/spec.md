@@ -6,6 +6,9 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
 
 ## Behavior
 
+- Has no schedule: it runs when a job that reads its dataset is due or asked
+  for, or when an administrator presses Run now (see
+  [jobs](../jobs/spec.md#scheduling)).
 - Uses the shared ParishSoft v2 client, including pagination with automatic
   progress and the expected-organization check from core settings.
 - Performs the load the sync tools use today:

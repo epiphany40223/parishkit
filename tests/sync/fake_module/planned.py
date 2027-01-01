@@ -168,7 +168,9 @@ class ContactsConfig(ConfigModel):
 
 
 def planned(name, title, model, *more_jobs, **declared) -> Manifest:
-    """A module with an hourly job, and any ``more_jobs`` after it."""
+    """A module with an hourly job, and any ``more_jobs`` after it. The job
+    of one that makes a dataset has no schedule."""
+    schedule = None if "produces" in declared else "every 1h"
     return Manifest(
         name=name,
         title=title,
@@ -176,7 +178,7 @@ def planned(name, title, model, *more_jobs, **declared) -> Manifest:
         description=f"{title} (made up).",
         config_model=model,
         jobs=(
-            Job("sync", f"{title} sync", "hourly", 600, 120, "fake.jobs.sync"),
+            Job("sync", f"{title} sync", schedule, 600, 120, "fake.jobs.sync"),
             *more_jobs,
         ),
         **declared,
@@ -212,7 +214,7 @@ CONTACTS = planned(
     Job(
         "unsubscribed-report",
         "Unsubscribed report",
-        "weekly",
+        "weekly mon 06:00",
         300,
         60,
         "fake.jobs.report",

@@ -22,10 +22,15 @@ Each module declares:
   a job asks for either by its name alone.
 - `consumes` and `produces` — dataset names, in the same form (see
   [jobs](../jobs/spec.md#datasets)).
-- `jobs` — one or more entry points, each with a default schedule, total
-  timeout and stall timeout (for example, the Constant Contact module has a
-  frequent sync job and a weekly report job). The first is the one Preview
-  runs, so a module lists its main job first.
+- `jobs` — one or more entry points, each with a default schedule (in one of
+  the [forms Sync reads](../jobs/spec.md#scheduling)), total timeout
+  and stall timeout (for example, the Constant Contact module has a frequent
+  sync job and a weekly report job). The first is the one Preview runs, so a
+  module lists its main job first.
+  - The job of a module that produces a dataset declares no schedule, and
+    registration refuses one: it runs
+    [when its data is needed](../jobs/spec.md#scheduling). Every other job
+    needs one.
   - `run` is the dotted path of the job's function. Registration checks its
     form only: the job's own process alone imports it, so the portal never
     loads a module's client libraries.

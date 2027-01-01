@@ -37,13 +37,18 @@ SLOT = Slot(("api_key",), "API key")
 
 def job(**changes) -> Job:
     """A good job, or one with some fields replaced."""
-    good = Job("ab", "A", "hourly", 60, 60, "fake.jobs.sync")
+    good = Job("ab", "A", "every 1h", 60, 60, "fake.jobs.sync")
     return dataclasses.replace(good, **changes)
 
 
 def test_the_fake_manifest_passes_and_yields_its_schema():
     """A good manifest's check returns the config schema."""
     assert check(MANIFEST).child("rules").kind == "collection"
+
+
+def test_a_producers_job_has_no_schedule():
+    """It runs when another job needs its data."""
+    assert check(variant(produces=("a.b",), jobs=(job(schedule=None),)))
 
 
 class NeedsValue(ConfigModel):
@@ -71,6 +76,8 @@ class NeedsValue(ConfigModel):
         ({"jobs": ("sync",)}, "not a Job"),
         ({"jobs": (job(schedule=""),)}, "a name, a title and a schedule"),
         ({"jobs": (job(title=""),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(schedule="hourly"),)}, "job 'ab': 'hourly' is not a schedule"),
+        ({"jobs": (job(schedule="every 90m"),)}, "is not a schedule, such as every"),
         ({"jobs": (job(timeout=0),)}, "1 to 86400 whole seconds"),
         ({"jobs": (job(timeout=86_401),)}, "1 to 86400 whole seconds"),
         ({"jobs": (job(timeout=90.5),)}, "1 to 86400 whole seconds"),
@@ -85,6 +92,11 @@ class NeedsValue(ConfigModel):
         ({"produces": ("../people",)}, "produces must be a tuple"),
         ({"consumes": ("a.b", "a.b")}, "same dataset twice"),
         ({"produces": ("a.b",)}, "exactly one job"),
+        (
+            {"produces": ("a.b",), "jobs": (job(),)},
+            "job 'ab' makes a dataset, so it can't have a schedule",
+        ),
+        ({"jobs": (job(schedule=None),)}, "job 'ab' needs a schedule"),
         ({"jobs": ()}, "a tuple of at least one Job"),
         ({"jobs": None}, "a tuple of at least one Job"),
         ({"jobs": job()}, "a tuple of at least one Job"),

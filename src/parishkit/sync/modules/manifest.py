@@ -17,6 +17,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from pydantic import BaseModel, ValidationError
 
+from parishkit.sync.jobs.schedule import BadSchedule, parse
 from parishkit.sync.secrets.slots import CORE_SLOTS, Slot
 
 from . import schema
@@ -43,18 +44,20 @@ class ManifestError(ValueError):
 class Job:
     """One entry point of a module (jobs spec, Scheduling).
 
-    ``schedule`` is the default schedule, in the scheduler's format
-    (#2214); ``timeout`` and ``stall_timeout`` are whole seconds, at most a
-    day, and the stall is no longer than the whole. ``run`` is the dotted
-    path of the function that does the work. It is a name, not the function,
-    so the portal never loads a job's code: only the job's own process
-    imports it, and the module's own test, which shows that the name is
-    right.
+    ``schedule`` is the default schedule, in one of the forms
+    ``jobs.schedule`` reads, such as "every 1h", or None for the job of a
+    module that produces a dataset: it runs when another job needs its data,
+    or when a person asks. ``timeout`` and
+    ``stall_timeout`` are whole seconds, at most a day, and the stall is no
+    longer than the whole. ``run`` is the dotted path of the function that
+    does the work. It is a name, not the function, so the portal never loads
+    a job's code: only the job's own process imports it, and the module's own
+    test, which shows that the name is right.
     """
 
     name: str
     title: str
-    schedule: str
+    schedule: str | None
     timeout: int
     stall_timeout: int
     run: str
@@ -76,7 +79,8 @@ class Manifest:
     revision).
     ``jobs`` has at least one; Preview runs the first. ``consumes`` and
     ``produces`` are dataset names, used by the scheduler (#2214); a module
-    that produces one has exactly one job, whose run makes it.
+    that produces one has exactly one job, whose run makes it and which has
+    no schedule.
     ``credentials`` are the slots the administrator fills on the
     Credentials page (``secrets.slots``), by the name a job asks for, and
     ``core_credentials`` the names of Sync's own slots (``CORE_SLOTS``) that
@@ -135,9 +139,15 @@ def job_problem(job) -> str:
     if (
         not isinstance(job.name, str)
         or not NAME.fullmatch(job.name)
-        or not (text(job.title) and text(job.schedule))
+        or not text(job.title)
+        or not (job.schedule is None or text(job.schedule))
     ):
         return f"job {job.name!r} needs a name, a title and a schedule"
+    try:
+        if job.schedule is not None:
+            parse(job.schedule)
+    except BadSchedule as error:
+        return f"job {job.name!r}: {error}"
     if not seconds(job.timeout) or not seconds(job.stall_timeout):
         return f"job {job.name!r} needs timeouts of 1 to {MAX_TIMEOUT} whole seconds"
     if job.stall_timeout > job.timeout:
@@ -167,6 +177,14 @@ def declaration_problem(manifest: Manifest) -> str:
             return f"{key} names the same dataset twice"
     if manifest.produces and len(manifest.jobs) != 1:
         return "a module that produces a dataset needs exactly one job"
+    for job in manifest.jobs:
+        if manifest.produces and job.schedule is not None:
+            return (
+                f"job {job.name!r} makes a dataset, so it can't have a schedule: "
+                "it runs when another job needs its data"
+            )
+        if not manifest.produces and job.schedule is None:
+            return f"job {job.name!r} needs a schedule"
     if not isinstance(manifest.credentials, Mapping):
         return "credentials must map each slot's name to a Slot"
     for name, slot in manifest.credentials.items():
