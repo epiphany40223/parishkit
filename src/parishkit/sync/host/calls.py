@@ -221,11 +221,12 @@ def argv(name, /, table=None, **fields):
     return filled(name, (CALLS if table is None else table)[name], fields)
 
 
-def inside(name, /, **fields):
-    """What the call ``name`` runs in the container, or gives the image's
-    entry point: the smoke test (``deploy/sync/smoke.sh``) takes it from
-    here, so it tries what the hooks ask."""
-    arguments = CALLS[name]
+def inside(name, /, table=None, **fields):
+    """What the call ``name`` of ``table`` (as for ``argv``) runs in the
+    container, or gives the image's entry point: the smoke test
+    (``deploy/sync/smoke.sh``) takes it from here, so it tries what the hooks
+    ask."""
+    arguments = (CALLS if table is None else table)[name]
     start = CONTAINER if CONTAINER in arguments else "<image>"
     return filled(name, arguments[arguments.index(start) + 1 :], fields)
 

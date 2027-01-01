@@ -1983,23 +1983,27 @@ or a backup cannot be read. So:
 | What is at `/etc/parishkit-sync/keys` | A first install | A repair |
 |---|---|---|
 | A key, as it must be | left | left |
-| A keyring or a key with another owner or mode, or a key that is cut short | refused, with the command that puts an owner or mode right | the same |
+| A keyring or a key with another owner or mode, or a key that is cut short | refused, once, with every command that puts an owner or mode right | the same |
 | Nothing, or an empty directory | the first key is made, unless Podman has Sync's data volume: then refused | refused |
 | A directory with other files and no key | refused, naming them | refused |
 | A link, or no directory | refused | refused |
 
 A new key would hide that the old ones are lost. The data volume is made only after
-the keyring, so on a first install a volume without a key means the same loss. The
-refusal says to put the keys back from the parish password manager.
+the keyring, so on a first install a volume without a key means the same loss. That
+is also what a server has whose Sync was removed while its volume was kept: its old
+keys must be put back before Sync is installed there again. The refusal says to put
+the keys back from the parish password manager.
 
 **The first key** comes from the image's own `create-key`, in a one-off with no
 network, as the image's user. It has one mount: a new directory of that user's,
 `/etc/parishkit-sync/.keys.new`, at the keyring's name. What is in it must then be
 one key and nothing else, as it must be. It is flushed, and the whole directory takes
 the keyring's name, over nothing or an empty directory only (R-DUR-23). Until then
-nothing can have used that key. So a failure removes the directory, and what a power
-cut or a kill left of it is removed by its exact name at the next try, which makes
-another. The call is in a table of the installer's own (`install_config.CALLS`): the
+nothing can have used that key. So a failure removes the directory. What a power cut,
+a kill or a signal left of it is removed by its exact name by the next run, also if
+that one finds older keys put back. A keyring that appears while the key is made is
+left, and the run refuses. The image's smoke test runs this very command over such a
+directory. The call is in a table of the installer's own (`install_config.CALLS`): the
 updater cannot make a key.
 
 **The portal's name** is the first of `sync.yaml`'s `allowed_hosts`. The installer
@@ -2009,9 +2013,13 @@ on:
 
 - **Which name is Sync's** is what `hosts` in `host-files.json` says, as `subnets`
   does of the proxies. That one is replaced by the run's answer, and an empty list is
-  filled. Every other name and every other value stays, byte for byte.
-- **A first name that is neither Sync's nor the answer** was written by hand. The run
-  refuses, naming both, and says how either becomes the right one.
+  filled. Every other name and every other value stays. (Where the list changes, its
+  line is written again, so its spaces may differ.)
+- **The answer in capitals** is written in lowercase, and the run says so: the updater
+  takes the portal's name from this file, in lowercase only.
+- **Any other first name** is refused, naming both, with how either becomes the right
+  one. A name that the installer itself would not take (`*`, `.example.org`) is not
+  offered. Without a good record the refusal does not say who wrote the name.
 - **The form, the check and the last look** are as for `trusted_proxies`: one line,
   Sync's own image reads the old and the new file before the change, and a save made
   meanwhile refuses.
@@ -2020,8 +2028,13 @@ on:
   the record has, so the next run puts its own answer there, whichever name it is
   given. Where the file is right already, its directory is flushed before the record
   forgets the old name, as a killed run may not have done it.
-- **A file that is missing on a repair** is made again, with a warning that other
-  settings in it are lost.
+- **A file that is missing on a repair** is made again. The summary warns of it before
+  the confirmation (`missing`), and names first what can do the most harm: without
+  the old file's `database` or `data_dir`, `migrate` makes a new, empty database, and
+  the portal looks new while the old data is still there. Then come `bind`, other
+  names and other proxies. It says to put a copy back instead, if there is one.
+- **A name that is right already** means that nothing reads the file here. So `setup`
+  has the image read it before it stops anything (14.2c).
 
 The record must be good by then, as for `trusted_proxies`, so `hostfiles.install`
 comes first. Whether the sign-in provider knows a new name is not checked: the

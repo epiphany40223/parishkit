@@ -22,6 +22,7 @@ Pure logic over the store and the run that the context gives.
 """
 
 import contextlib
+import errno
 import re
 import stat
 
@@ -41,6 +42,8 @@ KEY_SIZES = (44, 256)
 OWNER = (paths.ACCOUNT_ID, paths.ACCOUNT_ID)
 DIRECTORY_MODE, KEY_MODES = 0o700, (0o400, 0o600)
 THEN = "Then run the installer again."
+# What a rename of a directory says when something else has the name.
+TAKEN = (errno.ENOTEMPTY, errno.EEXIST, errno.ENOTDIR)
 
 # The one call that only the installer makes, beside ``calls.CALLS``: a one-off that
 # has the new directory at the keyring's name, and nothing else of Sync's.
@@ -120,8 +123,7 @@ def _look(store, at, name):
     try:
         names = sorted(store.list_dir(fd))
         keys = [each for each in names if KEY_FILE.fullmatch(each)]
-        if keys:
-            _as_it_must_be(path, found, (DIRECTORY_MODE,))
+        wrong = _wrong(path, found, (DIRECTORY_MODE,)) if keys else []
         for each in keys:
             look = store.stat_at(fd, each)
             if not stat.S_ISREG(look.st_mode):
@@ -129,7 +131,7 @@ def _look(store, at, name):
                     f"{path / each} is not a plain file, as a key of Sync's must be",
                     advice=f"Look at what it is. {THEN}",
                 )
-            _as_it_must_be(path / each, look, KEY_MODES)
+            wrong += _wrong(path / each, look, KEY_MODES)
             if not KEY_SIZES[0] <= look.st_size <= KEY_SIZES[1]:
                 raise HookFailed(
                     f"{path / each} is not a whole key, by its size of "
@@ -139,12 +141,22 @@ def _look(store, at, name):
                 )
     finally:
         store.close(fd)
+    if wrong:
+        # All at once, with every command: nothing is changed unasked.
+        says, commands = zip(*wrong, strict=True)
+        raise HookFailed(
+            f"{'; '.join(says)}. The keyring and its keys must belong to Sync's "
+            f"account ({OWNER[0]}, its group too), with mode {DIRECTORY_MODE:04o} for "
+            f"the directory and {KEY_MODES[0]:04o} for a key",
+            advice=f'Run "{" && ".join(commands)}". {THEN}',
+        )
     return keys, [each for each in names if each not in keys]
 
 
-def _as_it_must_be(path, found, modes):
-    """Refuse a keyring or a key that Sync could not use, or that somebody else
-    could, with the command that puts it right: nothing is changed unasked."""
+def _wrong(path, found, modes):
+    """What is wrong with the owner or mode of the keyring or a key, which Sync could
+    then not use, or somebody else could, and the commands that put it right: one
+    pair, or none."""
     has = (found.st_uid, found.st_gid)
     mode, todo, wrong = stat.S_IMODE(found.st_mode), [], []
     if has != OWNER:
@@ -153,12 +165,7 @@ def _as_it_must_be(path, found, modes):
     if mode not in modes:
         wrong.append(f"has mode {mode:04o}")
         todo.append(f"sudo chmod {modes[0]:04o} {path}")
-    if wrong:
-        raise HookFailed(
-            f"{path} {' and '.join(wrong)}, but it must belong to Sync's account "
-            f"({OWNER[0]}, its group too) with mode {modes[0]:04o}",
-            advice=f'Run "{" && ".join(todo)}". {THEN}',
-        )
+    return [(f"{path} {' and '.join(wrong)}", " && ".join(todo))] if wrong else []
 
 
 def key_needed(context):
@@ -190,7 +197,10 @@ def key_needed(context):
     except oneoff.OneOffError as error:
         raise HookFailed(str(error)) from None
     if there:
-        raise _gone(f"Podman has Sync's data volume, {oneoff.DATA_VOLUME}")
+        raise _gone(
+            f"Podman has Sync's data volume, {oneoff.DATA_VOLUME}, perhaps from a Sync "
+            "that was removed from this server"
+        )
     return True
 
 
@@ -205,17 +215,31 @@ def _gone(why):
     )
 
 
+def _clear(store, at):
+    """Remove the directory in which an earlier run was making the first key. That key
+    never had the keyring's name, so nothing was encrypted with it."""
+    try:
+        store.remove_tree_at(at, paths.NEW_KEYRING.name)
+    except durable.NotRemoved as error:
+        raise HookFailed(
+            f"{paths.NEW_KEYRING}, which an earlier run left, could not be removed: "
+            f"{error}",
+            advice=f"Look at what is in it: it is no keyring of Sync's. {THEN}",
+        ) from None
+
+
 def keyring(context, one_offs, image):
     """Have Sync's keyring, with its first key if ``key_needed`` says so; whether it
     made one. ``one_offs`` are the run's (``calls.OneOffs``).
 
     ``create-key`` runs in a container as Sync's account, over a new directory beside
     the keyring, which then takes its name whole, and only over nothing or an empty
-    directory (R-DUR-23). Until then nothing can have used that key, so what a cut
-    leaves is removed, and made again."""
+    directory (R-DUR-23). Until then nothing can have used that key, so what a cut or a
+    signal leaves is removed, also where the next run finds older keys put back."""
     store, new, name = context.store, paths.NEW_KEYRING.name, paths.KEYRING.name
     if not key_needed(context):
         with _config(store) as at:
+            _clear(store, at)
             # A killed run may have given it its name and not flushed that.
             store.flush_open("the keyring", str(paths.CONFIG_DIR), at)
         return False
@@ -223,8 +247,8 @@ def keyring(context, one_offs, image):
     with _config(store) as at:
         if at is None:
             raise HookFailed(f"{paths.CONFIG_DIR} is not there")
+        _clear(store, at)
         try:
-            store.remove_tree_at(at, new)
             store.close(store.make_dir_at(at, new, DIRECTORY_MODE, *OWNER))
             ended = one_offs.result(
                 context.run, "create key", what, table=CALLS, image=image
@@ -235,13 +259,19 @@ def keyring(context, one_offs, image):
             found = _look(store, at, new)
             if found is None or len(found[0]) != 1 or found[1]:
                 raise HookFailed(f"{what} did not leave one key, so it was removed")
-            store.move_dir_at(at, new, name)
-        except durable.NotRemoved as error:
-            raise HookFailed(
-                f"{paths.NEW_KEYRING}, which an earlier run left, could not be "
-                f"removed: {error}"
-            ) from None
+            try:
+                store.move_dir_at(at, new, name)
+            except OSError as error:
+                if error.errno not in TAKEN:
+                    raise
+                raise HookFailed(
+                    f"Something was put at {paths.KEYRING} while this run was {what}, "
+                    "so it was left as it is, and the new key was removed",
+                    advice="When nobody is changing it any more, run the installer "
+                    "again.",
+                ) from None
         except BaseException:
+            # After a signal the store stops here too: the next run's ``_clear``.
             with contextlib.suppress(OSError, durable.NotRemoved):
                 store.remove_tree_at(at, new)
             raise
@@ -257,10 +287,12 @@ def keyring(context, one_offs, image):
 
 def _named(text, recorded, name):
     """``sync.yaml``'s ``text`` with ``name`` as the first of its names, every other
-    byte as it was, and the names it then has.
+    name and every other line as it was; the names it then has; and the first that it
+    had, if any.
 
-    One that Sync wrote (``recorded``) is replaced, and an empty list filled. Any
-    other somebody wrote there by hand: it is refused, and both are named."""
+    One that Sync wrote (``recorded``; None if there is no record of it) is replaced,
+    and so is ``name`` itself in capitals, which the updater would not take. An empty
+    list is filled. Any other name is refused, and both are named."""
     path = paths.SYNC_YAML
     lines = text.split("\n")
     at = [number for number, line in enumerate(lines) if KEY.match(line)]
@@ -276,14 +308,27 @@ def _named(text, recorded, name):
             f'brackets, the portal\'s own first: "allowed_hosts: [{name}]". {THEN}',
         )
     names = [entry[2] for entry in bare]
-    if names and names[0].lower() == name:
-        return text, names
-    if names and names[0].lower() not in recorded:
+    was = names[0] if names else ""
+    if was == name:
+        return text, names, was
+    first = was.lower() or name
+    if first != name and first not in (recorded or ()):
+        whose = (
+            "and there is no record of the name that Sync wrote there"
+            if recorded is None
+            else "which Sync did not write there"
+        )
+        right = (
+            f"If {first} is right, run the installer again and give it that name. If "
+            f"{name} is right, write it in that file instead."
+            if public(first)
+            else f"That cannot be the portal's own name. Write {name} before it in "
+            "that list."
+        )
         raise HookFailed(
-            f"{path} has {shown(names[0])} as the portal's name, which Sync did not "
-            f"write there, and this run was given {name}",
-            advice=f"If {shown(names[0])} is right, run the installer again and give "
-            f"it that name. If {name} is right, write it in that file instead. {THEN}",
+            f"{path} has {shown(was)} as the portal's name, {whose}, and this run was "
+            f"given {name}",
+            advice=f"{right} {THEN}",
         )
     others = [
         (each, entry)
@@ -293,23 +338,40 @@ def _named(text, recorded, name):
     ending = lines[at[0]][parts.end() :]
     listed = ", ".join([name, *(entry for _, entry in others)])
     lines[at[0]] = f"{parts[1]}{listed}{parts[3]}{ending}"
-    return "\n".join(lines), [name, *(each for each, _ in others)]
+    return "\n".join(lines), [name, *(each for each, _ in others)], was
 
 
 def _wanted(store, record, name):
-    """``sync.yaml`` as it is (None if it is not there) and as it must be, and the
-    names that it then has."""
+    """``sync.yaml`` as it is (None if it is not there) and as it must be, the names
+    that it then has, and the first that it has now, if any."""
     if not records.present(store, paths.SYNC_YAML):
-        return None, NEW.format(name=name, keyring=paths.KEYRING), [name]
+        return None, NEW.format(name=name, keyring=paths.KEYRING), [name], ""
     text = hostfiles.read_yaml(store)
-    return text, *_named(text, record.get("hosts", ()), name)
+    return text, *_named(text, record.get("hosts"), name)
+
+
+def missing(context):
+    """The warning for the summary if a repair is to make ``sync.yaml`` again, or None.
+    It names first what would do the most harm: with the defaults, Sync makes a new,
+    empty database beside one that the old file had put elsewhere."""
+    path = paths.SYNC_YAML
+    if install_server.first(context) or records.present(context.store, path):
+        return None
+    return (
+        f"Warning: {path} is missing, so this run makes it again with the portal's "
+        "name alone. If the old file set database or data_dir, Sync would then make a "
+        "new, empty database, and the portal would look new while the old data is "
+        "still there. A bind address, other names and other proxies in it are lost "
+        "too. If there is a copy of that file, stop here, put the copy back, and run "
+        "the installer again."
+    )
 
 
 def name_differs(context, name):
     """Whether ``sync.yaml`` must be written for the portal to have ``name``, looking
     only. Refused if somebody wrote another name there by hand."""
     store = context.store
-    text, changed, _ = _wanted(store, hostfiles.read_record(store)[0], name)
+    text, changed, *_ = _wanted(store, hostfiles.read_record(store)[0], name)
     return changed != text
 
 
@@ -319,12 +381,12 @@ def portal_name(context, one_offs, work, image, wanted):
     the other's place. ``hostfiles.install`` has written the record by then.
 
     A file that is missing is made. On a repair that loses what somebody had changed
-    in it, so that is said."""
+    in it, so that is said; ``missing`` has the whole warning, for the summary."""
     if not public(wanted):
         raise HookFailed(f"{shown(wanted)} is not a public name for the portal")
     store, path = context.store, paths.SYNC_YAML
     record = hostfiles.sure_record(store)
-    text, changed, names = _wanted(store, record, wanted)
+    text, changed, names, was = _wanted(store, record, wanted)
     if changed == text:
         # As in ``hostfiles.trusted_proxies``: a killed run's rename, perhaps.
         store.flush(str(path), [path.parent])
@@ -336,9 +398,12 @@ def portal_name(context, one_offs, work, image, wanted):
     )
     if text is None and not install_server.first(context):
         context.note(
-            f"Warning: {path} was missing, so it is made again with the portal's name "
-            "alone. If somebody had changed other settings in it, put those back from "
-            "a copy of it."
+            f"{path} was missing, so it is made again with the portal's name alone."
+        )
+    elif was.lower() == wanted:
+        context.note(
+            f"Wrote the portal's name in {path} in lowercase: {wanted}, not "
+            f"{shown(was)}."
         )
     both = [*dict.fromkeys([*record.get("hosts", ()), wanted])]
     hostfiles.write_record(store, hosts=both)

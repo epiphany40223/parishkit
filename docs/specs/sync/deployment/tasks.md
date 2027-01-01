@@ -1453,7 +1453,9 @@ also use; it merges outside the nightly release cutoff.
   R-DUR-23, R-OTH-10. Tier L. What 14.2c needs to know:
   - **Ask first:** `key_needed` and `name_differs` only look. Call them before
     anything stops. `name_differs` also says whether Sync must be stopped for the
-    name.
+    name. Neither has the image read `sync.yaml`.
+  - **`missing`** gives the warning for a repair without `sync.yaml`. It belongs
+    into the summary, before the confirmation.
   - **The order behind the hold:** `keyring`, `hostfiles.install`, `portal_name`.
     The last refuses without a good record of the host files. `first_start` then
     has `hostfiles.trusted_proxies` fill in the subnet.
@@ -1468,8 +1470,13 @@ also use; it merges outside the nightly release cutoff.
   pull when the release's record names another image than `state.json` (#2959).
   `setup`: first what only looks and may refuse, then 14.2a's parts, then the hold
   and what goes behind it: the keyring, `sync.yaml` and the host files. It ends with
-  Sync held. On a repair, before it stops anything, it asks `hostfiles.edited`
-  whether `trusted_proxies` could do its work, if the network is there.
+  Sync held. On a repair, before it stops anything, it has the image read
+  `sync.yaml` (`read_bootstrap`), since a name and a proxy that are right already
+  mean that nothing else does; and it asks `hostfiles.edited` whether
+  `trusted_proxies` could do its work, if the network is there. It skips both when
+  `sync.yaml` is missing, as `read_yaml` refuses that, and the summary has
+  `install_config.missing`'s warning. [The limits](#the-time-limits-of-the-hooks-that-wait)
+  get a row for `setup`: 14.2a's part is 1,042, and 14.2b's at most about 560.
   **`hold_and_stop` looks for a container that outlived its service**, Sync's own
   and Caddy's, between "wait idle" and `place_hold`, so that it refuses with nothing
   changed. 14.1's checks let such a container pass, since it is Sync's own; today

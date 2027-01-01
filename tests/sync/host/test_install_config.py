@@ -12,7 +12,7 @@ import json
 import pytest
 from hosttools.fakefs import PowerCut
 
-from parishkit.hosttools.durable import NotFlushed
+from parishkit.hosttools.durable import NotFlushed, NotRemoved
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call, Interrupted
 from parishkit.sync import runtime
@@ -26,6 +26,7 @@ from parishkit.sync.host import (
     paths,
     state,
 )
+from parishkit.sync.secrets import keyring
 from parishkit.sync.secrets.crypto import KEY_ID
 
 from .fakepodman import Outcome
@@ -50,8 +51,8 @@ class Hook:
     """What a hook is given: its ``run`` is the holder's, and its store reads no
     key."""
 
-    def __init__(self, host, installed=False):
-        self.host, self.notes, self.store = host, [], host.durable()
+    def __init__(self, host, installed=False, stop=None):
+        self.host, self.notes, self.store = host, [], host.durable(stop)
         self.note = self.notes.append
         self.state = {"release": "sync-v1.2.3"} if installed else {"install_id": "x"}
         for read in ("fs_read", "fs_pread"):
@@ -111,6 +112,19 @@ def creates(host, name=KEY, **made):
             given = {"mode": 0o400, "uid": USER, "gid": USER} | made
             host.plant(f"{source}/{name}", SECRET, **given)
         return Outcome(0, SAID)
+
+    return answer
+
+
+def leaves(host, status, *names):
+    """A ``create-key`` that leaves these, and ends with ``status``."""
+    real = creates(host, name=names[0])
+
+    def answer(options, words):
+        real(options, words)
+        for name in names[1:]:
+            host.plant(paths.NEW_KEYRING / name, SECRET, mode=0o400, uid=USER, gid=USER)
+        return Outcome(status, SAID)
 
     return answer
 
@@ -303,6 +317,12 @@ def test_a_podman_that_does_not_say_whether_there_is_data_refuses(host):
             f"sudo chown 10001:10001 {paths.KEYRING / KEY} && "
             f"sudo chmod 0400 {paths.KEYRING / KEY}",
         ),
+        (
+            paths.KEYRING / KEY,
+            {"mode": 0o440},
+            "has mode 0440",
+            f"sudo chmod 0400 {paths.KEYRING / KEY}",
+        ),
     ],
 )
 @pytest.mark.parametrize("installed", [False, True])
@@ -315,9 +335,130 @@ def test_a_wrong_owner_or_mode_refuses_with_the_exact_command(
     before = host.snapshot()
     with pytest.raises(HookFailed) as refused:
         make(Hook(host, installed))
-    assert refused.value.reason.startswith(f"{what} {words}, but it must belong")
+    assert refused.value.reason.startswith(f"{what} {words}. The keyring and its keys")
     assert refused.value.advice == f'Run "{advice}". Then run the installer again.'
     assert host.snapshot() == before
+
+
+def test_everything_that_is_wrong_is_in_one_refusal_with_every_command(host):
+    keys(host, OLD_KEY, KEY, uid=0)
+    host._lookup(paths.KEYRING).mode = 0o750
+    with pytest.raises(HookFailed) as refused:
+        make(Hook(host, installed=True))
+    first, second = paths.KEYRING / OLD_KEY, paths.KEYRING / KEY
+    assert refused.value.reason.startswith(
+        f"{paths.KEYRING} has mode 0750; {first} belongs to user 0 and group 10001; "
+        f"{second} belongs to user 0 and group 10001. The keyring and its keys"
+    )
+    assert refused.value.advice == (
+        f'Run "sudo chmod 0700 {paths.KEYRING} && sudo chown 10001:10001 {first} && '
+        f'sudo chown 10001:10001 {second}". Then run the installer again.'
+    )
+
+
+@pytest.mark.parametrize(
+    ("size", "whole"), [(43, False), (44, True), (256, True), (257, False)]
+)
+def test_a_key_has_a_size_that_sync_reads(host, size, whole):
+    keys(host, KEY)
+    host._lookup(paths.KEYRING / KEY).content = (SECRET * 6)[:size]
+    if whole:
+        assert not make(Hook(host))
+    else:
+        with pytest.raises(HookFailed, match=f"not a whole key, by its size of {size}"):
+            make(Hook(host))
+    assert install_config.KEY_SIZES[1] == keyring.MAX_FILE_BYTES
+
+
+@pytest.mark.parametrize("look", [install_config.key_needed, make])
+def test_a_settings_directory_that_others_can_write_is_refused(host, look):
+    host._lookup(paths.CONFIG_DIR).mode = 0o777
+    before = host.snapshot()
+    with pytest.raises(HookFailed, match=f"^{paths.CONFIG_DIR} "):
+        look(Hook(host))
+    assert host.snapshot() == before and host.podman.started == []
+
+
+def test_a_settings_directory_that_is_not_there_has_no_key_and_gets_none(tmp_path):
+    host = SyncHost()
+    host.plant_dir(paths.CONFIG_DIR.parent)
+    assert install_config.key_needed(Hook(host))
+    with pytest.raises(HookFailed, match=f"^{paths.CONFIG_DIR} is not there"):
+        make(Hook(host))
+    assert host.podman.started == []
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_a_keyring_that_the_disk_does_not_give_is_refused(host, installed):
+    keys(host, KEY)
+    hook = Hook(host, installed)
+
+    def fails(*_):
+        raise OSError(5, "Input/output error")
+
+    hook.store.stat_at = fails
+    with pytest.raises(HookFailed, match="could not be looked at .Input/output error"):
+        install_config.key_needed(hook)
+
+
+@pytest.mark.parametrize("there", [(), (OLD_KEY,)])
+def test_a_cut_runs_directory_that_cannot_be_removed_is_refused(host, there):
+    if there:
+        keys(host, *there)
+    host.plant(paths.NEW_KEYRING / "x", b"x")
+    hook = Hook(host)
+
+    def fails(at, name):
+        raise NotRemoved((name,), "is on another filesystem")
+
+    hook.store.remove_tree_at = fails
+    before = host.snapshot()
+    with pytest.raises(HookFailed, match="which an earlier run left, could not be"):
+        make(hook)
+    assert host.snapshot() == before and host.podman.started == []
+
+
+def test_a_signal_leaves_a_key_that_the_next_run_removes_whatever_it_finds(host):
+    # After a signal the store stops in the clean-up as well.
+    signalled = []
+
+    def stop():
+        if signalled:
+            raise Interrupted(15)
+
+    real = host.podman.answers["--keyring-dir"]
+
+    def answer(options, words):
+        ended = real(options, words)
+        signalled.append(True)
+        return ended
+
+    host.podman.answers["--keyring-dir"] = answer
+    with pytest.raises(Interrupted):
+        make(Hook(host, stop=stop))
+    assert host.names(paths.NEW_KEYRING) == [KEY]
+    assert host.stat(paths.KEYRING) is None
+    # Somebody puts the old keys back before the next run.
+    keys(host, OLD_KEY)
+    before = below(host)
+    assert not make(Hook(host))
+    for found in host.reboots():
+        assert found.stat(paths.NEW_KEYRING) is None and below(found) == before
+
+
+def test_a_keyring_that_appears_before_the_move_is_left_and_said(host):
+    real = host.podman.answers["--keyring-dir"]
+
+    def answer(options, words):
+        ended = real(options, words)
+        keys(host, OLD_KEY)
+        return ended
+
+    host.podman.answers["--keyring-dir"] = answer
+    with pytest.raises(HookFailed, match="Something was put at .* left as it is"):
+        make(Hook(host))
+    assert host.names(paths.KEYRING) == [OLD_KEY]
+    assert host.stat(paths.NEW_KEYRING) is None
 
 
 @pytest.mark.parametrize("how", ["link", "a file", "a linked key", "a short key"])
@@ -351,6 +492,10 @@ def test_what_is_no_keyring_or_no_key_refuses_and_stays(host, how):
         lambda host: creates(host, name="odd.key"),
         lambda host: creates(host, uid=0),
         lambda host: creates(host, mode=0o644),
+        # A whole key, whose last flush failed.
+        lambda host: leaves(host, 1, KEY),
+        lambda host: leaves(host, 0, KEY, OLD_KEY),
+        lambda host: leaves(host, 0, KEY, f".{KEY}.tmp"),
     ],
 )
 def test_a_key_that_is_not_made_as_it_must_be_leaves_nothing(host, answer):
@@ -463,7 +608,30 @@ def test_only_the_first_name_changes(host, before, after):
     }
 
 
-@pytest.mark.parametrize("value", [NAME, f'"{NAME}", {EXTRA}', NAME.upper()])
+@pytest.mark.parametrize("known", [{}, {"hosts": [NEXT]}])
+def test_a_name_in_capitals_is_written_in_lowercase_and_said(host, known):
+    # The updater takes only a lowercase name from this file.
+    record(host, **known)
+    write(host, f"Sync.Example.org, {EXTRA}")
+    hook = Hook(host, installed=True)
+    assert install_config.name_differs(hook, NAME) and name(hook)
+    text = host.read(paths.SYNC_YAML).decode()
+    assert text == YAML.format(f"{NAME}, {EXTRA}")
+    (said,) = hook.notes
+    assert said.endswith(f"in lowercase: {NAME}, not Sync.Example.org.")
+    assert hostfiles.HOST.fullmatch(NAME)
+
+
+@pytest.mark.parametrize("comment", ["", "  # names"])
+def test_windows_line_endings_stay(host, comment):
+    record(host, hosts=[NAME])
+    text = YAML.replace("  # names", comment).replace("\n", "\r\n")
+    write(host, NAME, text)
+    assert name(Hook(host, installed=True), NEXT)
+    assert host.read(paths.SYNC_YAML).decode() == text.format(NEXT)
+
+
+@pytest.mark.parametrize("value", [NAME, f'"{NAME}", {EXTRA}'])
 @pytest.mark.parametrize("known", [{}, {"hosts": [NAME]}, {"hosts": [NEXT]}])
 def test_a_file_that_has_the_name_is_not_written(host, value, known):
     # Also where somebody had put it there by hand, as the refusal says to.
@@ -492,13 +660,47 @@ def test_a_name_that_somebody_wrote_by_hand_refuses_naming_both(host, known, wan
     assert host.snapshot() == before and host.podman.started == []
 
 
+@pytest.mark.parametrize("bad", ["none", "missing", "damaged"])
+def test_without_a_record_it_is_not_said_that_sync_did_not_write_a_name(host, bad):
+    if bad == "missing":
+        host.durable().remove(paths.HOST_FILES)
+    elif bad == "damaged":
+        host.plant(paths.HOST_FILES, b"{")
+    write(host, "other.example.org")
+    with pytest.raises(HookFailed) as refused:
+        install_config.name_differs(Hook(host, installed=True), NAME)
+    assert "there is no record of the name that Sync wrote there" in str(refused.value)
+    assert "did not write" not in str(refused.value)
+
+
+@pytest.mark.parametrize("value", ["'*'", ".example.org", f"{NEXT}.", "sync.local"])
+def test_what_the_installer_refuses_is_never_advised_as_the_name(host, value):
+    record(host, hosts=[NAME])
+    write(host, value)
+    with pytest.raises(HookFailed) as refused:
+        install_config.name_differs(Hook(host, installed=True), NAME)
+    assert refused.value.advice == (
+        f"That cannot be the portal's own name. Write {NAME} before it in that list. "
+        "Then run the installer again."
+    )
+
+
 def test_a_missing_file_is_made_again_on_a_repair_and_said(host):
     record(host, hosts=[NAME])
     hook = Hook(host, installed=True)
+    # For the summary: first what would hide the old data.
+    warning = install_config.missing(hook)
+    found = [
+        warning.index(word)
+        for word in ("database or data_dir", "bind", "names", "proxies", "copy")
+    ]
+    assert warning.startswith("Warning: ") and found == sorted(found)
+    assert install_config.missing(Hook(host)) is None
     assert name(hook)
     assert f"allowed_hosts: [{NAME}]\n" in host.read(paths.SYNC_YAML).decode()
     (said,) = hook.notes
-    assert said.startswith("Warning: /etc/parishkit-sync/sync.yaml was missing")
+    assert said.startswith("/etc/parishkit-sync/sync.yaml was missing")
+    assert install_config.missing(hook) is None
 
 
 @pytest.mark.parametrize("bad", [b"", b"{}\n", None, [NAME, 1], NAME])

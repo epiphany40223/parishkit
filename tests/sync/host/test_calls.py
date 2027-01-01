@@ -16,7 +16,15 @@ import pytest
 
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
-from parishkit.sync.host import calls, command, oneoff, paths, release, state
+from parishkit.sync.host import (
+    calls,
+    command,
+    install_config,
+    oneoff,
+    paths,
+    release,
+    state,
+)
 
 from .fakepodman import Container, Outcome
 from .synchost import SyncHost
@@ -233,7 +241,13 @@ def test_no_call_needs_a_terminal_or_an_answer():
 def test_the_images_smoke_test_takes_its_commands_from_the_table():
     # It cannot then pass on words the hooks do not use. What fills a volume
     # runs twice, as it does at an update.
-    assert "calls.inside(sys.argv[1], **fields)" in SMOKE
+    assert "calls.inside(sys.argv[1], table=table, **fields)" in SMOKE
+    assert "table = {**calls.CALLS, **install_config.CALLS}" in SMOKE
+    assert not set(calls.CALLS) & set(install_config.CALLS)
+    # The mount is at the word that the first key's call gives for the keyring.
+    words = calls.inside("create key", table=install_config.CALLS)
+    assert words == ("--keyring-dir", str(paths.KEYRING), "create-key")
+    assert '-v "$WORK/first/new:${WORDS[1]}:rw"' in SMOKE
     lines = [line.strip() for line in SMOKE.splitlines()]
     for twice in ("one_off migrate >/dev/null", "one_off collectstatic >/dev/null"):
         assert lines.count(twice) == 2
@@ -244,6 +258,7 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
         'answers "" idle',
         "got=$(one_off bootstrap)",
         "asked health",
+        'asked "create key"',
         'got=$(one_off host-event --interactive <"$WORK/event.json")',
     ):
         assert lines.count(once) == 1, once
