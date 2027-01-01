@@ -109,16 +109,19 @@ def clock(monkeypatch):
     return now
 
 
-def connect():
-    """Choose a (made-up) Google credential for the module."""
+def connect(module=MODULE, name=None):
+    """Choose a (made-up) Google credential for the module, new or with the
+    one called ``name`` replaced. Return its name."""
     name, errors = credentials.save(
         "google_service_account",
         {"key_json": json.dumps(SERVICE_ACCOUNT), "subject": ADMIN},
         label="Google",
         actor=ADMIN,
+        name=name,
     )
     assert errors == {}
-    slots.bind(MODULE, "google", name, actor=ADMIN)
+    slots.bind(module, "google", name, actor=ADMIN)
+    return name
 
 
 def begin(kind="calendar", module=MODULE):

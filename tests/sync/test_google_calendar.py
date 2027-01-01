@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from parishkit.sync.modules import google_calendar, lookups
-from parishkit.sync.modules.google_calendar import API, TOKEN, read
+from parishkit.sync.modules.google_calendar import API, TOKEN, every, read
 from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.names import Found
 
@@ -152,6 +152,20 @@ def test_a_calendar_is_found_on_the_list_or_by_itself(google, credential):
     ]
     assert google.asked[1][2]["showHidden"] == ["true"]
     assert google.asked[2][2]["pageToken"] == ["two"]
+
+
+def test_every_calendar_on_the_list_comes_for_the_picker(google, credential):
+    """From each page, under the ID as Google writes it, and no other
+    request: one that isn't on the list isn't asked for."""
+    items = [{"id": "HALL@example.org", "summary": "Hall"}, {"id": 7}, "x"]
+    google.answers[LIST] = [
+        (200, {"nextPageToken": "two", "items": items}),
+        (200, {"items": [{"id": ROOM}]}),
+    ]
+    answer = every(credential, time.monotonic() + 30)
+    assert answer.found == {"HALL@example.org": Found("Hall"), ROOM: Found("")}
+    assert (answer.gone, answer.unsure) == ((), ())
+    assert google.names() == [TOKEN, LIST, LIST]
 
 
 def test_it_only_reads_with_the_two_narrow_scopes(google, credential):
@@ -331,3 +345,4 @@ def test_no_other_address_is_ever_asked(google):
 def test_it_is_the_reader_of_calendars():
     """Named, not imported, until it is needed."""
     assert lookups.READERS["calendar"] == f"{read.__module__}.{read.__name__}"
+    assert lookups.LISTERS["calendar"] == f"{every.__module__}.{every.__name__}"

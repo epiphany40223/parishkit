@@ -227,6 +227,10 @@ def test_no_state_moves_the_table(browser_engine, app, begun, width):
     try:
         visit(page, app.url(PAGE))
         before = tops(page)
+        # The button that isn't shown keeps its place, but no line on a phone.
+        hidden = page.locator(f"{NOTICE} .notice-action.ct-held")
+        expect(hidden).to_have_count(1)
+        assert (hidden.bounding_box() is None) == phone
         page.locator(BUTTON).click()
         expect(page.locator(OUTCOME)).to_have_text(CHECKING)
         assert tops(page) == pytest.approx(before, abs=0.5)

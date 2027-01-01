@@ -1,0 +1,63 @@
+/*
+ * The panel that chooses a reference (#2217; Sync UI spec, "Entity
+ * picker"; prototype picker.html), in place under its field's Change.
+ * Built on .field, .search, .check and .status-line of parishkit.css;
+ * token colours only; every class is prefixed "picker-".
+ */
+
+/* The value: a name, and under it what tells two of a name apart. */
+.picker-value { margin: var(--s1) 0 0; font-size: var(--text-md); }
+.picker-name { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.picker-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); overflow-wrap: anywhere; }
+.picker-missing { display: flex; align-items: flex-start; gap: var(--s1); margin: 0; font-size: var(--text-sm); color: var(--danger); }
+.picker-missing .icon { flex: none; margin-top: .1rem; }
+
+.picker { grid-template-columns: minmax(0, 1fr); } /* no long ID widens it */
+.picker-panel { max-width: 36rem; margin-top: var(--s1); border: 1px solid var(--border-control); border-radius: var(--radius-lg); background: var(--surface); }
+.picker-filter { padding: var(--s3) var(--s3) 0; }
+.picker-filter .icon { inset-inline-start: var(--s6); top: calc(50% + var(--s3) / 2); }
+.picker-filter .input { width: 100%; }
+/* Each line holds its place while empty, so no answer moves the list. */
+.picker-line { margin: var(--s1) 0 var(--s2); align-items: flex-start; }
+.picker-panel > .picker-line { padding-inline: var(--s3); }
+.picker-line .icon, .picker-line .spinner { flex: none; margin-top: .15rem; }
+
+.picker-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* As high while it loads as with a list in it, so what stands under it
+   stays where it is (UI-R-011). Five rows and a half: the row cut at the
+   edge shows that there are more, also where the system hides its scroll
+   bars. */
+.picker-scroll { height: 17.5rem; padding-block: var(--s1); overflow-y: auto; border-block: 1px solid var(--border); overscroll-behavior: contain; }
+.picker-list { margin: 0; padding: 0; list-style: none; }
+/* An ID on one line, which its start tells apart: in full it would hide
+   the names on a phone. The field shows it whole once it is chosen. */
+.picker-option > span { min-width: 0; }
+.picker-option .picker-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-option { min-height: 2rem; padding: .3rem var(--s3); }
+.picker-option[data-picker-unset] { min-height: 3.125rem; align-items: center; }
+.picker-option[data-picker-unset] input { margin-top: 0; }
+.picker-list li + li .check { margin-top: 0; }
+.picker-option:hover { background: var(--surface-hover); }
+.picker-option:has(input:checked) { background: var(--accent-soft); }
+.picker-empty { margin: 0; padding: var(--s6) var(--s3); text-align: center; color: var(--text-muted); font-size: var(--text-md); overflow-wrap: anywhere; }
+.picker-empty p { margin: 0 0 var(--s3); }
+.picker-loading { padding: var(--s2) var(--s3); }
+.picker-loading .skeleton { width: 60%; }
+.picker-loading .skeleton + .skeleton { width: 40%; margin-top: var(--s5); }
+.picker-loading .skeleton:last-child { width: 52%; }
+
+.picker-by-id { padding: var(--s3) var(--s3) 0; }
+.picker-by-id .label { font-size: var(--text-sm); }
+.picker-id { display: flex; gap: var(--s2); margin-top: var(--s1); }
+.picker-id .input { flex: 1 1 auto; min-width: 0; }
+.picker-id .btn { flex: none; }
+.picker-by-id .picker-list { margin-inline: calc(-1 * var(--s3)); }
+.picker-by-id .picker-loading { display: none; }
+.picker-footer { display: flex; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
+
+@media (width < 40rem) {
+  /* The count's longer words wrap here; the list under it stays put. */
+  .picker-panel > .picker-line { min-height: 2lh; }
+  /* On a line of its own, the credential's link starts where Change does. */
+  .picker .cf-reference > .btn-quiet { padding-inline: 0; }
+}

@@ -1,13 +1,44 @@
 {% load static %}{% comment %}
-A reference, or a list of them: what is stored, with Change unavailable and
-its reason beside it (UI-R-013) until #2217, whose picker goes here
-(references.py lists the rest it changes). Nothing is sent for it; a save
-keeps the stored IDs. A problem with it is marked here like any field's.
-{% endcomment %}<div class="field field-wide cf-readonly">
+A reference, or a list of them: what is stored, by name, and Change, which
+opens the picker under it (components/picker.js; Sync UI spec, "Entity
+picker"). A kind that Sync can't list yet, and a list, have only the value
+and why Change is unavailable (UI-R-013): nothing is sent for them, and a
+save keeps the stored IDs. A problem is marked here like any field's, and so
+is an entity that the service no longer has.
+
+The chosen ID is in a hidden input, which the picker alone writes, with the
+proof that Sync really showed it (pickers.py). What the panel holds belongs
+to the form cf-pick (page.html), so a save sends none of it. The panel's two
+regions get what the service answered (picker_state.html).
+{% endcomment %}<div class="field field-wide {% if field.note %}cf-readonly{% else %}picker{% endif %}"{% if not field.note %} data-picker="{{ field.id }}" data-picker-kind="{{ field.node.reference }}" data-picker-action="{{ field.slot.action }}" data-picker-noun="{{ field.called }}" data-picker-where="{{ field.where }}"{% if field.any_case %} data-picker-any-case{% endif %}{% endif %}>
   <span class="label" id="{{ field.id }}-label">{% include "sync/modules/field_label.html" %}</span>
   {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
-  <p class="cf-readonly-value" id="{{ field.id }}" tabindex="-1" role="group" aria-labelledby="{{ field.id }}-label" aria-describedby="{% if field.node.help %}{{ field.id }}-help {% endif %}{{ field.id }}-error">{{ field.summary }}</p>
-  <div class="cf-reference"><button class="btn btn-sm" type="button" id="{{ field.id }}-change" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="{{ field.id }}-note-reason">Change<span class="visually-hidden"> {{ field.node.title|lower }}</span></button>
-  <span class="cf-preview-reason" id="{{ field.id }}-note" data-line-parts><span class="status-words"><span id="{{ field.id }}-note-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-note-reason" data-line-part="reason">{{ field.note }}</span></span></span></div>
+  <p class="{% if field.note %}cf-readonly-value{% else %}picker-value{% endif %}" id="{{ field.id }}" tabindex="-1" role="group" aria-labelledby="{{ field.id }}-label" aria-describedby="{% if field.node.help %}{{ field.id }}-help {% endif %}{{ field.id }}-error">{% if field.note %}{{ field.summary }}{% else %}<span class="picker-name" data-picker-name>{{ field.summary|default:"None chosen" }}</span><span class="picker-sub" data-picker-detail>{{ field.detail }}</span>{% endif %}</p>
+  {% if field.missing %}<p class="picker-missing" data-picker-missing><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span>{{ field.missing }}</span></p>{% endif %}
+  <div class="cf-reference"><button class="btn btn-sm" type="button" id="{{ field.id }}-change"{% if field.note %} aria-disabled="true" data-unavailable="prerequisite" aria-describedby="{{ field.id }}-note-reason"{% else %} aria-expanded="false" aria-controls="{{ field.id }}-panel" data-reason-line="{{ field.id }}-note" data-cf-action="{{ field.id }}-note" data-picker-change{% if field.slot.reason %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ field.slot.reason }}"{% endif %} aria-describedby="{{ field.id }}-note-reason {{ field.id }}-error"{% endif %}>Change<span class="visually-hidden"> {{ field.node.title|lower }}</span></button>
+  {% if field.slot.reason %}<a class="btn btn-quiet btn-sm" href="{{ field.slot.url }}">{{ field.slot.label }} credential</a>{% endif %}
+  <span class="cf-preview-reason" id="{{ field.id }}-note" data-line-parts><span class="status-words"><span id="{{ field.id }}-note-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-note-reason" data-line-part="reason">{% if field.note %}{{ field.note }}{% else %}{{ field.slot.reason }}{% endif %}</span></span></span></div>
+  {% if not field.note %}<input type="hidden" name="{{ field.name }}" value="{{ field.value }}" autocomplete="off" data-cf-reference="{{ field.id }}" data-initial="{{ field.value }}">
+  <input type="hidden" name="pick:{{ field.key }}" value="{{ field.proof }}" autocomplete="off" data-picker-proof>
+  <div class="picker-panel" id="{{ field.id }}-panel" role="group" aria-labelledby="{{ field.id }}-change" data-picker-panel hidden>
+    <div class="search picker-filter"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input input-sm" type="text" form="cf-pick" aria-label="Filter {{ field.called }}s" placeholder="Filter by name or ID" autocomplete="off" spellcheck="false" aria-controls="{{ field.id }}-list" aria-describedby="{{ field.id }}-count-outcome" data-picker-filter></div>
+    <p class="status-line picker-line" id="{{ field.id }}-count" data-line-parts><span class="status-words"><span id="{{ field.id }}-count-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-count-reason" data-line-part="reason"></span></span></p>
+    <fieldset class="picker-choices"><legend class="visually-hidden">{{ field.node.title }}</legend>
+      <div class="picker-scroll">
+        {% if field.node.nullable %}<label class="check picker-option" data-picker-unset><input type="radio" name="{{ field.id }}-choice" form="cf-pick" value="" data-picker-choice><span class="picker-name">Not set</span></label>{% endif %}
+        <div id="{{ field.id }}-list" data-cf-region></div>
+        <p class="picker-empty" data-picker-empty hidden></p>
+        <div class="picker-empty" data-picker-failed hidden><p>The list couldn't be loaded. What is chosen now stays.</p><button class="btn btn-sm" type="button" id="{{ field.id }}-again" data-picker-again>Try again</button></div>
+      </div>
+      <div class="picker-by-id">
+        <label class="label" for="{{ field.id }}-id">Not on the list? Look it up by its ID</label>
+        {% if field.slot.ids %}<p class="help" id="{{ field.id }}-id-help">{{ field.slot.ids }}</p>{% endif %}
+        <div class="picker-id"><input class="input input-sm" type="text" id="{{ field.id }}-id" form="cf-pick" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{% if field.slot.ids %}{{ field.id }}-id-help {% endif %}{{ field.id }}-one-status-outcome" data-picker-id><button class="btn btn-sm" type="button" id="{{ field.id }}-look" data-reason-line="{{ field.id }}-one-status" data-picker-look>Look up</button></div>
+        <p class="status-line picker-line" id="{{ field.id }}-one-status" data-line-parts><span class="status-words"><span id="{{ field.id }}-one-status-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-one-status-reason" data-line-part="reason"></span></span></p>
+        <div id="{{ field.id }}-one" data-cf-region></div>
+      </div>
+    </fieldset>
+    <div class="picker-footer"><button class="btn btn-primary btn-sm" type="button" data-picker-done>Done</button><button class="btn btn-sm" type="button" data-picker-cancel>Cancel</button></div>
+  </div>{% endif %}
   {% include "sync/modules/field_error.html" %}
 </div>

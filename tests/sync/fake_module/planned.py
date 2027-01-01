@@ -155,6 +155,49 @@ class TwoTablesConfig(CalendarsConfig):
     halls: list[Calendar] = Field(default_factory=list, title="Halls")
 
 
+class RoomSource(ConfigModel):
+    """One room's calendar."""
+
+    model_config = {"title": "Room"}
+
+    type: Literal["room"] = "room"
+    room: CalendarRef | None = Field(None, title="Room")
+
+
+class OtherSource(ConfigModel):
+    """Words alone."""
+
+    model_config = {"title": "Other"}
+
+    type: Literal["other"] = "other"
+    words: str = Field("", title="Words")
+
+
+Place = Annotated[RoomSource | OtherSource, Field(discriminator="type")]
+
+
+class Building(Record):
+    """A calendar wherever a field can hold one: alone, left empty, in a
+    union and in a list of unions."""
+
+    model_config = {"title": "Building"}
+
+    main: CalendarRef = Field(title="Main calendar")
+    spare: CalendarRef | None = Field(None, title="Spare calendar")
+    note: str = Field("", title="Note")
+    place: Place = Field(default_factory=RoomSource, title="Place")
+    places: list[Place] = Field(
+        default_factory=list, title="Places", json_schema_extra={"item_title": "Place"}
+    )
+
+
+class BuildingsConfig(ConfigModel):
+    """The settings of a module that no one plans."""
+
+    home: CalendarRef | None = Field(None, title="Home calendar")
+    buildings: list[Building] = Field(default_factory=list, title="Buildings")
+
+
 class Mapping(Record):
     """One workgroup and the list it fills. Two mappings of one list would
     remove each other's members, but one workgroup may fill several."""
@@ -225,6 +268,13 @@ TWO_TABLES = planned(  # in no list: a test installs it in place of CALENDARS
     "calendars",
     "Calendars",
     TwoTablesConfig,
+    credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
+BUILDINGS = planned(  # in no list: for the tests of the pickers
+    "buildings",
+    "Buildings",
+    BuildingsConfig,
     credentials=GOOGLE,
     lookups={"calendar": "google"},
 )

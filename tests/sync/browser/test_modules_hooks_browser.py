@@ -99,9 +99,10 @@ def test_deleting_the_last_broken_rule_never_moves_the_table(
         )
         expect(page.locator("#ct-broken-show-rules")).to_be_hidden()
         expect(page.locator("#ct-count-broken-rules")).to_have_text("0")
-        # On a phone the long outcome takes its room above the table only
-        # when it comes (Sync UI spec, "Exceptions").
-        still = 2 if width < 600 else 3
+        # On a phone the notice's button gives its line back, and the long
+        # outcome takes its room only when it comes (Sync UI spec,
+        # "Exceptions").
+        still = 1 if width < 600 else 3
         assert tops(page)[:still] == pytest.approx(before[:still], abs=0.5)
     finally:
         context.close()

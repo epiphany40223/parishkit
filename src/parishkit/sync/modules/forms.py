@@ -17,9 +17,10 @@ The editable kinds are text, whole and decimal numbers, On/Off, choices,
 lists of scalars (one item per line), nested groups, discriminated unions
 and lists of them. Every other kind (a list of groups, a nullable group) is
 a read-only summary "not editable yet": its input is never read, and a save
-keeps its stored value. So is a reference, or a list of them, until #2217
-brings its picker: it shows what is stored, with its Change button
-unavailable (``field_reference.html``).
+keeps its stored value. A single reference sends its ID from a hidden input,
+which its picker fills in (``pickers``, ``field_reference.html``); one of a
+kind Sync can't list yet, and a list of them, are read-only, with their
+Change button unavailable.
 So is a stored value its input can't show as it is (``misfit``: a list
 item one item per line can't show, a line break in a one-line field),
 rather than be changed by a save that never touched it.
@@ -51,13 +52,15 @@ drawn before an update of Sync), which then keeps its stored items.
 import copy
 import json
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from functools import cached_property
 from typing import Any
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
-from . import references, schema
+from . import lookups, references, schema
 
 # Scalars a form edits directly, and the items a list field may hold.
 SCALARS = ("text", "integer", "decimal", "bool", "choice")
@@ -147,6 +150,9 @@ def misfit(node: schema.Node, value) -> str:
     if node.kind in ("text", "integer", "decimal") and node.widget != "textarea":
         text = shown(value, node)
         return BREAKS if "\n" in text or "\r" in text else ""
+    if node.kind == "reference":
+        wanted = references.KINDS[node.reference].id_type
+        return "" if value in (None, "") or type(value) is wanted else KIND
     return ""
 
 
@@ -184,7 +190,12 @@ def editable(node: schema.Node) -> bool:
         return not node.nullable and (node.item.kind in LIST_ITEMS or is_items(node))
     if node.kind == "group":
         return not node.nullable
-    return node.kind == "union"
+    return node.kind == "union" or has_picker(node)
+
+
+def has_picker(node: schema.Node) -> bool:
+    """Whether a field holds one reference, of a kind that Sync can list."""
+    return node.kind == "reference" and node.reference in lookups.LISTERS
 
 
 def is_reference(node: schema.Node) -> bool:
@@ -261,6 +272,11 @@ class Field:
     items (or the union) it is in, for the error summary: each one's words
     and, for an item, the id of its title, whose number config-form.js may
     change.
+
+    A reference, or a list of them, also has its value as it is (``stored``)
+    and what ``pickers.dress`` gives it: a second line for its name
+    (``detail``), the ``proof`` a refused form sent, what Sync can no longer
+    find of it (``missing``) and its picker's credential (``slot``).
     """
 
     node: schema.Node
@@ -278,6 +294,11 @@ class Field:
     item_key: str = ""
     number: int = 0
     crumbs: tuple[tuple[str, str], ...] = ()
+    stored: Any = None
+    detail: str = ""
+    proof: str = ""
+    missing: str = ""
+    slot: dict = field(default_factory=dict)
 
     def __post_init__(self):
         """A field's place in the form is its place in the document,
@@ -304,9 +325,11 @@ class Field:
     @property
     def target(self) -> str:
         """What the error summary links to: the first radio of an On/Off,
-        the Add button of a list of unions."""
+        the Add button of a list of unions, a picker's Change button."""
         if is_items(self.node) and not self.note:
             return f"{self.id}-add"
+        if has_picker(self.node) and not self.note:
+            return f"{self.id}-change"
         return f"{self.id}-on" if self.node.kind == "bool" else self.id
 
     @property
@@ -368,6 +391,23 @@ class Field:
         return ",".join(item.item_key for item in self.children)
 
     @property
+    def called(self) -> str:
+        """What a picker's entries are, in the middle of a sentence:
+        "calendar", "Google Group"."""
+        title = references.KINDS[self.node.reference].title
+        return title if title.startswith("Google") else title.lower()
+
+    @property
+    def where(self) -> str:
+        """The service that a picker's entries are in."""
+        return references.KINDS[self.node.reference].where
+
+    @property
+    def any_case(self) -> bool:
+        """Whether a picker's IDs compare without case."""
+        return references.KINDS[self.node.reference].any_case
+
+    @cached_property
     def blank(self) -> "Field":
         """The item Add copies: the first variant, with its defaults."""
         first = next(iter(self.node.item.variants))
@@ -408,6 +448,8 @@ def fields(
         value = values[child.name] if child.name in values else starting(child)
         start = starts[child.name] if child.name in starts else starting(child)
         item = Field(child, path, key=key, crumbs=crumbs)
+        if is_reference(child):
+            item.stored = value
         if not editable(child):
             item.summary = summary(value, child)
             item.note = references.PICKERS if is_reference(child) else NOT_YET
@@ -442,6 +484,8 @@ def fields(
             ]
         else:
             item.value = shown(value, child)
+            if has_picker(child) and item.value:
+                item.summary = summary(value, child)
         item.kept = bool(item.note) and not schema.same(value, start)
         item.start = started(child, start)
         found.append(item)
@@ -615,6 +659,18 @@ def flat(found: list[Field]) -> dict[str, Field]:
     return result
 
 
+def every(found: Iterable[Field]) -> Iterator[Field]:
+    """All there is on a form that holds a value: the fields of each variant,
+    chosen or not, and of the blank item that Add copies, too."""
+    for item in found:
+        yield item
+        yield from every(item.children)
+        for variant in item.variants:
+            yield from every(variant.fields)
+        if is_items(item.node) and not item.note:
+            yield from every([item.blank])
+
+
 # ---- Reading a submitted form --------------------------------------------
 
 
@@ -724,6 +780,8 @@ def value(node: schema.Node, text: str):
     if text == "" and node.nullable:
         return None
     kind = node.number_type or node.kind  # a "decimal" is a float or a Decimal
+    if kind == "reference" and references.KINDS[node.reference].id_type is int:
+        kind = "integer"
     if kind in NUMBERS:
         adapter = NUMBERS[kind]
         try:

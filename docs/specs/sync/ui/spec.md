@@ -689,10 +689,10 @@ its module's schema. The example's fields are illustrative; the
     beside it, else to Add;
   - multi-references as chips that open the [entity picker](#entity-picker);
   - nested option groups.
-  - Until [#2217](https://github.com/epiphany40223/parishkit/issues/2217),
-    a reference field shows what is stored, and its Change button is
-    unavailable with the reason beside it
-    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  - a reference that has no [picker](#entity-picker) yet
+    ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) shows
+    what is stored, and its Change button is unavailable with the reason
+    beside it ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 - **Credentials:** a module that needs any lists them on its Settings tab,
   each with its state in the [Credentials page](#credentials)'s words, its
   credential's label, and a link that opens that page at its slot. Sync's
@@ -735,7 +735,34 @@ its module's schema. The example's fields are illustrative; the
   [the words for it](../modules/spec.md#missing-references) rather than the
   prototype's "no longer in ParishSoft". Nothing is dropped silently.
 - **Renamed entries** show the current name, with a note.
-- **Single-select variant:** a native radio group.
+- **Single-select variant:** a native radio group. It is built, for
+  calendars; the picker for several isn't yet
+  ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)). It
+  differs from the prototype in these ways:
+  - **The field** shows the name and, under it, what tells two of a name
+    apart (a calendar's ID), then Change. Without a usable credential Change
+    is unavailable, with the reason and a link to where one is chosen. The
+    [words for a missing entity](../modules/spec.md#missing-references) stand
+    under the name, and it can stay.
+  - **The list** opens where the chosen entry is, which is ticked. Its height
+    is fixed, so nothing under it moves as it loads, and cuts a row in half,
+    which shows that there is more where the system hides scroll bars. A
+    field that may be empty has "Not set" first.
+  - **The line under the filter** says that the list is loading, how many
+    there are ("14 calendars.", "3 of 14 shown."), that the chosen one isn't
+    among them, or why the list couldn't be loaded, with Try again in the
+    list's place.
+  - **"Not on the list? Look it up by its ID"** stands under the list, with
+    where to find an ID (*Proposed*). What it finds is ticked. Done with an ID
+    that wasn't looked up says so and stays open, so the ID is never dropped
+    without a word.
+  - **Keyboard:** the filter has focus when the panel opens. Enter in it does
+    nothing, Down goes to the list, and Escape empties it. Enter in the ID's
+    field looks it up. None of them saves the form or closes the panel. Done
+    and Cancel give focus back to Change.
+  - **While a panel is open** Save is unavailable with "Finish choosing first:
+    Done or Cancel.", which also describes it to a screen reader. One panel is
+    open at a time: opening another cancels the first.
 
 ### Runs
 
@@ -1084,7 +1111,9 @@ One more (*Proposed*) waits for the Administrator's approval
   two lines, which the usual messages need. Room for the longest would leave
   a gap above the table all the time, and nobody is pointing at the table
   while a message arrives. The notice may also take a line more or less
-  there. Wider columns keep room for the longest.
+  there, and below 40rem its button takes a line only while it is shown: the
+  table moves up when the last broken record is mended or deleted. Wider
+  columns keep room for the longest.
 
 ## Back-end behaviour the designs assume
 

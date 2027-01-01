@@ -20,7 +20,7 @@ import json
 import socket
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from types import SimpleNamespace
 from typing import NamedTuple
 from urllib.parse import quote
@@ -290,10 +290,25 @@ def no_token(reply: Reply | None) -> str:
     return UNCLEAR
 
 
+def every(credential: str, ends: float) -> Answer:
+    """All that is on the account's own list, hidden ones included, for the
+    picker. Never the whole truth: a calendar can be shared with the account
+    without being on its list. Raises ``Failed``."""
+    with Session(ends) as session:
+        session.headers["Authorization"] = f"Bearer {token(session, credential)}"
+        return Answer({item["id"]: named(item) for item in entries(session)})
+
+
 def listed(session: Session, wanted: Collection[str]) -> dict[str, Found]:
     """The ``wanted`` calendars (by key) that the account's own list has.
     The rest of the list is dropped as it is read."""
-    found = {}
+    return {
+        key: named(item) for item in entries(session) if (key := key_in(item)) in wanted
+    }
+
+
+def entries(session: Session) -> Iterator[dict]:
+    """The entries of the account's own list that bear an ID."""
     query = {
         "maxResults": PAGE,
         "showHidden": "true",
@@ -306,13 +321,10 @@ def listed(session: Session, wanted: Collection[str]) -> dict[str, Found]:
         items = answer.get("items", []) if answer is not None else None
         if not isinstance(items, list):
             raise Failed(UNCLEAR)
-        for item in items:
-            if (key := key_in(item)) in wanted:
-                found[key] = named(item)
+        yield from (item for item in items if key_in(item))
         if not (following := answer.get("nextPageToken")):
             break
         query["pageToken"] = following
-    return found
 
 
 def get(session: Session, path: str, query: dict | None = None) -> Reply:

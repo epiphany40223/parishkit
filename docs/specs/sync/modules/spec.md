@@ -135,7 +135,7 @@ Its components and their states are in the
   unions and lists of them ([Unions](#unions)). A field the renderer can't
   edit yet (a list of groups, such as a roster's role sheets) is shown as a
   read-only summary, and a save keeps its stored value. So is a reference
-  until [its picker](#pickers) exists.
+  that has no [picker](#pickers) yet.
 - A module's page holds its module-level settings and History; each record
   has its own page, with its own History (the revisions that changed it),
   and Add and Duplicate pages. Revert from a record's History restores only
@@ -534,8 +534,8 @@ workgroup DUIDs are expected to behave the same; verify when a module first
 binds one. Constant Contact list IDs, Google group IDs, calendar IDs and Drive
 file IDs are documented as stable.
 
-Picker lookups are fetched live; results may be held in memory for a few
-minutes at most.
+Picker lookups are fetched live; results are held in memory for 5 minutes at
+most.
 
 - **Declaring one:** a field's type is one of the types above, `X | None`
   for one that may be empty, or a list of them for several. They may stand
@@ -550,12 +550,14 @@ minutes at most.
   email address, compares without case, as the CLI tools do.
 - **Names are asked for together:** once for all that a page, a table's read
   or a saved change shows, never once for each.
-- **A missing reference never stops a save:** nothing is looked up when
-  config is saved. [The run fails instead](#missing-references).
-- **Until the [pickers](#pickers) exist**
+- **A missing reference never stops a save:** no service is asked when config
+  is saved. [The run fails instead](#missing-references).
+- **Until it has a [picker](#pickers)**
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
   reference is shown by its name, or its kind and ID ("Ministry 4417") while
   the name isn't known, and its Change button is unavailable with the reason.
+  Fields for one calendar have a picker. The other kinds, and lists of
+  references, don't yet.
 
 ### Pickers
 
@@ -575,18 +577,30 @@ ministries:
 
 Single-reference fields use the same picker with single selection.
 
-*Proposed:* a calendar is picked from the account's own list of calendars. One
-that isn't on it can be added by its ID, which must be looked up before it can
-be saved.
+- **What a picker offers** is what the service lists for the account that the
+  credential acts as. *Proposed:* one that isn't on the list is found by its
+  ID, as a calendar can be shared with the account without being on it.
+- **Only what Sync showed can be saved.** Each entry carries its kind, ID and
+  name, the module it was shown for and the time at which the service was
+  asked, signed with the server's secret. A save that brings in an ID takes it
+  only with such a proof of that very entity, or if this installation's config
+  or its history holds it already. Otherwise the field says "Choose it again".
+  So no service is asked at the save, and a page that stayed open for an hour,
+  or over a restart, still saves.
+- **The name is stored with the save,** in the
+  [current-names table](#current-names-table), as of the time at which the
+  service was asked. So an old proof never hides a newer name.
 
 ### Lookups
 
 A lookup asks a service what some entities are called, for a person who waits
 for the answer on a page. **Check now** on a
 [collection table](../ui/spec.md#collection-table) asks about everything that
-the module's config references, of the kinds that the table can hold.
-Calendars can be looked up; each other kind comes with the first module that
-uses it, and until then its table has no Check now.
+the module's config references, of the kinds that the table can hold. A
+[picker](#pickers) asks for all that the service lists, or for the one entity
+whose ID was typed. Calendars can be looked up; each other kind comes with the
+first module that uses it, and until then its table has no Check now and its
+fields no picker.
 
 - **A lookup runs in a thread of the portal, not in a process of its own:**
   the smallest server has no memory for one more. This is the one exception
@@ -606,7 +620,9 @@ uses it, and until then its table has no Check now.
 - **Who may:** any signed-in administrator, as Sync has no lesser role.
 - **How often:** one lookup of a module's kind runs at a time, and whoever
   asks meanwhile joins it. The next may begin 30 seconds after the last one
-  began, however that ended, so nobody can flood a service.
+  began, however that ended, so nobody can flood a service. A picker's list
+  and each typed ID are lookups of their own, which don't wait for Check now.
+  There the next may begin after 3 seconds, as the person waits to try again.
 - **During an update** none starts, as with any change, and an answer that
   comes after the update began is dropped.
 - **The credential** is the one chosen for the module's slot. It may be used
@@ -628,8 +644,14 @@ uses it, and until then its table has no Check now.
   (`invalid_grant`, `invalid_client`), and asks for the scopes only if Google
   says that they are missing. What a proxy or a broken server answers never
   makes somebody replace a good key.
-- **Nothing else is kept.** The rest of a list, which can name people, is
-  dropped as it is read. No list, credential or word of a service's answer
+- **A picker's answer is held in memory for 5 minutes,** then dropped, as a
+  list can name people who are in no config. Until then the panel opens at
+  once, for another administrator too. One that found nothing is never used
+  again: what was missing may have been shared since. An answer is held for
+  the module and its credential's present value, so another credential, or a
+  new key, asks anew.
+- **Nothing else is kept.** For Check now the rest of a list is dropped as it
+  is read. No list, credential or word of a service's answer
   reaches the disk, a log or an error: a failure is told in Sync's own words,
   and the log has one line with counts. The client libraries' own log records
   are dropped in the lookup's thread, as an address holds an ID and a warning

@@ -9,23 +9,18 @@ included)::
     ministries: list[PSMinistryRef] = Field(default_factory=list)
 
 ``schema.read`` reads either as a "reference" field. The document holds the
-ID alone: a number for ParishSoft, text for the others. An ID is never
-looked up when it is saved, so a record whose reference has gone missing
-upstream can still be edited.
+ID alone: a number for ParishSoft, text for the others. No service is asked
+when a record is saved, so one whose reference has gone missing upstream can
+still be edited. A newly chosen ID comes with the proof that Sync showed it
+(``pickers``).
 
 ``names`` and ``broken`` read the current-names table (``names.py``). An
 entity that no service has shown yet goes by its kind and ID ("Ministry
 4417").
 
-What #2217's pickers must change:
-
-* ``forms.editable``, false for a reference, so the form reads none;
-* ``forms.is_reference``, which today gives a field its reason
-  (``PICKERS``) and its template;
-* ``forms.parse``, which keeps a reference's stored value: it must read a
-  single ID and a list, in the ID's own type, and keep one that is missing;
-* ``field_reference.html``, the template: what is stored, and a Change
-  button that is unavailable with ``PICKERS``, which then goes.
+A form reads a single reference of a kind that Sync can list
+(``forms.has_picker``). One of another kind, and a list of references, has no
+picker yet: a save keeps what is stored, and Change says ``PICKERS``.
 """
 
 from collections.abc import Iterable, Mapping

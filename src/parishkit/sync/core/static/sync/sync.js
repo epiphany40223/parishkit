@@ -301,17 +301,18 @@
   // Why a control or form is unavailable (UI-R-013), as tokens in its
   // data-unavailable attribute, highest priority first: "busy" (its request
   // is out), "maintenance" (an update installs), "held" (another request
-  // on the page is out whose answer this one's would undo), "reload" (the
+  // on the page is out whose answer this one's would undo), "choosing" (a
+  // picker's panel is open; picker.js), "reload" (the
   // page shows what is no longer stored, until it is reloaded) and
   // "prerequisite" (the server rendered it unavailable with a reason of
-  // its own). The last three take their words from the control's
+  // its own). The last four take their words from the control's
   // data-reason-<reason>. Each is added and removed on its own;
   // recompute() derives what the page shows.
   // "wait": another change on the page is out (a module page's request
   // queue, module-requests.js), with WAIT's words unless the control has
   // its own data-reason-wait. "quiet", the lowest, has no words and no
   // line: another control says why (``quiet``).
-  var REASONS = ["busy", "maintenance", "held", "wait", "reload", "prerequisite", "quiet"];
+  var REASONS = ["busy", "maintenance", "held", "choosing", "wait", "reload", "prerequisite", "quiet"];
   var WAIT = "Wait for the current change to finish.";
 
   // The maintenance watch: while the page shows an update installing, the
