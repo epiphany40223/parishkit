@@ -150,7 +150,7 @@ def _reasons(context, one_offs, files, name):
     else:
         what = f"reading {paths.SYNC_YAML} with Sync's own rules"
         hostfiles.read_bootstrap(context.run, one_offs, image, paths.SYNC_YAML, what)
-    if _subnet_differs(context, there):
+    if subnet_differs(context, there):
         found.append("its network has another subnet than its settings say")
     if renamed:
         found.append(
@@ -163,18 +163,23 @@ def _reasons(context, one_offs, files, name):
     return found
 
 
-def _subnet_differs(context, there):
+def has_network(context):
+    """Whether Podman has Sync's network."""
+    what = f"looking for the network {oneoff.NETWORK}"
+    ended = _ask(context, "network exists", what)
+    if status(ended) not in (oneoff.ABSENT, oneoff.EXISTS):
+        raise HookFailed(f"{what} failed: {said(ended, 'podman')}")
+    return status(ended) == oneoff.EXISTS
+
+
+def subnet_differs(context, there):
     """Whether ``sync.yaml``, if it is ``there``, must be written for the subnet of
     Sync's network. A network that Sync could not use is refused, also where the file
     is missing and made later. A network that is missing is made behind the hold, as
     Sync starts."""
     store, run = context.store, context.run
-    what = f"looking for the network {oneoff.NETWORK}"
-    ended = _ask(context, "network exists", what)
-    if status(ended) == oneoff.ABSENT:
+    if not has_network(context):
         return False
-    if status(ended) != oneoff.EXISTS:
-        raise HookFailed(f"{what} failed: {said(ended, 'podman')}")
     subnet = hostfiles.subnet(run)
     if not there:
         return False

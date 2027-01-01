@@ -4,7 +4,7 @@
 {% block page %}
 <div class="state-page wizard-state">
   <h1 class="state-title">{{ title }}</h1>
-  <p>ParishKit Sync is installed, but its setup isn't finished, so nobody can sign in yet. Setup needs the code the installer printed on the server; if it's lost, someone with access to the server can run <code>parishkit-sync recover setup-token</code> for a new one.</p>
+  <p>ParishKit Sync is installed, but its setup isn't finished, so nobody can sign in yet. Setup needs the code that <code>sudo parishkit-sync setup</code> shows on the server; if it's lost, someone with access to the server can run that command again for a new one.</p>
   <div class="actions"><a class="btn btn-primary" href="{% url 'sync:setup' %}">Continue setup</a></div>
 </div>
 {% endblock %}

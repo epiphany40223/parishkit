@@ -797,14 +797,9 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
     # The maintenance flag, in a one-off that may have to be removed; and the two
     # one-offs that read sync.yaml.
     flag, removals = 2 * short, 2 * short
-    migrate = sum(
-        calls.limit(name) + oneoff.GRACE + short
-        for name in ("migrate", "collectstatic")
-    )
     sums = {
         "barrier_off": flag + begun,
         "start": networked + removals + begun + flag,
-        "first_start": migrate + networked + removals + begun,
     }
     assert sums == SUMS
     for name, total in sums.items():
@@ -815,4 +810,4 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
         assert re.search(row, plan), (name, total)
 
 
-SUMS = {"barrier_off": 1360, "start": 2020, "first_start": 5640}
+SUMS = {"barrier_off": 1360, "start": 2020}

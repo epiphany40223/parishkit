@@ -62,6 +62,8 @@ TABLE = {
     "needs": set(),
     # The hooks' calls: pure logic over the run it is given.
     "calls": set(),
+    # What a failed command wrote, for a person and the log: pure logic.
+    "failed": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -79,6 +81,8 @@ TABLE = {
     "install_server": set(words("import:stat stat.S_IMODE")),
     # The installer's fetch and setup: only what the modules above it do.
     "install_setup": set(),
+    # The first start and the installation's end: the same.
+    "install_start": set(),
     # Sync's keyring and the portal's name: the same, and never a key's content.
     "install_config": set(
         words(

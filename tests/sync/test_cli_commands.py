@@ -387,6 +387,16 @@ def test_settings_that_cannot_be_loaded_are_a_failure_too(tmp_path):
     assert done.stdout == ""
 
 
+def test_why_migrate_fails_is_in_the_last_line(tmp_path):
+    """The form that the host tools look for (their ``failed``)."""
+    (tmp_path / "sync.sqlite3").write_bytes(b"This is no database. " * 20)
+    done = real(tmp_path, "migrate")
+    assert done.returncode == 1
+    lines = done.stderr.splitlines()
+    assert lines[0] == "Traceback (most recent call last):"
+    assert lines[-1] == "django.db.utils.DatabaseError: file is not a database"
+
+
 def test_migrate_leaves_a_newer_releases_database_as_it_is(tmp_path):
     """0, and nothing changed: it only goes forward, so an updater that goes
     back restores the snapshot first."""

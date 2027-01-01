@@ -30,9 +30,9 @@ from parishkit.hosttools import durable, records
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.names import public
 from parishkit.hosttools.output import reason, shown
-from parishkit.hosttools.supervise import said, status
+from parishkit.hosttools.supervise import status
 
-from . import calls, hostfiles, install_server, oneoff, paths, state
+from . import calls, failed, hostfiles, install_server, oneoff, paths, state
 
 # A key's file, as Sync names it (``secrets.crypto.KEY_ID``, which a test holds this
 # to); and the sizes that one may have: 32 bytes in base64, and at most what Sync
@@ -254,7 +254,7 @@ def keyring(context, one_offs, image):
                 context.run, "create key", what, table=CALLS, image=image
             )
             if status(ended) != 0:
-                raise HookFailed(f"{what} failed: {said(ended, 'podman')}")
+                raise HookFailed(f"{what} failed: {failed.words(ended, 'podman')}")
             # Its output is not read: it has the key's fingerprint.
             found = _look(store, at, new)
             if found is None or len(found[0]) != 1 or found[1]:

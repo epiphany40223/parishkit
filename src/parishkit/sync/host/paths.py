@@ -224,6 +224,11 @@ IMAGE_HOST_CONTENTS = f"{IMAGE_HOST_FILES}/."
 # starts with a dot or a dash.
 PLAIN = r"(?:\x2f[A-Za-z0-9_][A-Za-z0-9._-]*)+"
 
+# Pages of the portal, each of which answers before its setup is finished too: its own
+# health, and where the setup code is entered.
+HEALTH_PAGE = "/health"
+SETUP_PAGE = "/setup/"
+
 # Every file the tools write atomically (``durable``'s ``write`` and
 # ``write_by``). A power cut mid-write can leave ``.NAME.TOKEN.tmp``
 # beside one, which the installer removes by exactly those names

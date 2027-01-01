@@ -28,6 +28,7 @@ from parishkit.sync.host import calls, hostfiles, oneoff, paths, release, state
 from .fakepodman import Container, Outcome
 from .fakequadlet import UNKNOWN
 from .synchost import SyncHost
+from .test_failed import no_database
 
 ROOT = Path(__file__).resolve().parents[3]
 SHIPPED = {
@@ -947,6 +948,15 @@ def test_no_answer_is_not_told_as_a_file_that_the_image_refuses(reading, ended, 
         trust(reading, YAML.format(OURS))
     assert ("Put that file right" in str(no.value)) == (ended.status == 1)
     assert reading.read(paths.SYNC_YAML).decode() == YAML.format(OURS)
+
+
+def test_an_image_that_breaks_says_nothing_of_the_file_either(reading, tmp_path):
+    wrote = no_database(tmp_path)  # Any error that Sync did not foresee.
+    reading.podman.answers["bootstrap"] = lambda *_: Outcome(1, wrote)
+    with pytest.raises(HookFailed, match="could not be asked") as no:
+        trust(reading, YAML.format(OURS))
+    assert "DatabaseError: file is not a database. This says nothing" in no.value.reason
+    assert "Traceback" not in str(no.value) and "that file right" not in str(no.value)
 
 
 def test_what_an_earlier_run_still_owes_is_kept_beside_the_restart(reading):

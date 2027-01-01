@@ -30,11 +30,11 @@ from parishkit.sync.host import (
     install_questions,
     install_server,
     install_setup,
+    install_start,
     oneoff,
     paths,
     release,
     state,
-    units,
 )
 
 from . import test_install_config
@@ -154,6 +154,7 @@ def bare(tmp_path, kind=SyncHost):
     for where in ("/usr/local/sbin", "/var/lib/parishkit-sync", "/etc"):
         host.plant_dir(where)
     host.server.in_use()
+    host.plant(paths.PODMAN, b"podman", mode=0o755)  # The packages are there by then.
     host.plant(paths.FSTAB, FSTAB)
     mark = {"id": "0", "began": ONE.tag, "release": ONE.tag}
     answers = {"format": 1, "answers": {"public_name": NAME}, "install": mark}
@@ -176,17 +177,11 @@ def install(host, name=NAME):
     return hook
 
 
-def start(host):
-    """What ``first_start`` will do for a Sync that is held."""
-    store = host.durable()
-    if state.held(store) or state.read_pending(store):
-        hook = Hook(host)
-        host.podman.volumes.add(oneoff.DATA_VOLUME)
-        units.network(hook)
-        hostfiles.trusted_proxies(
-            *(store, host.run, calls.OneOffs(RUN_ID), WORK, ONE.image), hook.note
-        )
-        units.start(hook)
+def start(host, name=NAME):
+    """The run's ``first_start``; the hook, for its notes."""
+    hook = Hook(host)
+    install_start.first_start(hook, given(name))
+    return hook
 
 
 def cut_install(tmp_path, kind=SyncHost):

@@ -214,7 +214,7 @@ def enter(request):
             if candidate and tokens.used(candidate):
                 return ended(request, "used", 403)
             message = (
-                "Enter the setup code the installer printed on the server."
+                "Enter the setup code that was shown on the server."
                 if not candidate
                 else "This setup code doesn't work. Check that you copied all of it."
             )

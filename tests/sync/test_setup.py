@@ -1001,6 +1001,23 @@ def test_the_pages_call_it_a_setup_code(client):
         assert "token" not in words and "setup link" not in words, words
 
 
+def test_the_code_page_names_the_command_that_shows_the_code(client):
+    """The installer names it too (``host.install_start``), and shows no code."""
+    page = " ".join(text(client.get("/setup/")).split())
+    shows = "that <code>sudo parishkit-sync setup</code> shows on the server."
+    assert f"Enter the setup code {shows}" in page
+    empty = text(client.post("/setup/", {"code": ""}))
+    assert "Enter the setup code that was shown on the server." in empty
+    # The page of every other address says the same, and no command without sudo.
+    other = text(client.get("/"))
+    assert "the code that <code>sudo parishkit-sync setup</code> shows" in other
+    assert "<code>parishkit-sync" not in other
+    # The installer tries the one address and gives the other, before any setup
+    # (``HEALTH_PAGE`` and ``SETUP_PAGE`` of the host tools' ``paths``).
+    for where in ("/health", "/setup/"):
+        assert client.get(where).status_code == 200
+
+
 def test_the_entra_provider_step_no_longer_asks_for_the_auth_time_claim(client):
     """Reveal needs no fresh sign-in (SEC-R-001), so the wizard no longer
     asks for Entra's optional auth_time claim."""
