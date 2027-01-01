@@ -66,6 +66,8 @@ class SyncHost(FakeHost):
         rebooted.podman.volumes = set(self.podman.volumes)
         rebooted.podman.registry = self.podman.registry
         rebooted.podman.ships = self.podman.ships
+        rebooted.podman.networks = self.podman.networks
+        rebooted.podman.answers = self.podman.answers
         rebooted.podman.containers = {
             name: Container(container.image, running=False)
             for name, container in self.podman.containers.items()

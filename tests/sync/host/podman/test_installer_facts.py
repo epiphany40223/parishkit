@@ -22,14 +22,17 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
   filled in, and ends with 1 for an unknown key or a container without an image;
 - ``podman pull --quiet`` ends with 0, and with 125 for a digest the registry
   does not know; ``podman image exists`` with 0 and 1;
-- ``podman rm --force`` of a container that is not there ends with 0 or 1.
+- ``podman rm --force`` of a container that is not there ends with 0 or 1;
+- ``podman network inspect`` prints a JSON array of the one network, with its
+  one IPv4 subnet in ``subnets``, and fails for one that is not there.
 
 Each call is run as the installer will run it: by absolute path, in its
 base environment, with standard output and error read apart. What it
 starts: Podman (which pulls the pinned image only if ``test_helpers``
 has not already), the generator and the bash that becomes it. What it
-removes: the one container it creates, never started, by exact name. It
-sends no signal (the conftest's harness refuses every one).
+removes: the one container it creates, never started, and the one network,
+each by exact name. It sends no signal (the
+conftest's harness refuses every one).
 """
 
 from ..tiers import require
@@ -240,6 +243,21 @@ def test_removing_a_container_that_is_not_there_is_no_failure():
     name = f"pk-podman-rm-fact-{os.getpid()}-{time.time_ns()}"
     status, _, errors = call(PODMAN, "rm", "--force", name)
     assert status in (0, oneoff.ABSENT), errors
+
+
+def test_network_inspect_gives_the_one_subnet():
+    name = f"pk-podman-net-fact-{os.getpid()}-{time.time_ns()}"
+    assert call(PODMAN, "network", "inspect", name)[0] != 0
+    status, _, errors = call(PODMAN, "network", "create", name)
+    assert status == 0, errors
+    try:
+        status, output, errors = call(PODMAN, "network", "inspect", name)
+    finally:
+        removal = call(PODMAN, "network", "rm", name)
+    assert status == 0 and removal[0] == 0, (errors, removal)
+    (network,) = json.loads(output)
+    (subnet,) = network["subnets"]
+    assert re.fullmatch(r"[0-9.]+/[0-9]+", subnet["subnet"]), output
 
 
 def dry_run(where):

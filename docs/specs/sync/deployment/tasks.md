@@ -1297,7 +1297,7 @@ also use; it merges outside the nightly release cutoff.
     which bash opens as Podman's standard input, since a held call has none.
     Task 13.5 writes the file, and removes it once the image answers 0, 2 or
     4.
-- [ ] 12.2 **Pulls and host files** (about 1,450; needs 11.1; shared paths:
+- [x] 12.2 **Pulls and host files** (about 1,450; needs 11.1; shared paths:
   `deploy/sync/`, and `ci.yml` if the Podman job changes; `Refs #2225`).
   `hostfiles` (new): each image pulled by digest if absent and inspected
   once, its architecture, version and Caddy label checked against the
@@ -1307,7 +1307,36 @@ also use; it merges outside the nightly release cutoff.
   removed, and `sync.yaml`'s trusted proxies. R-DUR-18, 19, R-PROC-11,
   R-OTH-4, 6, 7, 13, 18. Tiers L, S. The Podman test (CI only) proves the
   facts the fakes encode: `podman pull --quiet` ends 0, and 125 for an
-  unknown digest; `podman image exists` ends 0 and 1.
+  unknown digest; `podman image exists` ends 0 and 1. What is worth knowing
+  (the host-tooling spec's [Host files](../host-tooling/spec.md#host-files) has the
+  order of the writes, the record and the rules for what was changed by hand):
+  - **The calls, in order:** `pull`, `take`, `differences`, `install` and, once
+    the network is up, `trusted_proxies`. `take` gives the files as they will be
+    installed, so a repair asks `differences` before it stops anything: call
+    `install` whenever it is true, which may be for the record alone or for a
+    `daemon-reload` that is still pending, and hold and stop Sync for it only if
+    its `needs` has anything. 13.4 gives `install` the old release's.
+  - **Before anything stops**, 13.2 and 14.2 ask what `trusted_proxies` will
+    decide: `edited`, given the text from `read_yaml`, the `subnets` from
+    `read_record` and the subnet from `subnet`. It only looks, and raises what
+    `trusted_proxies` would refuse.
+  - **13.1:** `pull` with Sync's own image alone does not look at the Caddy label,
+    and `take` with the record's `updater` and no host name takes that alone.
+    Ship the updater beside `host/` in the image, not in it: `take` refuses a
+    file there that it does not know. 13.1 and 14.2 give `pull` the
+    architecture, `release.pin`'s first word.
+  - **12.3:** it starts the network before `trusted_proxies`, and gives
+    `install` its `stop`, called with the services of the units that go. Once
+    they are stopped, a run that fails goes back to a release that has them, so
+    what starts Sync again starts every container unit that is installed, not
+    the pair by name.
+  - **13.3 and 14.2:** the portal's name, for `take`, is the first of
+    `allowed_hosts`, which `read_bootstrap` gives. `setup` writes the first
+    `sync.yaml` with `trusted_proxies: []`; `trusted_proxies` then fills it in
+    and records it. `install` must have run before it in the same run: it
+    refuses without a good record.
+  - **A new unit's name** goes into `paths.UNITS` and never leaves it, for the
+    sweep (R-DUR-26).
 - [ ] 12.3 **The hold, starting and stopping, and the waits** (about 1,200;
   needs 11.1; `Refs #2225`). `units` (new): the hold placed and lifted behind
   its barriers; the calls of [How the hooks wait](#how-the-hooks-wait); started
@@ -1365,7 +1394,9 @@ also use; it merges outside the nightly release cutoff.
   the release's record names another image than `state.json` (#2959).
   `setup`: the sweep, what differs, the hold first, the account, the
   directories, the keyring and `create-key`, the swapfile and `fstab`,
-  `multipathd`, `sync.yaml` and the host files. It returns no fields for
+  `multipathd`, `sync.yaml` and the host files. On a repair, before it stops
+  anything, it asks `hostfiles.edited` whether `trusted_proxies` could do its
+  work, if the network is there. It returns no fields for
   `state.json` (an empty object), so neither `host` nor `verified_by`: the name
   is in `sync.yaml`, the shared tools verify a release in one way only, and
   nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
@@ -1400,7 +1431,10 @@ also use; it merges outside the nightly release cutoff.
   attestation, with exactly
   `sudo install -m 0600 -o root -g root /dev/stdin /root/parishkit-sync-install-X.Y.Z.pyz.new < parishkit-sync-install-X.Y.Z.pyz && awk 'NF == 2 && ($2 == "parishkit-sync-install-X.Y.Z.pyz" || $2 == "*parishkit-sync-install-X.Y.Z.pyz") {print $1 " *parishkit-sync-install-X.Y.Z.pyz.new"}' SHA256SUMS | sudo sh -c 'cd /root && sha256sum -c --strict' && sudo mv -f /root/parishkit-sync-install-X.Y.Z.pyz.new /root/parishkit-sync-install-X.Y.Z.pyz && sudo python3 -IS /root/parishkit-sync-install-X.Y.Z.pyz`
   (a test holds this text and the host-tooling spec's to each other). Then,
-  short: what the installer changes; running it again; what to back up (the
+  short: what the installer changes; running it again; that an update replaces
+  the units, the Caddyfile and the host command, and names each that was changed
+  on the server, so that a unit's service is changed with a systemd drop-in
+  (12.2), which cannot change its container; what to back up (the
   data volume, every key in escrow and `state.json`), and when `backup DIR` is
   refused (a directory that others can write to, a restart pending, Sync held,
   or an update unfinished), so that a copy is made before trouble; the key
@@ -1485,13 +1519,21 @@ updater still refuses, so a host that took it over stays as it was.
   again, the hold, then the stop); `backup` (`snapshot`, new: space counted
   again, the one-off's copy, root's own, the swap). The remaining hooks still
   refuse, and above them all stays **the one refusal**: a constant that
-  `preflight` asks first, held by a test, which only 15.7 lifts. R-DUR-4, 8 to
-  11, R-LCK-12, R-OTH-11. Tier L, with the power-cut sweep over the swap.
+  `preflight` asks first, held by a test, which only 15.7 lifts.
+  **`preflight` also looks at `sync.yaml`**, so that a file that would fail the
+  update refuses it while Sync still runs: whether `trusted_proxies` could do its
+  work, asked of `hostfiles.edited` while the network is up; and whether the
+  target's image and the running release's can both read the file
+  (`hostfiles.read_bootstrap`). The running one must, or there would be no going
+  back (13.4). Not so in a `--resume`, which never goes back and may have to go on
+  with a file that only the target can read. R-DUR-4, 8 to 11, R-LCK-12,
+  R-OTH-11. Tier L, with the power-cut sweep over the swap.
 - [ ] 13.3 **The change** (about 1,300; needs 13.2; `Refs #2226`). `change`
   reports `migrations` as `none` at once (the engine has written `partial`
   before it calls), puts the new host files in place, flushed, and reports
   `partial`, flushed too, right before `migrate`; then `collectstatic`, and
-  `finished`. `start`: the hold lifted, then the pair, waiting until it is
+  `finished`. `start`: the network, then `hostfiles.trusted_proxies` with the
+  target's image, then the hold lifted and the pair started, waiting until it is
   healthy. `page`: `https://NAME/health`. `health`: its body, where
   `config_upgrades` must be `ok`. `resume`: the flag removed. `recheck` and
   `serving`, for a person's `--resume` and `--record-running`; `serving`
@@ -1526,7 +1568,27 @@ updater still refuses, so a host that took it over stays as it was.
   has Sync running on the release of its database, or held and said so. Among
   them: a copy that fails, and a kill at each step of the rollback that
   follows; and an `undo` beside a one-off that still runs, which starts
-  nothing. R-DUR-5, 25, R-OTH-12. Tier L.
+  nothing. **`trusted_proxies`** is called by `rollback` and by `undo`, each after
+  its `install`, with the network up and the old release's image, and before
+  anything starts Sync.
+  **`sync.yaml` is not put back:** an older release refuses to start with a key
+  that it does not know. 13.2's `preflight` refuses an update with such a file, so
+  this is one that somebody added since. Both hooks have the old release's image
+  read the file first (`hostfiles.read_bootstrap`), and if it refuses, they fail
+  before they change anything and say the key that it names, since no tool changes
+  another setting. The way out that they name, tested for each:
+  - after `rollback` the change is marked failed, and taking the key out does
+    not start the rollback again. `parishkit-sync-update --resume` goes forward,
+    to the release that failed, or with `--to` to a newer one; it needs the key
+    taken out only if that release does not know it either. To the old release
+    the way is 14.5's recovery tool, with the key taken out first. Until 14.5
+    exists there is none, and the words name `--resume` alone;
+  - `undo` fails with no outcome, so a timer's run leaves the record unmarked:
+    once the key is out, the next firing undoes the change, or
+    `parishkit-sync-update --record-running` does at once. In a run by hand the
+    engine marks the change failed, and then the way out is `rollback`'s.
+
+  R-DUR-5, 25, R-OTH-12. Tier L.
 - [ ] 13.5 **Telling people** (about 900; needs 13.3 and the answer to
   [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
   #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs

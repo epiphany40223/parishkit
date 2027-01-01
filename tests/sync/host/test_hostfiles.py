@@ -3,7 +3,9 @@
 What an image says and ships is held to the verified record before anything of
 it is used; a failure up to the dry run leaves the host as it was; a power cut at
 any operation of an install leaves each file whole, and the next run ends the
-work (R-DUR-18, R-DUR-19); and only what Sync's own record names is ever removed.
+work (R-DUR-18, R-DUR-19); only what Sync's own record names is ever removed; and
+of ``sync.yaml`` one value changes, checked with the image's own reader
+(R-OTH-18).
 """
 
 import contextlib
@@ -20,7 +22,8 @@ from hosttools.fakeprogram import ended
 from parishkit.hosttools.durable import NotFlushed
 from parishkit.hosttools.hooks import HookFailed, Release
 from parishkit.hosttools.supervise import Interrupted
-from parishkit.sync.host import calls, hostfiles, paths, release, state
+from parishkit.sync import runtime
+from parishkit.sync.host import calls, hostfiles, oneoff, paths, release, state
 
 from .fakepodman import Container, Outcome
 from .fakequadlet import UNKNOWN
@@ -33,6 +36,7 @@ SHIPPED = {
 SHIPPED["Caddyfile"] = (ROOT / "deploy/sync/Caddyfile").read_bytes()
 SHIPPED["parishkit-sync"] = b"PK the host command"
 WORK = paths.UPDATE_WORK_DIR
+RUN_ID = "00000000000000a1"
 PORTAL = "sync.parish.example"
 UPDATER = f"{paths.IMAGE_SHARE}/parishkit-sync-update"
 SYNC_UNIT = paths.QUADLET_DIR / "parishkit-sync.container"
@@ -232,7 +236,7 @@ def test_every_unit_that_sync_ships_is_in_the_sweeps_table(host):
     # R-DUR-26: a power cut's leftover beside one is found by its exact name.
     units = {paths.QUADLET_DIR / name for name in SHIPPED if state.UNIT.fullmatch(name)}
     assert units <= set(paths.UNITS)
-    assert {*paths.UNITS, paths.CADDYFILE} < paths.WRITTEN_ATOMICALLY
+    assert {*paths.UNITS, paths.CADDYFILE, paths.SYNC_YAML} < paths.WRITTEN_ATOMICALLY
 
 
 def test_what_is_extracted_into_is_roots_alone(host):
@@ -775,3 +779,336 @@ def test_an_install_cut_at_any_operation_is_ended_by_the_next_run(how, back):
             assert recorded(found)["files"] == files_of(goal)
             assert "daemon-reload" not in state.read_pending(found.durable())
     assert seen == {False, True}
+
+
+# sync.yaml.
+
+OURS, NOW, EXTRA = "10.89.0.0/24", "10.89.7.0/24", "192.0.2.1"
+YAML = """# Mine.
+allowed_hosts: [sync.parish.example]
+trusted_proxies: [{}]  # ours
+bind: 0.0.0.0:8000
+"""
+
+
+@pytest.fixture
+def reading(host, tmp_path):
+    """The host, its network's subnet, and an image that reads the bootstrap
+    file as the real one does: with ``runtime.load``."""
+    host.podman.networks[oneoff.NETWORK] = [NOW]
+    host.plant(
+        paths.HOST_FILES, json.dumps({"files": {}, "subnets": [OURS]}).encode() + b"\n"
+    )
+
+    def answer(options, command):
+        (mounted,) = options["--volume"]
+        source, where, how = mounted.split(":")
+        assert (where, how) == (str(paths.IMAGE_SYNC_YAML), "ro")
+        assert options["--network"] == ["none"]
+        place = tmp_path / "sync.yaml"
+        place.write_bytes(host.read(source))
+        try:
+            found = runtime.load(place)
+        except runtime.ConfigError as error:
+            return Outcome(1, str(error).encode())
+        values = {
+            key: [str(each) for each in value]
+            if isinstance(value, tuple)
+            else str(value)
+            for key, value in vars(found).items()
+        }
+        return Outcome(0, json.dumps({"format": 1, "bootstrap": values}).encode())
+
+    host.podman.answers["bootstrap"] = answer
+    return host
+
+
+def trust(host, text=None, notes=None):
+    """Have ``sync.yaml``, of ``text``, trust the network's subnet."""
+    if text is not None:
+        host.plant(paths.SYNC_YAML, text.encode(), mode=0o644)
+    return hostfiles.trusted_proxies(
+        *(host.durable(), host.run, calls.OneOffs(RUN_ID), WORK, ONE.image),
+        ([] if notes is None else notes).append,
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (OURS, NOW),
+        (f'"{OURS}"', NOW),
+        ("", NOW),
+        # An administrator's own, beside Sync's, in either order.
+        (f"{OURS}, {EXTRA}", f"{NOW}, {EXTRA}"),
+        (f"'{EXTRA}', {OURS},", f"'{EXTRA}', {NOW}"),
+        (f"{NOW}, {OURS}, {EXTRA}", f"{NOW}, {EXTRA}"),
+        ("2001:db8::/32, 10.89.0.0/24", f"2001:db8::/32, {NOW}"),
+    ],
+)
+def test_only_syncs_own_subnet_changes(reading, before, after):
+    assert trust(reading, YAML.format(before))
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(after)
+    assert reading.stat(paths.SYNC_YAML) == ("file", 0o644, 0, 0)
+    assert recorded(reading)["subnets"] == [NOW]
+    assert state.read_pending(reading.durable()) == ("restart",)
+    assert reading.podman.containers == {}
+
+
+@pytest.mark.parametrize("value", [NOW, f'"{NOW}"', f"{EXTRA}, {NOW}", f"{NOW},"])
+def test_a_file_that_trusts_the_subnet_already_is_not_written(reading, value):
+    assert not trust(reading, YAML.format(value))
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(value)
+    assert recorded(reading)["subnets"] == [NOW]
+    assert state.read_pending(reading.durable()) == ()
+    assert reading.podman.started == []
+
+
+def test_line_endings_and_a_missing_last_space_are_kept(reading):
+    text = f"bind: a:1\r\ntrusted_proxies: [{OURS}]\r\n"
+    trust(reading, text)
+    assert reading.read(paths.SYNC_YAML).decode() == text.replace(OURS, NOW)
+
+
+@pytest.mark.parametrize(
+    ("value", "names"),
+    [
+        # Sync's own, in the record or already right: nothing to say.
+        (OURS, None),
+        (NOW, None),
+        ("", None),
+        # What is left beside it, when the file changes or the record is behind.
+        (f"{OURS}, {EXTRA}, 10.89.3.0/24", f"{EXTRA}/32, 10.89.3.0/24"),
+        (f"{NOW}, 10.89.3.0/24", "10.89.3.0/24"),
+    ],
+)
+def test_every_other_entry_that_stays_trusted_is_named_once(reading, value, names):
+    notes = []
+    trust(reading, YAML.format(value), notes)
+    if names is None:
+        assert notes == []
+    else:
+        (said,) = notes
+        assert f"also trusts {names}, which" in said
+        assert "an earlier subnet of Sync's network, take it out" in said
+    again = []
+    assert not trust(reading, notes=again)
+    assert again == []
+
+
+def test_what_stays_is_named_also_when_a_cut_run_had_recorded_the_subnet(reading):
+    record = {"files": {}, "subnets": [OURS, NOW]}
+    reading.plant(paths.HOST_FILES, json.dumps(record).encode() + b"\n")
+    notes = []
+    assert trust(reading, YAML.format(f"{OURS}, {EXTRA}"), notes)
+    assert len(notes) == 1 and f"also trusts {EXTRA}/32, which" in notes[0]
+
+
+@pytest.mark.parametrize("wide", ["10.89.0.0/16", "10.0.0.0/8", "0.0.0.0/0"])
+@pytest.mark.parametrize("beside", [[], ["2001:db8::/32", EXTRA]])
+def test_a_wider_entry_that_trusts_the_subnet_already_is_left(reading, wide, beside):
+    # An administrator widened Sync's own: Sync works, so nothing is refused.
+    text = YAML.format(", ".join([*beside, wide]))
+    for _ in range(2):
+        notes = []
+        assert not trust(reading, text, notes)
+        assert f"trusts {wide}, which has the subnet of Sync's network" in notes[0]
+        assert [
+            f"also trusts 2001:db8::/32, {EXTRA}/32, which" in n for n in notes
+        ] == ([False, True] if beside else [False])
+        assert reading.read(paths.SYNC_YAML).decode() == text
+        # Sync wrote nothing, so its record says what it did.
+        assert recorded(reading)["subnets"] == [OURS]
+    assert state.read_pending(reading.durable()) == ()
+    assert reading.podman.started == []
+    reading.plant(paths.SYNC_YAML, text.encode(), mode=0o600)
+    assert trust(reading)
+    assert recorded(reading)["subnets"] == [OURS]
+
+
+def test_syncs_own_entry_still_changes_beside_a_wider_one(reading):
+    assert trust(reading, YAML.format(f"{OURS}, 10.0.0.0/8"))
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(f"{NOW}, 10.0.0.0/8")
+    assert recorded(reading)["subnets"] == [NOW]
+
+
+@pytest.mark.parametrize(
+    ("ended", "words"),
+    [
+        (Outcome(1, b"parishkit-sync: no such key"), "Sync cannot read .*no such key"),
+        (Outcome(125, b"no space"), "could not be asked.*125: no space.*nothing of"),
+        (Outcome(4), "could not be asked.*status 4"),
+        (Outcome(None, timed_out=True), "could not be asked.*within its limit"),
+    ],
+)
+def test_no_answer_is_not_told_as_a_file_that_the_image_refuses(reading, ended, words):
+    reading.podman.answers["bootstrap"] = lambda *_: ended
+    with pytest.raises(HookFailed, match=words) as no:
+        trust(reading, YAML.format(OURS))
+    assert ("Put that file right" in str(no.value)) == (ended.status == 1)
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(OURS)
+
+
+def test_what_an_earlier_run_still_owes_is_kept_beside_the_restart(reading):
+    state.record_pending(reading.durable(), {"daemon-reload"})
+    assert trust(reading, YAML.format(OURS))
+    assert set(state.read_pending(reading.durable())) == {"daemon-reload", "restart"}
+
+
+@pytest.mark.parametrize("record", [b"", b"{}\n", None])
+@pytest.mark.parametrize("value", [OURS, NOW])
+def test_a_bad_record_is_never_made_a_good_one_without_files(reading, record, value):
+    if record is None:
+        reading.durable().remove(paths.HOST_FILES)
+    else:
+        reading.plant(paths.HOST_FILES, record)
+    with pytest.raises(HookFailed, match="record of the files.*cannot be used") as no:
+        trust(reading, YAML.format(value))
+    assert "Run this again" in no.value.advice
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(value)
+    if record is None:
+        assert reading.stat(paths.HOST_FILES) is None
+    else:
+        assert reading.read(paths.HOST_FILES) == record
+
+
+def test_a_save_made_during_the_run_is_not_lost(reading):
+    real, saved = reading.podman.answers["bootstrap"], YAML.format(f"{OURS}, {EXTRA}")
+
+    def answer(options, command):
+        ended = real(options, command)
+        reading.plant(paths.SYNC_YAML, saved.encode(), mode=0o644)
+        return ended
+
+    reading.podman.answers["bootstrap"] = answer
+    with pytest.raises(HookFailed, match="changed by somebody while this run"):
+        trust(reading, YAML.format(OURS))
+    assert reading.read(paths.SYNC_YAML).decode() == saved
+    # The next run knows Sync's own entry still.
+    reading.podman.answers["bootstrap"] = real
+    assert trust(reading)
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(f"{NOW}, {EXTRA}")
+
+
+def test_a_mode_that_sync_could_not_read_is_put_right(reading):
+    reading.plant(paths.SYNC_YAML, YAML.format(NOW).encode(), mode=0o600)
+    assert trust(reading)
+    assert reading.stat(paths.SYNC_YAML) == ("file", 0o644, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        # An administrator's own, and none that the record names as Sync's.
+        (YAML.format(EXTRA), "none that Sync's record.*Add 10.89.7.*any earlier"),
+        # Inside the subnet, or beside it, trusts only some of it or none.
+        (YAML.format("10.89.7.0/25, 10.89.6.0/24"), "none that has the subnet"),
+        (YAML.format(f"{EXTRA}, 192.0.2.2"), "none that Sync's record.*Add 10.89.7"),
+        ("bind: a:1\n", "no line for trusted_proxies"),
+        (f"trusted_proxies:\n  - {OURS}\n", "no line for trusted_proxies"),
+        (f"trusted_proxies: [{OURS}]\n" * 2, "no line for trusted_proxies"),
+        (f"trusted_proxies: [{OURS},\n  {EXTRA}]\n", "no line for"),
+        ("trusted_proxies: [nowhere]\n", "no line for"),
+        (f"{{trusted_proxies: [{OURS}]}}\n", "no line for"),
+        # One that Sync itself could not start with.
+        (YAML.format(OURS) + "later_key: 1\n", "Sync cannot read"),
+        (YAML.format(OURS) + "bind: twice\n", "Sync cannot read"),
+        # The line is another value's text, and no setting at all.
+        (f'bind: "a\ntrusted_proxies: [{OURS}]\n "\n', "would not trust"),
+        (f"trusted_proxies: [{OURS}]", "cut short"),
+    ],
+)
+def test_a_file_that_cannot_be_changed_surely_is_refused(reading, text, words):
+    with pytest.raises(HookFailed, match=f"(?s){words}"):
+        trust(reading, text)
+    assert reading.read(paths.SYNC_YAML).decode() == text
+    assert recorded(reading)["subnets"] == [OURS]
+    assert state.read_pending(reading.durable()) == ()
+
+
+def test_another_value_that_would_change_is_refused(reading):
+    real, seen = reading.podman.answers["bootstrap"], []
+
+    def answer(options, command):
+        said = json.loads(real(options, command).output)
+        seen.append(said)
+        said["bootstrap"]["bind"] = str(len(seen))
+        return Outcome(0, json.dumps(said).encode())
+
+    reading.podman.answers["bootstrap"] = answer
+    with pytest.raises(HookFailed, match="would change another setting"):
+        trust(reading, YAML.format(OURS))
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(OURS)
+
+
+@pytest.mark.parametrize(
+    "subnets",
+    [
+        *([], [OURS, NOW], ["fd00::/64"], [NOW, "fd00::/64"]),
+        # Not private, or wider than Podman would make it.
+        *(["0.0.0.0/0"], ["192.0.2.0/24"], ["172.32.0.0/16"], ["10.88.0.0/15"]),
+        *(["10.0.0.0/8"], ["192.168.0.0/15"], ["10.89.7.1/24"], ["nowhere"]),
+    ],
+)
+def test_a_network_without_one_ipv4_subnet_is_refused(reading, subnets):
+    reading.podman.networks[oneoff.NETWORK] = subnets
+    with pytest.raises(HookFailed, match="does not have one private IPv4 subnet"):
+        trust(reading, YAML.format(OURS))
+
+
+@pytest.mark.parametrize("subnet", ["10.88.0.0/16", "172.16.0.0/16", "192.168.5.0/24"])
+def test_a_private_subnet_of_any_range_is_taken(reading, subnet):
+    reading.podman.networks[oneoff.NETWORK] = [subnet]
+    assert trust(reading, YAML.format(OURS))
+    assert reading.read(paths.SYNC_YAML).decode() == YAML.format(subnet)
+
+
+def test_a_network_that_is_not_there_is_refused(reading):
+    reading.podman.networks.clear()
+    with pytest.raises(HookFailed, match="reading the network parishkit-sync failed"):
+        trust(reading, YAML.format(OURS))
+
+
+@pytest.mark.parametrize("how", ["power cut", "kill"])
+def test_a_subnet_written_when_cut_is_ended_by_the_next_run(reading, how):
+    # An administrator's extra proxy is never lost to a cut, nor is Sync's own
+    # entry taken for one: the record names both before the file changes.
+    def begun():
+        host = SyncHost()
+        for where in paths.OWN_DIRS:
+            host.plant_dir(where)
+        host.plant_dir(WORK, mode=0o700)
+        record = json.dumps({"files": {}, "subnets": [OURS]}).encode() + b"\n"
+        host.plant(paths.HOST_FILES, record)
+        host.plant(paths.SYNC_YAML, YAML.format(f"{EXTRA}, {OURS}").encode(), 0o644)
+        host.podman.networks[oneoff.NETWORK] = [NOW]
+        host.podman.images.add(ONE.image)
+        read = {"trusted_proxies": [f"{EXTRA}/32", NOW]}
+        host.podman.answers["bootstrap"] = lambda *_: Outcome(
+            0, json.dumps({"bootstrap": dict(read)}).encode()
+        )
+        return host
+
+    probe = begun()
+    trust(probe)
+    done = YAML.format(f"{EXTRA}, {NOW}").encode()
+    assert probe.read(paths.SYNC_YAML) == done
+    for index in range(len(probe.operations)):
+        host = begun()
+        host.cut_at = index
+        with pytest.raises(PowerCut):
+            trust(host)
+        for found in host.reboots() if how == "power cut" else [host.killed()]:
+            swept(found)
+            if found.read(paths.SYNC_YAML) == done:
+                assert "restart" in state.read_pending(found.durable())
+            # The network may have another subnet again by then.
+            found.podman.networks[oneoff.NETWORK] = ["10.89.9.0/24"]
+            found.podman.answers["bootstrap"] = lambda *_: Outcome(
+                0,
+                b'{"bootstrap": {"trusted_proxies": ["192.0.2.1/32", "10.89.9.0/24"]}}',
+            )
+            trust(found)
+            text = YAML.format(f"{EXTRA}, 10.89.9.0/24")
+            assert found.read(paths.SYNC_YAML).decode() == text
+            assert recorded(found)["subnets"] == ["10.89.9.0/24"]

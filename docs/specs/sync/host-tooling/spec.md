@@ -1067,6 +1067,48 @@ good. `restart` is cleared by whoever starts Sync.
   drop-ins of a unit's own from version 5 only, and Ubuntu 24.04 has 4.9. A
   directory such as `parishkit-sync.container.d` is left alone too.
 
+**`sync.yaml`** is no host file: `setup` makes it, and from then on its content
+is the administrator's. Each run changes one value in it, before Sync starts: the
+subnet of Podman's network in `trusted_proxies` (R-OTH-18).
+
+- **The network** must have one IPv4 subnet and no other, and since Sync believes
+  whoever is in it about a visitor's address, a private one (in `10.0.0.0/8`,
+  `172.16.0.0/12` or `192.168.0.0/16`) of at most a `/16`. Podman hands out `/24`s
+  from `10.89.0.0` up, and its own first network is a `/16`; a server whose
+  `containers.conf` names other private pools works too.
+- **Which entry is Sync's** is what `subnets` says, and that one is replaced. An
+  empty list, as `setup` writes it, is filled. Every other entry is the
+  administrator's and stays. A run that changes the list, or finds the current
+  subnet there though the record does not name it, also names every other entry
+  that it leaves trusted.
+- **Without Sync's entry** the list may still have a wider one that holds the
+  whole current subnet, as when an administrator wrote `10.89.0.0/16` for
+  `10.89.0.0/24`. Sync trusts whatever address is in any entry, so that works:
+  each run names it and changes nothing, nor the record. If no entry holds the
+  subnet, the run refuses, also for an only entry, and the advice is to add the
+  subnet and to take out any earlier one. That happens when the network was made
+  again after the record was lost or after somebody edited Sync's entry, or when
+  somebody took the entry out.
+- **Asked first.** A run that is to stop Sync makes the same decision (`edited`,
+  which only looks) before it stops anything, so such a file refuses the run with
+  Sync still running.
+- **The form.** The value must be there once, as a list on one line; every other
+  byte stays.
+- **The check.** Before the new file is put in place, Sync's own image reads the
+  old and the new one
+  ([`bootstrap`](../deployment/spec.md#the-images-commands-for-the-host)), and
+  every other value must be the same in both. The host's Python has no YAML reader
+  of its own. Only the image's own status 1 means that it refuses the file; any
+  other failure is said to be Podman's, and to say nothing of the file.
+- **The writes.** `subnets`, `pending` and the file, in that order. The file is
+  read once more just before its own write, and the run refuses if somebody saved
+  it in the meantime. A record that is damaged or missing by now is refused too:
+  `install` has just written it, and to write it here would make it a good one
+  that names no file.
+- **Mode and owner.** It is root's, 0644, and each run puts that right: Sync's
+  container, which is not root, must read it, and only root may change what Sync
+  trusts (R-OTH-10). It holds no secret.
+
 ## Locks
 
 `locks` takes the deployment lock (`/run/parishkit-sync-install.lock`),
@@ -2511,7 +2553,8 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-OTH-17** An inherited environment cannot change what the published
   tools do; the published installer installs only its own release.
 - **R-OTH-18** Every run rewrites `sync.yaml`'s trusted proxies from the
-  Podman network's current subnet.
+  Podman network's current subnet, and keeps an administrator's own among them
+  ([Host files](#host-files)).
 - **R-OTH-19** `collectstatic` runs once `state.json` names the new
   release and before the hold is lifted. *On the shared tools:* once
   `migrate` has run, and before the hold is lifted.

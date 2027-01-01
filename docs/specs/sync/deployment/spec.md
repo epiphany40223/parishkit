@@ -500,6 +500,7 @@ later release may add any of them.
 | `python3 -m parishkit.sync.healthcheck --json` | Asks the portal's `/health` | `/health`'s answer |
 | `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
+| `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
 
@@ -535,12 +536,13 @@ the host stops what passes it:
 | --- | --- | --- |
 | `maintenance on`, `--json`, `--idle` | `podman exec` in the running container | 60 s |
 | `maintenance off` | The same, or a one-off while Sync is stopped | 60 s |
+| `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
-mounts and no other:
+mounts and no other (`bootstrap` needs the last alone):
 
 - the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
 - the static files' volume, `parishkit-sync-static`, at
@@ -564,6 +566,11 @@ as well. Every other command takes the whole file or fails, and the file is
 read before the command is looked up: so a command that the release does not
 know gives 1, not 4, while the file cannot be read.
 
+- **`bootstrap`** needs neither Django nor the database, and changes nothing.
+  Each value is text, or a list of texts for `allowed_hosts` and
+  `trusted_proxies`, with this release's default for a key that the file does not
+  have; a network is written in its shortest form. The host's tools compare two
+  files by it ([Host files](../host-tooling/spec.md#host-files)).
 - **`migrate`** only goes forward. On the database of a newer release it
   changes nothing and still exits 0, so 0 does not say that the database is
   this release's. To go back, restore the snapshot taken before the update

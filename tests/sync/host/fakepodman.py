@@ -13,6 +13,8 @@ answers the calls the tools make, as Podman 4.9 does:
   125 for a digest that the registry does not know;
 - ``image inspect IMAGE``: a JSON array of the one object, with what
   ``registry`` says of it; 125 if it is not there;
+- ``network inspect NAME``: a JSON array of the one network, with its
+  ``subnets``; 125 if it is not there;
 - ``create`` with the options the tools use: a container that never runs;
 - ``cp NAME:SOURCE TARGET``: what ``ships`` says the image has at ``SOURCE``, a
   file, or, for a source that ends in ``/.``, every file in that directory,
@@ -99,6 +101,11 @@ class FakePodman:
     registry: dict = field(default_factory=dict)
     # What each image ships: by path, what ``plant`` is given for it.
     ships: dict = field(default_factory=dict)
+    # Each network's subnets.
+    networks: dict = field(default_factory=dict)
+    # What an image's own command answers, by its first word, in place of
+    # ``outcomes``: given its options and words, the ``Outcome``.
+    answers: dict = field(default_factory=dict)
     # How a file is put on the fake host (its ``plant`` and ``plant_link``).
     plant: Callable | None = None
     plant_link: Callable | None = None
@@ -128,6 +135,8 @@ class FakePodman:
             return ended(self._pull(arguments[2]), call)
         if arguments[:2] == ("image", "inspect") and len(arguments) == 3:
             return ended(self._inspect(arguments[2]), call)
+        if arguments[:2] == ("network", "inspect") and len(arguments) == 3:
+            return ended(self._network(arguments[2]), call)
         if command == "create":
             return self._run(arguments[1:], call, starts=False)
         if command == "cp" and len(arguments) == 3:
@@ -177,6 +186,14 @@ class FakePodman:
         machine, labels = self.registry[image]
         said = {"Architecture": machine, "Config": {"Labels": labels}}
         return Outcome(0, json.dumps([said]).encode() + b"\n")
+
+    def _network(self, name):
+        """A network, as Podman describes it."""
+        if name not in self.networks:
+            said = f"[]\nError: network {name}: unable to find network: not found\n"
+            return Outcome(FAILED, said.encode())
+        subnets = [{"subnet": each} for each in self.networks[name]]
+        return Outcome(0, json.dumps([{"name": name, "subnets": subnets}]).encode())
 
     def _cp(self, source, target):
         """Copy files out of a container to the fake host."""
@@ -235,7 +252,10 @@ class FakePodman:
         if not starts:
             return ended(Outcome(0, b"0" * 64 + b"\n"), call)
         self.started.append((name, image, options, command, call.terminal))
-        outcome = self.outcomes.pop(0) if self.outcomes else Outcome()
+        if command[:1] and command[0] in self.answers:
+            outcome = self.answers[command[0]](options, command)
+        else:
+            outcome = self.outcomes.pop(0) if self.outcomes else Outcome()
         if outcome.acts is not None:
             outcome.acts(options, command)
         if outcome.raises is None and not outcome.leaves:

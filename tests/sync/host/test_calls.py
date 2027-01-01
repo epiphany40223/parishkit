@@ -35,6 +35,7 @@ GIVEN = {
     "copied": str(paths.UPDATE_WORK_DIR / calls.COPIED),
     "updater": str(paths.WORK_DIR / calls.UPDATER),
     "units": str(paths.WORK_DIR / calls.UNITS),
+    "yaml": str(paths.WORK_DIR / calls.YAML),
     "zipapp": f"{paths.IMAGE_SHARE}/parishkit-sync-update",
 }
 
@@ -92,6 +93,10 @@ def test_nothing_near_a_call_is_held(name):
         ),
         # Opened from Sync's own image alone, by digest.
         ("create", {"image": CADDY}),
+        (
+            "bootstrap",
+            {"name": GIVEN["name"], "image": IMAGE, "yaml": "/etc/shadow"},
+        ),
     ],
 )
 def test_a_value_out_of_its_form_is_never_written_or_held(name, fields):
@@ -177,7 +182,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     # Long-lived: a later updater asks these of this release, as the
     # deployment spec's table has them.
     asked = {}
-    for name in calls.CALLS.keys() - {"create"}:  # It runs nothing.
+    for name in calls.CALLS.keys() - {"create", "network"}:  # These run nothing.
         fields = {"reason": "[REASON]"} if name == "maintenance on" else {}
         if calls.CONTAINER in calls.CALLS[name] or "<image>" in calls.CALLS[name]:
             words = calls.inside(name, **fields)
@@ -192,6 +197,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "idle": f"{health} --idle",
         "migrate": "parishkit-sync migrate",
         "collectstatic": "parishkit-sync collectstatic --noinput",
+        "bootstrap": "parishkit-sync bootstrap",
         "host event": "parishkit-sync host-event",
     }
     spec = (ROOT / SPEC).read_text()
@@ -222,6 +228,7 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
         'answers \'{"format": 1, "maintenance": false, "changed": true}\' '
         '"maintenance off"',
         'answers "" idle',
+        "got=$(one_off bootstrap)",
         "asked health",
         'got=$(one_off host-event --interactive <"$WORK/event.json")',
     ):
