@@ -9,7 +9,7 @@ import traceback
 
 import pytest
 from django.db import utils
-from django.db.backends.sqlite3.base import DatabaseWrapper
+from django.db.backends.sqlite3.base import DatabaseWrapper, SQLiteCursorWrapper
 
 from parishkit.sync.host import failed
 
@@ -31,9 +31,11 @@ def no_database(tmp_path):
     settings = {"NAME": str(place), "OPTIONS": {}, "TIME_ZONE": None}
     settings |= {"CONN_MAX_AGE": 0, "AUTOCOMMIT": True, "CONN_HEALTH_CHECKS": False}
     database = DatabaseWrapper(settings)
-    # As ``ensure_connection`` does, which pytest-django keeps from a test like this.
+    # Without ``ensure_connection``, which pytest-django keeps from a test like this.
+    # Some SQLites look at the file as they open it, others at the first query.
     with pytest.raises(utils.DatabaseError) as error, database.wrap_database_errors:
-        database.connect()
+        opened = database.get_new_connection(database.get_connection_params())
+        opened.cursor(SQLiteCursorWrapper).execute("SELECT * FROM sqlite_master")
     return "".join(traceback.format_exception(error.value)).encode()
 
 
