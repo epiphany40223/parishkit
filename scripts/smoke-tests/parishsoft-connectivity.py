@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from parishkit.parishsoft import ParishSoftClient, ParishSoftConfig, parse_cache_limit
+from parishkit.parishsoft import ParishSoftClient, ParishSoftConfig
 
 
 def count_items(payload) -> int:
@@ -29,6 +29,28 @@ def organization_field_counts(rows, org_id: int) -> str:
     return f"{len(rows)} rows; equal to the organization: {counts}"
 
 
+def check_list(name, one, whole, skipped) -> bool:
+    """Compare a list's one-row page with the whole list (#2729).
+
+    ``one`` is the answer to a request for one row, ``whole`` the rows the
+    shared client read and ``skipped`` how many it dropped as another
+    organization's. Prints counts only, and returns whether the page held at
+    most one row and the whole list matches the total that page gave.
+    """
+    rows = count_items(one)
+    if isinstance(one, dict):
+        total = one["pagingInfo"]["totalRecords"]
+    else:
+        total = one[0]["totalResults"] if one else 0
+    received = len(whole) + skipped
+    good = rows <= 1 and received == total
+    print(
+        f"{name}: asked for 1 row, got {rows}; total {total}, read {received}: "
+        + ("OK" if good else "PROBLEM")
+    )
+    return good
+
+
 def main() -> int:
     """Run.
 
@@ -42,14 +64,6 @@ def main() -> int:
         "--organization-id",
         type=int,
         help="organization to check when the key reaches several (#1554)",
-    )
-    parser.add_argument(
-        "--cache-dir", type=Path, default=Path("/tmp/parishkit-ps-smoke")
-    )
-    parser.add_argument(
-        "--cache-limit",
-        default="0s",
-        help="cache age for smoke-test responses; default 0s forces live checks",
     )
     parser.add_argument("--send", action="store_true", help="execute read-only request")
     parser.add_argument(
@@ -80,9 +94,10 @@ def main() -> int:
     client = ParishSoftClient(
         ParishSoftConfig(
             api_key=api_key,
-            cache_dir=args.cache_dir,
+            # Every answer stays in memory: they hold personal data.
+            cache_dir=Path("."),
+            cache_enabled=False,
             expected_organization=args.expected_organization,
-            cache_limit=parse_cache_limit(args.cache_limit),
             organization_id=args.organization_id,
         )
     )
@@ -103,7 +118,7 @@ def main() -> int:
     if args.deep:
         families = client.post(
             "families/search",
-            {"organizationIDs": [org_id], "PageNumber": 1, "Limit": 1},
+            {"organizationIDs": [org_id], "PageNumber": 1, "pageSize": 1},
         )
         members = client.post(
             "members/search",
@@ -116,11 +131,11 @@ def main() -> int:
         family_groups = client.get("families/group/lookup/list")
         member_workgroups = client.get(
             "members/workgroup/lookup/list",
-            {"PageNumber": 1, "Limit": 1},
+            {"PageNumber": 1, "PageSize": 1},
         )
         ministry_types = client.get(
             "ministry/type/list",
-            {"PageNumber": 1, "Limit": 1},
+            {"PageNumber": 1, "PageSize": 1},
         )
         funds = client.get(f"offering/{org_id}/funds")
         print(
@@ -131,6 +146,27 @@ def main() -> int:
             f"member_workgroups={count_items(member_workgroups)}, "
             f"ministry_types={count_items(ministry_types)}, funds={count_items(funds)}"
         )
+        # Each whole list is read before the count of rows it skipped.
+        skipped = client.other_organization_skipped
+        whole = client.post_paginated(
+            "families/search",
+            {"organizationIDs": [org_id]},
+            limit_name="pageSize",
+            offset_name="PageNumber",
+        )
+        good = check_list("Families", families, whole, 0)
+        whole = client.get_paginated("members/workgroup/lookup/list")
+        good &= check_list(
+            "Member WorkGroups",
+            member_workgroups,
+            whole,
+            skipped.get("member_workgroups", 0),
+        )
+        whole = client.get_paginated("ministry/type/list")
+        good &= check_list(
+            "Ministry types", ministry_types, whole, skipped.get("ministry_types", 0)
+        )
+        return 0 if good else 1
     return 0
 
 

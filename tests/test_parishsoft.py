@@ -37,6 +37,12 @@ from parishkit.parishsoft import (
     split_email_addresses,
 )
 
+# The ``pagingInfo`` of a collection that fits one page, for one and two rows,
+# and the whole envelope of an empty one.
+ONE_ROW = {"totalRecords": 1, "pageNumber": 1, "totalPages": 1}
+TWO_ROWS = ONE_ROW | {"totalRecords": 2}
+NO_ROWS = {"data": [], "pagingInfo": ONE_ROW | {"totalRecords": 0, "totalPages": 0}}
+
 
 class Response:
     """Minimal stand-in for a ``requests`` response backed by a fixed payload."""
@@ -160,16 +166,17 @@ def test_paginated_get_handles_dict_pages(tmp_path):
     ps = client(
         tmp_path,
         [
+            Response({"data": [{"id": 1}], "pagingInfo": TWO_ROWS | {"totalPages": 2}}),
             Response(
-                {"data": [{"id": 1}], "pagingInfo": {"pageNumber": 1, "totalPages": 2}}
-            ),
-            Response(
-                {"data": [{"id": 2}], "pagingInfo": {"pageNumber": 2, "totalPages": 2}}
+                {
+                    "data": [{"id": 2}],
+                    "pagingInfo": TWO_ROWS | {"pageNumber": 2, "totalPages": 2},
+                }
             ),
         ],
     )
 
-    assert ps.get_paginated("families/search") == [{"id": 1}, {"id": 2}]
+    assert ps.get_paginated("ministry/type/list") == [{"id": 1}, {"id": 2}]
     assert ps.session.calls[0][2]["timeout"] == 30.0
 
 
@@ -178,14 +185,12 @@ def test_paginated_get_logs_page_progress(tmp_path, caplog):
     ps = client(
         tmp_path,
         [
-            Response(
-                {"data": [{"id": 1}], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}
-            )
+            Response({"data": [{"familyDUID": 1}], "pagingInfo": ONE_ROW}),
         ],
     )
 
     with caplog.at_level(logging.DEBUG, logger="parishkit.parishsoft"):
-        assert ps.get_paginated("families/search") == [{"id": 1}]
+        assert ps.get_paginated("families/search") == [{"familyDUID": 1}]
 
     assert "Fetched ParishSoft GET page for families/search" in caplog.text
 
@@ -332,7 +337,7 @@ def test_load_contribution_details_passes_optional_filters(tmp_path):
                             "pledgeId": 4,
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             )
         ],
@@ -361,7 +366,7 @@ def test_load_families_and_members_can_skip_workgroups(tmp_path):
     The queued responses omit all four workgroup calls: any workgroup request
     would consume a later response and break the assertions below.
     """
-    page = {"pageNumber": 1, "totalPages": 1}
+    page = ONE_ROW
     ps = client(
         tmp_path,
         [
@@ -461,7 +466,7 @@ def test_load_families_and_members_aggregate(tmp_path):
                             "eMailAddress": "HOME@EXAMPLE.ORG",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response([{"famGroupID": 10, "famGroup": "Active"}]),
@@ -478,7 +483,7 @@ def test_load_families_and_members_aggregate(tmp_path):
                             "lastName": "Smith",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -490,19 +495,19 @@ def test_load_families_and_members_aggregate(tmp_path):
                             "workgroupID": 101,
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
                 {
                     "data": [{"familyDUID": 1, "email": "HOME@EXAMPLE.ORG"}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
                 {
                     "data": [{"memberDUID": 2, "nickName": "Annie"}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -513,13 +518,13 @@ def test_load_families_and_members_aggregate(tmp_path):
                             "name": "Members",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
                 {
                     "data": [{"memberId": 2, "familyId": 1}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -528,7 +533,7 @@ def test_load_families_and_members_aggregate(tmp_path):
                         {"id": 300, "name": "001-Readers"},
                         {"id": 301, "name": "Retired Ministry"},
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": TWO_ROWS,
                 }
             ),
             Response(
@@ -540,10 +545,10 @@ def test_load_families_and_members_aggregate(tmp_path):
                         {"memberId": 2, "familyId": 1, "startDate": "2000-01-01"},
                         {"memberId": 2, "familyId": 1, "startDate": "2999-01-01"},
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": TWO_ROWS,
                 }
             ),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
+            Response(NO_ROWS),
         ],
     )
 
@@ -578,9 +583,9 @@ def test_load_families_and_members_aggregate(tmp_path):
         for call in ps.session.calls
         if "members/contact/list" in call[1]
     )
-    assert member_search_payload["maximumRows"] == 100
+    assert member_search_payload["maximumRows"] == 500
     assert member_search_payload["startRowIndex"] == 1
-    assert contact_payload["Limit"] == 100
+    assert contact_payload["Limit"] == 500
     assert contact_payload["Offset"] == 1
     assert any("members/workgroup/lookup/list" in endpoint for endpoint in endpoints)
     # Every ministry type is queried for its members, including the retired one
@@ -610,7 +615,7 @@ def test_filter_removes_non_parishioner_family_members_and_memberships(tmp_path)
                             "eMailAddress": "HOME@EXAMPLE.ORG",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response([]),
@@ -627,7 +632,7 @@ def test_filter_removes_non_parishioner_family_members_and_memberships(tmp_path)
                             "lastName": "Smith",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -639,19 +644,19 @@ def test_filter_removes_non_parishioner_family_members_and_memberships(tmp_path)
                             "workgroupID": 101,
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
                 {
                     "data": [{"familyId": 1, "email": "HOME@EXAMPLE.ORG"}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
         ],
     )
 
@@ -683,7 +688,7 @@ def test_filter_removes_inactive_member_from_membership_lists(tmp_path):
                             "eMailAddress": "HOME@EXAMPLE.ORG",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response([]),
@@ -709,15 +714,15 @@ def test_filter_removes_inactive_member_from_membership_lists(tmp_path):
                             "lastName": "Smith",
                         },
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": TWO_ROWS,
                 }
             ),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
             Response(
                 {
                     "data": [{"id": 200, "name": "Members"}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -726,13 +731,13 @@ def test_filter_removes_inactive_member_from_membership_lists(tmp_path):
                         {"memberId": 2, "familyId": 1},
                         {"memberId": 3, "familyId": 1},
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": TWO_ROWS,
                 }
             ),
             Response(
                 {
                     "data": [{"id": 300, "name": "001-Readers"}],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -741,7 +746,7 @@ def test_filter_removes_inactive_member_from_membership_lists(tmp_path):
                         {"memberId": 2, "familyId": 1},
                         {"memberId": 3, "familyId": 1},
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": TWO_ROWS,
                 }
             ),
         ],
@@ -894,7 +899,7 @@ def test_load_families_and_members_can_load_financial_data(tmp_path):
                             "pledgeStartDate": "2026-01-01",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -908,7 +913,7 @@ def test_load_families_and_members_can_load_financial_data(tmp_path):
                             "contributionDate": "2026-01-03",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response(
@@ -921,7 +926,7 @@ def test_load_families_and_members_can_load_financial_data(tmp_path):
                             "dateModified": "2026-01-04",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
             Response([]),
@@ -939,15 +944,15 @@ def test_load_families_and_members_can_load_financial_data(tmp_path):
                             "birthdate": "1980-01-01",
                         }
                     ],
-                    "pagingInfo": {"pageNumber": 1, "totalPages": 1},
+                    "pagingInfo": ONE_ROW,
                 }
             ),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
-            Response({"data": [], "pagingInfo": {"pageNumber": 1, "totalPages": 1}}),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
+            Response(NO_ROWS),
         ],
     )
 

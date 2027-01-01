@@ -58,6 +58,38 @@ ORGANIZATION_FIELDS = {
     "offering/pledge/list": ("organizationID", "pledges"),
     "offering/contributiondetail/list": ("organizationId", "contributions"),
 }
+# The paged endpoints that answer with a bare list whose every row carries the
+# whole collection's row count, and that field. The Member contact list gives
+# no total at all; every other paged endpoint gives it in ``pagingInfo``.
+ROW_TOTAL_FIELDS = {
+    "families/search": "totalResults",
+    "members/search": "recordCount",
+    "families/workgroup/list": "recordCount",
+}
+# The paged collections whose records have an ID of their own, and that field.
+# Stewardship's strict client relies on the same IDs. The other paged
+# endpoints are rosters, which may hold one person more than once (#4157).
+UNIQUE_IDS = {
+    "families/search": "familyDUID",
+    "members/search": "memberDUID",
+    "members/contact/list": "memberDUID",
+    "families/workgroup/list": "workgroupDUID",
+    "members/workgroup/lookup/list": "id",
+    "ministry/type/list": "id",
+    "offering/pledge/list": "pledgeID",
+    "offering/contributiondetail/list": "contributionID",
+}
+# The rows to ask for on each page: the size that Stewardship uses.
+PAGE_SIZE = 500
+# The most pages one read may take. It ends a read that would never end, such
+# as one from a server that ignores the page number, always as an error.
+MAXIMUM_PAGES = 2000
+# Reads of one collection that changes while it is read (#2910): up to three
+# more, after pauses of 2, 5 and 10 seconds.
+REREAD_POLICY = RetryPolicy(attempts=4, initial_delay=2.0, backoff=2.5, max_delay=10.0)
+# The most rereads one client makes in all, so that ParishSoft being edited
+# all the time cannot hold up a scheduled tool.
+MAXIMUM_REREADS = 10
 # Every v2 operation ParishKit calls, as (method, path below the base URL),
 # with each path parameter written as ``{}``. The API watch tool
 # (``pk-parishsoft-api-watch``, #2088) lists changes to these
@@ -195,6 +227,9 @@ class ParishSoftClient:
     retry policy to transient failures, and transparently caches GET/POST
     responses under the configured cache directory.
     """
+
+    # Rereads of changing collections so far (``MAXIMUM_REREADS``).
+    _rereads = 0
 
     def __init__(
         self,
@@ -393,61 +428,26 @@ class ParishSoftClient:
         endpoint: str,
         params: dict[str, Any] | None = None,
         *,
-        limit_name: str = "Limit",
-        limit: int = 100,
-        offset_name: str = "Offset",
-        offset_type: str = "index",
+        limit_name: str = "PageSize",
+        limit: int = PAGE_SIZE,
+        offset_name: str = "PageNumber",
     ) -> list[dict[str, Any]]:
         """Fetch every page of a GET endpoint and return the combined items.
 
-        ParishSoft endpoints disagree on pagination conventions, so the
-        parameter names and offset style are configurable: ``offset_type``
-        ``"index"`` sends the running item count as the offset, while
-        ``"page"`` sends a 1-based page number. Pages are requested until
-        ``_extract_page`` reports the data is exhausted.
-
-        The cache key folds in the limit and offset *style* (not the running
-        offset) so the whole result set caches under a single stable key. The
-        steps are kept explicit so operational behavior remains easy to audit
-        and test.
+        ``offset_name`` is the field that takes the page number, from 1.
+        Every paged GET endpoint uses the default names; ParishSoft ignores
+        a size sent by another name and uses one of its own (#2729).
+        ``_scan`` says when the last page has been read.
         """
-        cache_params = dict(params or {})
-        cache_params.update({limit_name: limit, offset_name: offset_type})
-        cached = self._load_cache(endpoint, cache_params)
-        if cached is not None:
-            return self._own_organization(endpoint, cached)
-        items: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            # Rebuild per-request params each loop so the offset reflects either
-            # how many items we have so far (index style) or the page counter.
-            request_params = dict(params or {})
-            request_params[limit_name] = limit
-            request_params[offset_name] = len(items) if offset_type == "index" else page
-            # Bind request_params as a default arg so each retry/closure uses
-            # this iteration's params rather than the loop's final value.
-            response = self._request(
-                lambda request_params=request_params: self.session.get(
-                    self._url(endpoint),
-                    params=request_params,
-                    timeout=self.config.timeout,
-                )
-            )
-            data = _response_json(response, endpoint)
-            page_items, done = _extract_page(data)
-            items.extend(page_items)
-            LOGGER.debug(
-                "Fetched ParishSoft GET page for %s: %s items (%s total)",
-                endpoint,
-                len(page_items),
-                len(items),
-            )
-            if done:
-                break
-            page += 1
-        items = self._own_organization(endpoint, items)
-        self._save_cache(endpoint, cache_params, items)
-        return items
+        return self._read_collection(
+            "GET",
+            endpoint,
+            {**(params or {}), limit_name: limit},
+            lambda values: self.session.get(
+                self._url(endpoint), params=values, timeout=self.config.timeout
+            ),
+            offset_name,
+        )
 
     def post_paginated(
         self,
@@ -455,57 +455,203 @@ class ParishSoftClient:
         payload: dict[str, Any] | None = None,
         *,
         limit_name: str = "Limit",
-        limit: int = 100,
+        limit: int = PAGE_SIZE,
         offset_name: str = "Offset",
-        offset_type: str = "index",
     ) -> list[dict[str, Any]]:
         """Fetch every page of a POST endpoint and return the combined items.
 
         Mirrors get_paginated but carries pagination fields in the JSON body
-        instead of the query string. ``offset_type`` selects index-style
-        (running item count) versus page-number offsets, and the cache key
-        folds in the limit and offset style so the full result set caches
-        under one stable key. The steps are kept explicit so operational
-        behavior remains easy to audit and test.
+        instead of the query string. The POST endpoints each name their
+        fields differently; the defaults are the Member contact list's own.
+        Its ``Offset`` takes a page number too, despite its name.
         """
-        base_payload = dict(payload or {})
-        cache_payload = dict(base_payload)
-        cache_payload.update({limit_name: limit, offset_name: offset_type})
-        cached = self._load_cache(endpoint, cache_payload)
-        if cached is not None:
-            return self._own_organization(endpoint, cached)
-        items: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            request_payload = dict(base_payload)
-            request_payload[limit_name] = limit
-            request_payload[offset_name] = (
-                len(items) if offset_type == "index" else page
-            )
-            # Bind request_payload as a default arg so each retry/closure uses
-            # this iteration's payload rather than the loop's final value.
-            response = self._request(
-                lambda request_payload=request_payload: self.session.post(
-                    self._url(endpoint),
-                    json=request_payload,
-                    timeout=self.config.timeout,
+        return self._read_collection(
+            "POST",
+            endpoint,
+            {**(payload or {}), limit_name: limit},
+            lambda values: self.session.post(
+                self._url(endpoint), json=values, timeout=self.config.timeout
+            ),
+            offset_name,
+        )
+
+    def _read_collection(
+        self,
+        method: str,
+        endpoint: str,
+        parameters: dict[str, Any],
+        send: Callable[[dict[str, Any]], requests.Response],
+        offset_name: str,
+    ) -> list[dict[str, Any]]:
+        """Return one whole paged collection, from the cache or ParishSoft.
+
+        The cache key holds the page size and a fixed word for the page
+        number, so the whole result caches under a single stable key.
+        """
+        cache_key = {**parameters, offset_name: "page"}
+        items = self._load_cache(endpoint, cache_key)
+        if items is not None:
+            return self._own_organization(endpoint, items)
+        items = self._read_stable(
+            endpoint,
+            lambda: self._scan(method, endpoint, parameters, send, offset_name),
+        )
+        items = self._own_organization(endpoint, items)
+        self._save_cache(endpoint, cache_key, items)
+        return items
+
+    def _read_stable(
+        self, endpoint: str, scan: Callable[[], tuple[list[dict[str, Any]], int]]
+    ) -> list[dict[str, Any]]:
+        """Return the rows of one ``scan`` that is shown to be whole.
+
+        A collection that changed while its pages were read is read again
+        from its first page after a pause (``REREAD_POLICY``), and its rows
+        are never merged with an earlier read's. A roster that holds someone
+        on two pages is accepted once two reads in turn return the same rows:
+        such a repeat can be a genuine double (#4157) or a row that moved.
+        Their order may differ, as ParishSoft settles no order for rows that
+        tie.
+
+        A collection that never holds still, or a run that has used up
+        ``MAXIMUM_REREADS``, fails with ParishSoftAPIError: a partial list
+        must not reach a tool that would then remove the missing people from
+        a group.
+        """
+        doubled: list[str] | None = None
+        errors: list[_UnstableCollection] = []
+        for attempt in range(REREAD_POLICY.attempts):
+            if attempt:
+                _pause(REREAD_POLICY.delay_for_attempt(attempt - 1))
+            try:
+                items, repeats = scan()
+                if not repeats:
+                    return items
+                # Every row whole, each as often as it came, in any order.
+                found = sorted(json.dumps(row, sort_keys=True) for row in items)
+                if found == doubled:
+                    return items
+                first, doubled = doubled is None, found
+                if first:
+                    # Only confirms the repeat, so it uses up no reread.
+                    continue
+                raise _UnstableCollection(
+                    endpoint, f"{len(items)} rows, not the same as in the read before"
                 )
+            except _UnstableCollection as exc:
+                errors.append(exc)
+            if self._rereads >= MAXIMUM_REREADS:
+                break
+            self._rereads += 1
+        raise ParishSoftAPIError(200, endpoint, _unstable_reason(errors))
+
+    def _scan(
+        self,
+        method: str,
+        endpoint: str,
+        parameters: dict[str, Any],
+        send: Callable[[dict[str, Any]], requests.Response],
+        offset_name: str,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Read a collection's pages once, to its proven end (#2729).
+
+        Returns the rows and how many of them name someone already seen on
+        an earlier page, which only a roster may do.
+
+        The page size is a request, not a promise: ParishSoft may ignore it
+        or cap it, so the number of rows on a page never ends the read. An
+        envelope's last page ends it only when its total has been received;
+        anything else is read until a page is empty.
+
+        ParishSoft pages by position, so a row that moves while the pages
+        are read can push another onto a page already read, or be skipped
+        itself (#2910). A total that changes or that the rows do not match
+        shows that, and so does a unique ID seen on an earlier page. One
+        answer cannot have moved against itself, so a repeat within a page
+        is no sign of it.
+
+        A row without the unique ID of its list is an error at once, as no
+        loader can use it. A roster's row without a person is kept, as the
+        loaders do: it is linked to nobody.
+        """
+        fields, unique = _row_identity(endpoint)
+        items: list[dict[str, Any]] = []
+        seen: set[Any] = set()
+        expected: int | None = None
+        repeats = 0
+        for page in range(1, MAXIMUM_PAGES + 1):
+            # Bind the values as a default argument so each retry sends this
+            # iteration's page rather than the loop's final one.
+            response = self._request(
+                lambda values={**parameters, offset_name: page}: send(values)
             )
-            data = _response_json(response, endpoint)
-            page_items, done = _extract_page(data)
-            items.extend(page_items)
+            rows, total, number, pages = _extract_page(
+                _response_json(response, endpoint), endpoint
+            )
+            items.extend(rows)
             LOGGER.debug(
-                "Fetched ParishSoft POST page for %s: %s items (%s total)",
+                "Fetched ParishSoft %s page for %s: %s items (%s total)",
+                method,
                 endpoint,
-                len(page_items),
+                len(rows),
                 len(items),
             )
-            if done:
+            unnamed = sum(row.get(fields[0]) is None for row in rows) if unique else 0
+            if unnamed:
+                raise ParishSoftAPIError(
+                    200,
+                    endpoint,
+                    f"{unnamed} of the {len(rows)} rows on page {page} have no "
+                    f"{fields[0]}; trying again will not help",
+                )
+            if total == 0 and not items:
+                # An empty collection may call its only page number 0.
+                return items, 0
+            if number not in (None, page):
+                raise _UnstableCollection(
+                    endpoint,
+                    f"page {number} came back for page {page}, "
+                    f"with {len(items)} rows so far of {_total(total)}",
+                    lasting=True,
+                )
+            if None not in (expected, total) and total != expected:
+                raise _UnstableCollection(
+                    endpoint,
+                    f"its total went from {expected} to {total} rows, "
+                    f"with {len(items)} rows so far",
+                )
+            expected = expected if total is None else total
+            identities = [
+                next((row[field] for field in fields if field in row), None)
+                for row in rows
+            ]
+            repeated = sum(identity in seen for identity in identities)
+            if unique and repeated:
+                raise _UnstableCollection(
+                    endpoint,
+                    f"{repeated} rows of page {page} had already come on an earlier "
+                    f"page, with {len(items)} rows so far of {_total(expected)}",
+                )
+            repeats += repeated
+            seen.update(identities)
+            last = pages is not None and page >= pages and len(items) == expected
+            if not rows or last or (expected is not None and len(items) > expected):
                 break
-            page += 1
-        items = self._own_organization(endpoint, items)
-        self._save_cache(endpoint, cache_payload, items)
-        return items
+        else:
+            raise ParishSoftAPIError(
+                200,
+                endpoint,
+                f"the list did not end after {MAXIMUM_PAGES} pages and "
+                f"{len(items)} rows, of {_total(expected)}; "
+                "trying again will not help",
+            )
+        if expected is not None and len(items) != expected:
+            raise _UnstableCollection(
+                endpoint,
+                f"{len(items)} rows came back of {_total(expected)}",
+                lasting=True,
+            )
+        return items, repeats
 
     def _request(self, func: Any) -> requests.Response:
         """Execute an HTTP call with retries and uniform error handling.
@@ -731,22 +877,82 @@ def _response_json(response: requests.Response, endpoint: str) -> Any:
         ) from exc
 
 
-def _extract_page(data: Any) -> tuple[list[dict[str, Any]], bool]:
-    """Return one page's items and whether pagination is complete.
+class _UnstableCollection(Exception):
+    """Internal: a paged read may have missed rows; a fresh one may not.
 
-    Handles the two shapes ParishSoft returns: a bare list (where an empty
-    list signals the end) or an envelope dict with a ``data`` list plus
-    ``pagingInfo`` (where the current page reaching the total page count
-    signals the end). Any other shape raises ParishSoftAPIError.
+    ``detail`` holds counts only, never a record. ``lasting`` marks a fault
+    that is ParishSoft's answer rather than a change when it comes back the
+    same. ``_read_stable`` turns these into one ParishSoftAPIError.
+    """
+
+    def __init__(self, endpoint: str, detail: str, *, lasting: bool = False):
+        """Keep why this read is not used, and log it."""
+        LOGGER.warning("ParishSoft %s was not read whole: %s", endpoint, detail)
+        super().__init__(detail)
+        self.lasting = lasting
+
+
+def _unstable_reason(errors: list[_UnstableCollection]) -> str:
+    """Tell the operator why no read was whole, and whether to try again."""
+    last = errors[-1]
+    same = {str(error) for error in errors} == {str(last)}
+    if last.lasting and same and len(errors) > 1:
+        return (
+            f"the list cannot be read whole: {last}, the same in each of "
+            f"{len(errors)} reads; trying again will not help"
+        )
+    return (
+        "the list probably changed while it was being read: in the last of "
+        f"{len(errors)} unusable reads, {last}; try again later"
+    )
+
+
+def _total(total: int | None) -> str:
+    """A collection's total in words, for an error."""
+    return "an unknown total" if total is None else f"a total of {total}"
+
+
+def _pause(seconds: float) -> None:
+    """Wait before a reread; a seam so tests never sleep."""
+    time.sleep(seconds)
+
+
+def _row_identity(endpoint: str) -> tuple[tuple[str, ...], bool]:
+    """The fields that may name a row's record, and whether it is unique."""
+    if endpoint in UNIQUE_IDS:
+        return (UNIQUE_IDS[endpoint],), True
+    # Every other paged endpoint is a roster, which the loaders read by
+    # either name. Its person stands for the row: someone who moved with an
+    # edit has a different row on the two pages.
+    if endpoint.startswith("families/"):
+        return ("familyId", "familyDUID"), False
+    return ("memberId", "memberDUID"), False
+
+
+def _extract_page(
+    data: Any, endpoint: str
+) -> tuple[list[dict[str, Any]], int | None, int | None, int | None]:
+    """Return one page's rows, collection total, page number and page count.
+
+    Handles the two shapes ParishSoft returns: a bare list, whose rows carry
+    the total on the ``ROW_TOTAL_FIELDS`` endpoints, or an envelope dict with
+    a ``data`` list plus ``pagingInfo``. A number the page does not give is
+    None. Any other shape raises ParishSoftAPIError.
     """
     if isinstance(data, list):
-        # A bare list has no paging metadata, so an empty page means "done".
-        return data, len(data) == 0
+        field = ROW_TOTAL_FIELDS.get(endpoint)
+        return data, _count(data[0].get(field)) if data and field else None, None, None
     if isinstance(data, dict) and isinstance(data.get("data"), list):
         paging = data.get("pagingInfo") or {}
-        done = paging.get("pageNumber", 1) >= paging.get("totalPages", 1)
-        return data["data"], done
+        names = ("totalRecords", "pageNumber", "totalPages")
+        total, number, pages = (_count(paging.get(name)) for name in names)
+        return data["data"], total, number, pages
     raise ParishSoftAPIError(500, "pagination", f"unexpected page shape: {data!r}")
+
+
+def _count(value: Any) -> int | None:
+    """``value`` when it is a whole number of at least zero, else None."""
+    return value if type(value) is int and value >= 0 else None
 
 
 # A deliberately plain shape check for rosters and the sync tools: a
@@ -918,8 +1124,8 @@ def load_families(client: ParishSoftClient, org_id: int) -> dict[int, dict[str, 
     elements = client.post_paginated(
         "families/search",
         {"organizationIDs": [org_id]},
+        limit_name="pageSize",
         offset_name="PageNumber",
-        offset_type="page",
     )
     normalize_dates(elements, ["dateModified"])
     families = {int(element["familyDUID"]): element for element in elements}
@@ -937,7 +1143,6 @@ def load_members(client: ParishSoftClient, org_id: int) -> dict[int, dict[str, A
         {"organizationIDs": [org_id]},
         limit_name="maximumRows",
         offset_name="startRowIndex",
-        offset_type="page",
     )
     normalize_dates(elements, ["birthdate", "dateModified", "dateOfDeath"])
     members = {int(element["memberDUID"]): element for element in elements}
@@ -953,7 +1158,6 @@ def load_family_workgroups(client: ParishSoftClient) -> dict[int, dict[str, Any]
     elements = client.get_paginated(
         "families/workgroup/list",
         offset_name="PageNumber",
-        offset_type="page",
     )
     family_workgroups = {
         int(element["workgroupDUID"]): {
@@ -995,7 +1199,6 @@ def load_family_workgroup_memberships(
         elements = client.get_paginated(
             f"families/workgroup/{duid}/list",
             offset_name="PageNumber",
-            offset_type="page",
         )
         for element in elements:
             if element.get("email"):
@@ -1028,7 +1231,6 @@ def load_member_contactinfos(
     elements = client.post_paginated(
         "members/contact/list",
         {"organizationIDs": [org_id]},
-        offset_type="page",
     )
     normalize_dates(elements, ["dateOfBirth", "dateOfDeath"])
     contactinfos = {int(element["memberDUID"]): element for element in elements}
@@ -1042,7 +1244,6 @@ def load_member_workgroups(client: ParishSoftClient) -> dict[int, dict[str, Any]
     elements = client.get_paginated(
         "members/workgroup/lookup/list",
         offset_name="PageNumber",
-        offset_type="page",
     )
     member_workgroups = {
         int(element["id"]): {
@@ -1074,7 +1275,6 @@ def load_member_workgroup_memberships(
         elements = client.get_paginated(
             f"members/workgroup/{duid}/list",
             offset_name="PageNumber",
-            offset_type="page",
         )
         for element in elements:
             _copy_first_duid(element, ("memberDUID", "memberId"), "py member duid")
@@ -1108,7 +1308,6 @@ def load_ministry_types(client: ParishSoftClient) -> dict[int, dict[str, Any]]:
     elements = client.get_paginated(
         "ministry/type/list",
         offset_name="PageNumber",
-        offset_type="page",
     )
     ministry_types = {}
     for element in elements:
@@ -1140,7 +1339,6 @@ def load_ministry_type_memberships(
         elements = client.get_paginated(
             f"ministry/{ministry_id}/minister/list",
             offset_name="PageNumber",
-            offset_type="page",
         )
         for element in elements:
             _copy_first_duid(element, ("memberDUID", "memberId"), "py member duid")
@@ -1190,7 +1388,6 @@ def load_pledges(
         limit_name="PageSize",
         limit=500,
         offset_name="PageNumber",
-        offset_type="page",
     )
     normalize_dates(elements, ["pledgeDate", "pledgeStartDate"])
     for element in elements:
@@ -1234,7 +1431,6 @@ def load_contribution_details(
         limit_name="PageSize",
         limit=500,
         offset_name="PageNumber",
-        offset_type="page",
     )
     normalize_dates(elements, ["contributionDate"])
     for element in elements:

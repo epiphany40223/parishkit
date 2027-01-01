@@ -28,7 +28,13 @@ scripts/smoke-tests/parishsoft-connectivity.py \
 ```
 
 Add `--send --deep` to run representative read-only probes across the family,
-member, contact, workgroup, ministry, and offering endpoints.
+member, contact, workgroup, ministry, and offering endpoints. It prints counts
+only and writes no file, as it does not use the ParishSoft cache. For the
+Family, Member WorkGroup and Ministry type lists it asks for one row, prints
+how many came and the list's total, then reads the whole list and compares. It
+exits 1 when more than one row came, so ParishSoft did not use the page size it
+was asked for, or when the whole list does not match its total
+([#2729](https://github.com/epiphany40223/parishkit/issues/2729)).
 
 A key that reaches several ParishSoft organizations needs
 `--organization-id N` to say which one to check; the script prints how many

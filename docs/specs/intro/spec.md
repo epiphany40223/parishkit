@@ -372,10 +372,42 @@ contains both the HTTP client and the parish data model.
     key, plus the validated organization id — so one deployment can never read
     another tenant's cached data. `cache_limit` (e.g. `14m`) treats older files
     as misses.
-  - **Pagination**: `get_paginated` / `post_paginated` follow ParishSoft's two
-    conventions (index-style running offset vs. 1-based page number) with
+  - **Pagination**: `get_paginated` / `post_paginated` ask for 500 rows a
+    page, the size Stewardship uses, by page number from 1, with
     configurable parameter names, and handle both response shapes (a bare list,
     or an envelope `{data, pagingInfo}`) via `_extract_page`.
+    - **End of a collection**: the page size is only a request, which
+      ParishSoft may ignore or cap, so a short page never ends a read. An
+      envelope's last page ends it once its total has been received; without
+      a total, and for bare lists, pages are read until one is empty. A
+      read that has not ended after 2,000 pages is an error.
+    - **Changes during a read**: ParishSoft pages by position, so an edit,
+      or a tie in its sort order, can move a row between pages and hide
+      another ([#2910](https://github.com/epiphany40223/parishkit/issues/2910)).
+      A read is not used when the total changes between pages, when the rows
+      received do not match it, or when a record's own ID comes on a second
+      page. The collection is then read again from its first page, up to
+      three times, after 2, 5 and 10 seconds, and at most ten times in one
+      run over all collections.
+    - **Rosters** (WorkGroup and Ministry) may hold one person twice
+      ([#4157](https://github.com/epiphany40223/parishkit/issues/4157)). A
+      roster with a person on two pages is used once two reads in turn
+      return the same rows, each as often, in any order: rows that tie in
+      ParishSoft's sort may swap places at every read.
+    - **Rows without an ID**: in every other collection, a row without its
+      own ID fails the load at once, with an error that names the list, the
+      field and the number of such rows. A roster's row that names nobody is
+      kept and linked to nobody.
+    - **Failure**: a collection that never passes fails the load with
+      `ParishSoftAPIError`, which names the list, its total and the rows
+      received, and nothing is cached: a tool given a partial list would
+      remove the missing people from its groups.
+    - **Not detected**, until the next run: in one read, a row removed from
+      a page already read and another added, which leaves the total as it
+      was and repeats nobody; a roster whose pages repeat and hide the same
+      people in two reads in turn, in whatever order the rows come; and a
+      row removed from the Member contact list, which gives no total (only
+      preferred first names come from it).
   - **`validate_organization()`** confirms which organization the API key
     loads and, if `expected_organization` is configured, that its report name
     matches — guarding against pointing at the wrong tenant. Returns and
