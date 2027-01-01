@@ -349,7 +349,8 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
   - rules that use a reference no longer in ParishSoft;
   - a job skipped three ticks in a row because its producer was still
     running ([jobs](../jobs/spec.md#datasets));
-  - a run not confirmed stopped after a restart;
+  - a stopped run that may still be running, so its job stays locked
+    ([jobs](../jobs/spec.md#never-twice-at-once));
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;

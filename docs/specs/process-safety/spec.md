@@ -326,8 +326,8 @@ rule exactly, where a clause here relaxes it, is written in Python.
   unreaped so its number cannot be reused; the tool never falls back to
   signalling a bare PID; and it fails saying the run did not finish. A
   product that uses this exception names it in its own spec (Sync's host
-  tools do, as R-PROC-19; citing this rule is tracked by
-  [#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
+  tools do, as R-PROC-19, and so does its
+  [job runner](../sync/jobs/spec.md#never-twice-at-once)).
   - *Why:* an unreaped child holds its PID; a stray helper may fire its
     stop later, at a PID that now belongs to something else.
   - *Test:* after a call that ends in time and after one that times out,
@@ -460,16 +460,21 @@ exceptions until they are fixed, not compliance.
 - **pk-cron-runner:** its
   [process teardown](../pk-cron-runner/spec.md#process-teardown-_terminate_process-_signal_handlers)
   (bounded job timeouts, TERM, a grace and KILL to the group before the
-  leader is reaped, no bare-PID fallback, HUP, INT and TERM handled). No
-  known gaps. Sync's job runner takes its process-tree timeout handling
-  from this code.
+  leader is reaped, no bare-PID fallback, HUP, INT and TERM handled).
+  Known gap, against PS-R-013 and PS-R-015 and tracked by
+  [#2723](https://github.com/epiphany40223/parishkit/issues/2723): after KILL
+  it waits only for the leader, so a group member still ending can go
+  unreported and the next job can start early. It happens only after a stop,
+  which is already reported as a failure. Sync's job runner takes its
+  process-tree timeout handling from this code.
 - **Sync:** the host tools' process and signal requirements (`R-PROC-…`)
   in the [host-tooling spec](../sync/host-tooling/spec.md#process-and-signal-safety),
   which are stricter (pidfds, `posix_spawn`, constructed environments), and
-  the job runner's [job control](../sync/jobs/spec.md#job-control). Sync's
-  citing of these IDs and its naming of R-PROC-19 as PS-R-015's exception
-  are tracked by [#2672](https://github.com/epiphany40223/parishkit/issues/2672).
-  That issue's outcome is that the job runner records no exception: jobs
+  the job runner's [supervision](../sync/jobs/spec.md#supervision) and
+  [job control](../sync/jobs/spec.md#job-control). Both cite these IDs, and
+  both name PS-R-015's exception. The job runner records no exception for
+  signalling after a restart
+  ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)): jobs
   die with their supervisor, so a restart never signals a process it did
   not start, and only the process that started a job signals it
   (PS-R-006, PS-R-008, PS-R-009, PS-R-011).
