@@ -1,4 +1,10 @@
-"""How a job ends itself. A module's author imports this from ``context``."""
+"""How a job ends itself, and how it is stopped. A module's author imports
+``StepFailed`` from ``context``."""
+
+
+class Stopped(BaseException):
+    """TERM came (``worker.Term``). Not an ``Exception``, so a job that catches
+    those to go on with its next record doesn't catch this."""
 
 
 class StepFailed(BaseException):

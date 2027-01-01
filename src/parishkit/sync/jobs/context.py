@@ -567,6 +567,7 @@ class Context:
         preview_record: str | None = None,
     ):
         self._outbox = outbox
+        self._cant_store = False  # what is missing (``looking_up``)
         self._counts = dict.fromkeys(
             ("added", "removed", "updated", "unchanged", "errors"), 0
         )
@@ -665,11 +666,18 @@ class Context:
             missing = MissingReference(kind, entity_id)
             # The clock may have been put back since, and no time may be ahead.
             asked = min(asked, timezone.now())
-            try:
-                self.saw(kind, {}, asked=asked, complete=False, gone=[entity_id])
-            except DatabaseError:
-                # The step fails for what is missing, not for this.
-                self.log.warning("Sync couldn't store what is missing.", exc_info=True)
+            if not self._cant_store:
+                try:
+                    self.saw(kind, {}, asked=asked, complete=False, gone=[entity_id])
+                except DatabaseError:
+                    # The step fails for what is missing, not for this. It isn't
+                    # tried for the next: each would wait for a locked database,
+                    # and the next run finds them missing too.
+                    self._cant_store = True
+                    self.log.warning(
+                        "Sync couldn't store what is missing.", exc_info=True
+                    )
+            self.heartbeat()  # it may have waited, and a job says nothing of this
             raise missing from None
 
     def change(self, what: str, whom: str, why: str) -> None:

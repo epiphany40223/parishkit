@@ -3,20 +3,25 @@ spec, Missing references; #2217).
 
 * ``described`` names missing entities and the rules that use them, for the
   reason of a step that failed because of one (``jobs.missing``).
-* ``tell`` sends the administrators one message when a service first stops
-  showing entities that config uses. ``names.saw`` calls it.
+* ``tell`` sends the administrators one message about entities that config
+  uses and that a service no longer shows. ``names.saw`` calls it.
 
 Both name only what the administrator chose: a rule as the pages do, and an
 entity with its ID and last name.
 """
 
 import logging
-from collections.abc import Collection, Iterable, Mapping
+import threading
+from collections.abc import Callable, Collection, Iterable, Sequence
+from datetime import datetime
+
+from django.utils import timezone
 
 from parishkit.sync import notify
 
 from . import names, references, registry, schema, storage
-from .models import ConfigRevision
+from .manifest import Manifest
+from .models import ConfigRevision, EntityName
 from .references import Use
 
 # The most entities that one text names, and the most rules for each of them.
@@ -24,6 +29,7 @@ NAMED = 5
 USERS = 3
 # The longest name or ID in such a text: a run's reason has a limit of its own.
 LONGEST = 80
+_telling = threading.Lock()  # held by the thread that tells the administrators
 
 AFTER = (
     "As long as something it uses can't be found, a rule fails and removes "
@@ -96,47 +102,79 @@ def listed(parts: Collection[str], most: int) -> str:
     return f"{shown} and {more} more" if more > 0 else shown
 
 
-def described(used: Mapping[Use, Collection[str]], *, named: bool = True) -> str:
+def described(
+    uses: Sequence[Use], used_by: Callable[[Use], Collection[str]], *, named=True
+) -> str:
     """A sentence or two for each missing entity: what it is, where it is
-    missing, and what uses it (``used``, by entity). Without its name unless
-    ``named``: that is in the database."""
+    missing, and what uses it (``used_by``, asked only of those that are
+    named). Without its name unless ``named``: that is in the database."""
     found = []
-    for use, title in titles(list(used)[:NAMED], named=named).items():
+    for use, title in titles(uses[:NAMED], named=named).items():
         text = f"{title} is {names.words(use.kind)}."
-        if used[use]:
-            text += f" It is used by {listed(used[use], USERS)}."
+        if users := used_by(use):
+            text += f" It is used by {listed(users, USERS)}."
         found.append(text)
-    if len(used) > NAMED:
-        found.append(f"And {len(used) - NAMED} more can't be found.")
+    if len(uses) > NAMED:
+        found.append(f"And {len(uses) - NAMED} more can't be found.")
     return " ".join(found)
 
 
-def in_use(uses: Iterable[Use]) -> dict[Use, list[str]]:
-    """Those of ``uses`` that a module's newest config refers to, each with
-    what does. What only older revisions hold is left out."""
-    uses = list(uses)
-    found: dict[Use, list[str]] = {}
+def newest(kind: str) -> list[tuple[Manifest, schema.Node, dict]]:
+    """The newest config of each module that can refer to a ``kind``, with the
+    module and its tree. What only older revisions hold is in no use."""
+    found = []
     for manifest in registry.all():
         tree = registry.tree(manifest.name)
-        kinds = schema.reference_kinds(tree)
-        asked = [use for use in uses if use.kind in kinds]
-        newest = ConfigRevision.objects.filter(module=manifest.name)
-        if not asked or (revision := newest.first()) is None:
-            continue
-        for use in asked:
-            for user in users(revision.document, tree, use):
-                found.setdefault(use, []).append(f"{user} ({manifest.title})")
+        if kind in schema.reference_kinds(tree):
+            revision = ConfigRevision.objects.filter(module=manifest.name).first()
+            if revision is not None:
+                found.append((manifest, tree, revision.document))
     return found
 
 
-def tell(uses: Iterable[Use]) -> None:
-    """Tell the administrators of entities that a service has just stopped
-    showing, if config uses them: one message for all of one answer, as an
-    account that loses its access loses them together."""
-    if not (used := in_use(uses)):
-        return
-    if len(used) == 1:
-        subject = f"{titles(used)[next(iter(used))]} can't be found"
-    else:
-        subject = f"{len(used)} things that Sync's settings use can't be found"
-    notify.send(logging.WARNING, subject, f"{described(used)} {AFTER}")
+def tell(kind: str) -> None:
+    """Tell the administrators of each entity of ``kind`` that is missing, in
+    use, and that they weren't told of yet: one message for all of them, as an
+    account that loses its access loses them together.
+
+    ``told_at`` is stored once the message is handed over. If Sync stops
+    between the two, the next answer makes the message again: it may come
+    twice, but is never lost. Two threads never send the same one.
+    """
+    with _telling:
+        rows = EntityName.objects.filter(kind=kind, told_at=None)
+        rows = list(rows.exclude(missing_since=None).order_by("pk"))
+        documents = newest(kind) if rows else []
+        held = {
+            names.key_of(*use)
+            for _, tree, document in documents
+            for use in schema.references_in(document, tree)
+            if use.kind == kind
+        }
+        if not (rows := [row for row in rows if row.key in held]):
+            return
+
+        def used_by(use: Use) -> list[str]:
+            """What refers to it, each with its module."""
+            return [
+                f"{user} ({manifest.title})"
+                for manifest, tree, document in documents
+                for user in users(document, tree, use)
+            ]
+
+        id_type = references.KINDS[kind].id_type
+        uses = [Use(kind, id_type(row.key)) for row in rows]
+        if len(uses) == 1:
+            subject = f"{titles(uses)[uses[0]]} can't be found"
+        else:
+            subject = f"{len(uses)} things that Sync's settings use can't be found"
+        notify.send(logging.WARNING, subject, f"{described(uses, used_by)} {AFTER}")
+        now = timezone.now()
+        by_time: dict[datetime, list[int]] = {}
+        for row in rows:
+            by_time.setdefault(row.missing_since, []).append(row.pk)
+        for since, pks in by_time.items():
+            # Not one that was found meanwhile: if it goes missing again, that
+            # is another message.
+            found = EntityName.objects.filter(pk__in=pks, missing_since=since)
+            found.update(told_at=now)

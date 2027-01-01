@@ -687,8 +687,8 @@ is the one deliberate exception to
   kept in its history, references: its name, a second line where one helps (a
   Google Group goes by its address, with its name as the second line), the
   name before and when it changed, when the service last answered about it
-  and last showed it, when it last gave no clear answer, and since when it is
-  [missing](#missing-references).
+  and last showed it, when it last gave no clear answer, since when it is
+  [missing](#missing-references), and when the administrators were told.
 - **Names of things:** ministries, workgroups, groups, lists, calendars and
   files. Sync never reads members' names for this table. But a thing's own
   name, second line or ID may name a person: a personal calendar's ID is an
@@ -765,18 +765,29 @@ The UI flags broken references and offers a picker to fix them.
   found in ParishSoft, or no longer shared with Sync's account. It is used by
   rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
   number of the others.
-- **One message when an entity is first found missing,** if the newest config
-  of a module uses it, on or off. What one answer finds missing makes one
-  message together, as an account that loses its access loses many at once.
-  There is no other while they stay missing, however many runs fail for it. An
-  entity that is found again and then goes missing again makes a new one.
-- **It stays visible until it is fixed:** the table marks the record, its page
-  the entry, and the [Dashboard](../ui/spec.md#dashboard) has an alert.
+- *Proposed:* **one message when an entity is missing and in use,** which means
+  that the newest config of a module, on or off, refers to it. What one answer
+  finds missing makes one message together, as an account that loses its access
+  loses many at once. There is no other while they stay missing, however many
+  runs fail for it. An entity that is found again and then goes missing again
+  makes a new one.
+- **The message is never lost.** When the administrators were told is stored
+  beside the time since when the entity is missing, once the message is handed
+  over. Each answer about a kind of entity looks for those that are missing, in
+  use and untold. So one that went missing while nothing used it makes its
+  message once something does, as after an older revision is restored. If Sync
+  stops between the message and storing it, the message is sent twice; so it
+  can be if two processes store an answer at the same moment.
+- **It stays visible until it is fixed:** the table marks the record and its
+  page the entry. *Proposed:* the [Dashboard](../ui/spec.md#dashboard) has an
+  alert.
 - **A test does this to every installed module** (`tests/sync/references_gone.py`):
   it takes away what each of its reference fields refers to, one at a time, and
-  checks that the rule changes nothing, that the others run and that the step
-  fails with that reason. A module without such a case fails the test, and so
-  does a reference field that its case doesn't fill.
+  checks for each of its jobs that the rule changes nothing, that the others
+  run and that the step fails with that reason. Then it makes the service
+  refuse, and fail: nothing may be stored as missing, and no message sent. A
+  module without such a case fails the test, and so does a reference field that
+  its case doesn't fill.
 
 ### No name patterns in stored config
 

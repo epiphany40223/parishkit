@@ -429,7 +429,9 @@ reference for a module's author; this is what it holds:
   one entity. `gone` says of an exception whether it is the service's own word
   that there is no such entity. Then the entity is stored as missing and
   `MissingReference` is raised ([below](#something-that-is-missing)). If it
-  can't be stored, the error is raised all the same.
+  can't be stored, the error is raised all the same, and the step doesn't try
+  again for the next. What may rightly be absent at a service is asked about
+  without it.
 - `ctx.saw(kind, found, asked=…, complete=…, gone=…)` — stores what a service
   calls things, in the
   [current-names table](../modules/spec.md#current-names-table). Nothing else
@@ -501,10 +503,14 @@ and that isn't there must never pass for an empty source.
   read all that the rule needs.
 - **Making one is enough for the step to fail.** A job that caught it ends as
   `failed` all the same, with a reason that names the entity and the rules
-  that use it. A reason of the job's own stays in front of that.
+  that use it. A reason of the job's own follows that, as a long one is cut at
+  its end.
+- **Only the job's own process is heard, until the job's function returns.** So
+  a job that starts processes raises the error again in its own, and it waits
+  for its threads.
 - **It is a failure that the job reports, never a crash.** If the job also
-  ends with an unexpected exception, that is one, and the log says what was
-  missing.
+  ends with an unexpected exception, `sys.exit` or a cancelled task, that is
+  one, and the log says what was missing.
 - **The ParishSoft data must do this too**
   ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)). One shared
   function rebuilds it from its dataset, and every module reads ministries and
@@ -512,6 +518,10 @@ and that isn't there must never pass for an empty source.
   `.get()` alike raise `MissingReference`, also when `.get()` was given a
   default. A ministry or workgroup that exists and has nobody in it gives an
   empty list. `in` says whether there is one, without raising.
+- **The ParishSoft download must not make things missing by mistake** (#2219).
+  It checks that the answer is about the right organization before it calls
+  `ctx.saw`, as another's whole list has none of this parish's ministries. If
+  an answer is empty or cut short, it fails and publishes nothing.
 - *Proposed:* **the reason names a rule and an entity as the pages do,** and as
   the log does for a rename. Entities are ministries, workgroups, groups,
   calendars, lists and files, never a member or a family. Either name may still

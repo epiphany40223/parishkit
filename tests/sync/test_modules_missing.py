@@ -3,15 +3,19 @@ references; #2217): the step fails and names it, and the administrators get
 one message. Everything here is made up.
 """
 
+import asyncio
 import copy
 import dataclasses
 import errno
 import logging
+import sqlite3
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import timedelta
 
 import pytest
-from django.db import DatabaseError, OperationalError
+from django.db import DatabaseError, OperationalError, connection
 from django.utils import timezone
 from django.utils.module_loading import import_string
 
@@ -24,11 +28,12 @@ from parishkit.sync.jobs.context import (
     context_for,
 )
 from parishkit.sync.jobs.datasets import Datasets
+from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.missing import reported
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State, Step
 from parishkit.sync.jobs.protocol import Log
 from parishkit.sync.modules import missing, names, references, registry, schema
-from parishkit.sync.modules.models import ModuleState
+from parishkit.sync.modules.models import EntityName, ModuleState
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
 from parishkit.sync.settings.base import SYNC_MODULES
@@ -39,6 +44,7 @@ from .planned_jobs import GROUPS as SYNC
 from .planned_jobs import NOW
 from .references_gone import GROUPS, WORLDS, check, perform
 from .revisions import plant_revision
+from .test_jobs_scheduler import file_database  # noqa: F401
 
 GONE = "no longer found in ParishSoft, or no longer shared with Sync's account"
 CHOIR = Use("google_group", "choir")
@@ -85,13 +91,31 @@ def test_a_module_never_takes_what_is_missing_for_empty(settings, path):
 
 @pytest.mark.parametrize(
     "path, why",
-    [("RECKLESS", "its rule changed something"), ("TIMID", "the others stopped")],
+    [
+        ("RECKLESS", "its rule changed something"),
+        ("SECOND_RECKLESS", "sync1: .* its rule changed something"),
+        ("TIMID", "the others stopped"),
+        ("SILENT", "the step didn't fail"),
+        ("CREDULOUS", "refuse_group: stored as missing"),
+    ],
 )
 def test_that_check_finds_a_module_that_does_it_wrong(settings, path, why):
-    """One that removes people, and one that stops at the first rule."""
+    """One that removes people, in its first job or another, one that stops at
+    the first rule, one that says nothing, and one that takes a refusal for
+    "there is none"."""
     settings.SYNC_MODULES = [f"{fake.HERE}.{path}"]
     with pytest.raises(AssertionError, match=why):
         check("google-groups", GROUPS)
+
+
+def test_that_check_wants_two_records(settings):
+    """With one, a job that stops at the first would pass."""
+    settings.SYNC_MODULES = [f"{fake.HERE}.TIMID"]
+    document = copy.deepcopy(GROUPS.documents[0])
+    del document["rules"][1]
+    world = dataclasses.replace(GROUPS, documents=(document,))
+    with pytest.raises(AssertionError, match="at least two records"):
+        check("google-groups", world)
 
 
 def test_that_check_wants_every_reference_field_filled(settings):
@@ -188,6 +212,39 @@ def test_a_long_list_is_cut():
     assert "rule 'Google Group g2' and 2 more." in reason
 
 
+def test_one_too_many_is_counted_too(monkeypatch):
+    """Of the entities and of the rules. Who uses an entity is worked out only
+    for those that are named."""
+    document = copy.deepcopy(GROUPS.documents[0])
+    document["rules"] = [
+        {**document["rules"][0], "id": f"r{n}", "group": f"g{n}"} for n in range(4)
+    ]
+    config = GroupsConfig.model_validate(document)
+    asked, users = [], missing.users
+
+    def counted(document, tree, use, record):
+        """Note what it is asked about."""
+        asked.append(use)
+        return users(document, tree, use, record)
+
+    monkeypatch.setattr(missing, "users", counted)
+    uses = [Use("ps_ministry", n) for n in range(1, 7)]
+    reason = step(swallowed(*uses), config=config).reason
+    assert "rule 'Google Group g2' and 1 more." in reason
+    assert reason.endswith("And 1 more can't be found.")
+    assert asked == uses[:5]
+
+
+def test_a_long_name_is_cut():
+    """A service may allow hundreds of letters."""
+    saved()
+    long = "Lectors " * 20
+    names.saw("ps_ministry", {1: Found(long)}, asked=timezone.now(), complete=False)
+    assert step(swallowed(LECTORS)).reason.startswith(
+        f"Ministry 1 ('{long[:79]}…') is no longer found"
+    )
+
+
 def test_a_preview_names_the_record_it_is_of():
     """Another rule's use of the same thing says nothing about the edits."""
     document = copy.deepcopy(GROUPS.documents[0])
@@ -199,7 +256,8 @@ def test_a_preview_names_the_record_it_is_of():
 
 
 def test_a_reason_of_the_jobs_own_stays():
-    """Together with what was missing, and its place in the code."""
+    """After what was missing, as a long one is cut at its end, and with its
+    place in the code."""
     cause = ValueError()
 
     def job():
@@ -208,7 +266,7 @@ def test_a_reason_of_the_jobs_own_stays():
         raise StepFailed("Google refused.") from cause
 
     failed = step(job)
-    assert failed.reason == f"Google refused. {USED}"
+    assert failed.reason == f"{USED} Google refused."
     assert failed.__cause__ is cause
 
 
@@ -219,7 +277,7 @@ def test_a_group_of_them_is_a_failure_too():
             "", [MissingReference(*LECTORS), StepFailed("Google refused.")]
         )
     )
-    assert step(group).reason == f"Google refused. {USED}"
+    assert step(group).reason == f"{USED} Google refused."
 
 
 @pytest.mark.parametrize(
@@ -227,6 +285,8 @@ def test_a_group_of_them_is_a_failure_too():
     [
         KeyError("x"),
         ExceptionGroup("", [MissingReference(*LECTORS), KeyError("x")]),
+        SystemExit(0),
+        asyncio.CancelledError(),
     ],
 )
 def test_another_error_stays_a_crash(error, caplog):
@@ -240,18 +300,14 @@ def test_another_error_stays_a_crash(error, caplog):
 
 def test_a_stop_is_passed_on_at_once(caplog, django_assert_num_queries):
     """It leaves a few seconds, which no question to the database may take."""
-
-    class Stop(BaseException):
-        """As the worker's."""
-
     config = GroupsConfig.model_validate(GROUPS.documents[0])
     with (
         django_assert_num_queries(0),
-        pytest.raises(Stop),
+        pytest.raises(Stopped),
         reported("google-groups", config),
     ):
         swallowed(LECTORS)()
-        raise Stop
+        raise Stopped
     assert not caplog.records
 
 
@@ -282,9 +338,12 @@ def test_what_no_rule_holds_is_named_alone():
 
 
 def test_an_id_of_another_type_is_a_mistake():
-    """ "4417" is no ministry, and would never be found."""
+    """ "4417" is no ministry, and would never be found. A job that catches
+    that mistake fails too."""
     with pytest.raises(TypeError):
         MissingReference("ps_ministry", "4417")
+    failed = step(swallowed(Use("ps_ministry", "4417")))
+    assert failed.reason == f"Ministry 4417 is {GONE}."
     assert str(MissingReference("ps_ministry", 4417)) == "Ministry 4417"
 
 
@@ -342,7 +401,7 @@ FULL = OSError(errno.ENOSPC, "No space")
         (
             StepFailed("The server's disk is full."),
             False,
-            f"The server's disk is full. {USED}",
+            f"{USED} The server's disk is full.",
         ),
     ],
 )
@@ -395,7 +454,8 @@ def test_a_service_that_has_no_such_id(started, told):
     assert "'Google Group choir'" in perform(step)[2].reason
     assert references_missing() == {CHOIR}
     assert fake.WRITTEN == ["r2"]
-    # It was stored just now, so an answer as old says nothing new.
+    # This test's own transaction kept the message until now.
+    assert len(told("google_group", "choir")) == 1
     assert told("google_group", "choir") == []
 
 
@@ -478,6 +538,7 @@ def test_a_full_disk_or_a_clock_put_back_hides_nothing(started, monkeypatch):
         patched.setattr(names, "saw", full)
         look()
     assert references.broken({CHOIR}) is None
+    ctx = ctx_of(Step.objects.get(state=State.RUNNING))
     now = timezone.now()
     times = iter([now + timedelta(hours=1)])
     with monkeypatch.context() as patched:
@@ -486,22 +547,75 @@ def test_a_full_disk_or_a_clock_put_back_hides_nothing(started, monkeypatch):
     assert references_missing() == {CHOIR}
 
 
+def busy():
+    """SQLite's error while another process holds the database's lock."""
+    cause = sqlite3.OperationalError("database is locked")
+    cause.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    error = OperationalError("database is locked")
+    error.__cause__ = cause
+    return error
+
+
+def test_a_job_waits_for_a_locked_database(started, monkeypatch):
+    """What it stores comes through once the lock is gone."""
+    ctx = ctx_of(started())
+    saw, tries = names.saw, []
+
+    def locked(*args, **options):
+        """Twice, then no more."""
+        tries.append(args)
+        if len(tries) < 3:
+            raise busy()
+        saw(*args, **options)
+
+    monkeypatch.setattr(names, "saw", locked)
+    found = {2: Found("Ushers")}
+    ctx.saw("ps_ministry", found, asked=timezone.now(), complete=False)
+    assert len(tries) == 3
+    assert references.name(Use("ps_ministry", 2)) == "Ushers"
+
+
+def test_only_the_first_missing_one_waits_for_a_locked_database(
+    started, monkeypatch, caplog
+):
+    """Hundreds would each wait, and say nothing meanwhile."""
+    lines, tries = [], []
+    ctx = context_for(started(), Outbox(lines.append))
+    monkeypatch.setattr(context, "STATE_WAIT", 0)
+
+    def locked(*args, **options):
+        """All the time."""
+        tries.append(args)
+        raise busy()
+
+    monkeypatch.setattr(names, "saw", locked)
+    for group in ("choir", "ushers"):
+        before = len(lines)
+        ctx._outbox.flush()
+        with (
+            pytest.raises(MissingReference, match=group),
+            ctx.looking_up("google_group", group, gone=fake.no_such_group),
+        ):
+            raise fake.NoSuchGroup
+        ctx._outbox.flush()
+        assert any(b"heartbeat" in line for line in lines[before:])
+    assert len(tries) == 1
+    assert caplog.messages.count("Sync couldn't store what is missing.") == 1
+
+
 def test_a_dropped_stop_is_raised_again(started):
     """As by every other use of ``ctx``."""
 
-    class Stop(BaseException):
-        """As the worker's."""
-
     def check():
         """What ``Outbox.check`` does after a stop."""
-        raise Stop
+        raise Stopped
 
     ctx = ctx_of(started(preview=True))
     ctx._outbox.check = check
-    with pytest.raises(Stop):
+    with pytest.raises(Stopped):
         ctx.saw("ps_ministry", {}, asked=timezone.now(), complete=False)
     with (
-        pytest.raises(Stop),
+        pytest.raises(Stopped),
         ctx.looking_up("google_group", "choir", gone=fake.no_such_group),
     ):
         pass
@@ -570,17 +684,73 @@ def test_only_what_is_in_use_makes_a_message(told):
     assert len(told("ps_ministry", 1, 2)) == 1
 
 
-def test_trouble_with_the_message_undoes_nothing(told, monkeypatch):
-    """What the service said is stored all the same."""
+def test_what_is_used_again_makes_its_message_then(told):
+    """It went missing while nothing used it. Now an older revision is back."""
+    saved()
+    without = copy.deepcopy(GROUPS.documents[0])
+    without["rules"][0]["sources"][0]["ministries"] = [2]
+    saved(without, number=2)
+    assert told("ps_ministry", 1) == []
+    saved(number=3)
+    assert len(told("ps_ministry", 1)) == 1
+    assert told("ps_ministry", 1) == []
+
+
+@pytest.mark.parametrize("error", [OSError, Stopped])
+def test_a_message_that_didnt_go_is_sent_with_the_next_answer(told, monkeypatch, error):
+    """What the service said is stored all the same. Any answer about the kind
+    will do."""
 
     def broken(*message):
         """No way to send it."""
-        raise OSError
+        raise error
 
     saved()
-    monkeypatch.setattr(notify, "send", broken)
-    told("ps_ministry", 1)
-    assert names.rows_of({LECTORS})[LECTORS].missing_since
+    with monkeypatch.context() as patched:
+        patched.setattr(notify, "send", broken)
+        with suppress(Stopped):
+            told("ps_ministry", 1)
+    row = names.rows_of({LECTORS})[LECTORS]
+    assert row.missing_since and not row.told_at
+    with_ushers = told("ps_ministry", found={2: Found("Ushers"), 3: Found("x")})
+    assert len(with_ushers) == 1
+    assert told("ps_ministry", 1) == []
+
+
+def test_one_found_while_the_message_goes_out_isnt_told_of(told, monkeypatch):
+    """When it goes missing again, that is another message."""
+    saved()
+
+    def send(*message):
+        """The service shows it again in this moment."""
+        EntityName.objects.filter(key="1").update(missing_since=None)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(notify, "send", send)
+        told("ps_ministry", 1)
+    assert names.rows_of({LECTORS})[LECTORS].told_at is None
+    assert len(told("ps_ministry", 1)) == 1
+
+
+def test_answers_at_the_same_time_make_one_message(file_database, monkeypatch):  # noqa: F811
+    """Of the threads of one process."""
+    saved()
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *message: sent.append(message))
+    gate = threading.Barrier(4)
+
+    def ask():
+        """Each has its own connection."""
+        gate.wait()
+        try:
+            names.saw("ps_ministry", {}, asked=timezone.now(), complete=False, gone=[1])
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(4) as pool:
+        for asked in [pool.submit(ask) for _ in range(4)]:
+            asked.result()
+    assert len(sent) == 1
 
 
 def test_settings_are_named_too():

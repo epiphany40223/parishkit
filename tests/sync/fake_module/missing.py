@@ -1,7 +1,7 @@
 """A made-up module that keeps groups in step, written as a real one would be
 (#2217): a rule that refers to something missing is left alone, and the job
-goes on with the next. ``RECKLESS`` and ``TIMID`` do it wrong, each in its
-own way, to show that ``references_gone.check`` finds them out.
+goes on with the next. The other modules here do it wrong, each in its own
+way, to show that ``references_gone.check`` finds them out.
 
 ``ROSTERS`` stands for the ParishSoft data (#2219) and ``UPSTREAM`` for
 Google. All names and addresses are made up.
@@ -21,6 +21,8 @@ ROSTERS: dict[str, dict[int, set[str]]] = {}
 # The members of each group, and the rules for which one was written.
 UPSTREAM: dict[str, set[str]] = {}
 WRITTEN: list[str] = []
+# What the service answers with when it is asked about a group, if it can't say.
+TROUBLE: dict[str, Exception] = {}
 
 
 class Rosters(Mapping):
@@ -61,6 +63,8 @@ def no_such_group(error: Exception) -> bool:
 
 def members_of(group: str) -> set[str]:
     """Who the service says is in a group."""
+    if group in TROUBLE:
+        raise TROUBLE[group]
     if group not in UPSTREAM:
         raise NoSuchGroup
     return UPSTREAM[group]
@@ -86,10 +90,10 @@ def write(ctx: Context, rule, people: set[str]) -> None:
     ctx.count(updated=1)
 
 
-def sync_rule(ctx: Context, rule) -> None:
+def sync_rule(ctx: Context, rule, gone=no_such_group) -> None:
     """One rule: read everything it needs, and only then write."""
     people = wanted(rule, Rosters("ps_ministry"), Rosters("ps_member_workgroup"))
-    with ctx.looking_up("google_group", rule.group, gone=no_such_group):
+    with ctx.looking_up("google_group", rule.group, gone=gone):
         members_of(rule.group)
     write(ctx, rule, people)
 
@@ -101,6 +105,8 @@ def sync_groups(ctx: Context) -> str:
             sync_rule(ctx, rule)
         except MissingReference:
             ctx.count(errors=1)
+        except OSError:
+            ctx.count(errors=1)  # the service refused it, or is down
     return "Updated the groups."
 
 
@@ -123,13 +129,47 @@ def sync_timidly(ctx: Context) -> str:
     return "Updated the groups."
 
 
-def made(run: str):
-    """The planned Google Groups module with a job that runs, and without
-    the dataset that its data would come from."""
-    job = Job("sync", "Google Groups sync", "every 1h", 600, 120, f"{HERE}.{run}")
-    return dataclasses.replace(planned.GROUPS, jobs=(job,), consumes=())
+def sync_silently(ctx: Context) -> str:
+    """Wrong: it asks with ``in``, skips the rule and says nothing."""
+    held = {**ROSTERS["ps_ministry"], **ROSTERS["ps_member_workgroup"]}
+    for rule in ctx.config.rules:
+        needed = [
+            one
+            for source in rule.sources
+            for one in (
+                source.ministries
+                if source.type == "ministries"
+                else [source.base, *source.leaders]
+            )
+        ]
+        if all(one in held for one in needed) and rule.group in UPSTREAM:
+            sync_rule(ctx, rule)
+    return "Updated the groups."
+
+
+def sync_credulously(ctx: Context) -> str:
+    """Wrong: whatever the service answers counts as "no such group"."""
+    for rule in ctx.config.rules:
+        try:
+            sync_rule(ctx, rule, gone=lambda error: True)
+        except MissingReference:
+            ctx.count(errors=1)
+    return "Updated the groups."
+
+
+def made(*runs: str):
+    """The planned Google Groups module with jobs that run, and without the
+    dataset that its data would come from."""
+    jobs = [
+        Job(f"sync{number or ''}", "Sync", "every 1h", 600, 120, f"{HERE}.{run}")
+        for number, run in enumerate(runs)
+    ]
+    return dataclasses.replace(planned.GROUPS, jobs=tuple(jobs), consumes=())
 
 
 GROUPS = made("sync_groups")
 RECKLESS = made("sync_recklessly")
 TIMID = made("sync_timidly")
+SILENT = made("sync_silently")
+CREDULOUS = made("sync_credulously")
+SECOND_RECKLESS = made("sync_groups", "sync_recklessly")

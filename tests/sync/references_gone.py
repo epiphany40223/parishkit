@@ -11,14 +11,19 @@ it has one.
 import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
+from typing import NamedTuple
+from unittest.mock import patch
 
-from parishkit.sync import worker
+from django.test import TestCase
+
+from parishkit.sync import notify, worker
 from parishkit.sync.jobs import queue
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import State
 from parishkit.sync.jobs.protocol import Event, Reader, Result
-from parishkit.sync.modules import references, registry, schema
-from parishkit.sync.modules.models import ModuleState
+from parishkit.sync.modules import names, references, registry, schema
+from parishkit.sync.modules.models import ConfigRevision, EntityName, ModuleState
 from parishkit.sync.modules.references import Use
 
 from .fake_module import missing as fake
@@ -34,15 +39,20 @@ class World:
     whose references are taken away, one by one, and another follows that
     shares none of them. Together the first records fill every reference
     field that the module has: each variant of a union, and each list.
-    ``prepare`` makes the services and the data hold everything, such that
-    the job has something to change for each record. ``take_away`` removes
-    one entity as the service would, and ``changed`` says for which records
-    the job changed anything.
+    ``prepare`` makes the services and the data hold everything and work, such
+    that there is something to change for each record. ``take_away`` removes
+    one entity as the service would. ``refuse`` makes the service refuse
+    whatever is asked about it, as for an account without the right to, and
+    ``fail`` makes it break down then; neither is asked about ParishSoft, which
+    jobs read from a dataset. ``changed`` says for which records anything was
+    changed.
     """
 
     documents: tuple[dict, ...]
     prepare: Callable[[], None]
     take_away: Callable[[Use], None]
+    refuse: Callable[[Use], None]
+    fail: Callable[[Use], None]
     changed: Callable[[], set[str]]
 
 
@@ -87,25 +97,56 @@ def first_of(document: dict, tree: schema.Node) -> Iterator[tuple[str, tuple, Us
                 yield record["id"], path, use
 
 
-def run(module: str, number: int, document: dict) -> tuple[State, str]:
-    """Run the module's first job with these settings, after the jobs that
-    make its data: how its step ended, and the reason."""
-    manifest = registry.get(module)
+class Outcome(NamedTuple):
+    """How one job ended, for which records it changed anything, what is then
+    stored as missing and how many messages the administrators got."""
+
+    state: State
+    reason: str
+    crashed: bool
+    changed: set[str]
+    missing: frozenset[Use]
+    messages: int
+
+
+def run(module: str, job: str, world: World, document: dict, spoil=None) -> Outcome:
+    """Run one of the module's jobs with these settings, after the jobs that
+    make its data, once ``spoil`` has done its harm to a world in which
+    everything is there."""
+    manifest, tree = registry.get(module), registry.tree(module)
+    uses = set(schema.references_in(document, tree))
+    EntityName.objects.all().delete()
+    names.register(uses)
+    newest = ConfigRevision.objects.filter(module=module).first()
     plant_revision(
         module=module,
-        number=number,
+        number=newest.number + 1 if newest else 1,
         actor="pat@example.org",
         config_version=manifest.config_version,
         document=document,
         kind="save",
         collections=[],
     )
-    queue.run_now(JobKey(module, manifest.jobs[0].name), "pat@example.org", NOW)
-    while step := queue.start_next(NOW, 1):
-        _, _, said = perform(step)
-        assert not said.crashed, said.reason
-        queue.finish(step, State(said.status), NOW, reason=said.reason)
-    return State(said.status), said.reason  # the module's own, which runs last
+    world.prepare()
+    if spoil:
+        spoil()
+    queue.run_now(JobKey(module, job), "pat@example.org", NOW)
+    with (
+        patch.object(notify, "send") as send,
+        TestCase.captureOnCommitCallbacks(execute=True),
+    ):
+        while step := queue.start_next(NOW, 1):
+            _, _, said = perform(step)
+            queue.finish(step, State(said.status), NOW, reason=said.reason)
+    checked = references.broken(uses)
+    return Outcome(
+        State(said.status),  # the job's own, which runs last
+        said.reason,
+        said.crashed,
+        world.changed(),
+        checked.missing if checked else frozenset(),
+        send.call_count,
+    )
 
 
 def perform(step) -> tuple[int, list[Event], Result]:
@@ -126,35 +167,61 @@ def perform(step) -> tuple[int, list[Event], Result]:
 
 def check(module: str, world: World) -> None:
     """Take away each thing that ``module`` refers to, one at a time, and
-    check that its rule changes nothing, the others run and the step fails."""
+    check for each of its jobs that the rule changes nothing, the others run
+    and the step fails. A service that only refuses or breaks down about it
+    makes nothing missing."""
     tree = registry.tree(module)
     ModuleState.objects.update_or_create(module=module, defaults={"enabled": True})
-    number, seen = 0, set()
+    jobs = [job.name for job in registry.get(module).jobs]
+    seen = set()
     for document in world.documents:
-        number += 1
-        world.prepare()
         everything = {
             record["id"]
             for child in tree.children
             if child.kind == "collection"
             for record in document.get(child.name, [])
         }
-        # Else a job that does nothing at all would pass.
-        assert run(module, number, document) == (State.SUCCEEDED, "")
-        assert world.changed() == everything, "nothing missing: every record changes"
+        # Else a job that stops at the first would pass.
+        assert len(everything) >= 2, "a document has at least two records"
+        usual = {job: run(module, job, world, document) for job in jobs}
+        for job, outcome in usual.items():
+            assert outcome.state == State.SUCCEEDED, f"{job}: {outcome.reason}"
+        # Else one that does nothing at all would.
+        changed = set().union(*(outcome.changed for outcome in usual.values()))
+        assert changed == everything, "nothing missing: every record changes"
         for record, path, use in first_of(document, tree):
             seen.add(path)
-            number += 1
-            world.prepare()
-            world.take_away(use)
-            state, reason = run(module, number, document)
-            at = f"{'.'.join(path)} ({references.numbered(use)}) missing"
-            assert record not in world.changed(), f"{at}: its rule changed something"
-            assert world.changed() == everything - {record}, f"{at}: the others stopped"
-            assert state == State.FAILED, f"{at}: the step didn't fail"
-            assert references.numbered(use) in reason, f"{at}: the ID isn't named"
-            assert "It is used by " in reason, f"{at}: the rule isn't named"
+            at = f"{'.'.join(path)} ({references.numbered(use)})"
+            for job in jobs:
+                every = usual[job].changed
+                take_away(module, job, world, document, record, use, every, at)
+                if references.KINDS[use.kind].where != "ParishSoft":
+                    for trouble in (world.refuse, world.fail):
+                        spoil = partial(trouble, use)
+                        found = run(module, job, world, document, spoil)
+                        where = f"{job}: {at}, {trouble.__name__}"
+                        assert record not in found.changed, f"{where}: changed"
+                        assert not found.missing, f"{where}: stored as missing"
+                        assert not found.messages, f"{where}: a message was sent"
     assert seen == set(paths(tree)), "a document fills every reference field"
+
+
+def take_away(module, job, world, document, record, use, every, at) -> None:
+    """Run a job without ``use``, which ``record`` refers to. ``every`` holds
+    the records for which it changes something otherwise."""
+    found = run(module, job, world, document, lambda: world.take_away(use))
+    at = f"{job}: {at} missing"
+    assert not found.crashed, f"{at}: {found.reason}"
+    assert record not in found.changed, f"{at}: its rule changed something"
+    assert found.changed == every - {record}, f"{at}: the others stopped"
+    if record not in every:
+        return  # nothing to do with the record, as far as anyone can see
+    assert found.state == State.FAILED, f"{at}: the step didn't fail"
+    assert references.numbered(use) in found.reason, f"{at}: the ID isn't named"
+    assert "It is used by " in found.reason, f"{at}: the rule isn't named"
+    if references.KINDS[use.kind].where != "ParishSoft":
+        assert found.missing == {use}, f"{at}: it isn't stored"
+        assert found.messages == 1, f"{at}: no message, or more than one"
 
 
 # ---- The modules' worlds -----------------------------------------------------
@@ -169,12 +236,23 @@ def prepare_groups() -> None:
     fake.UPSTREAM.clear()
     fake.UPSTREAM.update(choir={"old@example.org"}, ushers={"old@example.org"})
     fake.WRITTEN.clear()
+    fake.TROUBLE.clear()
 
 
 def take_from_groups(use: Use) -> None:
     """Remove one ministry, workgroup or group."""
     held = fake.UPSTREAM if use.kind == "google_group" else fake.ROSTERS[use.kind]
     del held[use.id]
+
+
+def refuse_group(use: Use) -> None:
+    """The account may not see the group."""
+    fake.TROUBLE[use.id] = PermissionError("403")
+
+
+def fail_group(use: Use) -> None:
+    """The service is down when it is asked about the group."""
+    fake.TROUBLE[use.id] = TimeoutError("504")
 
 
 def a_rule(record: str, group: str, *sources: dict) -> dict:
@@ -206,6 +284,8 @@ GROUPS = World(
     ),
     prepare=prepare_groups,
     take_away=take_from_groups,
+    refuse=refuse_group,
+    fail=fail_group,
     changed=lambda: set(fake.WRITTEN),
 )
 

@@ -194,8 +194,10 @@ class EntityName(models.Model):
     ``registered_at`` is when the row was made, and ``answered_at`` the time
     of the newest answer stored about the entity. ``seen_at`` is when the
     service last showed it, and ``missing_since`` when it was first found
-    missing, or ``None``. ``unsure_at`` is when the service was last asked and
-    gave no clear answer. The times of answers are when they were asked for.
+    missing, or ``None``. ``told_at`` is when the administrators were told that
+    it is missing, ``None`` again once it is found. ``unsure_at`` is when the
+    service was last asked and gave no clear answer. The times of answers are
+    when they were asked for.
     """
 
     kind = models.CharField(max_length=30)
@@ -209,6 +211,7 @@ class EntityName(models.Model):
     seen_at = models.DateTimeField(null=True)
     missing_since = models.DateTimeField(null=True)
     unsure_at = models.DateTimeField(null=True)
+    told_at = models.DateTimeField(null=True)
 
     class Meta:
         constraints = [
