@@ -79,6 +79,8 @@ LEFT_RUNNING = (
     "Sync ended while it was running. It may have finished: check what it did "
     "before you run it again."
 )
+# Why a step waits while the scheduler can't use the database (``line``).
+NO_DATABASE = "Waits until Sync can use its database again."
 # Why a step that reported success counts as failed (``stick``).
 LEFT_BEHIND = "Something it started could not be stopped."
 # A run's outcome is the first of these that a step of it has.
@@ -574,8 +576,11 @@ def no_slot(running: list[Step], limit: int) -> str:
     )
 
 
-def line(run: Run, limit: int) -> Line:
-    """A queued run's place, and why each of its queued steps waits."""
+def line(run: Run, limit: int, *, failing: bool = False) -> Line:
+    """A queued run's place, and why each of its queued steps waits.
+
+    While the scheduler is ``failing`` (``Loop.failing``), a step that is still
+    ``running`` here may have ended, so no reason may name it."""
     entries = catalog.entries()
     running = running_steps()
     full = slots_taken(running) >= limit
@@ -588,7 +593,9 @@ def line(run: Run, limit: int) -> Line:
     reasons = {}
     for step in run.steps.filter(state=State.QUEUED).order_by("position"):
         hold = hold_on(step, entries, running)
-        if hold is not None:
+        if failing and not (hold is not None and hold.final):
+            reasons[step.pk] = NO_DATABASE
+        elif hold is not None:
             reasons[step.pk] = hold.reason
         elif full:
             reasons[step.pk] = no_slot(running, limit)

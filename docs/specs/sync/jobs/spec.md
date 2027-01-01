@@ -624,11 +624,19 @@ is 20 s, as long as gunicorn's whole stop. So:
   start-up either, when log retention may be rebuilding the whole file: it
   waits, says so in the log, and starts no step until it has settled what the
   last container left.
-  - *Proposed:* what may pass is tried again every second for as long as it
-    takes: a lock, a failing disk or a full one. It is said at first and then
-    every 10 minutes. A statement that the database refuses won't pass, nor
-    will a damaged file: that counts as a failure of the scheduler, which ends
-    the worker ([above](#what-happens-when)).
+  - *Proposed:* trouble of the database itself is tried again every second for
+    as long as it takes: a lock, a failing disk, a full one, or a damaged file.
+    Damage won't pass by itself, but a restart doesn't repair it either, and
+    would come again and again. So the portal stays up, as far as it can
+    without the damaged part, and a person can see what is wrong. A statement
+    that the database refuses is a fault in Sync. That counts as a failure of
+    the scheduler, which ends the worker ([above](#what-happens-when)).
+  - *Proposed:* such trouble is logged at first and then every 10 minutes. At
+    10 minutes the administrators get one notification, and another once the
+    scheduler can work again. Progress that can't be saved is only logged.
+  - *Proposed:* meanwhile every queued step waits "until Sync can use its
+    database again". The database may still call a step running that has ended,
+    so no reason names it.
   - An end that can't be written doesn't keep the other jobs from their times,
     though it keeps its own slot.
 - **A step's row is written before it starts.** If that write fails, the step
@@ -797,7 +805,15 @@ The updater asks `/health` every few seconds:
   until its end is **recorded**. Behind the barrier it is at least 1 while a
   run that has started may still start a step, so it is never 0 for a moment
   between two steps of a run. At 0 nothing runs, and nothing will start.
+  While the scheduler can't use the database it is at least 1 too, as nobody
+  can say that nothing will start.
 - **`steps_stuck`** is the number of stuck steps, which no wait ends.
+- **`steps_unsure`** (*Proposed*) tells those two cases apart: for how many
+  seconds the scheduler has not been able to use its database, and 0 while it
+  can. From 600 on, the updater doesn't say that a job runs, but that Sync can't
+  say what runs, and why. An update at night is put off and says so. One that a
+  person starts asks whether to go on, as the update may be the repair. If so,
+  Sync is stopped as at the drain limit, which gives each step its grace.
 - **`drain_limit`** is the limit in seconds: that of this drain once
   the scheduler has seen the barrier, and the setting until then. The updater
   waits for so long, and a margin for the last stop (35 s) and its record.

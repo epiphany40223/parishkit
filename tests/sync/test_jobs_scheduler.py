@@ -11,7 +11,17 @@ from contextlib import closing
 from datetime import timedelta
 
 import pytest
-from django.db import IntegrityError, OperationalError, connection, connections
+from django.db import (
+    DatabaseError,
+    DataError,
+    IntegrityError,
+    InternalError,
+    OperationalError,
+    ProgrammingError,
+    connection,
+    connections,
+)
+from django.db.models import QuerySet
 
 from parishkit import pk_cron_runner
 from parishkit.pk_cron_runner import JobResult
@@ -617,8 +627,8 @@ def test_a_lock_is_said_at_first_and_then_every_ten_minutes(stage, monkeypatch, 
     play = stage(limit=2)
 
     def said():
-        """How often it was said."""
-        return sum("can't be used" in line for line in caplog.messages)
+        """How often it was said, without the notification."""
+        return sum("The scheduler tries again" in line for line in caplog.messages)
 
     with monkeypatch.context() as patch:
         calls = failing(patch, queue, "settle")
@@ -660,6 +670,170 @@ def test_a_failed_save_of_progress_waits_too(stage, monkeypatch):
     assert len(calls) == 1 and Step.objects.get().peak_memory is None
     play.look_for(2)
     assert len(calls) == 2 and Step.objects.get().peak_memory == 7
+
+
+def test_a_full_disk_is_said_once_while_only_progress_fails(stage, monkeypatch, caplog):
+    """The passes have nothing to write and succeed, which must not clear it.
+    A save that has written something does."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+
+    def said():
+        """How often it was said."""
+        return sum("progress can't be saved" in line for line in caplog.messages)
+
+    def runs_on(seconds):
+        """The step reports something new all the time, every other time
+        nothing that is kept."""
+        for second in range(0, seconds, 3):
+            now = int(play.seconds)
+            play.threads[0].live = Live(memory=now, peak=None if second % 2 else now)
+            play.look_for(3)
+
+    real = loop.kept
+
+    def full(live):
+        """The disk is full for what has to be written."""
+        if real(live):
+            raise OperationalError("database or disk is full")
+        return {}
+
+    for times in (1, 2):
+        with monkeypatch.context() as patch:
+            patch.setattr(loop, "kept", full)
+            runs_on(120)
+            assert said() == times and play.loop.steps() == (1, 0)
+            assert not play.loop.failing()
+        runs_on(6)
+        assert Step.objects.get().peak_memory is not None
+
+
+def test_trouble_that_lasts_is_told_once_and_so_is_its_end(stage, sent, monkeypatch):
+    """Not a short one. Also if its text changes meanwhile."""
+    play = stage()
+    for seconds, told in ((loop.REMIND - 5, 0), (loop.REMIND * 3, 2)):
+        with monkeypatch.context() as patch:
+            failing(patch, queue, "tick")
+            play.look_for(seconds / 2)
+            assert play.loop.failing()
+            full = OperationalError("database or disk is full")
+            failing(patch, queue, "tick", error=full)
+            play.look_for(seconds / 2)
+            assert len(sent) == min(told, 1)
+        play.look_for(loop.EVERY * 3)
+        assert len(sent) == told and not play.loop.failing()
+    assert [subject for subject, _ in sent] == [
+        "Sync can't run its jobs",
+        "Sync can run its jobs again",
+    ]
+    assert sent[0][1].startswith("Sync's database can't be used now (database ")
+    assert "lasted for 10 minutes" in sent[0][1] and "after 30 minutes" in sent[1][1]
+
+
+def test_a_stop_during_lasting_trouble_does_not_say_that_it_ended(
+    stage, sent, monkeypatch
+):
+    """Nothing was settled, so the last pass has nothing to do."""
+    play = stage()
+    failing(monkeypatch, queue, "settle")
+    play.look_for(loop.REMIND + 5)
+    play.up = False
+    play.look(loop.AGAIN)
+    assert [subject for subject, _ in sent] == ["Sync can't run its jobs"]
+
+
+@pytest.mark.parametrize("what", ["settle", "tick", "start_next", "finish"])
+def test_a_damaged_database_does_not_end_the_web_worker(stage, monkeypatch, what):
+    """SQLite has no class of its own for it. A restart repairs nothing, and a
+    person has to see the portal."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    if what == "finish":
+        play.look()
+        play.threads[0].end()
+    damaged = DatabaseError("database disk image is malformed")
+    with monkeypatch.context() as patch:
+        calls = failing(patch, queue, what, error=damaged)
+        play.look_for(10)
+        assert len(calls) >= 9 and play.loop.failing()
+        assert play.loop.steps() == (1, 0)
+    play.look(loop.AGAIN)
+    assert not play.loop.failing() and len(play.threads) == 1
+
+
+def test_a_really_damaged_file_is_trouble_of_the_databases(tmp_path):
+    """By the classes that Django makes of SQLite's own errors."""
+    path = tmp_path / "damaged.sqlite3"
+    path.write_bytes(b"This is no database." * 500)
+    wrapper = file_wrapper(path, "default")
+    try:
+        with pytest.raises(DatabaseError) as caught, wrapper.cursor() as cursor:
+            cursor.execute("SELECT * FROM sqlite_master")
+    finally:
+        wrapper.close()
+    assert loop.is_the_databases(caught.value)
+    for other in (IntegrityError, ProgrammingError, DataError, InternalError):
+        assert not loop.is_the_databases(other("no"))
+
+
+@pytest.mark.parametrize("what", ["start_next", "sweep", "progress"])
+def test_each_write_waits_for_a_short_while_only(stage, monkeypatch, what):
+    """Also on a connection that was replaced since the write before it, which
+    has the portal's own, longer wait."""
+    turn_on(CALENDARS, DOWNLOAD)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.run_now(DOWNLOAD, PAT, NOW)
+    play, waits = stage(limit=2), []
+
+    def note(real):
+        """Note the wait before the real thing, and leave a new connection's."""
+
+        def noted(*args, **options):
+            waits.append(waited())
+            found = real(*args, **options)
+            with connection.cursor() as cursor:
+                cursor.execute("PRAGMA busy_timeout = 20000")
+            return found
+
+        return noted
+
+    if what == "start_next":
+        monkeypatch.setattr(queue, "start_next", note(queue.start_next))
+        play.look()
+        assert waits == [2000] * 3
+        return
+    play.look()
+    for thread in play.threads:
+        thread.live = Live(peak=7)
+    with connection.cursor() as cursor:
+        cursor.execute("PRAGMA busy_timeout = 20000")
+    if what == "sweep":
+        monkeypatch.setattr(datasets, "sweep", note(datasets.sweep))
+        play.look(loop.EVERY)
+        assert waits == [2000]
+        return
+    monkeypatch.setattr(QuerySet, "update", note(QuerySet.update))
+    play.look(loop.POLL)
+    assert waits == [2000] * 2
+
+
+def test_a_refused_end_lets_nothing_more_happen(stage, monkeypatch):
+    """A fault of Sync's own ends the worker at once: no other end is written
+    after it, and nothing starts."""
+    turn_on(CALENDARS, DOWNLOAD, CONTACTS)
+    for key in (CALENDARS, DOWNLOAD, CONTACTS):
+        queue.run_now(key, PAT, NOW)
+    play = stage(limit=2)
+    play.look()
+    calls = failing(monkeypatch, queue, "finish", error=IntegrityError("no"), times=1)
+    for thread in play.threads:
+        thread.end()
+    with pytest.raises(IntegrityError):
+        play.look()
+    assert len(calls) == 1 and len(play.threads) == 2
 
 
 def test_a_connection_that_failed_is_replaced(stage, monkeypatch):

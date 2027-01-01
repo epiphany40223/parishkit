@@ -1671,6 +1671,23 @@ def test_with_more_slots_the_reason_names_every_run_in_them():
     )
 
 
+def test_while_the_scheduler_fails_no_reason_names_a_running_step():
+    """It may have ended, and that can't be recorded. What will never start
+    says so all the same."""
+    turn_on(*EVERY)
+    run = queue.run_now(GROUPS, "pat@example.org", NOW)
+    waits = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    start()
+    for each in (run, waits):
+        reasons = queue.line(each, 1, failing=True).reasons
+        assert list(reasons.values()) == [
+            "Waits until Sync can use its database again."
+        ]
+    setting(CALENDARS, enabled=False)
+    (reason,) = queue.line(waits, 1, failing=True).reasons.values()
+    assert reason == "Calendars sync was turned off before it started."
+
+
 # ---- The end of a step -------------------------------------------------------
 
 

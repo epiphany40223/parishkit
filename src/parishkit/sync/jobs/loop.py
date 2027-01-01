@@ -6,11 +6,11 @@ to hold around it is there (#2214, tasks 6.1 and 6.4). That only one runs is
 its caller's part.
 
 Only this thread writes what became of a step, as its own thread never uses
-the database. While that is locked or can't be read or written, everything here
-waits and is tried again: the steps run on, an end that can't be written is
-kept, and its job stays locked meanwhile. Any other failure, also one of a
-statement that the database refuses, ends the web worker, as a portal that
-silently runs nothing is worse than a restart.
+the database. While that is locked, damaged or can't be read or written,
+everything here waits and is tried again: the steps run on, an end that can't
+be written is kept, and its job stays locked meanwhile. Any other failure, also
+one of a statement that the database refuses, ends the web worker, as a portal
+that silently runs nothing is worse than a restart.
 
 It works in **passes** (``look``): at once when a step has ended or somebody
 calls ``wake``, and otherwise every few seconds.
@@ -60,7 +60,8 @@ LOCK_WAIT = 2.0
 # Seconds from when a stop of Sync is seen until the last end must have been
 # recorded. It is seen ``LOCK_WAIT`` and ``POLL`` late at most.
 STOP_LIMIT = 14.0
-# Seconds after which trouble that lasts is said again.
+# Seconds after which trouble that lasts is said again, and the administrators
+# are told that the scheduler can't work.
 REMIND = 600.0
 # The ends that the administrators are told of, in a subject's words.
 BAD = {
@@ -136,6 +137,10 @@ class Loop:
         self._stop_by: float | None = None
         # What is in the way now, by where it is, and when that was last said.
         self._said: dict[str, tuple[str, float]] = {}
+        # Since when no pass has succeeded, if the last one failed, and whether
+        # the administrators have been told.
+        self._failing_since: float | None = None
+        self._told = False
 
     # ---- For other threads ---------------------------------------------------
 
@@ -158,6 +163,11 @@ class Loop:
         about to start the next step of a run, until one succeeds.
         """
         return self._counts
+
+    def failing(self) -> bool:
+        """Whether the last pass failed, as the database can't be used. What the
+        database says of the steps may be old then (``queue.line``)."""
+        return self._failing_since is not None
 
     def join(self, timeout: float) -> bool:
         """Wait for the thread to end, as it does by itself once Sync stops;
@@ -194,17 +204,20 @@ class Loop:
         if self._wake.is_set() or self._clock() >= self._next_pass:
             # Cleared first: what comes during the pass gets another.
             self._wake.clear()
-            # Only a pass says how things are. Saving progress in between does
-            # not: it mostly has nothing to write.
-            if self._worked(self._pass):
+            if self._worked(self._pass, "database", "Sync's database can't be used"):
                 self._next_pass = self._clock() + EVERY
-                self._said.pop("database", None)
                 self._count()
+                self._note_success()
             else:
                 self._next_pass = self._clock() + AGAIN
                 self._count(at_least=1)
+                self._note_failure()
         elif self._stop_by is None:
-            self._worked(self._save_progress)
+            # Apart from the passes. On a full disk one that has nothing to
+            # write succeeds, and that says nothing about this.
+            self._worked(
+                self._save_progress, "progress", "A step's progress can't be saved"
+            )
         return self._stop_by is None or bool(self._active)
 
     def _see_a_stop(self) -> None:
@@ -212,14 +225,15 @@ class Loop:
         if self._stop_by is None and not self._alive():
             self._stop_by = self._clock() + STOP_LIMIT
 
-    def _worked(self, work: Callable[[], None]) -> bool:
-        """Do some work with the database, and say whether it could be done.
-        Only what may pass is caught: a lock, a failing or a full disk."""
+    def _worked(self, work: Callable[[], None], place: str, trouble: str) -> bool:
+        """Do some work with the database, and return whether it could be done.
+        If not, report the ``trouble``. A fault of Sync's own isn't caught."""
         try:
-            self._be_patient()
             work()
-        except OperationalError as error:
-            self._report("database", f"Sync's database can't be used now ({error}).")
+        except DatabaseError as error:
+            if not is_the_databases(error):
+                raise
+            self._report(place, f"{trouble} now ({error}).")
             # A broken connection is replaced by the next use.
             with suppress(DatabaseError):
                 connection.close_if_unusable_or_obsolete()
@@ -244,6 +258,38 @@ class Loop:
             self._said[place] = (trouble, self._clock())
             LOGGER.error("%s The scheduler tries again.", trouble)
 
+    def _note_success(self) -> None:
+        """A pass has succeeded. Tell the administrators, if they were told
+        that none did. Not as Sync stops, when a pass does next to nothing."""
+        since, told = self._failing_since, self._told
+        self._said.pop("database", None)
+        self._failing_since, self._told = None, False
+        if told and self._stop_by is None:
+            tell(
+                logging.WARNING,
+                "Sync can run its jobs again",
+                "Sync's database can be used again, after "
+                f"{(self._clock() - since) / 60:.0f} minutes.",
+            )
+
+    def _note_failure(self) -> None:
+        """A pass has failed. Tell the administrators once if that lasts."""
+        if self._failing_since is None:
+            self._failing_since = self._clock()
+        if self._told or self._clock() - self._failing_since < REMIND:
+            return
+        self._told = True
+        trouble, _ = self._said["database"]
+        tell(
+            logging.ERROR,
+            "Sync can't run its jobs",
+            f"{trouble} This has lasted for {REMIND / 60:.0f} minutes. Until it ends, "
+            "jobs may not start, and how a job ended may not be recorded. Sync goes "
+            "on trying, and tells you when it can again. Check first whether the "
+            "server's disk is full. A damaged database has to be restored from a "
+            "backup.",
+        )
+
     def _count(self, at_least: int = 0) -> None:
         """Share the numbers of steps."""
         self._counts = (max(len(self._active), at_least), len(self._stuck))
@@ -256,6 +302,7 @@ class Loop:
         if not self._settled:
             if self._stop_by is not None:
                 return
+            self._be_patient()
             self._settle()
         failure = self._record_ends()
         if self._stop_by is None:
@@ -265,6 +312,7 @@ class Loop:
 
     def _go_on(self) -> None:
         """The part of a pass that a stop leaves out."""
+        self._be_patient()
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
@@ -282,7 +330,6 @@ class Loop:
         if self._left:
             self._tell_what_was_left()
         self._start_steps(new_runs=not barrier)
-        self._save_progress()
 
     def _barrier(self) -> bool:
         """Whether an update is under way. One that can't be seen is up."""
@@ -405,7 +452,10 @@ class Loop:
             # First, so that a try that fails isn't repeated at the next look.
             active.saved_at = self._clock()
             if values := kept(live):
+                self._be_patient()
                 Step.objects.filter(pk=active.step.pk).update(**values)
+                # Only a save that has written something says that it can.
+                self._said.pop("progress", None)
             active.saved = live
 
     def _ended(self, active: Active, outcome: Outcome) -> None:
@@ -426,7 +476,7 @@ class Loop:
                 f" [{outcome.where}]" if outcome.where else "",
             )
 
-    def _record_ends(self) -> OperationalError | None:
+    def _record_ends(self) -> DatabaseError | None:
         """Write every end that isn't yet. Each is tried, so that one that
         can't be written doesn't keep the others. Return the last failure."""
         failure = None
@@ -438,7 +488,9 @@ class Loop:
             try:
                 self._be_patient()
                 self._record(active)
-            except OperationalError as error:
+            except DatabaseError as error:
+                if not is_the_databases(error):
+                    raise
                 failure = error
                 continue
             del self._active[active.step.pk]
@@ -492,6 +544,13 @@ class Loop:
                     if outcome is None
                     else f"{outcome.state.label.lower()}. {outcome.reason}",
                 )
+
+
+def is_the_databases(error: DatabaseError) -> bool:
+    """Whether the database itself is in trouble: locked, full, failing, or
+    damaged, for which SQLite has no class of its own. The other classes, all
+    below ``DatabaseError``, speak of a fault in Sync's own code."""
+    return type(error) in (OperationalError, DatabaseError)
 
 
 def tagged(step: Step):
