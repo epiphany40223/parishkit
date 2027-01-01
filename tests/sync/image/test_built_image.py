@@ -185,19 +185,25 @@ def test_built_image_names_its_caddy_pair_and_version(image):
     )
 
 
-HOST_FILES = "/usr/local/share/parishkit-sync/host"
-# Lists each host file in the image: name, owner uid, mode and the sha256
-# of its bytes (the host command is a zipapp, not text).
+HOST_SHARE = "/usr/local/share/parishkit-sync"
+# Lists each file there, in any directory: its path from there, its owner's
+# uid, its mode, how many names it has, and the sha256 of its bytes (the host
+# command and the updater are zipapps, not text); and each directory, by its
+# path and a slash, with "" for the sha256 and its names not counted.
 HOST_PROBE = f"""
 import hashlib, json, os
-top = os.stat({HOST_FILES!r})
-out = {{".": [top.st_uid, top.st_mode & 0o777, ""]}}
-for name in sorted(os.listdir({HOST_FILES!r})):
-    path = os.path.join({HOST_FILES!r}, name)
-    info = os.stat(path)
-    with open(path, "rb") as file:
-        digest = hashlib.sha256(file.read()).hexdigest()
-    out[name] = [info.st_uid, info.st_mode & 0o777, digest]
+out = {{}}
+for top, _, names in os.walk({HOST_SHARE!r}):
+    info = os.lstat(top)
+    where = os.path.relpath(top, {HOST_SHARE!r}) + "/"
+    out[where] = [info.st_uid, info.st_mode & 0o777, 1, ""]
+    for name in names:
+        path = os.path.join(top, name)
+        info = os.lstat(path)
+        with open(path, "rb") as file:
+            digest = hashlib.sha256(file.read()).hexdigest()
+        found = [info.st_uid, info.st_mode & 0o777, info.st_nlink, digest]
+        out[os.path.relpath(path, {HOST_SHARE!r})] = found
 print(json.dumps(out))
 """
 # Sync's host tools module, which builds them as the image's build stage
@@ -212,12 +218,12 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def host_command(where):
-    """The host command's zipapp as the image's build stage builds it, from
-    this checkout, at the version it is tested as."""
-    out = where / "parishkit-sync"
+def zipapp(tool, where):
+    """The host tool ``tool``'s zipapp as the image's build stage builds it,
+    from this checkout, at the version it is tested as."""
+    out = where / tool
     subprocess.run(
-        [sys.executable, "-m", HOST_BUILD, "parishkit-sync", "--release", VERSION]
+        [sys.executable, "-m", HOST_BUILD, tool, "--release", VERSION]
         + ["--out", str(out)],
         cwd=ROOT,
         env={
@@ -233,9 +239,9 @@ def host_command(where):
 def test_built_image_ships_the_host_files_as_roots(image, tmp_path):
     """The quadlets and the Caddyfile the installer and updater copy out of
     the verified image (#2225) are exactly the checkout's tracked ones (a
-    stray local file in host/ fails here), and the host command is the
-    zipapp this checkout builds, byte for byte: all owned by root, mode
-    0644."""
+    stray local file in host/ fails here), and the host command, and the
+    updater beside them (#2226), are the zipapps this checkout builds, byte
+    for byte: all owned by root, mode 0644, each with a single name."""
     shipped = json.loads(
         run(
             "run",
@@ -256,12 +262,18 @@ def test_built_image_ships_the_host_files_as_roots(image, tmp_path):
         text=True,
         check=True,
     ).stdout.split()
-    expected = {Path(path).name: sha256((ROOT / path).read_bytes()) for path in tracked}
-    expected["Caddyfile"] = sha256(
+    expected = {
+        f"host/{Path(path).name}": sha256((ROOT / path).read_bytes())
+        for path in tracked
+    }
+    expected["host/Caddyfile"] = sha256(
         (ROOT / "deploy" / "sync" / "Caddyfile").read_bytes()
     )
-    expected["parishkit-sync"] = sha256(host_command(tmp_path))
-    assert shipped.pop(".")[:2] == [0, 0o755]
-    assert {name: content for name, (_, _, content) in shipped.items()} == expected
-    for uid, mode, _ in shipped.values():
-        assert uid == 0 and mode == 0o644
+    expected["host/parishkit-sync"] = sha256(zipapp("parishkit-sync", tmp_path))
+    updater = "parishkit-sync-update"
+    expected[updater] = sha256(zipapp(updater, tmp_path))
+    for directory in ("./", "host/"):
+        assert shipped.pop(directory)[:2] == [0, 0o755]
+    assert {name: found[-1] for name, found in shipped.items()} == expected
+    for *found, _ in shipped.values():
+        assert found == [0, 0o644, 1]

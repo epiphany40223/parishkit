@@ -167,7 +167,7 @@ def test_a_sync_held_by_an_unfinished_repair_needs_its_installer_again(host):
     with pytest.raises(HookFailed, match="held stopped") as no:
         before.running_release(hook)
     assert says(no).startswith("An install or repair has not finished")
-    assert says(no).endswith(f"Run the installer of {ONE.tag} again.")
+    assert says(no).endswith(f"Run the installer of {ONE.tag} again")
     assert hook.notes == [] and host.calls == []
 
 

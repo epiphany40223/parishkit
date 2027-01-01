@@ -14,7 +14,9 @@ active, and answers the calls the installer makes so far, as systemd
   disable --now UNIT`` of a unit that is not Sync's, by ``others``, each unit's
   three values; one that is not there is "not-found", with status 0;
 - ``show --property=ActiveState SERVICE`` of a service of Sync's: "active",
-  "activating" for one that waits to be restarted (``looping``), or "inactive".
+  "activating" for one that waits to be restarted (``looping``), or "inactive";
+- ``show --property=TimeoutStopUSec --property=KillMode SERVICE`` of the updater's
+  service, by ``limits``.
 
 Bash's part (``through_bash``): systemctl's ``start`` and ``stop`` of several
 services, which services are not active, and each of the waits
@@ -47,6 +49,9 @@ from parishkit.sync.host import oneoff, paths
 # The subnet of a network that Podman makes here.
 NEW_SUBNET = "10.89.9.0/24"
 CONDITION = "ConditionPathExists=!"
+# What the updater asks of the service it may live in, and that service.
+LIMITS = ("show", "--property=TimeoutStopUSec", "--property=KillMode")
+UPDATER = "parishkit-sync-update.service"
 
 
 @dataclass
@@ -75,6 +80,7 @@ class FakeSystemctl:
     stopped: set = field(default_factory=set)
     looping: set = field(default_factory=set)
     others: dict = field(default_factory=dict)
+    limits: str = "TimeoutStopUSec=15min\nKillMode=mixed\n"
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is systemctl's own argument list."""
@@ -94,6 +100,8 @@ class FakeSystemctl:
             up = "activating" if service in self.looping else "inactive"
             up = "active" if service in self.active else up
             return ended(Outcome(0, f"ActiveState={up}\n".encode()), call)
+        if arguments == (*LIMITS, UPDATER):
+            return ended(Outcome(0, self.limits.encode()), call)
         if arguments[:1] == ("show",) and len(arguments) == 3:
             unit = self.others.get(arguments[2], ("not-found", "inactive", ""))
             names = arguments[1].removeprefix("--property=").split(",")

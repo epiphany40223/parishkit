@@ -93,13 +93,15 @@ def test_only_download_the_fake_host_and_paths_name_curl():
     # Every download is download's call, with its pinned argument list
     # (R-OTH-8); the fake host maps curl's path to its fake, and paths
     # takes it from layout, which defines it, to keep Sync's table whole;
-    # needs only has it looked for, never run.
+    # needs only has it looked for, never run, and update names it as one of
+    # the two programs that --check may run.
     # A literal /usr/bin/curl anywhere else is a host path outside both.
     assert {m for m, source in SOURCES.items() if names_curl(source)} == {
         f"{SHARED}.download",
         "hosttools.fakehost",
         own("needs"),
         own("paths"),
+        own("update"),
     }
 
 

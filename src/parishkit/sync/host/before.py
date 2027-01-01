@@ -90,7 +90,7 @@ def _held(context):
         found = ("An install or repair has not finished", str(refused))
     whole = ". ".join(found or ("Sync was held, and is not any more", "Try again."))
     if len(whole) <= SHOWN_LIMIT:
-        return whole
+        return whole.removesuffix(".")  # The engine ends the sentence.
     context.note(whole)
     return "An install or repair of Sync has not finished: the log says what to do"
 

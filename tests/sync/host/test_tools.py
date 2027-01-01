@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.hosttools import build
+from parishkit.hosttools import build, selfupdate
 from parishkit.sync.host import tools
 
 # The source tree: build is in src/parishkit/hosttools.
@@ -76,18 +76,23 @@ def test_syncs_tools_say_what_they_said_before_the_table(tmp_path):
         assert tool.platform == tools.PLATFORM
 
 
-def test_syncs_tools_build_as_the_shared_build_does(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tool", tools.TOOLS)
+def test_syncs_tools_build_as_the_shared_build_does(tool, tmp_path, monkeypatch):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", str(EPOCH))
-    out = tmp_path / "parishkit-sync"
-    assert tools.main(["parishkit-sync", "--release", "1.2.3", "--out", str(out)]) == 0
-    expected = build.zipapp(tools.TOOLS["parishkit-sync"], "1.2.3", SOURCE, EPOCH)
+    out = tmp_path / tool
+    assert tools.main([tool, "--release", "1.2.3", "--out", str(out)]) == 0
+    expected = build.zipapp(tools.TOOLS[tool], "1.2.3", SOURCE, EPOCH)
     assert out.read_bytes() == expected
+    # An updater that hands over reads no more than this.
+    assert len(expected) < selfupdate.LIMIT // 8
 
 
 def test_the_images_build_uses_the_fixed_epoch_the_message_names():
-    # deploy/sync/Dockerfile builds the host command with ZIP_EPOCH, the
-    # time main's message names; a change to either must change both.
+    # deploy/sync/Dockerfile builds both tools with ZIP_EPOCH, the time
+    # main's message names; a change to either must change both.
     dockerfile = (SOURCE.parent / "deploy" / "sync" / "Dockerfile").read_text()
-    assert "python -m parishkit.sync.host.tools parishkit-sync " in dockerfile
+    for tool in tools.TOOLS:
+        command = f"python -m parishkit.sync.host.tools {tool} --release "
+        assert f'{command}"${{VERSION}}" --out /host/{tool}' in dockerfile
     assert f"SOURCE_DATE_EPOCH={build.ZIP_EPOCH} " in dockerfile
     assert dockerfile.count("SOURCE_DATE_EPOCH=") == 1

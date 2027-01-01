@@ -17,10 +17,19 @@ from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome, ended
 from hosttools.test_supervise import Execed, Fake
 
-from parishkit.hosttools import cosign, engine, hooks, releases, resolve, timer
+from parishkit.hosttools import cosign, engine, hooks, releases, resolve
 from parishkit.hosttools.supervise import Supervisor
-from parishkit.sync.host import before, calls, paths, published, release, state
+from parishkit.sync.host import (
+    before,
+    calls,
+    paths,
+    published,
+    release,
+    state,
+    update,
+)
 
+from .synchost import SyncHost
 from .test_hostfiles import ONE, TWO, UPDATER, a_release, ships
 from .test_install_setup import BOTH, mine, repair, running
 
@@ -88,10 +97,9 @@ def answers(host, tag=TWO.tag, code=0):
     host.programs[str(paths.PYTHON)] = lambda argv, call: ended(said, call)
 
 
-@pytest.fixture
-def host(tmp_path, monkeypatch):
+def server(tmp_path, monkeypatch, kind=SyncHost):
     """ONE installed and running, its updater too, with TWO and THREE published."""
-    made = repair(tmp_path)
+    made = repair(tmp_path, kind)
     monkeypatch.setattr(release, "COSIGN_PINS", {"x86_64": ("amd64", PIN)})
     made.plant_dir("/var/log", mode=0o775, gid=102)
     made.plant_dir(paths.LIB_DIR)
@@ -109,16 +117,15 @@ def host(tmp_path, monkeypatch):
     return made
 
 
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    """That server."""
+    return server(tmp_path, monkeypatch)
+
+
 def engines(host, source, state_of=None):
     """The engine of one run, as the updater of ONE."""
-    module = hooks.Module(
-        *("sync", paths.UPDATE_LAYOUT, paths.FILES, before.HOOKS),
-        release.PRODUCT.image_field,
-        limits=before.LIMITS,
-        programs=calls.PROGRAMS,
-        holds=calls.holds,
-        units=timer.units("sync", 60),
-    )
+    module = update.parts(ONE.version).module
     return engine.Update(
         *(module, host, Supervisor(Fake(), None, held=(str(paths.COSIGN),))),
         *(LAUNCHER, source, "run-1", {"release": ONE.tag}),

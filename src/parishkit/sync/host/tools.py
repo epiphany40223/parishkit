@@ -15,8 +15,11 @@ SHARED = "parishkit.hosttools"
 # The shared package's modules Sync's tools carry; every other name in a
 # tool's list is this package's.
 FROM_SHARED = frozenset(
-    {"durable", "entry", "flow", "host", "jsondata", "layout", "locks"}
-    | {"output", "questions", "records", "statefiles", "supervise", "syscalls"}
+    {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
+    | {"hooks", "host", "https", "jsondata", "layout", "locks", "names", "output"}
+    | {"platforms", "policy", "questions", "records", "releases", "resolve"}
+    | {"selfupdate", "statefiles", "supervise", "syscalls", "timer", "updater"}
+    | {"workdir"}
 )
 
 
@@ -31,8 +34,8 @@ def named(*names):
     return tuple(f"{SHARED if name in FROM_SHARED else HOST}.{name}" for name in names)
 
 
-# Each tool's pull request adds it here (the updater in 13.1, the
-# installer in 14.3). The host command is built into Sync's image
+# Each tool's pull request adds it here (the installer in 14.3). The host
+# command and the updater are built into Sync's image
 # (deploy/sync/Dockerfile) and installed from it.
 TOOLS: dict[str, build.Tool] = {
     "parishkit-sync": build.Tool(
@@ -43,6 +46,20 @@ TOOLS: dict[str, build.Tool] = {
             *("questions", "records", "state", "statefiles", "supervise", "syscalls"),
         ),
         f"{HOST}.command",
+        platform=PLATFORM,
+    ),
+    "parishkit-sync-update": build.Tool(
+        "parishkit-sync-update",
+        named(
+            *("before", "calls", "cosign", "download", "durable", "engine"),
+            *("entry", "failed", "flow", "handoff", "hooks", "host", "hostfiles"),
+            *("https", "jsondata", "layout", "locks", "names", "needs", "oneoff"),
+            *("output", "paths", "platforms", "policy", "preflight", "published"),
+            *("questions", "records", "release", "releases", "resolve"),
+            *("selfupdate", "state", "statefiles", "supervise", "syscalls"),
+            *("timer", "update", "updater", "workdir"),
+        ),
+        f"{HOST}.update",
         platform=PLATFORM,
     ),
 }

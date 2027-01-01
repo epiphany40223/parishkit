@@ -15,8 +15,8 @@
 # the image, and the smoke test (smoke.sh) runs it under Podman.
 
 # The builder turns the (Sync and shared) source into a wheel with the
-# hash-locked build backend. Nothing from this stage but the wheel and the
-# host command reaches the image.
+# hash-locked build backend. Nothing from this stage but the wheel, the
+# host command and the updater reaches the image.
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore
 WORKDIR /build
@@ -28,13 +28,16 @@ ARG VERSION
 RUN found="$(python -c 'import runpy; print(runpy.run_path("src/parishkit/sync/version.py")["VERSION"])')" \
     && if [ "${VERSION}" != "${found}" ]; then echo "VERSION=${VERSION} but version.py says ${found}" >&2; exit 1; fi
 RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir /wheels .
-# The host command (#2225): the zipapp the installer installs as
-# /usr/local/sbin/parishkit-sync, built from the same source with this
-# image's version stamped in. Its timestamps are the build tool's fixed
-# earliest (SOURCE_DATE_EPOCH), so the same source and version give the
-# same bytes on any machine.
-RUN mkdir /host && SOURCE_DATE_EPOCH=315532800 PYTHONPATH=src \
-    python -m parishkit.sync.host.tools parishkit-sync --release "${VERSION}" --out /host/parishkit-sync
+# The host command (#2225) and the updater (#2226): the zipapps the
+# installer installs as /usr/local/sbin/parishkit-sync and
+# /usr/local/sbin/parishkit-sync-update, built from the same source with
+# this image's version stamped in. Their timestamps are the build tool's
+# fixed earliest (SOURCE_DATE_EPOCH), so the same source and version give
+# the same bytes on any machine: the release's record names the updater
+# by its sha256.
+RUN mkdir /host && export SOURCE_DATE_EPOCH=315532800 PYTHONPATH=src \
+    && python -m parishkit.sync.host.tools parishkit-sync --release "${VERSION}" --out /host/parishkit-sync \
+    && python -m parishkit.sync.host.tools parishkit-sync-update --release "${VERSION}" --out /host/parishkit-sync-update
 
 # The image: the slim base, Sync's hash-locked runtime dependencies and the
 # wheel, with no compiler, build backend or pip left behind, and no console
@@ -93,9 +96,12 @@ RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/sync.txt \
 # they have verified it, so the units that run a release, and the command
 # beside it, are signed with it. Root's, and files 0644 and directories
 # 0755 whatever the checkout's umask (COPY --chmod would give the
-# directory the files' mode too).
+# directory the files' mode too). The updater (#2226) is beside that
+# directory, not in it: the one that runs takes this one alone out, while
+# what installs the host files knows each name in the directory.
 COPY deploy/sync/Caddyfile deploy/sync/host/ /usr/local/share/parishkit-sync/host/
 COPY --from=build /host/parishkit-sync /usr/local/share/parishkit-sync/host/parishkit-sync
+COPY --from=build /host/parishkit-sync-update /usr/local/share/parishkit-sync/parishkit-sync-update
 RUN chmod -R u=rwX,go=rX /usr/local/share/parishkit-sync
 USER 10001:10001
 EXPOSE 8000

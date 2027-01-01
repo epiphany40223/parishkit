@@ -152,6 +152,22 @@ def test_the_built_zipapp_runs_the_host_command(machine, zipapp, output):
     assert "(parishkit-sync 1.2.3)" in said
 
 
+def test_the_built_updater_starts_with_its_release_stamped_in(
+    machine, output, tmp_path
+):
+    # What the image ships (#2226), started as its unit does, but for its help.
+    supervisor, reports = machine
+    path = tmp_path / "parishkit-sync-update"
+    tool = tools.TOOLS["parishkit-sync-update"]
+    path.write_bytes(build.zipapp(tool, "1.2.3", Path(SOURCE), build.ZIP_EPOCH))
+    argv = (sys.executable, "-IS", "-c", HARNESS + RUN_ZIPAPP, str(path), "--help")
+    ended = supervisor.run(
+        Call("parishkit-sync-update", argv, TOOL_LIMIT, 2, output=output.fileno())
+    )
+    assert (ended.status, ended.timed_out, reports) == (0, False, [])
+    assert "(parishkit-sync-update sync-v1.2.3)" in read(output)
+
+
 # A module the zipapp imports (``host`` does) but Python does not load at
 # start: a holder that honoured PYTHONPATH would import this one and end.
 SHADOW = "raise SystemExit(97)\n"
