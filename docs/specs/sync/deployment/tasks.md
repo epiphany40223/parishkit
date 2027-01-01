@@ -1580,10 +1580,13 @@ also use; it merges outside the nightly release cutoff.
   release's installer again), and, for an updater that cannot hand over, a
   newer release's updater run by hand with `--install-self`. That is also the way
   for a server that is some 80 releases behind, and `--record-running` is none: the
-  first updater refuses it. It also says that
-  nobody is told yet when an update is refused or fails, and how to look for
-  oneself: the updater's log and its status file. 13.5 and 14.5 add updates and
-  going back.
+  first updater refuses it. If an updater crashes at once after a hand-over, the
+  one before it is still there as `parishkit-sync-update.previous`. Its
+  `--install-self` is refused, since it is older; but once a fixed release is
+  published, `sudo /usr/local/sbin/parishkit-sync-update.previous --now` hands over
+  to that one. It also says that nobody is told yet when an update is refused or
+  fails, and how to look for oneself: the updater's log and its status
+  file. 13.5 and 14.5 add updates and going back.
 - [ ] 15.3 **A first install and a repair in CI** (about 1,300; needs 15.2;
   shared paths: `.github/workflows/`; `Refs #2225`, `Refs #2226`).
   `sync-install.yml` and `tools/ci/sync_install_e2e.py`, on GitHub's own

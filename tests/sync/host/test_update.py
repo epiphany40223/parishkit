@@ -8,6 +8,7 @@ and what the next run then does. The newer updater is this one again, as another
 release, so it takes a run over and then refuses it.
 """
 
+import dataclasses
 import errno
 import hashlib
 import io
@@ -24,7 +25,7 @@ from hosttools.test_platforms import answer, supported
 from hosttools.test_supervise import Execed, Fake
 from hosttools.test_timer import moment, systemd
 
-from parishkit.hosttools import hooks, releases, selfupdate, updater
+from parishkit.hosttools import flow, hooks, releases, selfupdate, updater
 from parishkit.hosttools.layout import SERVER_LOCK, TIMEDATECTL, UNIT_DIR
 from parishkit.hosttools.locks import HOLD, program
 from parishkit.hosttools.platforms import CLOCK_ASKED, ZONE_ASKED
@@ -512,6 +513,8 @@ def test_what_is_not_handed_over_changes_nothing(host, what):
     status, said = started(host, "--now")
     assert (status, words in " ".join(said.split())) == (expected, True), said
     assert tree(host) == before and host.read(OWN) == OLD
+    # Three full stops cut a long reason short; two are never right.
+    assert ".." not in said.replace("...", "")
     assert host.stat(paths.UPDATE_WORK_DIR) is None and not host._handles
     assert not [call for call in host.podman.calls if call[0] in ("run", "exec")]
     # And its units, if it came to have something to install.
@@ -674,6 +677,13 @@ def test_its_words_are_in_its_own_log(host, arguments):
     assert host.stat(paths.INSTALL_LOG) == installers
 
 
+def test_each_mode_has_its_own_check_of_calls_and_the_portal_its_status_file(host):
+    parts = update.parts(ONE.version)
+    found = {option: mode.check for option, mode in parts.modes.items()}
+    assert found == {"--check": update.only_looks, "--check-host": update.checks_host}
+    assert parts.module.status_gid == paths.ACCOUNT_ID
+
+
 def test_systemd_waits_longer_than_a_stopped_run_needs(host):
     handed_over(host, "--timer")
     asked = [call for call in host.calls if call.locks]
@@ -720,6 +730,8 @@ def test_the_help_names_its_modes_and_its_release(host):
     for option in ("--now", "--check", "--check-host"):
         assert f"parishkit-sync-update {option}" in said
     assert said.endswith(f"(parishkit-sync-update {ONE.tag})\n")
+    assert "which release's updater an update would hand over to" in said
+    assert "it refuses --record-running, and --resume and --despite-schema do" in said
 
 
 # ``--check``.
@@ -738,8 +750,61 @@ def checked(host):
 
 def test_the_check_says_to_what_an_update_would_hand_over(host):
     status, said = checked(host)
-    assert status == 0 and f"assumes that {ONE.tag} runs" in said
+    assert status == 0 and f"says that {ONE.tag} runs" in said
+    assert "another release" not in said
     assert f"hand over to the updater of {TWO.tag}" in said and TWO.image in said
+    for unseen in ("held stopped", "unfinished", "turned off", "failed here before"):
+        assert unseen in said
+
+
+def test_the_check_goes_by_the_release_that_runs_not_by_the_updaters_own(host):
+    # The newer updater took over and then refused: it stays, and Sync is older.
+    argv = handed_over(host)
+    assert taken_over(host, argv)[0] == 1 and host.read(OWN) == NEW
+    status, said = checked(copy(host))
+    assert status == 1 and f"says that {ONE.tag} runs" in said
+    assert f"is the one of another release, {TWO.tag}" in said
+    assert f"{TWO.tag} is the release to install" in said and "only hand over" in said
+    listed(host, ONE, TWO, THREE)
+    publish(host, THREE, record(THREE, data=NEWEST))
+    status, said = checked(copy(host))
+    assert status == 0 and f"hand over to the updater of {THREE.tag}" in said, said
+
+
+def test_the_check_refuses_another_updater_of_its_own_release(host):
+    argv = handed_over(host)
+    taken_over(host, argv)
+    publish(host, TWO, record(TWO, data=b"another"))
+    status, said = checked(copy(host))
+    assert status == 1 and "names another updater of this release" in said
+
+
+@pytest.mark.parametrize(
+    ("data", "words"),
+    [
+        (None, "state.json is missing."),
+        (b"{}\n", "state.json cannot be used: "),
+        (b'{"release": "v1"}\n', "which is no release of Sync's."),
+    ],
+)
+def test_the_check_says_that_an_update_needs_the_state(host, data, words):
+    host.fs_unlink(paths.STATE)
+    if data is not None:
+        host.plant(paths.STATE, data, mode=0o600)
+    status, said = checked(host)
+    assert status == 1 and "An update would be refused: " in said and words in said
+    assert ".." not in said and host.curl.calls == []
+
+
+def test_the_check_rotates_its_log_and_names_the_run_in_each_line(host):
+    started(host, "--check")
+    host.plant(paths.UPDATE_LOG, b"x" * flow.LOG_CAP, mode=0o600)
+    status, said = started(host, "--check")
+    assert status == 0, said
+    assert host.stat(f"{paths.UPDATE_LOG}.1") is not None
+    lines = [json.loads(line) for line in host.read(paths.UPDATE_LOG).splitlines()]
+    assert lines and {line["product"] for line in lines} == {"sync"}
+    assert len({line["run"] for line in lines}) == 1 and lines[0]["run"]
 
 
 def test_the_check_says_that_nothing_is_newer(host):
@@ -757,13 +822,14 @@ def test_the_check_says_why_an_update_would_be_refused(host, what):
     change, _, words = REFUSED[what]
     change(host)
     status, said = checked(host)
-    assert status == 1 and words in said, said
+    assert status == 1 and words in said and "Stopped:" not in said, said
 
 
 def test_the_check_says_why_no_newer_release_fits(host):
     publish(host, TWO, record(TWO, min_from="1.5.0"))
     status, said = checked(host)
     assert status == 1 and f"{TWO.tag} cannot be installed over {ONE.tag}" in said
+    assert "Stopped:" not in said
 
 
 def test_the_check_says_that_it_fetched_cosign_if_it_then_fails(host):
@@ -790,6 +856,19 @@ def test_neither_check_can_make_an_updates_call(argv):
             check(call)
 
 
+def test_each_check_takes_its_calls_only_as_they_are():
+    curl = Call("x", (str(paths.CURL), "--version"), 1, 1)
+    update.only_looks(curl)
+    with pytest.raises(oneoff.Unsafe):
+        update.only_looks(dataclasses.replace(curl, program_fd=9))
+    for argv in update.HOST_CHECKS:
+        call = Call("x", argv, 1, 1)
+        update.checks_host(call)
+        for more in ({"env": (("A", "b"),)}, {"locks": (9,)}, {"program_fd": 9}):
+            with pytest.raises(oneoff.Unsafe):
+                update.checks_host(dataclasses.replace(call, **more))
+
+
 # ``--check-host``.
 
 
@@ -811,6 +890,7 @@ def test_the_host_check_passes_and_changes_nothing(bare):
     status, said = started(bare, "--check-host")
     assert status == 0 and "Every check passed. Nothing was changed." in said, said
     assert "Update policy" in said and "parishkit-sync-update.timer" in said
+    assert "can only hand a run over" in said
     assert bare.snapshot() == before and not bare._handles
     for each in needs.ENDPOINTS:
         assert each in said

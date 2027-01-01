@@ -2227,13 +2227,19 @@ status file alone.
 arguments, and two modes are Sync's own. Each is under a check of every call of its
 own, so neither can make a call that only an update may:
 
-- `--check` says to which release's updater an update would hand over, with the
-  record and the image verified, or why to none. It takes this updater's own release to
-  be the one that runs, and says so. It runs only curl and cosign, and changes only the
-  updater's copy of cosign and its log. It does not apply the update policy, nor pass
-  over a release that failed on this server.
+- `--check` says which release's updater an update would hand over to, with the
+  record and the image verified, or why to none. It goes by the release that
+  `state.json` names, and says so when the updater is another release's, as after a
+  hand-over whose update was then refused. Without a usable `state.json` it refuses,
+  as an update does. It runs only curl and cosign, and changes only the updater's copy
+  of cosign and its log. It says what it does not look at: whether Sync runs or is
+  held, an unfinished change, the update policy, and a release that failed here
+  before. A run of the timer that meets a `--check` ends as refused, as with
+  Stewardship's, and the next one goes on.
 - `--check-host` is the shared check of the server, with what Sync needs (`needs`),
-  and prints the update policy. It changes nothing.
+  and prints the update policy. It changes nothing. It also says that this updater
+  can only hand over so far; the help says so of `--record-running`, `--resume` and
+  `--despite-schema`.
 
 The policy's file is `/etc/parishkit-sync/policy/update-policy.json`, root's or the
 portal's account's, and the shared default applies while it is missing. The image

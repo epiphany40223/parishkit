@@ -26,21 +26,29 @@ from parishkit.hosttools import (
     releases,
     resolve,
     selfupdate,
+    statefiles,
     timer,
     updater,
 )
 from parishkit.hosttools.locks import program
+from parishkit.hosttools.output import error_words, shown
 
 from . import before, calls, needs, oneoff, paths, published, release, state
 
 CHECK_HELP = (
-    "say which release's updater would get an update, verified, or why none; it "
-    "changes nothing but the updater's own copy of cosign and its log"
+    "say which release's updater an update would hand over to, verified, or why "
+    "to none; it changes nothing but the updater's own copy of cosign and its log"
 )
 CHECK_HOST_HELP = (
     "check that this server has what Sync's updates need, say what to do about each "
     "thing that it lacks, and print the update policy; it changes nothing, and cannot "
-    "check the hosts that Docker Hub sends image downloads from, which change"
+    "check the hosts that Docker Hub sends image downloads from, which change. So "
+    "far this updater can only hand over: it refuses --record-running, and --resume "
+    "and --despite-schema do their work only once a newer updater has the run"
+)
+ONLY_HANDS_OVER = (
+    "So far this updater can only hand a run over to the updater of a newer release, "
+    "which then makes checks of its own."
 )
 # The update policy's file, which Sync's Settings will write (the deployment spec,
 # Updater): root's, or the account's that the portal runs as.
@@ -102,9 +110,7 @@ def parts(version):
 def run_check_host(host, supervisor):
     """``--check-host``, which makes no held call."""
     needed = (needs.NEEDS, (POLICY, paths.FILES))
-    return platforms.CheckHost(
-        paths.UPDATE_LAYOUT, host, supervisor, (), *needed
-    ).perform()
+    return CheckHost(paths.UPDATE_LAYOUT, host, supervisor, (), *needed).perform()
 
 
 def only_looks(call):
@@ -121,11 +127,18 @@ def checks_host(call):
         raise oneoff.Unsafe(f"{call.what}: not a call that the check of a server makes")
 
 
+class CheckHost(platforms.CheckHost):
+    """The shared check of the server, which then says what this updater can do."""
+
+    def policy_lines(self):
+        return [*super().policy_lines(), ONLY_HANDS_OVER]
+
+
 class Check(flow.Run):
     """One run of ``--check``: it finds and verifies a release as an update by hand
     does (``published``), and asks the release's record what the engine asks it
-    (``selfupdate.chosen``). It takes the release that runs to be this updater's own:
-    the installer and an update put both in."""
+    (``selfupdate.chosen``). The release that runs is the one of ``state.json``: after
+    a hand-over whose update was then refused, it is older than this updater."""
 
     REFUSALS = (
         release.Refused,
@@ -140,7 +153,7 @@ class Check(flow.Run):
 
     def __init__(self, host, supervisor, version):
         super().__init__(paths.UPDATE_LAYOUT, host, supervisor, ())
-        self.running = hooks.Release(f"{state.TAG}{version}", version, None)
+        self.own = f"{state.TAG}{version}"
         self.releases = published.Releases()
 
     def output(self):
@@ -161,25 +174,56 @@ class Check(flow.Run):
         self.step = "taking the locks"
         self.held = self.locks.for_installer()
         self.rotate()
+        running = self.recorded()
+        said = f"{paths.STATE} says that {running.tag} runs, which this check goes by."
+        if running.tag != self.own:
+            said += f" This updater is the one of another release, {self.own}."
+        self.say(said)
         self.releases.begin(self)
-        own = self.running.tag
-        self.say(
-            f"This check assumes that {own} runs, which is this updater's own release."
-        )
-        target = self.releases.resolve(None, self.running)
-        if target is self.running:
-            self.say(f"No Sync release newer than {own} is published.")
+        target = self.releases.resolve(None, running)
+        if target is running:
+            self.say(f"No Sync release newer than {running.tag} is published.")
             return 0
-        selfupdate.chosen(own, target, None)
+        if selfupdate.chosen(self.own, target, self.sha256) is None:
+            raise release.Refused(
+                f"An update would be refused: {target.tag} is the release to install, "
+                f"and its updater is no newer than this one ({self.own}), which can "
+                f"only hand over. Ask for help: {state.HELP}"
+            )
         self.releases.check_image(target)
         self.say(
             f"An update would hand over to the updater of {target.tag}, which then "
             "checks this server for itself. Its release record and its image "
             f"{target.image} are verified as signed by its release workflow. This "
-            "check does not apply the update policy's deferral, nor pass over a "
-            "release that failed on this server, which an update does."
+            "check does not look at everything that an update does: whether Sync runs "
+            "or is held stopped, whether an earlier change is unfinished, whether the "
+            "update policy puts updates off or has them turned off, and whether this "
+            "release failed here before."
         )
         return 0
+
+    def recorded(self):
+        """The release that ``state.json`` names. An update is refused without it."""
+        try:
+            tag = statefiles.read_state(self.store, paths.FILES)["release"]
+        except FileNotFoundError:
+            why = "is missing"
+        except (OSError, ValueError) as error:
+            why = f"cannot be used: {error_words(error)}"
+        else:
+            version = releases.version_of(tag, release.PRODUCT)
+            if version is not None:
+                return hooks.Release(tag, version, None)
+            why = f"names {shown(tag)}, which is no release of Sync's"
+        raise release.Refused(
+            f"An update would be refused: {paths.STATE} {why.rstrip('.')}. "
+            f"Ask for help: {state.HELP}"
+        )
+
+    def sha256(self):
+        """That of the file this run started from."""
+        path = selfupdate.running_file((posixpath.realpath(sys.argv[0]),))
+        return selfupdate.identity(self.store, self.own, path)["sha256"]
 
     def cleanup_steps(self):
         """The working directory removed, and then the locks let go."""
