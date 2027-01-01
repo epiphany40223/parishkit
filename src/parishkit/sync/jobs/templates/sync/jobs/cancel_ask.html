@@ -1,8 +1,9 @@
 {% comment %}
 The question that Cancel run asks about ``each``, whose answer ``region``
 shows. The form says what was asked: of a run that has started since, the
-server asks again (``again``), with the words that are true then, under ids of
-its own (``name``), as the run is in another region by now with its button.
+server asks again (``again``), with the words that are true then. Its ids
+begin with ``name``, which has the region: a question stays open while its run
+starts and comes, with a question of its own, into the other region.
 {% endcomment %}<dialog class="dialog" id="{{ name }}-dialog-{{ each.run.pk }}" aria-labelledby="{{ name }}-title-{{ each.run.pk }}" aria-describedby="{{ name }}-what-{{ each.run.pk }}"{% if again %} data-dialog-show data-opened-by="{{ region }}-h"{% endif %}>
   <form method="post" action="{% url 'sync:run-cancel' each.run.pk %}" data-inplace data-inplace-region="{{ region }}"{% if each.run.started_at %} data-maintenance-exempt{% endif %}>{% csrf_token %}<input type="hidden" name="started" value="{% if each.run.started_at %}yes{% else %}no{% endif %}">
     <div class="dialog-header"><h2 id="{{ name }}-title-{{ each.run.pk }}">Cancel run {{ each.run.pk }}?</h2></div>

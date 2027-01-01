@@ -385,8 +385,10 @@ def test_nothing_starts_before_what_was_left_is_settled(stage, monkeypatch, capl
         "Sync's database can't be used now (database is locked). The scheduler "
         "tries again."
     ]
-    (line,) = [line for line in caplog.messages if "as Sync ended" in line]
-    assert f"Step {step.pk} of run {left.pk} was running" in line
+    # With the whole reason, which the Runs page cuts.
+    (line,) = [line for line in caplog.messages if "is interrupted" in line]
+    assert line.startswith(f"Step {step.pk} of run {left.pk}, which started at ")
+    assert line.endswith(queue.LEFT_RUNNING)
 
 
 def test_a_sweep_that_fails_holds_every_start(stage, monkeypatch):

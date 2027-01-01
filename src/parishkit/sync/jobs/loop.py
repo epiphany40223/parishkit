@@ -448,11 +448,11 @@ class Loop:
         for step in self._left:
             with tagged(step):
                 LOGGER.warning(
-                    "Step %s of run %s was running as Sync ended, since %s. It is "
-                    "interrupted.",
+                    "Step %s of run %s, which started at %s, is interrupted. %s",
                     step.pk,
                     step.run_id,
                     step.started_at,
+                    step.reason,
                 )
 
     def _tell_what_was_left(self) -> None:

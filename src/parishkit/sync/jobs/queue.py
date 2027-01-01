@@ -375,15 +375,16 @@ def refusal(key: JobKey, entries: dict[JobKey, Entry]) -> Refused | None:
         return Refused("unknown", "Sync has no such job.")
     if not entries[key].on:
         return Refused("off", f"{entries[key].title} is off.")
-    _, skips = weigh([key], entries)
+    _, skips = weigh([key], entries, stored=False)
     return Refused("blocked", skips[key]) if key in skips else None
 
 
 def weigh(
-    asked: Collection[JobKey], entries: dict[JobKey, Entry]
+    asked: Collection[JobKey], entries: dict[JobKey, Entry], *, stored: bool = True
 ) -> tuple[list[JobKey], dict[JobKey, str]]:
     """The jobs of a run that is not a Preview, in order, and why each that
-    has to be skipped is (the module's rules above)."""
+    has to be skipped is (the module's rules above), in words to be ``stored``
+    or for a person who reads them at once."""
     active = active_steps()
     order = graph.plan(asked)
     skips: dict[JobKey, str] = {}
@@ -392,7 +393,7 @@ def weigh(
         if not entries[key].on:
             skips[key] = f"{name} is off."
         elif step is not None and (key in asked or step.stuck):
-            skips[key] = still_active(name, step)
+            skips[key] = still_active(name, step, "was" if stored else "is")
         elif entries[key].paused and key not in asked:
             # Only a person asks for one that is paused (``due_jobs``).
             skips[key] = f"{name} {PAUSED}"
@@ -427,15 +428,16 @@ def active_steps() -> dict[JobKey, Step]:
     return active
 
 
-def still_active(name: str, step: Step) -> str:
-    """Why a job can't be queued or started beside its own active step."""
+def still_active(name: str, step: Step, verb: str = "was") -> str:
+    """Why a job can't be queued or started beside its own active step. What is
+    stored is read after that step has ended, so it says "was"."""
     if step.stuck:
         return (
             f"{name} could not be stopped in run {step.run_id} and may still be "
             "running."
         )
     doing = "running" if step.state == State.RUNNING else "waiting to start"
-    return f"{name} is still {doing} in run {step.run_id}."
+    return f"{name} {verb} still {doing} in run {step.run_id}."
 
 
 def lacks(
@@ -565,8 +567,8 @@ def hold_on(
         if other is None:
             # An update changed which job makes the data.
             return Hold(
-                f"It needs data from {title(producer, entries)}, which this run "
-                "doesn't have.",
+                f"{name} needs data from {title(producer, entries)}, which this "
+                "run doesn't have.",
                 final=True,
             )
         if other.stuck:

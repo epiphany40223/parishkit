@@ -916,7 +916,7 @@ def test_a_due_job_still_running_is_skipped_with_its_reason(
         (GROUPS, "queued"),
         (ROSTERS, "skipped"),
     ]
-    reason = f"Ministry rosters sync is still running in run {first.pk}."
+    reason = f"Ministry rosters sync was still running in run {first.pk}."
     assert step_of(second, ROSTERS).reason == reason
     assert caplog.messages == [f"Skipped: {reason}"]
     finish(running)
@@ -932,8 +932,11 @@ def test_a_due_job_still_waiting_is_not_queued_again():
     second = queue.tick(NOW + 2 * HOUR)
     assert steps(second) == [(CALENDARS, "skipped")]
     assert step_of(second, CALENDARS).reason == (
-        f"Calendars sync is still waiting to start in run {first.pk}."
+        f"Calendars sync was still waiting to start in run {first.pk}."
     )
+    # To a person who asks just now, it is.
+    with pytest.raises(Refused, match="Calendars sync is still waiting to start"):
+        queue.run_now(CALENDARS, "pat@example.org", NOW + 2 * HOUR)
     assert (second.outcome, second.ended_at, second.started_at) == (
         "skipped",
         NOW + 2 * HOUR,
@@ -1612,7 +1615,10 @@ def test_a_step_whose_producer_is_not_in_its_run_is_skipped():
     turn_on(*EVERY)
     queue.add(Kind.MANUAL, [GROUPS], [GROUPS], NOW)
     assert start() is None
-    assert "which this run doesn't have" in Step.objects.get().reason
+    assert Step.objects.get().reason == (
+        "Google Groups sync needs data from ParishSoft download, which this run "
+        "doesn't have."
+    )
 
 
 def test_a_step_records_the_config_it_started_with():

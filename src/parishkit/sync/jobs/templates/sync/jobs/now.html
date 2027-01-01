@@ -9,7 +9,7 @@ because the run has ended: after an action, and at a read (data-poll-focus).
   <div>
     <h3>{{ each.title }}</h3>
     {% include "sync/jobs/run_facts.html" %}
-    {% if each.logs %}<p class="runs-facts">Logs: {% for step in each.logs %}<a id="runs-step-log-{{ step.step.pk }}" href="{% url 'sync:logs' %}?run={{ each.run.pk }}&amp;step={{ step.step.pk }}">{{ step.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if each.logs %}<p class="runs-facts">Logs: {% for step in each.logs %}<a id="runs-step-log-{{ step.step.pk }}" href="{% url 'sync:logs' %}?run={{ each.run.pk }}&amp;step={{ step.step.pk }}&amp;range=all">{{ step.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
   </div>
   <div class="actions">{% include "sync/jobs/badge.html" with badge=each.badge %}{% if each.can_cancel %}{% include "sync/jobs/cancel.html" with region="runs-now" %}{% endif %}</div>
 </div>

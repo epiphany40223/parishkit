@@ -10,6 +10,7 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from parishkit.sync import scheduler
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import catalog
 from parishkit.sync.jobs.models import JobCrashes, Run
 
@@ -200,14 +201,14 @@ def test_cancel_run(page, runs):
     run = runs("running")
     button = page.locator(f"#runs-cancel-{run.pk}")
     button.click()
-    dialog = page.locator(f"#runs-cancel-dialog-{run.pk}")
+    dialog = page.locator(f"#runs-now-cancel-dialog-{run.pk}")
     expect(dialog).to_contain_text("what it has changed stays changed")
     dialog.get_by_role("button", name="Keep running").click()
     expect(dialog).to_be_hidden()
     run.refresh_from_db()
     assert run.cancel_at is None
     button.click()
-    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    page.locator(f"#runs-now-cancel-yes-{run.pk}").click()
     expect(dialog).to_be_hidden()
     expect(page.locator("#runs-now")).to_contain_text("Cancel requested")
     expect(page.locator(f"#runs-cancel-line-{run.pk}")).to_contain_text(
@@ -244,10 +245,10 @@ def test_cancel_a_run_in_line(page, runs):
     """It is gone at once: the heading has the focus, and the line says so."""
     run = runs("waiting")
     page.locator(f"#runs-cancel-{run.pk}").click()
-    expect(page.locator(f"#runs-cancel-dialog-{run.pk}")).to_contain_text(
+    expect(page.locator(f"#runs-waiting-cancel-dialog-{run.pk}")).to_contain_text(
         "nothing has been changed"
     )
-    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    page.locator(f"#runs-waiting-cancel-yes-{run.pk}").click()
     expect(page.locator("#runs-waiting")).to_contain_text("No run is waiting.")
     expect(page.locator(LINE)).to_have_text(f"Run {run.pk} was cancelled.")
     assert page.evaluate(FOCUSED) == "runs-waiting-h"
@@ -290,13 +291,13 @@ def test_a_run_starts_while_the_person_is_asked_about_it(page, runs):
     ask again, with what is true by now."""
     run = runs("waiting")
     page.locator(f"#runs-cancel-{run.pk}").click()
-    dialog = page.locator(f"#runs-cancel-dialog-{run.pk}")
+    dialog = page.locator(f"#runs-waiting-cancel-dialog-{run.pk}")
     expect(dialog).to_contain_text("nothing has been changed")
     now = timezone.now()
     run.steps.filter(position=1).update(state="running", started_at=now)
     Run.objects.filter(pk=run.pk).update(started_at=now)
-    page.locator(f"#runs-cancel-yes-{run.pk}").click()
-    again = page.locator(f"#runs-again-dialog-{run.pk}")
+    page.locator(f"#runs-waiting-cancel-yes-{run.pk}").click()
+    again = page.locator(f"#runs-waiting-again-dialog-{run.pk}")
     expect(again).to_contain_text("It has started meanwhile. The job that is running")
     run.refresh_from_db()
     assert run.cancel_at is None
@@ -306,6 +307,39 @@ def test_a_run_starts_while_the_person_is_asked_about_it(page, runs):
     assert page.evaluate(FOCUSED) == "runs-waiting-h"
 
 
+def test_a_lost_answer_is_said_in_the_open_question(page, runs):
+    """Also once its run has started, and has a question in the part above."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").click()
+    for other in Run.objects.filter(ended_at=None).exclude(pk=run.pk):
+        end(other)
+    now = timezone.now()
+    run.steps.filter(position=1).update(state="running", started_at=now)
+    Run.objects.filter(pk=run.pk).update(started_at=now)
+    expect(page.locator(f"#runs-now-cancel-dialog-{run.pk}")).to_have_count(
+        1, timeout=15_000
+    )
+    page.route("**/cancel/", lambda route: route.abort())
+    page.locator(f"#runs-waiting-cancel-yes-{run.pk}").click()
+    expect(page.locator(f"#runs-waiting-cancel-said-{run.pk}")).not_to_have_text(
+        re.compile(r"^(Asking…)?$")
+    )
+    expect(page.locator(f"#runs-waiting-cancel-dialog-{run.pk}")).to_be_visible()
+    expect(page.locator(f"#runs-now-cancel-said-{run.pk}")).to_have_text("")
+
+
+@pytest.mark.parametrize("width", [640, 320])
+def test_without_a_time_zone_the_rows_keep_their_height(page, runs, width):
+    """Its words fit on one line."""
+    page.set_viewport_size({"width": width, "height": 900})
+    runs("well")
+    before = where(page, still())
+    CoreSettings.objects.update(timezone="America/Nowhere")
+    page.reload()
+    expect(page.locator("#runs-jobs")).to_contain_text("Time zone not chosen")
+    assert where(page, still()) == before
+
+
 def test_it_is_cancelled_when_asked_again(page, runs):
     """From the second question."""
     run = runs("waiting")
@@ -313,9 +347,9 @@ def test_it_is_cancelled_when_asked_again(page, runs):
     now = timezone.now()
     run.steps.filter(position=1).update(state="running", started_at=now)
     Run.objects.filter(pk=run.pk).update(started_at=now)
-    page.locator(f"#runs-cancel-yes-{run.pk}").click()
-    page.locator(f"#runs-again-yes-{run.pk}").click()
-    expect(page.locator(f"#runs-again-dialog-{run.pk}")).to_have_count(0)
+    page.locator(f"#runs-waiting-cancel-yes-{run.pk}").click()
+    page.locator(f"#runs-waiting-again-yes-{run.pk}").click()
+    expect(page.locator(f"#runs-waiting-again-dialog-{run.pk}")).to_have_count(0)
     expect(page.locator(LINE)).to_have_text(f"Cancel of run {run.pk} requested.")
     assert page.evaluate(FOCUSED) == "runs-waiting-h"
     run.refresh_from_db()
@@ -330,9 +364,9 @@ def test_during_an_update(page, runs):
         "aria-disabled", "true"
     )
     page.locator(f"#runs-cancel-{waits.pk}").click(force=True)
-    expect(page.locator(f"#runs-cancel-dialog-{waits.pk}")).to_be_hidden()
+    expect(page.locator(f"#runs-waiting-cancel-dialog-{waits.pk}")).to_be_hidden()
     page.locator(f"#runs-cancel-{started.pk}").click()
-    page.locator(f"#runs-cancel-yes-{started.pk}").click()
+    page.locator(f"#runs-now-cancel-yes-{started.pk}").click()
     expect(page.locator("#runs-now")).to_contain_text("Cancel requested")
     started.refresh_from_db()
     waits.refresh_from_db()

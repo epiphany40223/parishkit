@@ -17,7 +17,16 @@ from parishkit.sync.jobs import catalog, queue, views
 from parishkit.sync.jobs.models import JobCrashes, Run, Step
 
 from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
-from .runs_states import COUNTS, PAT, PROGRESS, STATES, FakeLoop, ended, run_of
+from .runs_states import (
+    COUNTS,
+    PAT,
+    PROGRESS,
+    STATES,
+    FakeLoop,
+    ended,
+    failed_download,
+    run_of,
+)
 
 pytestmark = [
     pytest.mark.django_db,
@@ -160,7 +169,7 @@ def test_a_failed_job(page):
     html = page.read("runs-jobs")
     assert "ParishSoft refused the API key." in row(html, "ParishSoft download")
     for step in run.steps.all():
-        assert f'href="/logs/?run={run.pk}&step={step.pk}"' in html
+        assert f'href="/logs/?run={run.pk}&step={step.pk}&range=all"' in html
     groups = row(html, "Google Groups")
     assert "Skipped See the log of Google Groups sync" in groups
     assert "ParishSoft download failed: ParishSoft refused the API key." in groups
@@ -182,6 +191,24 @@ def test_which_end_links_to_its_log(page, state, seconds, link):
     turn_on(CALENDARS)
     ended((CALENDARS, state, seconds, {"reason": "Words."}))
     assert ("See the log" in row(page.read("runs-jobs"), "Calendars")) == link
+
+
+def test_a_log_of_some_days_ago_is_found(page):
+    """The Logs page shows the last 24 hours unless the link says otherwise."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, CONTACTS)
+    run = failed_download(ago=3 * 24 * 60)
+    for region in ("runs-jobs", "runs-now"):
+        links = re.findall(rf'href="(/logs/\?run={run.pk}&[^"]*)"', page.read(region))
+        assert links and all(link.endswith("&range=all") for link in links)
+
+
+def test_a_stuck_job_shows_its_reason(page):
+    """And not how it went the time before, which matters less."""
+    page.enter("well")
+    run_of((GROUPS, "running", 0, {"stuck": True, "reason": "It didn't stop."}))
+    found = row(page.read("runs-jobs"), "Google Groups")
+    assert "Can't be stopped" in found and "It didn't stop." in found
+    assert "Last: " not in found
 
 
 @pytest.mark.parametrize(
@@ -224,7 +251,12 @@ def test_a_preview_is_no_jobs_last_result(page):
 def test_a_paused_job(page):
     """In place of its next run, with its button. It runs by hand."""
     page.enter("paused")
-    found = row(page.read("runs-jobs"), "Ministry rosters")
+    html = page.read("runs-jobs")
+    found = row(html, "Ministry rosters")
+    # The other jobs' cells have the time of their next run.
+    cells = re.findall(r'<td class="runs-says".*?</td>', html, re.DOTALL)
+    (cell,) = [each for each in cells if "Paused" in each]
+    assert "<time" not in cell
     assert "Paused after three crashes Run now : Ministry rosters sync" in found
     assert found.endswith("Turn back on : Ministry rosters sync")
 
@@ -233,9 +265,7 @@ def test_without_a_time_zone_no_next_run_is_known(page):
     """Nothing is due until someone chooses it."""
     page.enter("well")
     CoreSettings.objects.update(timezone="America/Nowhere")
-    assert "Not known: choose the time zone" in row(
-        page.read("runs-jobs"), "Google Groups"
-    )
+    assert "Time zone not chosen" in row(page.read("runs-jobs"), "Google Groups")
 
 
 def test_the_run_under_way(page):
