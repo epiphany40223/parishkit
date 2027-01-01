@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 import threading
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,10 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-# In the data volume. Whoever holds its lock is the database's one scheduler.
+# In ``data_dir``. Whoever holds its lock is the one scheduler of that directory,
+# with its datasets, and of the database in it. ``sync.yaml`` can name a database
+# elsewhere (``database``); two such installations that share one aren't noticed.
+# It holds a byte while a scheduler runs, so that the next one can tell a crash.
 LOCK_FILE = "scheduler.lock"
 # Seconds that the worker waits for the scheduler as it ends: until the last
 # ends are recorded, and less than gunicorn's ``graceful_timeout``.
@@ -56,19 +60,30 @@ def start(worker) -> None:
 
     paths = runtime.current()
     _lock = take_lock(paths.data_dir / LOCK_FILE)
+    if os.fstat(_lock).st_size:
+        LOGGER.warning(
+            "Sync did not end in the normal way the last time: it crashed, was "
+            "killed or took too long to stop, or the server went down."
+        )
+    with suppress(OSError):  # A full disk is no reason not to start.
+        os.pwrite(_lock, b"1", 0)
     loop = Loop(paths, alive=lambda: worker.alive and not _ending.is_set())
     loop.start()
     _loop = loop
 
 
-def stop() -> None:
+def stop(*, normal: bool) -> None:
     """Have the scheduler end with the worker, and wait for it. It has seen a
-    stop of Sync by itself long before, if requests held up the worker's end."""
+    stop of Sync by itself long before, if requests held up the worker's end.
+    After one that isn't ``normal``, the next start says so."""
     if _loop is None:
         return
     _ending.set()
     _loop.wake()
     _loop.join(STOP_WAIT)
+    if normal:
+        with suppress(OSError):
+            os.ftruncate(_lock, 0)
 
 
 def steps() -> tuple[int, int]:

@@ -27,6 +27,7 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
   "created" or "running"; ``podman image rm`` ends with 2 while a container uses
   the image, with 0 and no "Deleted" line for one of two names, with 0 and that line
   for the last, and with 1 for one that is not there;
+- a container may open at least 100,000 files when nothing sets a limit;
 - ``podman info --format json`` names where it keeps images and stages a pull;
 - ``podman rm --force`` of a container that is not there ends with 0 or 1;
 - ``podman network inspect`` prints a JSON array of the one network, with its
@@ -287,6 +288,17 @@ def test_a_container_that_runs_is_said_to(image):
     assert not failure, failure
     untagged = re.sub(r":[\w.-]+@", "@", image)
     assert listed[:2] == (0, f"running {untagged}\n"), listed
+
+
+def test_a_container_may_open_far_more_files_than_sync_has_connections(image):
+    """Sync's unit sets no limit of its own, and the portal ends if it runs out
+    of them (the jobs spec, What happens when)."""
+    name = f"pk-podman-files-fact-{os.getpid()}-{time.time_ns()}"
+    alone = ("--rm", "--network", "none", "--log-driver", "none", "--name", name)
+    shell = ("sh", "-c", "ulimit -Sn")
+    status, output, errors = call(PODMAN, "run", *alone, image, *shell)
+    assert status == 0, errors
+    assert output.strip() == "unlimited" or int(output) >= 100_000, output
 
 
 def test_an_image_is_gone_only_with_its_last_name(tmp_path):

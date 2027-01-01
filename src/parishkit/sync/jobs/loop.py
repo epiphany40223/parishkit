@@ -159,6 +159,9 @@ class Loop:
         this returns: undone by a power cut, the job would be caught up against
         the person's wish. The step that runs is stopped by the next pass,
         which reads the request, so no moment is too early or too late for it.
+
+        Inside a transaction this raises ``RuntimeError``, as only the caller's
+        commit would then put it on the disk (``queue.flushed``).
         """
         with queue.flushed():
             saved = queue.cancel(run, actor, self._now())

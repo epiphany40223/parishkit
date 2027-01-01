@@ -559,12 +559,19 @@ not sent by number, so they cannot reach a wrong process.
 | The scheduler thread fails | It writes the error to standard error, gives the log 2 s to be written, and ends the worker with `os._exit`: a portal that silently runs nothing is worse than a restart. Step threads need not notice, because they end with the process, and the kernel kills their steps. | 2 s |
 | A step's thread fails | Leaving the wait for any reason stops the step first, and the step is `failed`. If the thread cannot even report that, it ends the worker in the same way. | as for a cancel |
 
-- After the container ends, systemd starts it again 10 s later, or up to
-  2 minutes later once several restarts have added up
+- After the container ends, systemd starts it again 10 s later, and later each
+  time. After six automatic restarts it waits 2 minutes before each further
+  one. They add up over months, until Sync is stopped and started or updated
   ([deployment](../deployment/spec.md#https)). The portal is away meanwhile.
   That is the price of this design: gunicorn alone would replace a worker
   within a second or two. Workers end only by a fault, since nothing
   recycles them.
+- The first start after an end that wasn't normal says so in Sync's log: after
+  a crash, a kill, a stop that took too long, or a server that went down.
+- **Open files.** A worker that can open no more files ends. Podman 4.9.3 lets a
+  container of root's open 1,048,576, or as many as it may itself if that is
+  less (systemd's default is 524,288), far more than gunicorn's 1,000
+  connections need. So the unit sets no `Ulimit=`.
 - Each limit ends before the one around it, so the scheduler has its time to
   record a step's end before anything kills it (PS-R-013, PS-R-014).
   Podman's default stop timeout, 10 s, is too short, so Sync's unit sets it.
@@ -720,7 +727,7 @@ peak, less 20–40 MB for the real portal and 20–30 MB for Caddy, so about
 | | Thread in the web worker (chosen) | Separate supervisor process (rejected) |
 |---|---|---|
 | Extra memory | none | 12 MB for bare Python; far more if it loads Django to read the schedule and write logs |
-| A web worker fault | ends running steps; portal away for 10 s or more | steps go on; gunicorn replaces the worker in seconds |
+| A web worker fault | ends running steps; portal away for 10 s or more, and after six automatic restarts for 2 minutes each time | steps go on; gunicorn replaces the worker in seconds |
 | Cancel, progress, live view | shared memory in one process | a protocol between two processes, and its failures |
 | Run records and logs | one process keeps them | two processes keep them, or the supervisor sends everything through the web worker, and buffers it while there is none |
 | What must be supervised | nothing new | the supervisor itself: if it ends, the container must end too |

@@ -27,6 +27,7 @@ SMOKE_TESTS = {
     "test_the_smoke_cleanup_removes_each_container_and_volume_alone",
     "test_a_redirected_call_still_reports_its_failure",
     "test_caddys_check_must_fail_on_its_own_against_a_stopped_caddy",
+    "test_sync_is_asked_again_whether_it_is_idle",
 }
 ISOLATION = "PARISHKIT_CONTAINER_TESTS"
 IMAGE = "PARISHKIT_RUN_SYNC_IMAGE_TESTS"

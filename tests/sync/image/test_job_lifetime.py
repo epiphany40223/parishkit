@@ -214,6 +214,21 @@ class Sync:
         found = self.health(name)
         return found["steps_running"], found["steps_stuck"]
 
+    def idle(self, name):
+        """Wait until no step counts. Each pass counts one for a moment."""
+        until(lambda: self.counts(name) == (0, 0), "no step", seconds=15)
+
+    def says(self, name, words):
+        """Wait for some words in a container's log, which may come late."""
+
+        def log():
+            """Both of its streams."""
+            asked = [runtime(), "logs", name]
+            ran = subprocess.run(asked, capture_output=True, text=True, timeout=60)
+            return ran.stdout + ran.stderr
+
+        until(lambda: words in log(), words, seconds=15)
+
     def run_deaf(self, name):
         """Run the job ``deaf`` now, and wait until it and its grandchild
         ignore TERM; return the run."""
@@ -300,10 +315,7 @@ def test_a_second_container_on_the_volume_does_not_start(sync):
     sync.ready(first)
     second = sync.begin(2)
     assert sync.exit(second, LIMIT) != 0
-    logs = subprocess.run(
-        [runtime(), "logs", second], capture_output=True, text=True, timeout=60
-    )
-    assert "another Sync runs on this data volume" in logs.stdout + logs.stderr
+    sync.says(second, "another Sync runs on this data volume")
     assert sync.health(first)["status"] == "ok"
     run("kill", first)
     third = sync.begin(3)
@@ -330,7 +342,8 @@ def test_every_process_ends_with_the_worker(sync):
     run("start", name)
     sync.ready(name)
     until(lambda: sync.step(name, number)[0] == "interrupted", "the settling")
-    assert sync.counts(name) == (0, 0)
+    sync.says(name, "did not end in the normal way")
+    sync.idle(name)
 
 
 def test_a_stop_records_the_end_while_a_request_hangs(sync):
@@ -376,4 +389,5 @@ def test_a_step_killed_for_memory_leaves_the_portal(sync):
     look = f"print(open('{score}').read(), open('/proc/1/oom_score_adj').read())"
     its, portals = map(int, sync.python(name, look).split())
     assert its == min(portals + 500, 1000)
-    assert sync.worker(name) == worker and sync.counts(name) == (0, 0)
+    assert sync.worker(name) == worker
+    sync.idle(name)

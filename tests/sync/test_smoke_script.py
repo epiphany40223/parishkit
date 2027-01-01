@@ -145,6 +145,34 @@ def test_a_redirected_call_still_reports_its_failure(tmp_path, command, expected
     assert expected in done.stderr
 
 
+@pytest.mark.parametrize(("busy", "status", "asked"), [(2, 0, 3), (9, 1, 5)])
+def test_sync_is_asked_again_whether_it_is_idle(tmp_path, busy, status, asked):
+    """Each pass of its scheduler counts a step for a moment, so one "no" means
+    nothing. Five in a row fail the run."""
+    asks = tmp_path / "asks"
+    runtime = tmp_path / "runtime"
+    runtime.write_text(
+        f'#!/bin/sh\necho "$*" >> {asks}\n[ "$(wc -l < {asks})" -gt {busy} ]\n'
+    )
+    runtime.chmod(0o755)
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "exec 3>&2",
+            f"KILL_GRACE=1 CALL_LIMIT=10 TAG=smoke RT={runtime}",
+            "asked() { WORDS=(ask it); }",
+            *map(smoke_function, ("fail", "timed_out", "quietly", "idle")),
+            "idle",
+        ]
+    )
+    done = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == status, done.stderr
+    assert asks.read_text().splitlines() == ["exec smoke-sync ask it"] * asked
+    assert ("not idle 5 times" in done.stderr) is bool(status)
+
+
 @pytest.mark.parametrize(
     ("exec_status", "expected"),
     [

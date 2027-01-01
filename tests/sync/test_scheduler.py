@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from gunicorn.errors import HaltServer
 
-from parishkit.sync import gunicorn_conf, runtime, scheduler
+from parishkit.sync import gunicorn_conf, logbook, runtime, scheduler
 from parishkit.sync.jobs import loop, queue
 from parishkit.sync.jobs.models import Run, State, Step
 
@@ -79,7 +79,7 @@ def test_outside_the_container_no_scheduler_runs(
     assert Loop.made == [] and scheduler.steps() == (0, 0)
     assert not (tmp_path / scheduler.LOCK_FILE).exists()
     assert "only in Sync's own container" in caplog.text
-    scheduler.stop()
+    scheduler.stop(normal=True)
 
 
 def test_in_the_container_it_runs_with_the_volumes_lock(container, tmp_path):
@@ -95,18 +95,30 @@ def test_in_the_container_it_runs_with_the_volumes_lock(container, tmp_path):
         fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
 
 
-def test_without_the_lock_the_worker_does_not_start(container, tmp_path, caplog):
+def test_without_the_lock_the_worker_does_not_start(
+    container, monkeypatch, tmp_path, caplog
+):
     """A second container on the volume says so, and gunicorn ends with it, as
     its status is the one for a worker that can't start."""
     from gunicorn.arbiter import Arbiter
 
+    kept = []
+
+    def flush(seconds):
+        """Note what had been said by then."""
+        kept.append((seconds, caplog.text))
+
+    monkeypatch.setattr(logbook, "flush", flush)
     with (tmp_path / scheduler.LOCK_FILE).open("w") as other:
         fcntl.flock(other, fcntl.LOCK_EX)
         with pytest.raises(SystemExit) as ended:
             scheduler.start(container)
     assert ended.value.code == Arbiter.WORKER_BOOT_ERROR
     assert Loop.made == [] and scheduler.steps() == (0, 0)
-    assert "another Sync runs on this data volume" in caplog.text
+    # The log is written by a thread, which ends with the worker.
+    ((seconds, said),) = kept
+    assert seconds == scheduler.LAST_WORDS
+    assert "another Sync runs on this data volume" in said
 
 
 def test_a_lock_file_that_can_not_be_opened_stops_it_too(container, tmp_path, caplog):
@@ -136,6 +148,31 @@ def test_the_end_of_the_worker_waits_for_it(container):
     gunicorn_conf.worker_exit(None, container)
     assert container.alive and not made.alive()
     assert made.calls == ["start", "wake", scheduler.STOP_WAIT]
+
+
+@pytest.mark.parametrize(
+    ("how", "crashed"),
+    [
+        (SystemExit(0), False),  # As gunicorn ends a worker that was stopped,
+        (SystemExit(1), True),  # one that hung,
+        (SystemExit(-1), True),  # and one that failed.
+        (None, True),  # Killed, without any hook.
+    ],
+)
+def test_a_start_after_a_crash_says_so(container, caplog, how, crashed):
+    """In the log, and only then. The first start ever is none."""
+    said = "did not end in the normal way"
+    scheduler.start(container)
+    assert said not in caplog.text
+    if how is not None:
+        try:
+            raise how
+        except SystemExit:
+            gunicorn_conf.worker_exit(None, container)
+    os.close(scheduler._lock)
+    scheduler._lock = None
+    scheduler.start(container)
+    assert (said in caplog.text) is crashed
 
 
 def test_gunicorn_waits_longer_than_the_scheduler_needs():

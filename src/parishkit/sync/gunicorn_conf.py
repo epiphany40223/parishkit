@@ -10,6 +10,7 @@ this module.
 """
 
 import os
+import sys
 
 from gunicorn.errors import HaltServer
 
@@ -77,5 +78,7 @@ def pre_exec(server):
 
 def worker_exit(server, worker):
     """Wait for the scheduler, which records how the last steps ended. gunicorn
-    can call this in its own process too, where no scheduler is."""
-    scheduler.stop()
+    can call this in its own process too, where no scheduler is. In the worker
+    it does so on the way out of ``sys.exit``, with 0 only for a stop."""
+    ending = sys.exc_info()[1]
+    scheduler.stop(normal=isinstance(ending, SystemExit) and ending.code == 0)
