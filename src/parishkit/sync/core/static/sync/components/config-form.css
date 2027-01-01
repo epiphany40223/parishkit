@@ -36,6 +36,15 @@
 }
 .cf-readonly-note { display: flex; align-items: flex-start; gap: var(--s1); margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 .cf-readonly-note .icon { flex: none; margin-top: .1rem; }
+.cf-reference { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s2); }
+/* A module's credentials and jobs: a name, a state and one action a row. */
+.cf-credentials { max-width: 72rem; margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); }
+.cf-rows { max-width: 48rem; margin: 0; padding: 0; list-style: none; }
+.cf-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+.cf-row-name { flex: 1 1 12rem; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.cf-row-state { flex: 1 1 14rem; min-width: 0; }
+.cf-row-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
+.cf-runs { color: var(--text-muted); }
 .cf-list { min-height: 6rem; }
 
 /* A union's fields (UI-R-014): only the chosen type's fieldset shows. */

@@ -1,0 +1,162 @@
+"""Durable references to upstream entities (modules spec, References).
+
+Config refers to a ministry, a Google Group or a file by its durable ID,
+never by name. A module declares such a field with one of the types here,
+or a list of them, anywhere in its config model (a union's variants
+included)::
+
+    group: GoogleGroupRef = Field(title="Google Group")
+    ministries: list[PSMinistryRef] = Field(default_factory=list)
+
+``schema.read`` reads either as a "reference" field. The document holds the
+ID alone: a number for ParishSoft, text for the others. An ID is never
+looked up when it is saved, so a record whose reference has gone missing
+upstream can still be edited.
+
+What #2217 (pickers and the current-names table) must change:
+
+* ``names``, the current names of many IDs at once; until then none is
+  known, and an ID is shown by its kind ("Ministry 4417");
+* ``broken``, which IDs no longer exist upstream; until then nobody knows;
+* ``forms.editable``, false for a reference, so the form reads none;
+* ``forms.is_reference``, which today gives a field its reason
+  (``PICKERS``) and its template;
+* ``forms.parse``, which keeps a reference's stored value: it must read a
+  single ID and a list, in the ID's own type, and keep one that is missing;
+* ``field_reference.html``, the template: what is stored, and a Change
+  button that is unavailable with ``PICKERS``, which then goes.
+"""
+
+from collections.abc import Iterable, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Annotated, NamedTuple
+
+from pydantic import AfterValidator, Field
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of upstream entity: what one is called, where it lives, the
+    type of its ID, and whether IDs that differ only by case name the same
+    one (``any_case``; an email address always does)."""
+
+    title: str
+    where: str
+    id_type: type
+    any_case: bool = False
+
+    def key(self, value):
+        """What an ID is compared by, to tell whether two name the same
+        entity: two Drive files' IDs may differ only by case, while a
+        calendar's or an address's case says nothing (the CLI tools ignore
+        it too)."""
+        if isinstance(value, str) and (self.any_case or "@" in value):
+            return value.casefold()
+        return value
+
+
+KINDS = {
+    "ps_ministry": Kind("Ministry", "ParishSoft", int),
+    "ps_member_workgroup": Kind("Member workgroup", "ParishSoft", int),
+    "ps_family_workgroup": Kind("Family workgroup", "ParishSoft", int),
+    "cc_list": Kind("List", "Constant Contact", str),
+    "google_group": Kind("Google Group", "Google", str),
+    "calendar": Kind("Calendar", "Google Calendar", str, any_case=True),
+    "drive_file": Kind("File", "Google Drive", str),
+}
+
+
+@dataclass(frozen=True)
+class Reference:
+    """Marks a field's type as the ID of one entity of ``kind`` (a key of
+    ``KINDS``). A field that holds several is a list of the marked type."""
+
+    kind: str
+
+    def __post_init__(self):
+        """Refuse a kind no picker could ever offer."""
+        if self.kind not in KINDS:
+            raise ValueError(f"A reference's kind must be one of {sorted(KINDS)}.")
+
+
+def unspaced(value: str) -> str:
+    """Refuse an ID that is blank or has spaces around it: no service gives
+    one, and it would name nothing."""
+    if value != value.strip():
+        raise ValueError("An ID can't be blank or have spaces around it.")
+    return value
+
+
+# Strict: the ID is stored in its own type or refused, never converted.
+NumberId = Annotated[int, Field(strict=True, gt=0)]
+TextId = Annotated[str, Field(strict=True, min_length=1), AfterValidator(unspaced)]
+
+PSMinistryRef = Annotated[NumberId, Reference("ps_ministry")]
+PSMemberWorkgroupRef = Annotated[NumberId, Reference("ps_member_workgroup")]
+PSFamilyWorkgroupRef = Annotated[NumberId, Reference("ps_family_workgroup")]
+CCListRef = Annotated[TextId, Reference("cc_list")]
+GoogleGroupRef = Annotated[TextId, Reference("google_group")]
+CalendarRef = Annotated[TextId, Reference("calendar")]
+DriveFileRef = Annotated[TextId, Reference("drive_file")]
+
+
+class Use(NamedTuple):
+    """One reference held in config: its kind and the ID."""
+
+    kind: str
+    id: int | str
+
+
+PICKERS = (
+    "Choosing these arrives in a later version of Sync. Saving keeps what is set here."
+)
+
+
+def names(uses: Iterable[Use]) -> Mapping[Use, str]:
+    """The current names of ``uses``, leaving out any not known: none,
+    until #2217. Asked once for all that a page or a change shows
+    (``naming``), some of them while a save holds the database, so it must
+    read what is stored and never ask the service."""
+    return {}
+
+
+# The names known to what is being drawn (``naming``).
+_KNOWN: ContextVar[Mapping[Use, str] | None] = ContextVar("names", default=None)
+
+
+@contextmanager
+def naming(uses: Iterable[Use]):
+    """Ask for the names of ``uses`` in one question, for ``name`` inside
+    the block. A block inside another asks only for what that one didn't."""
+    known = _KNOWN.get() or {}
+    new = set(uses) - known.keys()
+    if new:
+        found = names(new)
+        known = {**known, **{use: found.get(use) or numbered(use) for use in new}}
+    token = _KNOWN.set(known)
+    try:
+        yield
+    finally:
+        _KNOWN.reset(token)
+
+
+def name(use: Use) -> str:
+    """How a reference is shown: its current name, or its kind and ID. What
+    shows several asks for them all first (``naming``); one that wasn't
+    asked for is asked for alone."""
+    known = (_KNOWN.get() or {}).get(use)
+    return known or names({use}).get(use) or numbered(use)
+
+
+def numbered(use: Use) -> str:
+    """A reference whose name isn't known: "Ministry 4417"."""
+    return f"{KINDS[use.kind].title} {use.id}"
+
+
+def broken(uses: Iterable[Use]) -> frozenset[Use] | None:
+    """Which of ``uses`` no longer exist upstream, or ``None`` while nobody
+    knows, as until #2217: the pages then offer no Broken filter, rather
+    than say that nothing is broken. Asked once for a whole table."""
+    return None

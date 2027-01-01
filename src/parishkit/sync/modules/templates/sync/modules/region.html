@@ -1,9 +1,9 @@
 {% load static %}{% comment %}
-The content of cf-region. kind is "module" (the module-level settings, each
-collection's table and History), "record" (one record and its History) or
-"new" (Add and Duplicate, which have no History yet). The tabs are ARIA tabs
-that config-form.js switches without a request; the address keeps the
-chosen one (?tab=history).
+The content of cf-region. kind is "module" (the module-level settings, its
+credentials, each collection's table, the Schedule and History), "record"
+(one record and its History) or "new" (Add and Duplicate, which have no
+History yet). The tabs are ARIA tabs that config-form.js switches without a
+request; the address keeps the chosen one (?tab=schedule, ?tab=history).
 A module's page carries its address with every request (data-carry,
 module-requests.js), so each answer shows its tables and History as the
 page showed them (UI-R-012).
@@ -26,14 +26,16 @@ page showed them (UI-R-012).
   {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
   {% else %}
   <div class="tabs" role="tablist" aria-label="Views of {{ subject }}" data-tabs>
-    <button type="button" role="tab" id="tab-settings" aria-selected="{% if tab == 'history' %}false{% else %}true{% endif %}" aria-controls="panel-settings"{% if tab == "history" %} tabindex="-1"{% endif %}>{% if kind == "module" %}Settings{% else %}{{ collection.item }}{% endif %}</button>
+    <button type="button" role="tab" id="tab-settings" aria-selected="{% if tab == 'settings' %}true{% else %}false{% endif %}" aria-controls="panel-settings"{% if tab != "settings" %} tabindex="-1"{% endif %}>{% if kind == "module" %}Settings{% else %}{{ collection.item }}{% endif %}</button>
+    {% if kind == "module" %}<button type="button" role="tab" id="tab-schedule" aria-selected="{% if tab == 'schedule' %}true{% else %}false{% endif %}" aria-controls="panel-schedule"{% if tab != "schedule" %} tabindex="-1"{% endif %}>Schedule</button>{% endif %}
     <button type="button" role="tab" id="tab-history" aria-selected="{% if tab == 'history' %}true{% else %}false{% endif %}" aria-controls="panel-history"{% if tab != "history" %} tabindex="-1"{% endif %}>History</button>
   </div>
-  <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings"{% if tab == "history" %} hidden{% endif %}>
+  <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings"{% if tab != "settings" %} hidden{% endif %}>
     {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
-    {% if kind == "module" %}{% for table in tables %}{% include "sync/modules/collection.html" %}{% endfor %}
+    {% if kind == "module" %}{% if credentials %}{% include "sync/modules/credentials.html" %}{% endif %}{% for table in tables %}{% include "sync/modules/collection.html" %}{% endfor %}
     {% endif %}
   </div>
+  {% if kind == "module" %}<div role="tabpanel" id="panel-schedule" aria-labelledby="tab-schedule"{% if tab != "schedule" %} hidden{% endif %}>{% include "sync/modules/schedule.html" %}</div>{% endif %}
   <div role="tabpanel" id="panel-history" aria-labelledby="tab-history"{% if tab != "history" %} hidden{% endif %}>
     <div class="section-header"><h2>Revision history</h2></div>
     {% if kind == "record" %}<p class="help cf-section-help">Revision numbers are shared by the whole module, so this {{ collection.item|lower }}'s list has gaps.</p>{% endif %}

@@ -41,7 +41,30 @@ def problems(refused) -> dict:
 def test_values_compare_without_case_or_extra_spaces_text_only(one, other, same):
     """Text compares without case, outer spaces or runs of inner spaces;
     every other value exactly, kinds included."""
-    assert (schema.unique_key(one) == schema.unique_key(other)) is same
+    node = schema.Node("group", ("group",), "text", "Group")
+    assert (schema.unique_key(one, node) == schema.unique_key(other, node)) is same
+
+
+@pytest.mark.parametrize(
+    ("kind", "one", "other", "same"),
+    [
+        ("drive_file", "1aB", "1aB", True),
+        ("drive_file", "1aB", "1ab", False),  # two files may be this alike
+        ("cc_list", "a-1", "A-1", False),
+        ("google_group", "01aB", "01ab", False),
+        # An address names one group, whatever its case.
+        ("google_group", "Choir@example.org", "choir@example.org", True),
+        ("calendar", "Hall@resource.example.org", "hall@resource.example.org", True),
+        ("calendar", "Hall", "hall", True),
+        ("calendar", "hall", "office", False),
+        ("ps_ministry", 12, 12, True),
+        ("ps_ministry", 12, "12", False),
+    ],
+)
+def test_reference_ids_compare_as_their_kind_says(kind, one, other, same):
+    """Whether two IDs name the same entity is the kind's own rule."""
+    node = schema.Node("held", ("held",), "reference", "Held", reference=kind)
+    assert (schema.unique_key(one, node) == schema.unique_key(other, node)) is same
 
 
 def test_adding_a_duplicate_is_refused_naming_the_record_and_field():

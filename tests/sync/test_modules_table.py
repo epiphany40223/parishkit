@@ -314,7 +314,7 @@ def test_nonsense_in_the_view_is_read_as_the_default(signed_in, rules, query):
 def test_a_long_search_is_cut_and_its_spaces_folded():
     """The server reads at most 200 characters, spaces folded."""
     view = table.read_view(
-        QueryDict("q=" + "  a   b " + "x" * 400), "", [table.NAME], True
+        QueryDict("q=" + "  a   b " + "x" * 400), "", [table.NAME], ("all", "off")
     )
     assert view.q.startswith("a b x") and len(view.q) == table.MAX_SEARCH
 
@@ -328,11 +328,27 @@ def test_a_view_comes_back_from_its_query():
     assert query == (
         "rules.q=lect&rules.status=off&rules.sort=-priority&rules.per_page=50&rules.p=2"
     )
-    assert table.read_view(QueryDict(query), "rules.", keys, True) == view
-    assert table.read_view(QueryDict(query), "", keys, True) == table.View()
+    offered = table.filters(True, False)
+    assert table.read_view(QueryDict(query), "rules.", keys, offered) == view
+    assert table.read_view(QueryDict(query), "", keys, offered) == table.View()
     assert table.View().query() == ""
-    # Without an enabled field there is no Show filter to read.
-    assert table.read_view(QueryDict("status=off"), "", keys, False).status == "all"
+
+
+def test_only_a_filter_that_is_offered_is_read():
+    """Off needs records that turn on and off; Broken needs to know what is
+    broken. Any other is read as All."""
+    assert table.filters(True, True) == ("all", "broken", "off")
+    for enabled, known, read in (
+        (True, True, ["broken", "off"]),
+        (True, False, ["all", "off"]),
+        (False, True, ["broken", "all"]),
+        (False, False, ["all", "all"]),
+    ):
+        offered = table.filters(enabled, known)
+        assert [
+            table.read_view(QueryDict(f"status={status}"), "", [], offered).status
+            for status in ("broken", "off")
+        ] == read
 
 
 def test_a_read_answers_with_the_table_region(signed_in, rules):

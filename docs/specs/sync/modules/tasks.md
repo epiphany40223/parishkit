@@ -26,6 +26,8 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/manifest.py` | `Manifest` and `Job`, checked when a module registers |
 | `modules/registry.py` | The installed modules (`get(name)`, `all()`), from the `SYNC_MODULES` setting |
 | `modules/schema.py` | Reading a config model into a field tree, plain-language errors, and diffs |
+| `modules/references.py` | The reference types, and how one is named and known to be missing (placeholders for #2217) |
+| `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
 | `modules/models.py` | `ModuleState`, `ConfigRevision` and `StateEntry` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
 | `modules/upgrades.py` | Startup config upgrades and their failure handling |
@@ -148,7 +150,7 @@ Each is added to the spec in the pull request that implements it.
     - row Edit, Duplicate (2.2's record page, copied from the row) and Delete (in a confirm dialog);
     - Add.
 
-    The Broken filter and notice wait for references (4.1): `table.FILTERS` and `collection.html` mark where they join.
+    The Broken filter and notice came with references (4.1).
     _Spec: ../ui/spec.md#collection-table, spec.md#generated-ui_
   - [x] **2.5b** Browser and axe tests (`tests/sync/browser/test_modules_table_browser.py`) for every state of 2.4, including two sessions editing one record (out of date) and different records (both saved).
     _Spec: ../ui/spec.md#common-states_
@@ -159,18 +161,23 @@ Each is added to the spec in the pull request that implements it.
   - [x] **3.2** Diffs and History name the variant ("Source 1 (Ministry)"), and a revert across a variant change validates as a whole. Browser and axe tests.
     _Spec: spec.md#saving-preview-and-revisions_
 
-- [ ] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)
+- [x] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)
 
   The [job runner's plan](../jobs/tasks.md) needs three more things from 4.3:
   - `Job.run`, the dotted path of the job's function. Registration checks its form only; the child alone imports it, so the web process never loads a module's client libraries.
   - Each dataset has exactly one producing module, with exactly one job, and the graph has no cycle.
   - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is not above the total.
 
-  - [ ] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (kind and multiplicity) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). The Broken filter and notice take a `broken(record)` hook that returns nothing until #2217 supplies it.
+  - [x] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (its kind; a list of them holds several) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). What #2217 must change (also listed in `references.py`):
+    - `references.names(uses)`, the current names of many references, asked once for all that a page, a table's read or a saved change shows; empty until then.
+    - `references.broken(uses)`, asked once for a whole table; `None`, "not known", until then, so the Broken filter and notice aren't drawn.
+    - `forms.editable()`, which says no form reads a reference, and `forms.is_reference()`, which gives a field the unavailable reason (`references.PICKERS`) and its template.
+    - `forms.parse()`, which keeps the stored value: it must read a single ID and a list, in the ID's own type, and keep one that is missing.
+    - The include `field_reference.html`, chosen by the field's kind.
     _Spec: spec.md#references_
-  - [ ] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding. When the typed `credentials: Mapping[str, Slot]` field lands (validated at registration), switch `parishkit.sync.secrets.slots.declared()` from `getattr(manifest, "credentials", {})` to `manifest.credentials`, remove the test-only Manifest subclass in `tests/sync/fake_module/slots.py` used by #2213's slot and page tests and that `getattr` fallback, coordinate the edit with #2213's owner, and add a test that a manifest declaring a slot round-trips through `declared()`. The module name `core` is reserved ([#2213](https://github.com/epiphany40223/parishkit/issues/2213): the core owns the `core/parishsoft` slot), so a manifest named `core` is refused at registration.
+  - [x] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`, checked at registration, and `slots.declared()` reads it. `Manifest.core_credentials` names the slots of Sync's own that its jobs use too, as the ParishSoft download does. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding. The module name `core` is reserved ([#2213](https://github.com/epiphany40223/parishkit/issues/2213): the core owns the `core/parishsoft` slot), so a manifest named `core` is refused at registration.
     _Spec: ../credential-store/spec.md#slots-and-binding_
-  - [ ] **4.3** Jobs, datasets and Preview ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)): the registry checks that every consumed dataset has a producer. Preview this change and Run now stay unavailable with their reason until #2214, and the Schedule tab says the same. A typed `preview_document(name, document)` seam is what #2214 implements. A run reads its config through `storage.current()`, which refuses [damaged config](spec.md#damaged-config) with a plain reason (`storage.Damaged`); #2214's runner records that as a failed run with that reason.
+  - [x] **4.3** Jobs, datasets and Preview ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)): the registry checks that every consumed dataset has a producer. Preview this change and Run now stay unavailable with their reason until #2214, and the Schedule tab says the same. #2214 replaces the includes `preview.html` and `schedule.html`, and then `runs.py`'s reasons go. No function stands in for starting a Preview: what one is asked with, and what #2214 must add for it, is in the [jobs spec](../jobs/spec.md#preview-runs) and its [task 9.1](../jobs/tasks.md). A run reads its config through `storage.current()`, which refuses [damaged config](spec.md#damaged-config) with a plain reason (`storage.Damaged`); #2214's runner records that as a failed run with that reason.
     _Spec: ../jobs/spec.md#preview-runs_
-  - [ ] **4.4** Close out: every hook has a test pinning its placeholder, so the issue that owns it replaces one call site.
+  - [x] **4.4** Close out: every hook has a test pinning its placeholder (`tests/sync/test_modules_hooks.py`, "Placeholders"), which the issue that owns it changes with the code. Neither issue is done by replacing one place: 4.1 and 4.3 say what each must change. `fake_module/planned.py` declares modules shaped like the real ones (the ParishSoft download, Google Groups, rosters, calendars and Constant Contact), to check that the hooks fit them.
     _Spec: spec.md_

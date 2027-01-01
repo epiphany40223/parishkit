@@ -27,6 +27,10 @@ reference.
   (`PSMemberWorkgroupRef`; the CLI tool reads member workgroups only) to a
   target list (`CCListRef`) with notify
   addresses; module settings for name updates and the report.
+- **One mapping per list:** the target list is a
+  [`unique`](../modules/spec.md#config-schema) field, as the CLI tool
+  refuses two mappings to one list: each would remove the other's members.
+  One workgroup may fill several lists.
 - **Email:** change notifications and the unsubscribed report go through
   the core send-email service (`ctx.mail`; see
   [providers](../providers/spec.md#mail)).

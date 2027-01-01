@@ -14,7 +14,7 @@ from django.dispatch import receiver
 from django.utils.module_loading import import_string
 
 from . import schema
-from .manifest import Manifest, ManifestError, check
+from .manifest import Manifest, ManifestError, check, check_datasets
 
 
 class UnknownModule(LookupError):
@@ -36,7 +36,8 @@ def load() -> dict[str, Installed]:
     """Import and check every module in ``SYNC_MODULES``, once.
 
     Raises ``ManifestError`` for a module that cannot be imported, fails
-    its check, or reuses another module's name. Any exception from the
+    its check, or reuses another module's name, and for datasets that don't
+    fit together (``check_datasets``). Any exception from the
     module's own code (importing it, or building its defaults during the
     check) becomes one too, naming the dotted path and the exception's
     type only: its text could hold anything, and a traceback would bypass
@@ -63,6 +64,7 @@ def load() -> dict[str, Installed]:
             if manifest.name in found:
                 raise ManifestError(f"Module {manifest.name!r} is listed twice")
             found[manifest.name] = Installed(manifest, tree)
+        check_datasets(entry.manifest for entry in found.values())
         _loaded = found
     return _loaded
 

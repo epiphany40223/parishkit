@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from parishkit.sync.modules import schema
+from parishkit.sync.modules import references, schema
 from parishkit.sync.modules.schema import ConfigModel, Record
 
 from .fake_module import FakeConfig
@@ -96,10 +96,109 @@ def test_a_union_has_one_group_per_type(tree):
     assert source.variants["ministry"].title == "Ministry"
 
 
-def test_no_annotation_is_a_reference_until_2217():
-    """References are a reserved kind; #2217 supplies the types."""
-    assert "reference" in schema.KINDS
-    assert schema.reference_kind(str) is None
+@pytest.mark.parametrize("kind", references.KINDS)
+def test_every_reference_type_is_read_alone_optional_and_in_a_list(kind):
+    """One reference, one that may be empty, and several, for each type."""
+    of_type = {
+        mark.kind: value
+        for name, value in vars(references).items()
+        if name.endswith("Ref")
+        for mark in value.__metadata__
+        if isinstance(mark, references.Reference)
+    }[kind]
+
+    class Held(ConfigModel):
+        """The three ways to hold one."""
+
+        one: of_type = Field(title="One")
+        maybe: of_type | None = Field(None, title="Maybe")
+        several: list[of_type] = Field(default_factory=list, title="Several")
+
+    tree = schema.read(Held)
+    one, maybe, several = tree.children
+    assert (one.kind, one.reference, one.required) == ("reference", kind, True)
+    assert (maybe.kind, maybe.reference, maybe.nullable) == ("reference", kind, True)
+    assert (several.kind, several.item.kind) == ("list", "reference")
+    assert several.item.reference == kind
+
+
+def test_a_reference_mark_goes_on_one_id_of_its_kinds_type():
+    """On a list, on the wrong type or of an unknown kind, it is refused
+    when the module registers, naming the field."""
+
+    class OnAList(ConfigModel):
+        """The list is marked, not its items."""
+
+        groups: Annotated[list[str], references.Reference("google_group")] = []
+
+    class OnText(ConfigModel):
+        """A ministry's ID is a number."""
+
+        ministry: Annotated[str, references.Reference("ps_ministry")] = ""
+
+    with pytest.raises(schema.SchemaError, match="groups: .*mark a list's items"):
+        schema.read(OnAList)
+    with pytest.raises(schema.SchemaError, match="ministry: .* is one int"):
+        schema.read(OnText)
+    with pytest.raises(ValueError, match="kind must be one of"):
+        references.Reference("parish")
+
+
+@pytest.mark.parametrize(
+    ("value", "words"),
+    [
+        ("", schema.REQUIRED),
+        ("  ", "An ID can't be blank or have spaces around it."),
+        (" 1aB", "An ID can't be blank or have spaces around it."),
+        ("1aB\n", "An ID can't be blank or have spaces around it."),
+        ("1aB", None),
+        ("a calendar", None),
+    ],
+)
+def test_a_text_id_is_neither_blank_nor_padded(value, words):
+    """Such an ID would name nothing, and hide that two are the same."""
+
+    class Held(ConfigModel):
+        """A reference whose ID is text."""
+
+        file: references.DriveFileRef = Field(title="File")
+
+    try:
+        Held(file=value)
+        found = None
+    except ValidationError as error:
+        found = schema.plain_errors(error, schema.read(Held))["file"]
+    assert found == words
+
+
+def asked(monkeypatch, **known):
+    """Answer for names as #2217 will; return the questions asked."""
+    questions = []
+
+    def names(uses):
+        """Note the question; only ``known`` ministries have names."""
+        questions.append(set(uses))
+        return {use: known[key] for use in uses if (key := f"m{use.id}") in known}
+
+    monkeypatch.setattr(references, "names", names)
+    return questions
+
+
+def test_names_are_asked_for_once_and_then_known(monkeypatch):
+    """A block asks for all at once, one inside it only for what is new,
+    and nothing is remembered after it."""
+    questions = asked(monkeypatch, m1="Choir", m2="Ushers")
+    one, two, lost = (references.Use("ps_ministry", number) for number in (1, 2, 3))
+    with references.naming([one, lost, one]):
+        assert references.name(one) == "Choir"
+        assert references.name(lost) == "Ministry 3"
+        with references.naming([one, two]):
+            assert references.name(two) == "Ushers"
+        with references.naming([one]):
+            assert references.name(one) == "Choir"
+    assert questions == [{one, lost}, {two}]
+    assert references.name(two) == "Ushers"
+    assert questions[2:] == [{two}]
 
 
 class Loose(BaseModel):

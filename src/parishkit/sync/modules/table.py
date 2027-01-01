@@ -8,9 +8,10 @@ the in-place helper swaps in (UI-R-010):
 
 * ``q``: search, a case-insensitive match on the record's name and the
   values its columns show;
-* ``status``: the Show filter, ``all`` or ``off`` (only for records with
-  an ``enabled`` field). Broken joins when references can break
-  (#2216 task 4.1's ``broken(record)`` hook; see ``FILTERS``);
+* ``status``: the Show filter, ``all``, ``broken`` (records with a
+  reference that no longer exists upstream; only once
+  ``references.broken`` can tell, #2217) or ``off`` (only for records with
+  an ``enabled`` field);
 * ``sort``: a column's key, ``-`` before it for descending;
 * ``per_page`` (25, 50, 100 or all) and ``p``, the page (from 1).
 
@@ -36,7 +37,7 @@ from urllib.parse import urlencode
 
 from django.urls import NoReverseMatch, reverse
 
-from . import schema, storage
+from . import references, schema, storage
 
 SIZES = ("25", "50", "100", "all")
 # A table's names in the address (each with its prefix, if any).
@@ -46,17 +47,16 @@ VIEW_KEYS = ("q", "status", "sort", "per_page", "p")
 # the page instead): a new search starts on the first page, though the
 # form still sends the page it showed. Never part of a view's address.
 SEARCHED = "search"
-# The Show filter's choices. "broken" joins them with #2216 task 4.1, whose
-# ``broken(record)`` hook decides it (UI spec: "Show (All, Broken, Off)");
-# until then nothing can be broken, so the filter isn't offered.
-FILTERS = ("all", "off")
+# The Show filter's choices; a table offers those that can apply
+# (``filters``).
+ALL, BROKEN, OFF_ONLY = "all", "broken", "off"
 # A search longer than this is cut: nothing a person types is that long.
 MAX_SEARCH = 200
 # The fixed columns' sort keys. Each has a hyphen, which a field's name
 # (a Python identifier) never has, so a column can't take one's place.
 NAME, CHANGED, STATUS = "record-name", "last-change", "on-off"
 # The record fields shown as columns.
-COLUMN_KINDS = ("text", "integer", "decimal", "choice", "bool")
+COLUMN_KINDS = ("text", "integer", "decimal", "choice", "bool", "reference")
 NUMERIC = ("integer", "decimal")
 
 
@@ -91,14 +91,25 @@ class View:
         )
 
 
-def read_view(params, prefix: str, keys: list[str], has_enabled: bool) -> View:
+def filters(has_enabled: bool, broken_known: bool) -> tuple[str, ...]:
+    """The Show filter's choices for a table: only those that can apply
+    (UI-R-014). Just All means no filter is drawn."""
+    return (
+        ALL,
+        *((BROKEN,) if broken_known else ()),
+        *((OFF_ONLY,) if has_enabled else ()),
+    )
+
+
+def read_view(params, prefix: str, keys: list[str], offered: tuple) -> View:
     """The view ``params`` (a QueryDict: the page's address, which every
     request from the page carries, writes included) names for one table,
-    ignoring nonsense. ``keys`` are the table's sort keys."""
+    ignoring nonsense. ``keys`` are the table's sort keys and ``offered``
+    its ``filters``."""
     q = " ".join(str(params.get(prefix + "q", "")).split())[:MAX_SEARCH]
-    status = params.get(prefix + "status", "all")
-    if status not in FILTERS or not has_enabled:
-        status = "all"
+    status = params.get(prefix + "status", ALL)
+    if status not in offered:
+        status = ALL
     sort = str(params.get(prefix + "sort", ""))
     descending = sort.startswith("-")
     sort = sort.removeprefix("-")
@@ -167,7 +178,9 @@ class Row:
     """One record as its row shows it. ``state`` is ``ON``, ``OFF`` or
     ``INVALID`` (``storage.enabled_is``, the test Turn on and Turn off
     change a record by), and ``status`` the On/Off as stored, in words:
-    "On", "Off" or "<value> (not a valid choice)"."""
+    "On", "Off" or "<value> (not a valid choice)". ``broken`` is its
+    references that no longer exist upstream, and ``missing`` the same in
+    words: "Ministry 4417 is no longer in ParishSoft."."""
 
     id: str
     label: str
@@ -181,6 +194,36 @@ class Row:
     at: datetime | None
     index: int
     search: str = field(repr=False, default="")
+    broken: tuple[references.Use, ...] = ()
+    missing: str = ""
+
+
+def broken_uses(document, key: str, node: schema.Node) -> frozenset | None:
+    """Which references of collection ``key``'s records no longer exist
+    upstream, asked once for them all (``references.broken``). ``None``
+    when nobody knows yet, or the records can't hold a reference."""
+    if not schema.holds_references(node.item):
+        return None
+    return references.broken(
+        {
+            use
+            for record in storage.items_of(document, key)
+            for use in schema.references_in(record, node.item)
+        }
+    )
+
+
+def broken_notice(rows: list[Row], noun: str) -> dict:
+    """The notice above a table whose references are known: how many
+    records use one that no longer exists, or that none does."""
+    count = sum(1 for row in rows if row.broken)
+    if not count:
+        return {"count": 0, "text": f"No {noun} uses anything that no longer exists."}
+    verb = "uses" if count == 1 else "use"
+    return {
+        "count": count,
+        "text": f"{plural(count, noun)} {verb} something that no longer exists.",
+    }
 
 
 def rows_of(
@@ -190,13 +233,15 @@ def rows_of(
     document: dict,
     touches: dict,
     who,
+    broken: frozenset = frozenset(),
 ) -> list[Row]:
     """Every record of collection ``key`` the table can list, in stored
     order. An item without a text id that an address can hold (config
     failing today's checks) is left out, as the record pages can't open
     it. ``touches`` is ``storage.last_touches`` as of the revision shown:
     each record's revision token and its last change; ``who`` names an
-    actor as the pages do."""
+    actor as the pages do; ``broken`` is ``broken_uses``. The page asked
+    for the names of every reference first (``references.naming``)."""
     shown = columns(node.item)
     found = []
     for index, record in enumerate(storage.items_of(document, key)):
@@ -213,12 +258,15 @@ def rows_of(
                 "key": column.name,
                 "text": schema.display(record.get(column.name), column),
                 "numeric": column.kind in NUMERIC,
-                "order": order(record.get(column.name), column.kind),
+                "order": cell_order(record.get(column.name), column),
             }
             for column in shown
         ]
         base, actor, at = touches.get(record_id, (0, None, None))
         state, status = on_off(record, node.item)
+        # Each once, however many of the record's fields hold it.
+        held = dict.fromkeys(schema.references_in(record, node.item))
+        gone = tuple(use for use in held if use in broken)
         found.append(
             Row(
                 id=record_id,
@@ -235,6 +283,12 @@ def rows_of(
                 at=at,
                 index=index,
                 search=" ".join([label] + [cell["text"] for cell in cells]).casefold(),
+                broken=gone,
+                missing=" ".join(
+                    f"{references.name(use)} is no longer in "
+                    f"{references.KINDS[use.kind].where}."
+                    for use in gone
+                ),
             )
         )
     return found
@@ -266,6 +320,14 @@ def on_off(record: dict, item: schema.Node) -> tuple[str, str]:
 # values stored in another kind (config failing today's checks), as text;
 # nothing, which stays last whichever way the column is sorted.
 VALID, OTHER, NOTHING = 0, 1, 2
+
+
+def cell_order(value, column: schema.Node) -> tuple:
+    """A cell's place in a sort by its column: a reference's by the name
+    shown, as its ID means nothing to a person; any other's by ``order``."""
+    if column.kind == "reference":
+        return order(schema.display(value, column), "text")
+    return order(value, column.kind)
 
 
 def order(value, kind: str) -> tuple:
@@ -338,7 +400,8 @@ def matching(rows: list[Row], view: View) -> list[Row]:
         row
         for row in rows
         if (not words or words in row.search)
-        and (view.status != "off" or row.state == OFF)
+        and (view.status != OFF_ONLY or row.state == OFF)
+        and (view.status != BROKEN or row.broken)
     ]
 
 

@@ -14,6 +14,8 @@ from pydantic import Field
 from parishkit.sync.modules.manifest import Manifest
 from parishkit.sync.modules.schema import ConfigModel, Record
 
+from . import SYNC_JOB
+
 FLAG_PATH = "sync.fake_module.shapes.FLAG_TO_COLLECTION"
 DROPPED_PATH = "sync.fake_module.shapes.DROPPED"
 
@@ -44,6 +46,7 @@ FLAG_TO_COLLECTION = Manifest(
     config_model=WithRules,
     config_version=2,
     upgrades={1: flag_to_rules},
+    jobs=(SYNC_JOB,),
 )
 
 
@@ -68,4 +71,5 @@ DROPPED = Manifest(
     config_version=2,
     upgrades={1: drop_extras},
     dropped_collections={"extras": 2},
+    jobs=(SYNC_JOB,),
 )

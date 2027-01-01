@@ -14,8 +14,15 @@ from pydantic import (
 )
 
 from parishkit.sync.modules import checks, registry
-from parishkit.sync.modules.manifest import Job, Manifest, ManifestError, check
+from parishkit.sync.modules.manifest import (
+    Job,
+    Manifest,
+    ManifestError,
+    check,
+    check_datasets,
+)
 from parishkit.sync.modules.schema import ConfigModel, Record
+from parishkit.sync.secrets.slots import Slot
 
 from .fake_module import MANIFEST, MANIFEST_PATH
 
@@ -23,6 +30,15 @@ from .fake_module import MANIFEST, MANIFEST_PATH
 def variant(**changes) -> Manifest:
     """The fake manifest with some fields replaced."""
     return dataclasses.replace(MANIFEST, **changes)
+
+
+SLOT = Slot(("api_key",), "API key")
+
+
+def job(**changes) -> Job:
+    """A good job, or one with some fields replaced."""
+    good = Job("ab", "A", "hourly", 60, 60, "fake.jobs.sync")
+    return dataclasses.replace(good, **changes)
 
 
 def test_the_fake_manifest_passes_and_yields_its_schema():
@@ -51,12 +67,48 @@ class NeedsValue(ConfigModel):
             r"versions \[1, 2\]",
         ),
         ({"upgrades": {1: "nope", 2: lambda d: d}}, "must be functions"),
+        ({"jobs": (job(), job())}, "same name"),
+        ({"jobs": ("sync",)}, "not a Job"),
+        ({"jobs": (job(schedule=""),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(title=""),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(timeout=0),)}, "1 to 86400 whole seconds"),
+        ({"jobs": (job(timeout=86_401),)}, "1 to 86400 whole seconds"),
+        ({"jobs": (job(timeout=90.5),)}, "1 to 86400 whole seconds"),
+        ({"jobs": (job(stall_timeout=True),)}, "1 to 86400 whole seconds"),
+        ({"jobs": (job(stall_timeout=61),)}, "stall timeout longer"),
+        ({"jobs": (job(run=""),)}, "dotted path"),
+        ({"jobs": (job(run="sync"),)}, "dotted path"),
+        ({"jobs": (job(run="fake.jobs:sync"),)}, "dotted path"),
+        ({"jobs": (job(run=print),)}, "dotted path"),
+        # A bare string is not a tuple of names, and no name is a path.
+        ({"consumes": "fake.people"}, "consumes must be a tuple"),
+        ({"produces": ("../people",)}, "produces must be a tuple"),
+        ({"consumes": ("a.b", "a.b")}, "same dataset twice"),
+        ({"produces": ("a.b",)}, "exactly one job"),
+        ({"jobs": ()}, "a tuple of at least one Job"),
+        ({"jobs": None}, "a tuple of at least one Job"),
+        ({"jobs": job()}, "a tuple of at least one Job"),
+        ({"jobs": {"sync": job()}}, "a tuple of at least one Job"),
+        ({"jobs": (job(title="  "),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(title=7),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(schedule=60),)}, "a name, a title and a schedule"),
+        ({"jobs": (job(run="fake.import.sync"),)}, "dotted path"),
+        ({"name": "fake-module\n"}, "lowercase"),
+        ({"credentials": [SLOT]}, "map each slot's name"),
+        ({"credentials": None}, "map each slot's name"),
+        ({"credentials": {"api": Slot(("api_key",), " ")}}, "credential slot 'api'"),
+        ({"core_credentials": "parishsoft"}, "core_credentials must be a tuple"),
+        ({"core_credentials": ("google",)}, "Sync itself has no .* 'google'"),
+        ({"core_credentials": (["parishsoft"],)}, "Sync itself has no"),
+        ({"core_credentials": ("parishsoft",) * 2}, "same slot twice"),
         (
-            {"jobs": (Job("ab", "A", "hourly", 1, 1), Job("ab", "B", "daily", 1, 1))},
-            "same name",
+            {"core_credentials": ("parishsoft",), "credentials": {"parishsoft": SLOT}},
+            "both its own and Sync's",
         ),
-        ({"jobs": (Job("ab", "A", "", 1, 1),)}, "needs a name and a schedule"),
-        ({"jobs": (Job("ab", "A", "hourly", 0, 1),)}, "positive timeouts"),
+        ({"credentials": {"Google Key": SLOT}}, "credential slot 'Google Key'"),
+        ({"credentials": {"api": "api_key"}}, "credential slot 'api'"),
+        ({"credentials": {"api": Slot(("api_key",), "")}}, "credential slot 'api'"),
+        ({"credentials": {"a" * 101: SLOT}}, "credential slot"),
         ({"config_model": NeedsValue, "config_version": 1, "upgrades": {}}, "defaults"),
     ],
 )
@@ -368,6 +420,50 @@ def test_an_unsupported_field_is_refused_at_registration():
 
     with pytest.raises(ManifestError, match="'fake-module'.*mapping"):
         check(variant(config_model=Odd, config_version=1, upgrades={}))
+
+
+def test_registration_never_imports_a_jobs_code():
+    """A job's function is a name: only its form is checked here, as the
+    portal must never load a module's client libraries (PS-R-002)."""
+    check(variant(jobs=(job(run="no.such.module.at_all"),)))
+
+
+def module(name, **declared) -> Manifest:
+    """A made-up module with one job."""
+    return variant(name=name, jobs=(job(),), **declared)
+
+
+def test_datasets_have_one_installed_producer_and_no_loop():
+    """Modules that fit together pass, in any order."""
+    people = module("people", produces=("ps.core",))
+    lists = module("lists", consumes=("ps.core",), produces=("lists.all",))
+    report = module("report", consumes=("ps.core", "lists.all"))
+    check_datasets([report, lists, people])
+
+
+@pytest.mark.parametrize(
+    ("modules", "words"),
+    [
+        ([module("aa", consumes=("x",))], "'aa': no installed module produces .* 'x'"),
+        (
+            [module("aa", produces=("x",)), module("bb", produces=("x",))],
+            "'aa' and 'bb' both produce the dataset 'x'",
+        ),
+        ([module("aa", produces=("x",), consumes=("x",))], "aa -> aa"),
+        (
+            [
+                module("aa", produces=("x",), consumes=("y",)),
+                module("bb", produces=("y",), consumes=("x",)),
+            ],
+            "(aa -> bb -> aa|bb -> aa -> bb)",
+        ),
+    ],
+)
+def test_datasets_that_cant_be_made_are_refused(modules, words):
+    """Nobody to make one, two who would, or modules waiting for each
+    other, themselves included: each names the modules."""
+    with pytest.raises(ManifestError, match=words):
+        check_datasets(modules)
 
 
 def test_only_manifests_are_accepted():

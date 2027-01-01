@@ -1,6 +1,6 @@
 {% load static %}{% comment %}
 Preview this change: unavailable with its reason until previews exist
-(#2214, which replaces this one include; #2216 task 4.3). UI-R-013: the
-reason is shown beside the button, as its description.
+(#2214, which replaces this include; jobs spec, "Preview runs"). UI-R-013:
+the reason is shown beside the button, as its description.
 {% endcomment %}<button class="btn" type="button" id="cf-preview" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="cf-preview-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-eye"/></svg>Preview this change</button>
-<span class="cf-preview-reason" id="cf-preview-reason" data-line-parts><span class="status-words"><span id="cf-preview-reason-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-reason-reason" data-line-part="reason">Previews arrive in a later version of Sync.</span></span></span>
+<span class="cf-preview-reason" id="cf-preview-reason" data-line-parts><span class="status-words"><span id="cf-preview-reason-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-reason-reason" data-line-part="reason">{{ form.preview }}</span></span></span>

@@ -23,6 +23,7 @@ a form itself gets a page or a redirect.
 
 import copy
 from dataclasses import dataclass
+from functools import wraps
 from urllib.parse import urlencode
 
 from django.http import Http404, HttpResponseRedirect
@@ -37,9 +38,11 @@ from django.views.decorators.http import (
 
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.core import credentials_page
 from parishkit.sync.core.shell import previous_page
+from parishkit.sync.secrets import slots
 
-from . import forms, registry, schema, storage, table
+from . import forms, references, registry, runs, schema, storage, table
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
 from .table import number
@@ -208,7 +211,7 @@ class Paging:
             "compare": self.compare,
         }
         values.update(changes)
-        defaults = {"rows": "25", "page": 1}
+        defaults = {"tab": "settings", "rows": "25", "page": 1}
         kept = {
             key: value
             for key, value in values.items()
@@ -407,8 +410,10 @@ def form(
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable). ``keys`` are a refused form's list items
     (``forms.parse``)."""
-    found = forms.fields(node, values, keys=keys)
-    marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
+    uses = [*schema.references_in(values, node), *schema.references_in(document, tree)]
+    with references.naming(uses):
+        found = forms.fields(node, values, keys=keys)
+        marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
         "fields": found,
@@ -421,6 +426,7 @@ def form(
         "stale": {"who": who(stale.who), "when": stale.when} if stale else None,
         "locked": locked,
         "new": new,
+        "preview": runs.PREVIEWS,
     }
 
 
@@ -499,6 +505,20 @@ def readonly(node: schema.Node, value, whole: str) -> list[dict]:
 # ---- Page contexts ---------------------------------------------------------
 
 
+def named(context):
+    """A page's context, built with the names of every reference in the
+    module's config asked for once, however many the page shows."""
+
+    @wraps(context)
+    def build(request, loaded: Loaded, *args, **kwargs):
+        """Ask, then build the context."""
+        uses = schema.references_in(loaded.document, loaded.tree)
+        with references.naming(uses):
+            return context(request, loaded, *args, **kwargs)
+
+    return build
+
+
 def module_row(manifest: Manifest) -> dict:
     """One module's line on the Modules page (and its switch)."""
     state = ModuleState.objects.filter(module=manifest.name).first()
@@ -516,6 +536,7 @@ def module_row(manifest: Manifest) -> dict:
     }
 
 
+@named
 def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> dict:
     """The module page: the switch, the module-level form (``state`` when a
     save was refused, else as saved), each collection's table in the view
@@ -559,10 +580,46 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         )
         if loaded.damage
         else None,
+        # Only the whole page shows them: a table's read and History's paging
+        # don't read the slots' states (each one opens its credential).
+        "credentials": credential_rows(loaded.manifest)
+        if regions(name).get(inplace.region(request), REGION) == REGION
+        else [],
         "tables": tables,
+        "jobs": loaded.manifest.jobs,
+        "runs": runs.RUNS,
         "tab": tab,
         **page,
     }
+
+
+def credential_rows(manifest: Manifest) -> list[dict]:
+    """The module page's Credentials section: each slot it uses, Sync's own
+    (``Manifest.core_credentials``) first, with its state, in the
+    Credentials page's words, and the address that fills it. Never a value.
+    A slot not set says what a module that is on would do without it, so
+    the words hold whichever way the switch is turned meanwhile."""
+    used = [
+        slots.Owned(slots.CORE, slots.CORE_LABEL, True, name, slots.CORE_SLOTS[name])
+        for name in sorted(manifest.core_credentials)
+    ]
+    used += [
+        slots.Owned(manifest.name, manifest.title, True, name, slot)
+        for name, slot in sorted(manifest.credentials.items())
+    ]
+    found = []
+    for owned in used:
+        status = slots.status(owned.owner, owned.name)
+        found.append(
+            {
+                "label": owned.slot.label,
+                "credential": status.credential,
+                "badge": credentials_page.status_badge(status),
+                "notes": credentials_page.status_notes(owned, status),
+                "url": slots.binding_url(owned.owner, owned.name),
+            }
+        )
+    return found
 
 
 # Why a page can't act on a module's settings once a read found them
@@ -603,7 +660,6 @@ def page_state(request, loaded: Loaded, *, tab: str, keep: str) -> dict:
     read = request.method == "GET" and asked.startswith("ct-")
     shown = request.GET.get("shown") if read else None
     paging = Paging.of(request)
-    history_tab = "history" if tab == "history" else None
     return {
         "module": module_row(loaded.manifest),
         "repair": repair(loaded),
@@ -611,7 +667,7 @@ def page_state(request, loaded: Loaded, *, tab: str, keep: str) -> dict:
         "state": code,
         "reload": STATE_RELOAD if shown and shown != code else "",
         "history": history(path, loaded, paging, keep=keep),
-        "url": address(path, paging.query(history_tab)[1:], keep),
+        "url": address(path, paging.query(tab)[1:], keep),
         "revert": {
             "action": reverse("sync:module-revert", args=[name]),
             "base": loaded.revision.number,
@@ -649,7 +705,9 @@ def collection_table(
     item = node.item
     enabled = table.has_enabled(item)
     prefix = prefix_of(loaded, key)
-    view = table.read_view(params, prefix, table.sort_keys(item), enabled)
+    broken = table.broken_uses(loaded.document, key, node)
+    offered = table.filters(enabled, broken is not None)
+    view = table.read_view(params, prefix, table.sort_keys(item), offered)
     noun = item.title.lower()
     nouns = f"{noun}s"
     unlisted = ""
@@ -664,11 +722,18 @@ def collection_table(
             "the notice above explains."
         )
     else:
-        rows = table.rows_of(name, key, node, loaded.document, touches, who)
+        rows = table.rows_of(
+            name, key, node, loaded.document, touches, who, broken or frozenset()
+        )
     matched = table.matching(rows, view)
     page = table.paged(table.sorted_rows(matched, view), view)
     view.page = page.page
-    filtered = bool(view.q) or view.status != "all"
+    filtered = bool(view.q) or view.status != table.ALL
+    counts = {
+        table.ALL: len(rows),
+        table.BROKEN: sum(1 for row in rows if row.broken),
+        table.OFF_ONLY: sum(1 for row in rows if row.state == table.OFF),
+    }
     if matched:
         showing = f"Showing {page.first}–{page.last} of {len(matched)}"
         showing += f" ({len(rows)} in all)" if filtered else ""
@@ -697,8 +762,17 @@ def collection_table(
         "width": len(shown_headings) + 2,
         "rows": page.rows,
         "has_enabled": enabled,
-        "total": len(rows),
-        "off": sum(1 for row in rows if row.state == table.OFF),
+        # The Show filter's choices, with their counts; only All: no filter.
+        "filters": [
+            {"value": value, "title": value.capitalize(), "count": counts[value]}
+            for value in offered
+        ]
+        if len(offered) > 1
+        else [],
+        # None when nobody can tell yet what is broken (``references``).
+        "broken": table.broken_notice(rows, noun)
+        if table.BROKEN in offered and not unlisted
+        else None,
         "showing": showing,
         "page": page.page,
         "previous": page.page - 1 if page.page > 1 else None,
@@ -781,9 +855,9 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "action": None,
         }
     total = table.plural(len(rows), noun) + " in all."
-    if view.q and view.status == "off":
+    if view.q and view.status != table.ALL:
         return {
-            "title": f"No {nouns} that are off match “{view.q}”",
+            "title": f"No {nouns} that are {view.status} match “{view.q}”",
             "text": f"{total} Select Show all {nouns} to clear the search and "
             "the filter.",
             "action": ("all", f"Show all {nouns}"),
@@ -795,6 +869,12 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "values in its columns.",
             "action": ("search", "Clear search"),
         }
+    if view.status == table.BROKEN:
+        return {
+            "title": f"No {nouns} are broken",
+            "text": f"{total} Everything they use still exists.",
+            "action": ("filter", f"Show all {nouns}"),
+        }
     return {
         "title": f"No {nouns} are off",
         "text": f"{total} Every {noun} is on.",
@@ -802,6 +882,7 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
     }
 
 
+@named
 def record_context(
     request, loaded, collection, record_id, *, tab="settings", state=None
 ):
@@ -847,7 +928,7 @@ def record_context(
         "unavailable": locked,
         "history": history(url, loaded, paging, (collection, record_id)),
         "tab": tab,
-        "url": url + paging.query("history" if tab == "history" else None),
+        "url": url + paging.query(tab),
         "duplicate": reverse("sync:record-new", args=[name, collection])
         + "?"
         + urlencode({"from": record_id}),
@@ -934,9 +1015,11 @@ def answer(request, loaded, context, *, status=200, status_text=None):
     )
 
 
-def tab_of(request) -> str:
-    """The tab the address asks for."""
-    return "history" if request.GET.get("tab") == "history" else "settings"
+def tab_of(request, tabs: tuple = ("history",)) -> str:
+    """The tab the address asks for: one of the page's ``tabs``, else its
+    first, Settings."""
+    wanted = request.GET.get("tab")
+    return wanted if wanted in tabs else "settings"
 
 
 def saved_words(revision, verb="Saved") -> str:
@@ -1014,7 +1097,8 @@ def module_page(request, name):
     """A module's page; a POST saves its module-level settings."""
     loaded = load(name)
     if request.method != "POST":
-        context = module_context(request, loaded, tab=tab_of(request))
+        tab = tab_of(request, ("schedule", "history"))
+        context = module_context(request, loaded, tab=tab)
         wanted = inplace.region(request)
         status = None
         if wanted == "history-region":
@@ -1319,16 +1403,18 @@ def table_refusal(request, loaded: Loaded, error: storage.Refused, doing: str):
     if isinstance(error, storage.Invalid):
         # Each problem once: two records of one name (a duplicate's pair)
         # would read the same twice.
-        problems = " ".join(
-            dict.fromkeys(
-                sentence(
-                    f"{schema.titled(path, loaded.tree, error.document)}: {text}"
-                    if path
-                    else text
+        uses = schema.references_in(error.document, loaded.tree)
+        with references.naming(uses):
+            problems = " ".join(
+                dict.fromkeys(
+                    sentence(
+                        f"{schema.titled(path, loaded.tree, error.document)}: {text}"
+                        if path
+                        else text
+                    )
+                    for path, text in error.errors.items()
                 )
-                for path, text in error.errors.items()
             )
-        )
         error = storage.Refused(
             "invalid",
             f"Not saved: {doing} would break this module's checks. {problems}",
@@ -1373,11 +1459,16 @@ def table_bulk(request, name, collection):
             storage.Refused("invalid", f"Select the {noun}s to change first."),
         )
     # Named as the page showed them (the outcome says which went).
-    labels = {
-        record_id: schema.label(record, node)
+    chosen = {
+        record_id: record
         for record in storage.items_of(loaded.document, collection)
         if (record_id := schema.id_of(record)) in bases
     }
+    with references.naming(schema.references_in([*chosen.values()], node)):
+        labels = {
+            record_id: schema.label(record, node)
+            for record_id, record in chosen.items()
+        }
     verb = {"on": "Turning on", "off": "Turning off", "delete": "Deleting"}[action]
     what = (
         next(iter(labels.values()))

@@ -498,7 +498,8 @@
     }
   }
 
-  /** The bar's actions, a row's Delete, Undo and the empty table's button. */
+  /** The bar's actions, a row's Delete, Undo, the empty table's button and
+      the notice's Show broken. */
   function onClick(event) {
     var target = event.target.closest ? event.target : event.target.parentElement;
     var button = target && target.closest("button");
@@ -520,6 +521,14 @@
       sync.submit(button.form, button);
     } else if (button.hasAttribute("data-ct-clear")) {
       clear(section, button.getAttribute("data-ct-clear"));
+    } else if (button.hasAttribute("data-ct-broken")) {
+      // All of them, so without a search. Focus goes to what was set: the
+      // answer redraws the notice.
+      var broken = section.querySelector('[data-ct-filter][value="broken"]');
+      part(section, "search").value = "";
+      broken.checked = true;
+      broken.focus();
+      read(section);
     }
   }
 

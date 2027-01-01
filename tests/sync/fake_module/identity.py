@@ -22,6 +22,8 @@ from pydantic import Field, model_validator
 from parishkit.sync.modules.manifest import Manifest
 from parishkit.sync.modules.schema import ConfigModel, Record
 
+from . import SYNC_JOB
+
 MANIFEST_PATH = "sync.fake_module.identity.MANIFEST"
 
 
@@ -107,4 +109,5 @@ MANIFEST = Manifest(
     config_model=IdentityConfig,
     config_version=2,
     upgrades={1: lambda document: document},
+    jobs=(SYNC_JOB,),
 )

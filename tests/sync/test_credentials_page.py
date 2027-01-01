@@ -349,11 +349,15 @@ def test_the_binding_dialog_lists_the_choices_that_fit(page):
 
 
 def test_slots_differing_only_in_punctuation_get_their_own_ids(page):
-    """Slot names that differ only in ".", "-" or "_" (or in case) never
-    share an id, so each button opens its own slot's dialog."""
+    """Slot names that differ only in ".", "-" or "_" never share an id, so
+    each button opens its own slot's dialog. (A manifest's slot names are
+    lowercase; ids tell case apart all the same.)"""
     from .fake_module import slots as fake
 
-    names = ["a.b", "a-b", "a_b", "A.b", "a--b"]
+    names = ["a.b", "a-b", "a_b", "a--b"]
+    assert credentials_page.element_id("contact", "A.b") not in {
+        credentials_page.element_id("contact", name) for name in names
+    }
     for name in names:
         fake.CONTACT.credentials[name] = slots.Slot(("api_key",), "Punctuation")
     try:

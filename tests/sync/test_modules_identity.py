@@ -9,6 +9,7 @@ from parishkit.sync.modules import registry, schema, storage, upgrades
 from parishkit.sync.modules.manifest import Manifest, ManifestError, check
 from parishkit.sync.modules.schema import ConfigModel
 
+from .fake_module import SYNC_JOB
 from .fake_module.identity import MANIFEST, MANIFEST_PATH, Feed, Person
 from .revisions import plant_revision
 
@@ -198,6 +199,7 @@ def flagging(**changes) -> Manifest:
         config_model=Flagged,
         config_version=2,
         upgrades={1: rules_to_flag},
+        jobs=(SYNC_JOB,),
         **changes,
     )
 

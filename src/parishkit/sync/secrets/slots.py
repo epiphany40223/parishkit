@@ -141,11 +141,10 @@ def all_slots() -> Iterator[Owned]:
     for name, slot in sorted(CORE_SLOTS.items()):
         yield Owned(CORE, CORE_LABEL, True, name, slot)
     for manifest in sorted(registry.all(), key=lambda manifest: manifest.name):
-        declared_slots = getattr(manifest, "credentials", {})
-        if not declared_slots:
+        if not manifest.credentials:
             continue
         on = storage.is_enabled(manifest.name)
-        for name, slot in sorted(declared_slots.items()):
+        for name, slot in sorted(manifest.credentials.items()):
             yield Owned(manifest.name, manifest.title, on, name, slot)
 
 
@@ -194,7 +193,7 @@ def declared(module: str, slot: str) -> Slot:
     else:
         from parishkit.sync.modules import registry
 
-        found = getattr(registry.get(module), "credentials", {}).get(slot)
+        found = registry.get(module).credentials.get(slot)
     if found is None:
         raise UnknownSlot(f"The {module} module has no credential slot {slot!r}.")
     return found

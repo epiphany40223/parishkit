@@ -12,12 +12,33 @@ Each module declares:
 - `config_model` — a Pydantic model (see [Config schema](#config-schema)).
 - `config_version` plus upgrade functions from each older version.
 - `credentials` — named slots (see
-  [credentials](../credential-store/spec.md#slots-and-binding)).
-- `consumes` and `produces` — dataset names (see
+  [credentials](../credential-store/spec.md#slots-and-binding)). A slot's
+  name is lowercase words, with dots between them if it has several
+  (`google.directory`).
+- `core_credentials` — the names of [Sync's own
+  slots](../credential-store/spec.md#slots-and-binding) that its jobs use
+  as well: the ParishSoft download uses `parishsoft`. Registration refuses a
+  name Sync has no slot for, and one the module's own slots use too, because
+  a job asks for either by its name alone.
+- `consumes` and `produces` — dataset names, in the same form (see
   [jobs](../jobs/spec.md#datasets)).
 - `jobs` — one or more entry points, each with a default schedule, total
   timeout and stall timeout (for example, the Constant Contact module has a
-  frequent sync job and a weekly report job).
+  frequent sync job and a weekly report job). The first is the one Preview
+  runs, so a module lists its main job first.
+  - `run` is the dotted path of the job's function. Registration checks its
+    form only: the job's own process alone imports it, so the portal never
+    loads a module's client libraries.
+  - **Each module has a test that imports every `run` path it declares** and
+    finds a function there. Nothing else would show a misspelled path
+    before the job's first run.
+  - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is
+    not above the total.
+
+Registration also checks the installed modules together: each dataset has
+exactly one producing module, which has exactly one job; every dataset a
+module consumes has an installed producer; and no modules wait for each
+other's datasets in a loop.
 
 Modules can be enabled, disabled and scheduled per job. A disabled module
 keeps its config.
@@ -79,13 +100,14 @@ keeps its config.
   - **No two records of a collection use the same value of a `unique`
     field.** Text compares without case, leading or trailing spaces, or
     runs of spaces inside ("Choir  Loft " and "choir loft" are the same);
-    any other value compares exactly, its kind included (`1` is not
-    `"1"`); an empty value is no use. The check is part of validating a
-    whole document, so every write (Save, Add, Duplicate, Undo, a record
-    Revert, Reset) and every upgrade passes it. A duplicate is a value
-    problem on each record's field, named with the other record's value
-    ("Another rule already uses the group address 'choir'."), on the
-    form's field or the table's line. Config that holds duplicates
+    a reference's ID compares as [its type](#references) says; any other
+    value compares exactly, its kind included (`1` is not `"1"`); an empty
+    value is no use. The check is part of validating a whole document,
+    so every write (Save, Add, Duplicate, Undo, a record Revert, Reset)
+    and every upgrade passes it. A duplicate is a value problem on each
+    record's field, named with the other record's value ("Another rule
+    already uses the group address 'choir'."), on the form's field or the
+    table's line. Config that holds duplicates
     already stays editable and repairable, like other config failing
     today's checks: a write may not add a problem, so renaming one of
     them saves, while a third use of the value, or a rename onto another
@@ -100,8 +122,9 @@ Its components and their states are in the
 - Forms for scalar and nested fields: text, numbers, On/Off, choices,
   lists of scalars (one item per line), nested groups, and discriminated
   unions and lists of them ([Unions](#unions)). A field the renderer can't
-  edit yet (a list of groups, a reference) is shown as a read-only summary,
-  and a save keeps its stored value.
+  edit yet (a list of groups, such as a roster's role sheets) is shown as a
+  read-only summary, and a save keeps its stored value. So is a reference
+  until [its picker](#pickers) exists.
 - A module's page holds its module-level settings and History; each record
   has its own page, with its own History (the revisions that changed it),
   and Add and Duplicate pages. Revert from a record's History restores only
@@ -112,10 +135,10 @@ Its components and their states are in the
   parts and states are in the UI spec's
   [Collection table](../ui/spec.md#collection-table).
   - **Columns come from the schema:** the record's label as the row
-    header, then each top-level text, number, choice or On/Off field,
-    except `id`, `enabled` and `unique` fields (the label already names the
-    record), then who changed the record last and when, then On or Off for
-    a record with `enabled`.
+    header, then each top-level text, number, choice, On/Off or single
+    reference field (sorted by the name shown), except `id`, `enabled` and
+    `unique` fields (the label already names the record), then who changed
+    the record last and when, then On or Off for a record with `enabled`.
   - **The view lives in the address:** search (`q`, over the label and the
     values shown, ignoring case), the Show filter (`status`), the sort
     (`sort`, `-` for descending), rows per page (`per_page`) and the page
@@ -209,12 +232,14 @@ Its components and their states are in the
     line.
   - **A record has one name everywhere:** its row header, a bulk change's
     outcome, History's changes, its own page and a refusal all name it by
-    its label; a record failing its checks by its first unique text
-    ("Rule 'choir loft'"); else "a rule with no name". Never its position,
-    which the sorted, filtered and paged table never shows. A reason that
-    leaves the page (a failed upgrade's alert, audit record and log, or a
-    run refused on reading the config) is the exception: a label is
-    config content, so there a record is named by the schema's titles and
+    its label. A record without one (it fails its checks, or its config
+    holds only IDs) goes by its first unique field: a text ("Rule 'choir
+    loft'"), or a reference as it is shown everywhere; else by its first
+    reference, unique or not; else "a rule with no name". Never its
+    position, which the sorted, filtered and paged table never shows. A
+    reason that leaves the page (a failed upgrade's alert, audit record and
+    log, or a run refused on reading the config) is the exception: a label
+    is config content, so there a record is named by the schema's titles and
     its position ("Rules › Rule 2 › Group address"), as
     [Config upgrades](#config-upgrades) requires.
   - Damaged config shows the table with no actions, only its repair. Config
@@ -263,10 +288,12 @@ renderer instead.
   Save validates the schema and the next run uses the new config, as
   [UI-R-016](../../ui-conventions/spec.md#controls-and-saving) lets a
   product decide (Administrator decision, 2026-10-25).
-- **Preview this change** runs the module's job as a dry run against the
+- **Preview this change** runs the module's first job as a dry run against the
   unsaved edits and shows the planned changes (for example "adds 14 members
-  to the group"). How the edits reach the child, and how Preview queues, is
-  in [Preview runs](../jobs/spec.md#preview-runs).
+  to the group"). What it is asked with, how the edits reach the child, and
+  how Preview queues, is in [Preview runs](../jobs/spec.md#preview-runs).
+  Preview and Run now are unavailable with their reason until
+  [#2214](https://github.com/epiphany40223/parishkit/issues/2214).
 - Each save creates a **revision**: who, when, the `config_version` it was
   written in, and the full document. The UI shows diffs between revisions
   and can **revert** to any one. A revert runs the upgrade functions from the
@@ -297,6 +324,9 @@ renderer instead.
   none. **Undo** puts back the records a bulk action changed, as a new
   revision. It is refused when a later revision changed any of them, even
   back to the same value.
+- **A revision's summary is text, written once.** It names records and
+  references as they were named when it was saved, and a later rename
+  doesn't change it. The comparison of two revisions shows current names.
 - A change that leaves the config as it was saves no revision, so it
   offers no Undo. A change of a value's kind alone (a stored `0` where an
   On/Off belongs, now Off) is a change: it saves a revision, and History
@@ -496,6 +526,27 @@ file IDs are documented as stable.
 Picker lookups are fetched live; results may be held in memory for a few
 minutes at most.
 
+- **Declaring one:** a field's type is one of the types above, `X | None`
+  for one that may be empty, or a list of them for several. They may stand
+  anywhere: in a record, a nested group, a union's variant, or a list of
+  unions.
+- **Only the ID is stored,** in its own type: a whole number for
+  ParishSoft, text for the others. An ID of another type is refused, never
+  converted, and so is one that is blank or has spaces around it.
+- **Whether two IDs are the same is the type's own rule,** used by a
+  [`unique`](#config-schema) field. A Drive file's ID compares exactly, as
+  two files' may differ only by case. A calendar's ID, and any ID that is an
+  email address, compares without case, as the CLI tools do.
+- **Names are asked for together:** once for all that a page, a table's read
+  or a saved change shows, never once for each.
+- **A missing reference never stops a save:** nothing is looked up when
+  config is saved. [The run fails instead](#missing-references).
+- **Until [#2217](https://github.com/epiphany40223/parishkit/issues/2217)**
+  a reference shows its kind and ID ("Ministry 4417"), and its Change
+  button is unavailable with the reason. The pages can't tell yet which
+  references are broken, so they say nothing about it, and the Broken
+  filter and notice are not drawn.
+
 ### Pickers
 
 Reference fields that hold a list (for example a selector's ministries) use
@@ -553,8 +604,46 @@ an administrator UI feature.
    record a new `id` (see [Config schema](#config-schema)).
 4. Resolves every name to a durable ID against live ParishSoft, Google and
    Constant Contact.
-5. Reports unresolved names and imports them as flagged broken references;
-   nothing is silently dropped.
+5. Leaves out each name it can't resolve, and reports it (below).
+
+**The import runs only into modules that are off, and leaves them off.**
+Before it writes anything it checks every module it would import into, and
+refuses, naming each one that is on. Turning a module on is a person's step,
+after reading the report.
+
+**A name is resolved only when exactly one entity fits it.** A name that no
+ministry, workgroup, group, list or calendar has is unresolved. So is one
+that fits more than one of the kind the field holds: the importer never
+picks, and the report names the candidates with their IDs. A selector's
+pattern is not such a name, as it is meant to match several.
+
+**Unresolved names are left out, never stored.** A
+[reference](#references) holds only an ID, so a name with no ID has nothing
+to store. Nothing is dropped silently:
+
+- The field, or the entry of a list, is left out. The report names the
+  record, the field and the old name.
+- A record that lost any name is imported turned off, if it passes the
+  module's checks that way, even when the rest of it would work. A Google
+  Group rule that lost one of its two ministries would otherwise remove that
+  ministry's members at its next run. If the record doesn't pass, or its kind
+  has no On/Off, it is not imported. The report lists it either way, with
+  what became of it, and a person turns it on once it is right.
+- A selector never silently becomes an empty one, which would match nothing
+  or everything. A record with a selector or source left with nothing is
+  treated the same way.
+- **A record the import turned off keeps a mark** until a person has dealt
+  with it:
+  - The table's row and the record's page show it, with the reason: what was
+    left out, by field and old name.
+  - It goes when a person saves an edit to the record, or confirms on its
+    page that it is right as it is.
+  - A bulk Turn on skips marked records and says so, with how many and why
+    ("Turned on 5 rules. 2 were skipped: the import left something out, so
+    review each on its own page."). The records it can turn on are still one
+    revision.
+  - The framework keeps the mark beside the config, not in it, as a model
+    refuses keys it doesn't know.
 
 Selectors with a `ministry_prefix` and/or `ministry_pattern` (both must match
 when both are set, as in the CLI tool) are resolved once, against today's
@@ -563,21 +652,28 @@ pattern are then discarded. A selector with **neither** filter matches
 every ministry in the CLI tool, so it is resolved to the IDs of all of
 today's ministries, and the import report says that ministries created later
 will not be added automatically. The import report lists each selector's
-matches. A selector that matches no ministry is imported as a flagged
-broken selector.
+matches. A selector that matches no ministry is left with nothing, as above.
 
 Google Groups workgroup sources follow the CLI tool's leader convention
 before any name is classified as unresolved: for a source name "X", the
-importer resolves "X" (if it exists) as the base workgroup and each existing
-"`X Ldr`" and "`X Leader`" as leader workgroups. The source is broken only
-when none of the three exists.
+importer resolves "X" as the base workgroup and each existing "`X Ldr`" and
+"`X Leader`" as leader workgroups. The report lists those found for each
+source; having none is not a lost name. Having no base is: "X" is then
+unresolved, even when a leader workgroup exists, because a renamed "X" looks
+the same and its members would be removed from the group. The leader
+workgroups found are kept in the rule, which is turned off, and the report
+lists the source as one that may be meant to be leaders only, for a person
+to confirm.
 
 Ministry roster workgroup sources follow the rosters tool instead, which uses
 **one** companion workgroup: the importer resolves "X" as the base and "X"
 plus the configured `workgroup_leader_suffix` (default: a space followed by
-`Ldr`) as the single leader reference. The source is broken only when neither
-exists. If "X" validated in the CLI only through a sibling with a different
-suffix (so the CLI built an empty roster), the import report flags it.
+`Ldr`) as the single leader reference. Here too "X" is unresolved when the
+base doesn't exist. The roster is treated like any record that lost a name,
+and the report lists it with the leader workgroup found, as one that may be
+meant to be leaders only. If "X" validated in the CLI only through a sibling
+with a different suffix (so the CLI built an empty roster), the import
+report flags it.
 
 `pk-cron-runner` settings map
 to job schedules and timeouts. `--dry-run` prints only the resolution report.

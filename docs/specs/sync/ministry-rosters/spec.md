@@ -34,7 +34,9 @@ which remains the reference.
   an optional leader workgroup reference, with **at least one** set. A
   leader-only roster stays valid, as the CLI tool allows (covered by
   `test_create_ministry_rosters_validation_uses_custom_leader_suffix`). The
-  legacy importer fills both from the suffix convention.
+  legacy importer fills both from the suffix convention, and lists a roster
+  that has only its leader workgroup for a person to confirm (see
+  [legacy YAML import](../modules/spec.md#legacy-yaml-import)).
 - **IDs, not names** for ministries and workgroups; spreadsheets were already
   bound by file ID.
 - **Dry run** becomes Preview.
