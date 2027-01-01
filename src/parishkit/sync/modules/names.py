@@ -164,7 +164,11 @@ def saw(
 
     A rename is logged, and so are an entity that goes missing and one that
     is found again, each once however many callers see it at the same time.
+    For those that go missing while config uses them, the administrators get
+    one message (``missing.tell``), and none as long as they stay missing.
     """
+    from . import missing  # needs this module, and the registry
+
     names = {
         key_of(kind, entity_id): Found(plain(one.name), plain(one.detail))
         for entity_id, one in found.items()
@@ -180,6 +184,7 @@ def saw(
         # write lock from its start: two callers never find the same rename.
         # Few entities change, so only those are written in full.
         changed, shown, absent, asked_in_vain = [], [], [], []
+        newly: list[references.Use] = []
         # Read under the lock, so no answer stored meanwhile is after it.
         now = timezone.now()
         for row in EntityName.objects.filter(kind=kind):
@@ -202,6 +207,8 @@ def saw(
                     row.missing_since = asked
                     changed.append(row)
                     say(logging.WARNING, f"{title(row)} is {words(kind)}.")
+                    entity_id = references.KINDS[kind].id_type(row.key)
+                    newly.append(references.Use(kind, entity_id))
             elif row.key in unclear:
                 before = past(row.unsure_at, now)
                 if not before or before < asked:
@@ -215,6 +222,9 @@ def saw(
         rows.filter(pk__in=shown).update(answered_at=asked, seen_at=asked)
         rows.filter(pk__in=absent).update(answered_at=asked)
         rows.filter(pk__in=asked_in_vain).update(unsure_at=asked)
+        if newly:
+            # Once it is stored. No trouble in it may undo or fail what is.
+            transaction.on_commit(lambda: missing.tell(newly), robust=True)
 
 
 def past(time: datetime | None, now: datetime) -> datetime | None:

@@ -479,6 +479,34 @@ either, so its clean-up in `finally` and `with` runs and can still use `ctx`.
 Shared libraries report progress automatically where they can (for example,
 ParishSoft pagination knows its page counts).
 
+#### Something that is missing
+
+An entity that the config [refers to](../modules/spec.md#missing-references)
+and that isn't there must never pass for an empty source.
+
+- **Whoever looks one up by its ID raises `MissingReference(kind, id)`** when
+  there is none, never an empty list or `None`. It is an ordinary exception,
+  so a job can catch it for each rule, leave that rule alone and go on with
+  the next. It catches it around the whole rule, and writes only after it has
+  read all that the rule needs.
+- **Making one is enough for the step to fail.** A job that caught it ends as
+  `failed` all the same, with a reason that names the entity and the rules
+  that use it. A reason of the job's own stays in front of that.
+- **It is a failure that the job reports, never a crash.** If the job also
+  ends with an unexpected exception, that is one, and the log says what was
+  missing.
+- **The ParishSoft data must do this too**
+  ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)). One shared
+  function rebuilds it from its dataset, and every module reads ministries and
+  workgroups from that alone. For an ID that isn't in the data, `[]` and
+  `.get()` alike raise `MissingReference`, also when `.get()` was given a
+  default. A ministry or workgroup that exists and has nobody in it gives an
+  empty list. `in` says whether there is one, without raising.
+- *Proposed:* **the reason names a rule and an entity as the pages do,** though
+  either may bear a person's name, as a personal calendar does. Everything
+  else in a reason still [holds no personal data](#progress-protocol).
+  Without the name nobody would know which rule to fix.
+
 #### What a Preview may not do
 
 **A Preview makes no write of any kind:** not upstream, not to Sync's own
@@ -516,7 +544,8 @@ never by a timer, which would hide a hung call from the stall timeout. A step
 succeeds only when it sent a successful `result` and exited with status 0.
 
 The summary of a `result`, its reason when it failed, and a `progress` message
-hold no personal data, such as a person's name or address. They stay with the
+hold no personal data, such as a person's name or address, with
+[one exception](#something-that-is-missing). They stay with the
 run history, and a reason is copied to other steps, the log and alerts. People
 are named only in a `change`.
 

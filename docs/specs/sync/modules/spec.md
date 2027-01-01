@@ -728,7 +728,7 @@ is the one deliberate exception to
 ### Missing references
 
 If Sync can no longer find a referenced ID upstream, the rule that uses it
-**fails loudly** and the administrator is notified. It is never treated as an
+**fails loudly** and the administrators are told. It is never treated as an
 empty source, which could, for example, remove everyone from a Google Group.
 The UI flags broken references and offers a picker to fix them.
 
@@ -756,8 +756,27 @@ The UI flags broken references and offers a picker to fix them.
   were asked about, but the service never gave a clear answer about some, it
   says that Sync couldn't tell, with the time it asked. A later unclear
   answer doesn't undo a clear one.
-- *Proposed:* one message when an entity that the config uses is first found
-  missing, and a Dashboard alert until the rule is fixed.
+- **The run fails, whatever the job does.** Looking up an ID that isn't there
+  raises `MissingReference`
+  ([Module API](../jobs/spec.md#something-that-is-missing)). A job may catch
+  it to leave that rule alone and go on with the next, but its step still ends
+  as `failed`. The reason names each missing entity, with its ID and last
+  name, and the rules that use it: "Ministry 4417 ('Lectors') is no longer
+  found in ParishSoft, or no longer shared with Sync's account. It is used by
+  rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
+  number of the others.
+- **One message when an entity is first found missing,** if the newest config
+  of a module uses it, on or off. What one answer finds missing makes one
+  message together, as an account that loses its access loses many at once.
+  There is no other while they stay missing, however many runs fail for it. An
+  entity that is found again and then goes missing again makes a new one.
+- **It stays visible until it is fixed:** the table marks the record, its page
+  the entry, and the [Dashboard](../ui/spec.md#dashboard) has an alert.
+- **A test does this to every installed module** (`tests/sync/references_gone.py`):
+  it takes away what each of its reference fields refers to, one at a time, and
+  checks that the rule changes nothing, that the others run and that the step
+  fails with that reason. A module without such a case fails the test, and so
+  does a reference field that its case doesn't fill.
 
 ### No name patterns in stored config
 

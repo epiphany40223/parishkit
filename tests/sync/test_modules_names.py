@@ -67,7 +67,9 @@ def saw(django_capture_on_commit_callbacks, caplog):
                 complete=complete,
                 gone=gone,
             )
-        return [(r.levelname, r.getMessage()) for r in caplog.records]
+        # Without the message to the administrators (test_modules_missing.py).
+        own = [each for each in caplog.records if each.name == names.__name__]
+        return [(r.levelname, r.getMessage()) for r in own]
 
     return call
 

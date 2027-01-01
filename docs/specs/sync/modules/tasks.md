@@ -30,6 +30,7 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/schema.py` | Reading a config model into a field tree, plain-language errors, and diffs |
 | `modules/references.py` | The reference types, and how one is named and known to be missing |
 | `modules/names.py` | The current-names table: what it keeps, renames, and what is missing (5.1) |
+| `modules/missing.py` | The words for what is missing and the rules that use it, and the message to the administrators (5.4) |
 | `modules/lookups.py` | Lookups: their threads and limits, and what a page is told (5.2) |
 | `modules/google_calendar.py` | Reads the names of calendars; loaded by the first lookup (5.2) |
 | `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
@@ -207,12 +208,12 @@ Each is added to the spec in the pull request that implements it.
     - Calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
-    - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.
-    - In `ctx`, in a commit of its own that the job runner's author reviews: raising it is recorded with the step, so a job that catches it and goes on still ends as failed, naming the rule and the ID. A helper turns a service's "no such ID" into the same error.
-    - A test goes through every installed module and each of its reference fields, takes the entity away, and checks that the rule changes nothing, the others run and the step fails.
-    - Jobs reach `names.saw` only through a function of `ctx`, which does nothing in a Preview. A download sends the time at which it asked.
-    - *Proposed:* one message when an entity in use is first found missing.
-    _Spec: spec.md#missing-references_
+    - `jobs/missing.py` holds `MissingReference`, and `reported`, a block that a job runs in: making the error is noted for the whole process, so a job that catches it and goes on still ends as failed, naming the rule and the ID. A job's threads are covered too.
+    - In `ctx` and the worker, in a commit of its own that the job runner's author reviews: the worker runs each job in `reported`. A helper turns a service's "no such ID" into the same error. Jobs reach `names.saw` only through a function of `ctx`, which does nothing in a Preview. A download sends the time at which it asked.
+    - A test (`tests/sync/references_gone.py`) goes through every installed module and each of its reference fields, takes the entity away, and checks that the rule changes nothing, the others run and the step fails. Each module adds its `World` there.
+    - One message when an entity in use is first found missing (`missing.tell`). [#2468](https://github.com/epiphany40223/parishkit/issues/2468), which makes `notify.send` send, must see that it also works in a job's own process, or hands the message to the portal. Its message for a failed run must leave out one that failed only for what the administrators were told is missing.
+    - **For [#2219](https://github.com/epiphany40223/parishkit/issues/2219):** its function that rebuilds the ParishSoft data must raise `MissingReference` for an unknown ID, as the [Module API](../jobs/spec.md#something-that-is-missing) says. Its download passes every ministry and workgroup, as a complete list, to that function of `ctx`.
+    _Spec: spec.md#missing-references, ../jobs/spec.md#something-that-is-missing_
   - [ ] **5.5** The picker for several: chips, Select all shown, missing and renamed entries (*Proposed:* a rename's note shows for 30 days), and lists of hundreds. The record's own page marks every missing entry, a union's fields included, as the table names only five ("and 5 more"). Browser and axe tests.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
