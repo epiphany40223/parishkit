@@ -1423,7 +1423,7 @@ also use; it merges outside the nightly release cutoff.
   - **Left to the shared tools,** after 2027-01-12: a server that is some 80 releases
     behind cannot hand over by itself, as the resolution reads every record between
     within its limit. Accepted for now; `--install-self` is the way out (10.1).
-- [ ] 13.1b **An updater that hands over** (about 700; needs 13.1a; shared paths:
+- [x] 13.1b **An updater that hands over** (about 700; needs 13.1a; shared paths:
   `deploy/sync/`; `Refs #2226`). `update` (new): the tool, `--check` and
   `--check-host`. `tools.TOOLS` gains `parishkit-sync-update`, and the Dockerfile
   builds it with its fixed epoch. The image's copy is the only one. Its systemd
@@ -1438,8 +1438,17 @@ also use; it merges outside the nightly release cutoff.
   - the server's clock is wrong.
 
   Once a host has this code, only a person can replace it if it fails (the newer
-  updater's `--install-self`), so 15.3 proves it again for real. Tiers L, S, and the
-  built-image tests.
+  updater's `--install-self`), so 15.3 proves it again for real. Tiers L, S, P, and
+  the built-image tests. What later tasks need to know:
+  - **The image has it beside `host/`**, as
+    `/usr/local/share/parishkit-sync/parishkit-sync-update`: the record of 15.2 names
+    that path. 14.3b installs it, with `update.UNITS`.
+  - **Its units give a stopped run 900 s.** 13.4, whose rollback takes longer, raises
+    `update.STOP_LIMIT` (a test holds it above the longest grace alone).
+  - **The policy's file** may be the portal's account's too, as Sync's Settings will
+    write it.
+  - **`--check` is a small one of Sync's own**, since Stewardship's is not shared. One
+    for both could come after 2027-01-12.
 - [x] 14.1 **Checks and questions** (about 1,300; needs 11.1; `Refs #2225`).
   `install_host` (new): `running_release` and `host_checks` (Sync's marks of a
   lost installation, one-offs, systemd's jobs, its own directories, the

@@ -263,6 +263,7 @@ structural tests enforce.
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
+| `update` | the updater's entry point: the parts that the shared one is given, `--check`, `--check-host` and the timer's units ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool, given each product's list of tools |
@@ -2221,6 +2222,39 @@ refuses until an updater can check that Sync serves.
 
 Nobody is told yet when a run is refused or fails: that is in the updater's log and its
 status file alone.
+
+**`update`** is the tool, `parishkit-sync-update`. The shared entry point reads its
+arguments, and two modes are Sync's own. Each is under a check of every call of its
+own, so neither can make a call that only an update may:
+
+- `--check` says to which release's updater an update would hand over, with the
+  record and the image verified, or why to none. It takes this updater's own release to
+  be the one that runs, and says so. It runs only curl and cosign, and changes only the
+  updater's copy of cosign and its log. It does not apply the update policy, nor pass
+  over a release that failed on this server.
+- `--check-host` is the shared check of the server, with what Sync needs (`needs`),
+  and prints the update policy. It changes nothing.
+
+The policy's file is `/etc/parishkit-sync/policy/update-policy.json`, root's or the
+portal's account's, and the shared default applies while it is missing. The image
+carries the tool as `/usr/local/share/parishkit-sync/parishkit-sync-update`, beside
+the host files' directory and not in it, because what installs those refuses a file
+that it does not know.
+
+**Its units** give a run that systemd stops 900 s: a call ends within 10 s, and a
+hand-over that is not finished is then undone. An updater that needs longer brings
+a unit that says so. The first firing of the timer after that hand-over only puts the
+unit in, and the next one goes on.
+
+**A hand-over that is cut** leaves a whole updater at its path, always the old one or
+the new one. The next run tells by its sha256 which it is, and settles the record. This
+holds for a kill, a power cut, a signal, a failed call or a full disk at any step. A
+newer updater that took over and then refuses stays, and itself hands over to the
+next release.
+
+**A clock that is wrong** puts the timer's run off: nothing is decided while systemd
+does not call it synchronized. `--now` does not need it, but a download fails if the
+server's certificate is not valid at the time that the clock shows.
 
 What a later release must be for this updater to take it is [one
 list](../deployment/spec.md#what-every-later-release-keeps). A server that is some 80

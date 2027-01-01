@@ -105,6 +105,14 @@ TABLE = {
     # shared resolution do. It names the directories above one that Podman names.
     "before": set(words("pathlib.PurePosixPath")),
     "published": set(),
+    # The updater's entry point: it reads its own arguments, and the shared one builds
+    # the real machine.
+    "update": set(
+        words(
+            "import:parishkit.hosttools.updater import:posixpath import:sys "
+            "posixpath.realpath sys.argv"
+        )
+    ),
     # Sync's state files, through durable: it only looks at a file's type.
     "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
 }
@@ -169,6 +177,8 @@ OWNERS = {
     # environment for its holder mode (R-PROC-21), through the shared
     # entry.
     "importing the entry point": {f"{PACKAGE_NAME}.command"},
+    # Sync's update tool, whose entry point is the shared one.
+    "importing the update tool's entry point": {f"{PACKAGE_NAME}.update"},
 }
 
 SOURCES = structure.modules(

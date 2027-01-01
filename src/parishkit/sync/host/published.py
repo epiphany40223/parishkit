@@ -123,14 +123,18 @@ class Releases:
         ``before.preflight_refuses`` has refused any other."""
         if updater is None:
             raise release.Refused("This updater fetches only a newer updater")
-        self._resolver(target.version).check_image(
-            target.tag, target.version, target.record
-        )
+        self.check_image(target)
         run = self.run.held_call
         hostfiles.pull(run, target, release.ARCHITECTURE, references)
         return hostfiles.take(
             run, self.run.store, paths.UPDATE_WORK_DIR, target, updater=updater
         ).updater
+
+    def check_image(self, target):
+        """Verify that the release workflow signed the target's own image."""
+        self._resolver(target.version).check_image(
+            target.tag, target.version, target.record
+        )
 
     def record(self, tag):
         """The verified record of the release ``tag``."""

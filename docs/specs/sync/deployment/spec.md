@@ -201,9 +201,11 @@ differ, that section holds for what is still to be built. The installer:
    `deploy/sync/Caddyfile`, and the host command built from the host
    package). They are copied out only after verification, so they are
    signed with the release, and the updater installs each release's own
-   the same way. The installer fills in the verified Sync digest, the Caddy
-   digest from its label and the DNS name, and runs the release's
-   `migrate` and `collectstatic` in one-off containers of its own. When
+   the same way. The image ships the updater too, in the directory above
+   (see [The updater](../host-tooling/spec.md#the-updater)).
+   The installer fills in the verified Sync digest, the Caddy digest from
+   its label and the DNS name, and runs the release's `migrate` and
+   `collectstatic` in one-off containers of its own. When
    another Sync image replaces a running one (today an upgrade or a
    rollback; on the shared core only `--rollback`, see below), it first
    stops Sync, so nothing writes the database across the change,

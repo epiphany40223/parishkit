@@ -405,9 +405,15 @@ def test_the_image_ships_the_host_files():
         "COPY --from=build /host/parishkit-sync"
         " /usr/local/share/parishkit-sync/host/parishkit-sync"
     )
+    # The updater is beside them (#2226): what installs them refuses a file
+    # in their directory that it does not know.
+    updater = (
+        "COPY --from=build /host/parishkit-sync-update"
+        " /usr/local/share/parishkit-sync/parishkit-sync-update"
+    )
     modes = "RUN chmod -R u=rwX,go=rX /usr/local/share/parishkit-sync"
-    assert dockerfile.index(copy) < dockerfile.index(modes)
-    assert dockerfile.index(command) < dockerfile.index(modes)
+    for line in (copy, command, updater):
+        assert dockerfile.index(line) < dockerfile.index(modes)
     assert dockerfile.index(modes) < dockerfile.index("USER 10001:10001")
     ignore = (DEPLOY / "Dockerfile.dockerignore").read_text().splitlines()
     # The shipped kinds only: a stray file in host/ never reaches a build.

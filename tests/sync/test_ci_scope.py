@@ -591,18 +591,23 @@ def test_the_command_line_tools_do_not_run_sync():
     assert affected.decide_paths([tool], ROOT)["sync"] is False
 
 
-def test_what_the_host_command_zipapp_packs_runs_the_image_job():
-    """The image's build stage runs build.py, which packs the host
-    command's zipapp, and the image ships it (#2225 task 6.1): a change to
-    any file that goes into it must run sync-image, or a broken build or
-    zipapp merges unseen. The files come from tools.TOOLS, not a copy."""
+@pytest.mark.parametrize(
+    ("tool", "entry"),
+    [("parishkit-sync", "command.py"), ("parishkit-sync-update", "update.py")],
+)
+def test_what_a_zipapp_of_the_image_packs_runs_the_image_job(tool, entry):
+    """The image's build stage runs build.py, which packs the zipapps of the
+    host command and the updater, and the image ships them (#2225 task 6.1,
+    #2226): a change to any file that goes into one must run sync-image, or
+    a broken build or zipapp merges unseen. The files come from tools.TOOLS,
+    not a copy."""
     dockerfile = (ROOT / "deploy" / "sync" / "Dockerfile").read_text("utf-8")
-    assert "python -m parishkit.sync.host.tools parishkit-sync " in dockerfile
-    inputs = zipapp_inputs(tools.TOOLS["parishkit-sync"])
+    assert f"python -m parishkit.sync.host.tools {tool} " in dockerfile
+    inputs = zipapp_inputs(tools.TOOLS[tool])
     host, shared = "src/parishkit/sync/host/", "src/parishkit/hosttools/"
     assert {
         *(shared + name for name in ("build.py", "runtime.py", "durable.py")),
-        *(host + name for name in ("tools.py", "command.py")),
+        *(host + name for name in ("tools.py", entry)),
     } <= inputs
     assert all((ROOT / path).is_file() for path in inputs)
     missed = [
