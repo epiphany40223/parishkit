@@ -1,0 +1,29 @@
+{% load static sync_time %}{% comment %}
+The jobs (jobs/views.py, ``jobs``). Run now is unavailable with its reason
+under it (UI-R-013), in a place kept for it. While an update installs, that
+reason is the same for every job, so the line below the table says it once.
+The roles are written out because runs.css stacks the cells on a phone, which
+takes a table's own roles away in some browsers.
+{% endcomment %}<div class="table-wrap" tabindex="0" role="region" aria-label="Jobs" id="runs-jobs-box">
+  <table class="table runs-jobs" role="table" aria-labelledby="runs-jobs-h">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Job</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Next run</th><th role="columnheader" scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody role="rowgroup">
+      {% for job in jobs %}<tr role="row">
+        <th class="primary-cell" role="rowheader" scope="row">{{ job.entry.title }}{% if job.entry.schedule %}<span class="cell-sub">{{ job.entry.schedule.words }}</span>{% endif %}</th>
+        <td{% if job.last %} class="runs-status"{% endif %} role="cell">{% if job.last %}{% include "sync/jobs/badge.html" with badge=job.last.badge %}
+          {% if job.last.step.ended_at %}<span class="cell-sub">{% local_time job.last.step.ended_at %}{% if job.last.took %} · took {{ job.last.took }}{% endif %}</span>{% elif job.before %}<span class="cell-sub">Last time: {{ job.before.badge.0|lower }}, {% local_time job.before.step.ended_at %}</span>{% endif %}
+          {% if job.last.words and job.last.step.state != "succeeded" %}<span class="{% if job.last.bad %}cell-error{% else %}cell-sub{% endif %} runs-why">{{ job.last.words }}</span>{% endif %}
+          {% if job.last.bad %}<a class="small" id="runs-log-{{ job.id }}" href="{% url 'sync:logs' %}?run={{ job.last.step.run_id }}&amp;step={{ job.last.step.pk }}">See the log<span class="visually-hidden"> of {{ job.entry.title }}</span></a>{% endif %}
+          {% else %}<span class="muted">Has not run yet</span>{% endif %}</td>
+        <td role="cell">{% if job.entry.paused %}{% include "sync/jobs/badge.html" with badge=paused %}{% elif not job.entry.on %}<span class="muted">Off</span>{% elif not job.entry.schedule %}<span class="muted">Runs when another job needs its data</span>{% elif job.no_zone %}<span class="muted">Not known: <a id="runs-zone-{{ job.id }}" href="{% url 'sync:settings-parish' %}">choose the time zone</a></span>{% else %}{% local_time job.next %}{% endif %}</td>
+        <td class="runs-actions" role="cell">
+          <div class="actions">
+            {% if job.entry.paused %}<form method="post" action="{% url 'sync:job-turn-on' job.key.module job.key.job %}" data-inplace data-inplace-region="runs-jobs" data-inplace-status="runs-line" data-inplace-working="Turning it back on…">{% csrf_token %}<button class="btn btn-sm" type="submit" id="runs-on-{{ job.id }}" data-inplace-status="runs-line" data-reason-line="runs-line">Turn back on<span class="visually-hidden">: {{ job.entry.title }}</span></button></form>{% endif %}
+            <form method="post" action="{% url 'sync:job-run' job.key.module job.key.job %}" data-inplace data-inplace-region="runs-jobs" data-inplace-status="runs-line" data-inplace-working="Starting…">{% csrf_token %}<button class="btn btn-sm" type="submit" id="runs-run-{{ job.id }}" data-inplace-status="runs-line"{% if turned_on == job.key %} data-inplace-focus{% endif %}{% if job.refusal and not updating %} aria-disabled="true" data-unavailable="prerequisite" data-reason-line="runs-why-{{ job.id }}" aria-describedby="runs-why-{{ job.id }}-reason"{% else %} data-reason-line="runs-line"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-play"/></svg>Run now<span class="visually-hidden">: {{ job.entry.title }}</span></button></form>
+          </div>
+          <p class="status-line runs-reason" id="runs-why-{{ job.id }}" data-line-parts><span class="status-words"><span id="runs-why-{{ job.id }}-outcome" data-line-part="outcome" role="status"></span><span id="runs-why-{{ job.id }}-reason" data-line-part="reason">{% if not updating %}{{ job.refusal }}{% endif %}</span></span></p>
+        </td>
+      </tr>{% empty %}<tr role="row"><td class="empty" role="cell" colspan="4"><strong>No jobs yet</strong>Jobs come with Sync's modules, and no module is installed. An update of Sync can add some.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>

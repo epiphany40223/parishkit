@@ -39,8 +39,18 @@ urlpatterns = [
         path(f"{name}/", views.placeholder(name, title), name=name)
         for name, title in views.PAGES
         if name
-        not in {"dashboard", "credentials", "settings", "modules", "logs", "audit"}
+        not in {
+            "dashboard",
+            "modules",
+            "runs",
+            "logs",
+            "audit",
+            "credentials",
+            "settings",
+        }
     ),
+    # The Runs page (#2214).
+    path("runs/", include("parishkit.sync.jobs.urls")),
     # The Logs and Audit pages (logbook.pages), their exports and the log
     # tail (logbook.views).
     path("logs/", logbook_pages.logs_page, name="logs"),

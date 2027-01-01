@@ -1,0 +1,19 @@
+{% load static %}{% comment %}
+Cancel run for ``each``, which asks first (UI-R-032), in ``region``. It stays
+where it is once asked for, unavailable with the reason on the run's line
+(cancel_line.html), until the run has ended. The maintenance barrier lets a
+run that has started be cancelled (jobs/views.py, ``cancel``).
+{% endcomment %}<button class="btn btn-sm" type="button" id="runs-cancel-{{ each.run.pk }}" data-dialog-open="runs-cancel-dialog-{{ each.run.pk }}"{% if each.run.started_at or updating %} data-inplace-status="runs-cancel-line-{{ each.run.pk }}" data-reason-line="runs-cancel-line-{{ each.run.pk }}"{% else %} data-inplace-status="runs-line" data-reason-line="runs-line"{% endif %}{% if each.cancelling or updating and not each.run.started_at %} aria-disabled="true" data-unavailable="prerequisite" aria-describedby="runs-cancel-line-{{ each.run.pk }}-reason"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-stop"/></svg>Cancel run<span class="visually-hidden"> {{ each.run.pk }}</span></button>
+<dialog class="dialog" id="runs-cancel-dialog-{{ each.run.pk }}" aria-labelledby="runs-cancel-title-{{ each.run.pk }}" aria-describedby="runs-cancel-what-{{ each.run.pk }}">
+  <form method="post" action="{% url 'sync:run-cancel' each.run.pk %}" data-inplace data-inplace-region="{{ region }}"{% if each.run.started_at %} data-maintenance-exempt{% endif %}>{% csrf_token %}
+    <div class="dialog-header"><h2 id="runs-cancel-title-{{ each.run.pk }}">Cancel run {{ each.run.pk }}?</h2></div>
+    <div class="dialog-body">
+      <p id="runs-cancel-what-{{ each.run.pk }}">{% if each.run.started_at %}The job that is running is stopped where it is, and what it has changed stays changed. Jobs of this run that have not started do not start.{% else %}None of it has started, so nothing has been changed.{% endif %}</p>
+      <p class="status-line runs-dialog-line" id="runs-dialog-line-{{ each.run.pk }}" data-line-parts><span class="status-words"><span id="runs-dialog-line-{{ each.run.pk }}-outcome" data-line-part="outcome" role="status"></span><span id="runs-dialog-line-{{ each.run.pk }}-reason" data-line-part="reason"></span></span></p>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn" type="button" data-dialog-close>{% if each.run.started_at %}Keep running{% else %}Keep it in line{% endif %}</button>
+      <button class="btn btn-danger" type="submit" id="runs-cancel-yes-{{ each.run.pk }}" data-inplace-status="runs-dialog-line-{{ each.run.pk }}" data-reason-line="runs-dialog-line-{{ each.run.pk }}" data-inplace-working="Asking…">Cancel run</button>
+    </div>
+  </form>
+</dialog>

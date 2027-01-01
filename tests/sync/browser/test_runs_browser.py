@@ -1,0 +1,206 @@
+"""The Runs page in a browser (#2214 task 8): its four self-updating regions,
+what its buttons do, and that nothing jumps (UI-R-011, UI-R-012). No job runs:
+``runs_states`` writes the rows, and a made-up scheduler cancels in them."""
+
+import re
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+from playwright.sync_api import expect
+
+from parishkit.sync import scheduler
+from parishkit.sync.jobs import catalog
+from parishkit.sync.jobs.models import Run
+
+from ..planned_jobs import CONTACTS, GROUPS, ROSTERS
+from ..runs_states import PAT, STATES, FakeLoop, run_of
+from .conftest import ENGINES, axe_violations, visit, where
+
+pytestmark = [
+    pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
+    pytest.mark.usefixtures("planned", "maintenance_flag"),
+]
+
+LINE = "#runs-line"
+FOCUSED = "document.activeElement.id"
+# The page is no wider than its window.
+FITS = "document.documentElement.scrollWidth <= window.innerWidth"
+
+
+@pytest.fixture
+def runs(page, app, settings, monkeypatch):
+    """Open the page in one of its states; gives what the state returns."""
+    loop = FakeLoop()
+    monkeypatch.setattr(scheduler, "_loop", loop)
+
+    def enter(name):
+        """Make the state and open the page."""
+        made = STATES[name](loop, settings)
+        visit(page, app.url("/runs/"))
+        return made
+
+    return enter
+
+
+def run_button(key):
+    """A job's Run now."""
+    return f"#runs-run-{key.module}-{key.job}"
+
+
+def still():
+    """Every job's Run now, and the headings under the table."""
+    jobs = [run_button(key) for key in catalog.entries()]
+    return [*jobs, "#runs-now-h"]
+
+
+def end(run):
+    """Every step of a run ends well, a minute after it was queued."""
+    at = run.queued_at + timedelta(minutes=1)
+    run.steps.filter(ended_at=None).update(
+        state="succeeded", started_at=run.queued_at, ended_at=at, progress={}
+    )
+    Run.objects.filter(pk=run.pk).update(ended_at=at, outcome="succeeded")
+
+
+@pytest.mark.parametrize("name", STATES)
+def test_each_state_passes_axe_and_fits(page, runs, axe_source, name):
+    """At both widths and in both schemes. A region without its line, or other
+    markup that sync.js reports, fails too (``watch``)."""
+    runs(name)
+    for width in (1440, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate(FITS)
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            assert axe_violations(page, axe_source) == []
+
+
+@pytest.mark.parametrize("width", [1440, 1280, 1024, 320])
+def test_run_now(page, runs, width):
+    """The line says what was done, the button keeps the focus and gives its
+    reason, and the run is in line by the next read. Nothing moves, also where
+    "Last time: …" takes two lines."""
+    page.set_viewport_size({"width": width, "height": 900})
+    runs("well")
+    before = where(page, still())
+    page.locator(run_button(CONTACTS)).click()
+    expect(page.locator(LINE)).to_contain_text("Constant Contact sync is in line")
+    run = Run.objects.latest("pk")
+    expect(page.locator(LINE)).to_contain_text(f", as run {run.pk}.")
+    expect(page.locator(run_button(CONTACTS))).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    assert page.evaluate(FOCUSED) == run_button(CONTACTS)[1:]
+    expect(page.locator("#runs-waiting")).to_contain_text("Next in line.")
+    assert where(page, still()) == before
+    # Pressed again, it says why it does nothing.
+    page.locator(run_button(CONTACTS)).click(force=True)
+    expect(page.locator("#runs-why-constant-contact-sync")).to_contain_text(
+        "It is in line."
+    )
+    assert Run.objects.latest("pk") == run
+
+
+def test_a_job_that_starts_and_ends_moves_nothing(page, runs):
+    """The page reads that by itself."""
+    runs("well")
+    before = where(page, still())
+    run = run_of((GROUPS, "running", 0, {}), actor=PAT)
+    row = page.locator("tr", has=page.locator(run_button(GROUPS)))
+    expect(row).to_contain_text("Last time: succeeded", timeout=15_000)
+    expect(page.locator("#runs-now-h")).to_have_text("Running now", timeout=15_000)
+    # Counted in the browser (runs.js), from when the step started.
+    expect(page.locator("#runs-steps time")).to_have_text(
+        re.compile(r"^(\d+ min )?\d+ s$"), timeout=15_000
+    )
+    assert where(page, still()) == before
+    end(run)
+    expect(page.locator("#runs-now-h")).to_have_text("Last run", timeout=15_000)
+    expect(row).to_contain_text("took 1 min 0 s", timeout=15_000)
+    assert where(page, still()) == before
+
+
+def test_cancel_run(page, runs):
+    """It asks first. Then the run says "Cancel requested", Cancel run keeps
+    the focus with its reason, and only the run's end says how it ended."""
+    run = runs("running")
+    button = page.locator(f"#runs-cancel-{run.pk}")
+    button.click()
+    dialog = page.locator(f"#runs-cancel-dialog-{run.pk}")
+    expect(dialog).to_contain_text("what it has changed stays changed")
+    dialog.get_by_role("button", name="Keep running").click()
+    expect(dialog).to_be_hidden()
+    run.refresh_from_db()
+    assert run.cancel_at is None
+    button.click()
+    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#runs-now")).to_contain_text("Cancel requested")
+    expect(page.locator(f"#runs-cancel-line-{run.pk}")).to_contain_text(
+        f"Cancel of run {run.pk} requested."
+    )
+    expect(button).to_have_attribute("aria-disabled", "true")
+    assert page.evaluate(FOCUSED) == f"runs-cancel-{run.pk}"
+    assert "Cancelled" not in page.locator("main").inner_text()
+    end(run)
+    # The button that had the focus is gone, and the page doesn't wait for it.
+    expect(page.locator("#runs-now")).to_contain_text("Succeeded", timeout=15_000)
+    assert page.evaluate(FOCUSED) == "runs-now-h"
+
+
+def test_a_run_in_line_starts_while_its_cancel_has_the_focus(page, runs):
+    """It moves to the part above, and the heading it left has the focus."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").focus()
+    for other in Run.objects.filter(ended_at=None).exclude(pk=run.pk):
+        end(other)
+    now = timezone.now()
+    run.steps.filter(position=1).update(state="running", started_at=now)
+    Run.objects.filter(pk=run.pk).update(started_at=now)
+    expect(page.locator("#runs-waiting")).to_contain_text(
+        "No run is waiting.", timeout=15_000
+    )
+    assert page.evaluate(FOCUSED) == "runs-waiting-h"
+    expect(page.locator("#runs-now")).to_contain_text(
+        "Constant Contact sync", timeout=15_000
+    )
+
+
+def test_cancel_a_run_in_line(page, runs):
+    """It is gone at once: the heading has the focus, and the line says so."""
+    run = runs("waiting")
+    page.locator(f"#runs-cancel-{run.pk}").click()
+    expect(page.locator(f"#runs-cancel-dialog-{run.pk}")).to_contain_text(
+        "nothing has been changed"
+    )
+    page.locator(f"#runs-cancel-yes-{run.pk}").click()
+    expect(page.locator("#runs-waiting")).to_contain_text("No run is waiting.")
+    expect(page.locator(LINE)).to_have_text(f"Cancel of run {run.pk} requested.")
+    assert page.evaluate(FOCUSED) == "runs-waiting-h"
+
+
+def test_turn_back_on(page, runs):
+    """Run now beside it, which stays, takes the focus."""
+    runs("paused")
+    page.locator("#runs-on-rosters-sync").click()
+    expect(page.locator(LINE)).to_have_text("Ministry rosters sync is turned back on.")
+    expect(page.locator("#runs-on-rosters-sync")).to_have_count(0)
+    assert page.evaluate(FOCUSED) == run_button(ROSTERS)[1:]
+
+
+def test_during_an_update(page, runs):
+    """Only the run that the update waits for can be cancelled."""
+    runs("updating")
+    started, waits = Run.objects.filter(ended_at=None).order_by("pk")
+    expect(page.locator(run_button(CONTACTS))).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    page.locator(f"#runs-cancel-{waits.pk}").click(force=True)
+    expect(page.locator(f"#runs-cancel-dialog-{waits.pk}")).to_be_hidden()
+    page.locator(f"#runs-cancel-{started.pk}").click()
+    page.locator(f"#runs-cancel-yes-{started.pk}").click()
+    expect(page.locator("#runs-now")).to_contain_text("Cancel requested")
+    started.refresh_from_db()
+    waits.refresh_from_db()
+    assert started.cancel_at is not None and waits.cancel_at is None

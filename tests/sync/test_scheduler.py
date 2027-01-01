@@ -3,7 +3,6 @@ supervisor, Never twice at once; #2214 tasks 6.1 and 6.2). The same in a real
 container: ``image/test_job_lifetime.py``."""
 
 import fcntl
-import importlib
 import os
 import sys
 import threading
@@ -243,17 +242,6 @@ def test_gunicorn_has_the_hooks(monkeypatch, tmp_path):
 
 
 # ---- What runs in production -------------------------------------------------
-
-
-def test_production_installs_no_module(monkeypatch, tmp_path):
-    """Until a person can see a run and cancel it (#2214 task 8a)."""
-    boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
-    monkeypatch.setattr(runtime, "_current", boot)
-    name = "parishkit.sync.settings.production"
-    monkeypatch.delitem(sys.modules, name, raising=False)
-    production = importlib.import_module(name)
-    sys.modules.pop(name)
-    assert production.SYNC_MODULES == []
 
 
 @pytest.mark.usefixtures("planned")

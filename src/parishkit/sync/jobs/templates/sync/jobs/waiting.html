@@ -1,0 +1,19 @@
+{% comment %}
+The runs in line, each with its place, why it waits and Cancel run
+(jobs/views.py, ``runs``). A run cancelled here is gone at once, so the
+heading takes the focus, and the line below the jobs says what was done. So
+it does, by its key, when the run with the focus starts (now.html).
+{% endcomment %}<h2 class="runs-h" id="runs-waiting-h" tabindex="-1"{% if newest %} data-focus-key="runs-cancel-{{ newest.pk }}"{% endif %} data-inplace-status="runs-line"{% if acted %} data-inplace-focus{% endif %}>In line</h2>
+{% if waiting %}<ol class="panel runs-waiting">{% for each in waiting %}
+  <li>
+    <div class="runs-head">
+      <div>
+        <h3>{{ each.title }}</h3>
+        {% include "sync/jobs/run_facts.html" %}
+        <p class="runs-words">{% if each.place == 1 %}Next in line.{% elif each.place %}Number {{ each.place }} in line.{% endif %} {{ each.reason }}</p>
+      </div>
+      <div class="actions">{% include "sync/jobs/cancel.html" with region="runs-waiting" %}</div>
+    </div>
+    {% if updating %}{% include "sync/jobs/cancel_line.html" %}{% endif %}
+  </li>{% endfor %}
+</ol>{% else %}<p class="muted">No run is waiting.</p>{% endif %}

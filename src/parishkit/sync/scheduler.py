@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING
 from parishkit.sync import runtime
 
 if TYPE_CHECKING:
-    from parishkit.sync.jobs.loop import Loop
+    from parishkit.sync.jobs.loop import Live, Loop
+    from parishkit.sync.jobs.models import Run
 
 LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +111,40 @@ def unsure() -> int:
 def drain_limit() -> int | None:
     """The limit of the drain under way, in seconds (``Loop.drain_limit``)."""
     return None if _loop is None else _loop.drain_limit()
+
+
+# ---- For the pages -----------------------------------------------------------
+
+
+def here() -> bool:
+    """Whether a scheduler runs in this process: without one nothing would
+    start a run, or stop it."""
+    return _loop is not None
+
+
+def wake() -> None:
+    """Something was queued or turned on: have it seen now (``Loop.wake``)."""
+    if _loop is not None:
+        _loop.wake()
+
+
+def cancel(run: "Run", actor: str) -> bool:
+    """Cancel a run for a person (``Loop.cancel``), where there is a scheduler
+    (``here``)."""
+    return _loop.cancel(run, actor)
+
+
+def live(step_id: int) -> "Live | None":
+    """How a running step is doing now (``Loop.live``)."""
+    return None if _loop is None else _loop.live(step_id)
+
+
+def failing() -> bool:
+    """Whether the scheduler can't use its database now (``Loop.failing``)."""
+    return _loop is not None and _loop.failing()
+
+
+# ---- The volume's lock -------------------------------------------------------
 
 
 def take_lock(path: Path) -> int:

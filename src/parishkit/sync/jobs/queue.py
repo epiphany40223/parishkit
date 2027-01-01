@@ -84,6 +84,8 @@ CLOCK_SLACK = timedelta(hours=1)
 ON_TIME = timedelta(minutes=5)
 # A job that missed a time runs at once only if its next is further off.
 FAR_OFF = timedelta(hours=2)
+# How many steps run at a time, until there is a setting (task 11.2).
+CONCURRENCY = 1
 # Why a step ended that was running as Sync did (``settle``).
 LEFT_RUNNING = (
     "Sync ended while it was running. It may have finished: check what it did "
@@ -353,14 +355,28 @@ def run_now(key: JobKey, actor: str, now: datetime) -> Run:
     """
     with transaction.atomic():
         entries = catalog.entries()
-        if key not in entries:
-            raise Refused("unknown", "Sync has no such job.")
-        if not entries[key].on:
-            raise Refused("off", f"{entries[key].title} is off.")
-        order, skips = weigh([key], entries)
-        if key in skips:
-            raise Refused("blocked", skips[key])
-        return add(Kind.MANUAL, [key], order, now, actor=actor)
+        if refused := refusal(key, entries):
+            raise refused
+        order, _ = weigh([key], entries)
+        run = add(Kind.MANUAL, [key], order, now, actor=actor)
+        audit.record(
+            "job.run_now",
+            actor=actor,
+            target=f"{key.module} {key.job}",
+            module=key.module,
+            details={"run": run.pk},
+        )
+    return run
+
+
+def refusal(key: JobKey, entries: dict[JobKey, Entry]) -> Refused | None:
+    """Why a person can't run a job now, or None if they can."""
+    if key not in entries:
+        return Refused("unknown", "Sync has no such job.")
+    if not entries[key].on:
+        return Refused("off", f"{entries[key].title} is off.")
+    _, skips = weigh([key], entries)
+    return Refused("blocked", skips[key]) if key in skips else None
 
 
 def weigh(
@@ -368,11 +384,7 @@ def weigh(
 ) -> tuple[list[JobKey], dict[JobKey, str]]:
     """The jobs of a run that is not a Preview, in order, and why each that
     has to be skipped is (the module's rules above)."""
-    active: dict[JobKey, Step] = {}
-    for step in Step.objects.filter(state__in=ACTIVE, preview=False).order_by("id"):
-        # Its running step says more than one that waits.
-        if step.state == State.RUNNING or key_of(step) not in active:
-            active[key_of(step)] = step
+    active = active_steps()
     order = graph.plan(asked)
     skips: dict[JobKey, str] = {}
     for key in order:
@@ -401,6 +413,18 @@ def weigh(
             if key not in skips:
                 wanted.update(graph.producers(key))
     return kept[::-1], skips
+
+
+def active_steps() -> dict[JobKey, Step]:
+    """Each job's step that runs, or else the first that waits. Previews don't
+    count."""
+    active: dict[JobKey, Step] = {}
+    steps = Step.objects.filter(state__in=ACTIVE, preview=False).order_by("id")
+    for step in steps.select_related("run"):
+        # Its running step says more than one that waits.
+        if step.state == State.RUNNING or key_of(step) not in active:
+            active[key_of(step)] = step
+    return active
 
 
 def still_active(name: str, step: Step) -> str:
@@ -579,15 +603,14 @@ def start(step: Step, now: datetime) -> Step:
     return step
 
 
-def no_slot(running: list[Step], limit: int) -> str:
-    """That the limit is reached, and by which runs."""
+def no_slot(running: list[Step], limit: int, entries: dict[JobKey, Entry]) -> str:
+    """That the limit is reached, and by which jobs."""
     most = "one job" if limit == 1 else f"{limit} jobs"
-    runs = sorted({step.run_id for step in running if not step.stuck})
-    names = " and ".join(f"run {number}" for number in runs)
-    verb = "is" if len(runs) == 1 else "are"
+    names = [title(key_of(step), entries) for step in running if not step.stuck]
+    verb = "is" if len(names) == 1 else "are"
     return (
-        f"Waits for a free slot: Sync runs {most} at a time, and {names} {verb} "
-        "running."
+        f"Waits for its turn: Sync runs {most} at a time, and {' and '.join(names)} "
+        f"{verb} running."
     )
 
 
@@ -619,7 +642,7 @@ def line(
         elif hold is not None:
             reasons[step.pk] = hold.reason
         elif full:
-            reasons[step.pk] = no_slot(running, limit)
+            reasons[step.pk] = no_slot(running, limit, entries)
         else:
             reasons[step.pk] = "Starts next."
     return Line(place, reasons)

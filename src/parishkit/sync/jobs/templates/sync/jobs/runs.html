@@ -1,0 +1,25 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The Runs page (Sync UI spec, "Runs"; jobs/views.py): the jobs, the run under
+way and the runs in line, in regions that read themselves again (UI-R-012).
+One line says what Run now did and whether the reads fail. The jobs come
+first: what comes and goes is below them, so no button of theirs moves.
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
+<script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
+{% block data_line %}<p class="data-line">Each job's last result and next run. This page updates itself.</p>{% endblock %}
+{% block content %}
+<section class="section" aria-labelledby="runs-jobs-h" data-lines-declared>
+  <h2 class="visually-hidden" id="runs-jobs-h">Jobs</h2>
+  <div id="runs-jobs" data-poll data-poll-status="runs-line">{% include "sync/jobs/jobs.html" %}</div>
+  <p class="status-line" id="runs-line" data-line-parts><span class="status-words"><span id="runs-line-outcome" data-line-part="outcome" role="status"></span><span id="runs-line-reason" data-line-part="reason"></span></span></p>
+</section>
+<section class="section" aria-label="Runs under way" data-lines-declared>
+  <div id="runs-now" data-poll data-poll-status="runs-line">{% include "sync/jobs/now.html" %}</div>
+  <div id="runs-steps" data-poll data-poll-status="runs-line">{% include "sync/jobs/steps.html" %}</div>
+</section>
+<section class="section" aria-label="Runs in line" data-lines-declared>
+  <div id="runs-waiting" data-poll data-poll-status="runs-line">{% include "sync/jobs/waiting.html" %}</div>
+</section>
+{% endblock %}

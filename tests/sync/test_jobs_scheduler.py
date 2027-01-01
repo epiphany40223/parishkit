@@ -474,7 +474,7 @@ def test_the_notice_names_no_job_that_was_skipped_at_once(stage, sent):
     play.look()
     ((_, body),) = sent
     assert "catches up" not in body and f"(run {first})" in body
-    assert "Google Groups sync: It needs data from ParishSoft download sync" in body
+    assert "Google Groups sync: It needs data from ParishSoft download" in body
 
 
 def test_during_an_update_the_notice_says_that_it_is_decided_later(
@@ -1220,7 +1220,7 @@ def test_a_cancel_stops_the_running_step_and_no_other(stage):
     assert not play.loop.cancel(run, "kim@example.org")
     (record,) = AuditRecord.objects.filter(action__startswith="run.")
     assert (record.action, record.actor, record.target) == (
-        "run.cancelled",
+        "run.cancel_requested",
         "sam@example.org",
         str(run.pk),
     )
@@ -1318,7 +1318,7 @@ def test_a_stuck_step_is_recorded_and_told_of(stage, sent):
     assert (step.state, step.stuck, step.reason) == ("running", True, reason)
     assert play.jobs() == [DOWNLOAD, CALENDARS]
     ((subject, body),) = sent
-    assert subject == "ParishSoft download sync could not be stopped"
+    assert subject == "ParishSoft download could not be stopped"
     assert reason in body and "It ran for 635 seconds." in body
     assert "30 seconds to end by itself and 5 more" in body and "a reboot" in body
     play.look(loop.EVERY)

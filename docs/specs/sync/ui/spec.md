@@ -395,15 +395,18 @@ answer if it differs from what the region shows.
   `id`. The server sends the moment itself, and the browser counts.
 - **Controls sit in a region of their own**, which changes only when they
   do, apart from what changes every 2 s. Focus is given back at each
-  redraw, and a screen reader may then read the control out again. So
-  buttons such as Run now stand apart from the results beside them, and the
-  run page has one region for its links and buttons and another for its
-  figures and progress.
+  redraw, and a screen reader may then read the control out again. So a
+  live run has one region for its links and buttons and another for its
+  figures and progress. What changes only as a job starts or ends, such as
+  the [jobs table](#runs), can hold its buttons itself.
 - **An action's outcome goes on a status line.** The region is read again
   right after the action, and words drawn in it would go.
 - **A key** (an `id` or a `data-focus-key`) on each `<details>`, each box
   that scrolls and each control that can have focus. Only by its key is it
-  found again in an answer: another row may have taken its place.
+  found again in an answer: another row may have taken its place. Where a
+  control goes by itself, such as Cancel run as its run ends, the region's
+  heading carries its key in the new content. Otherwise the region would
+  show what is old for as long as the focus is on that control.
 - A box that scrolls is inside the region, not the region itself.
 - A region inside another `data-poll` region does not read itself: the
   outer region's reads draw it.
@@ -790,9 +793,23 @@ its module's schema. The example's fields are illustrative; the
 
 [Prototype](prototypes/runs.html).
 
-- **Jobs table:** each job's last result and next run, and Run now.
+- **Jobs table:** each job's status, its next run, and Run now.
+  - The status is the last result with its time, and its reason if it went
+    badly. While the job waits or runs, it says that, with the last result
+    in small text under it.
+  - Run now is unavailable with its reason under it, in a place kept for it.
+  - A [paused](../jobs/spec.md#paused-after-three-crashes) job says so in
+    place of its next run, and has Turn back on beside Run now.
+  - It is one self-updating region: nothing in it changes but when a job
+    starts, ends or is changed, and a button and the reason that it is
+    unavailable must change together. The columns have fixed widths, so that
+    no result moves a button sideways.
+- **Every administrator** may use all of this: Sync has no lesser role.
 - **Reasons are for office staff:** "It was stopped by the server, perhaps
   because memory ran out", and not the signal's name, which is in the log.
+- **With no run under way** the last one that ended stands in its place.
+- **Runs in line** are below it: each with its place, why it waits, and
+  Cancel run.
 - **The live run:**
   - Cancel run and the links to each step's logs are in the section's
     header, above the steps, so that nothing that grows moves them under

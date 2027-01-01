@@ -46,8 +46,6 @@ from .supervise import (
 
 LOGGER = logging.getLogger(__name__)
 
-# How many steps run at a time, until there is a setting (task 11.2).
-CONCURRENCY = 1
 # Seconds between two looks at whether there is anything to do.
 POLL = 0.25
 # Seconds between two passes, and before the next one after the database failed.
@@ -95,8 +93,8 @@ class Loop:
     for tests.
 
     The thread that runs ``run`` owns everything here. Others may call
-    ``wake``, ``cancel``, ``steps``, ``failing``, ``unsure``, ``owes_a_crash``,
-    ``drain_limit`` and ``join``.
+    ``wake``, ``cancel``, ``steps``, ``live``, ``failing``, ``unsure``,
+    ``owes_a_crash``, ``drain_limit`` and ``join``.
     """
 
     def __init__(
@@ -105,7 +103,7 @@ class Loop:
         *,
         alive: Callable[[], bool],
         after_a_crash: bool = False,
-        limit: int = CONCURRENCY,
+        limit: int = queue.CONCURRENCY,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = timezone.now,
@@ -176,7 +174,8 @@ class Loop:
         with queue.flushed():
             saved = queue.cancel(run, actor, self._now())
             if saved:
-                audit.record("run.cancelled", actor=actor, target=str(run.pk))
+                # Asked for: it may still succeed (UI spec, Runs).
+                audit.record("run.cancel_requested", actor=actor, target=str(run.pk))
         self._wake.set()
         return saved
 
@@ -191,6 +190,12 @@ class Loop:
         about to start the next step of a run, until one succeeds.
         """
         return self._counts
+
+    def live(self, step_id: int) -> Live:
+        """How a running step is doing now, newer than what its row says; with
+        nothing in it for one that isn't running here."""
+        active = self._active.get(step_id)
+        return Live() if active is None else active.thread.live
 
     def failing(self) -> bool:
         """Whether the last pass failed, as the database can't be used. What the

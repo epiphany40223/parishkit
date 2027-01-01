@@ -1,0 +1,64 @@
+/*
+ * The Runs page (#2214): the jobs table on a phone, a run's header and its
+ * steps. Tables, badges, panels, dialogs and the progress bar come from the
+ * family layer.
+ */
+
+/* ---- The jobs ------------------------------------------------------------ */
+/* Fixed columns, or a new result would move Run now sideways. */
+.runs-jobs { min-width: 52rem; table-layout: fixed; }
+.runs-jobs th:first-child { width: 24%; }
+.runs-jobs th:last-child { width: 17rem; }
+.runs-jobs th[scope="row"] .cell-sub { font-weight: 400; }
+.runs-why { overflow-wrap: anywhere; }
+.runs-reason { min-height: 1.25rem; margin: var(--s1) 0 0; }
+/* Room for a badge and two lines: "Last time: …" can take two. */
+.runs-jobs tbody tr { height: 5.5rem; }
+
+/* A phone: each job's cells one under another, so that Run now is in view.
+   The headings are still there for a screen reader (the roles in jobs.html). */
+@media (max-width: 39.99rem) {
+  .runs-jobs { min-width: 0; }
+  .runs-jobs,.runs-jobs tbody, .runs-jobs tr, .runs-jobs th, .runs-jobs td { display: block; }
+  .runs-jobs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .runs-jobs tbody tr { height: auto; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+  .runs-jobs .runs-status { min-height: 4.5rem; }
+  /* What Run now did takes two lines. */
+  #runs-line { min-height: 2.5rem; align-items: flex-start; }
+  .runs-jobs tbody tr:last-child { border-bottom: 0; }
+  .table.runs-jobs tbody th, .table.runs-jobs tbody td { width: auto; padding: var(--s1) var(--s4); border-bottom: 0; }
+  .runs-jobs td:nth-child(3)::before { content: "Next run: "; color: var(--text-muted); }
+  .runs-jobs td.empty::before { content: none; }
+}
+
+/* ---- A run ---------------------------------------------------------------- */
+.runs-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s2) var(--s4); }
+.runs-head h3 { font-size: var(--text-base); }
+.runs-facts { margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.runs-h { margin-bottom: var(--s3); font-size: var(--text-lg); }
+#runs-steps > .panel { margin-top: var(--s2); }
+.runs-words { margin: var(--s1) 0 0; font-size: var(--text-md); color: var(--text-muted); overflow-wrap: anywhere; }
+.runs-bad { color: var(--danger); }
+/* Two lines, so that no refusal moves the dialog's buttons. */
+.runs-dialog-line { min-height: 3rem; align-items: flex-start; }
+
+/* ---- Its steps, and the runs in line: rows of one panel ------------------- */
+.runs-steps, .runs-waiting { margin: 0; padding: 0; list-style: none; }
+.runs-step { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--s3); }
+.runs-step, .runs-waiting > li { padding: var(--s4); border-top: 1px solid var(--border); }
+.runs-step:first-child, .runs-waiting > li:first-child { border-top: 0; }
+.runs-number {
+  display: grid; place-items: center; width: 1.5rem; height: 1.5rem;
+  border: 1px solid var(--border-control); border-radius: 50%;
+  font-size: var(--text-xs); font-weight: 600; color: var(--text-muted);
+}
+.runs-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 1.5rem; }
+.runs-step-head h4 { margin: 0; font-size: var(--text-base); }
+.runs-time { margin-inline-start: auto; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-top: var(--s2); }
+.runs-progress .progress { flex: 1 1 12rem; }
+.runs-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-figures { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.runs-figures div { display: flex; gap: var(--s1); }
+.runs-figures dt { color: var(--text-muted); }
+.runs-figures dd { margin: 0; font-variant-numeric: tabular-nums; }

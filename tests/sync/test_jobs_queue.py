@@ -956,7 +956,7 @@ def test_rosters_due_at_0205_wait_for_the_0200_download():
     # It waits for the other download, also with a slot free.
     assert start(2, two + 5 * MINUTE) is None
     assert queue.line(rosters, 2).reasons[step_of(rosters, DOWNLOAD).pk] == (
-        f"Waits for ParishSoft download sync in run {groups.pk} to finish."
+        f"Waits for ParishSoft download in run {groups.pk} to finish."
     )
     finish(download)
     assert run_all() == [
@@ -1002,8 +1002,8 @@ def test_a_stuck_producer_skips_its_consumers():
     stuck = planted(DOWNLOAD, stuck=True)
     run = tick_from()
     reason = (
-        "It needs data from ParishSoft download sync, which was skipped: "
-        f"ParishSoft download sync could not be stopped in run {stuck.run_id} and "
+        "It needs data from ParishSoft download, which was skipped: "
+        f"ParishSoft download could not be stopped in run {stuck.run_id} and "
         "may still be running."
     )
     assert steps(run)[:2] == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
@@ -1041,8 +1041,8 @@ def test_a_consumer_whose_producer_is_off_is_skipped():
     run = tick_from()
     assert steps(run) == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
     assert step_of(run, GROUPS).reason == (
-        "It needs data from ParishSoft download sync, which was skipped: "
-        "ParishSoft download sync is off."
+        "It needs data from ParishSoft download, which was skipped: "
+        "ParishSoft download is off."
     )
 
 
@@ -1271,7 +1271,7 @@ def test_run_now_queues_one_job_with_its_producers():
         (ROSTERS, "off", "Ministry rosters sync is off"),
         (CALENDARS, "blocked", "still running in run"),
         (GROUPS, "blocked", "still waiting to start in run"),
-        (DOWNLOAD, "blocked", "ParishSoft download sync was still running"),
+        (DOWNLOAD, "blocked", "ParishSoft download was still running"),
     ],
 )
 def test_run_now_is_refused_with_its_reason(key, code, words):
@@ -1396,7 +1396,7 @@ def test_a_step_waits_for_its_job_to_end_in_another_run():
     assert start(3) is None
     waits = queue.line(second, 3).reasons[step_of(second, DOWNLOAD).pk]
     assert waits == (
-        f"Waits for ParishSoft download sync in run {download.run_id} to finish."
+        f"Waits for ParishSoft download in run {download.run_id} to finish."
     )
     finish(download)
     assert [queue.key_of(start(3)) for _ in range(2)] == [GROUPS, DOWNLOAD]
@@ -1428,7 +1428,7 @@ def test_a_consumer_does_not_wait_for_a_producer_stuck_in_its_own_run():
         Step.objects.filter(pk=start().pk).update(stuck=True)
         waits = queue.line(run, 1).reasons[step_of(run, GROUPS).pk]
         assert waits == (
-            "It needs data from ParishSoft download sync, which could not be "
+            "It needs data from ParishSoft download, which could not be "
             "stopped and may still be running."
         )
         assert start() is None
@@ -1453,7 +1453,7 @@ def test_a_step_that_gets_stuck_lets_the_rest_of_its_run_go_on():
         REPORT: "skipped",
     }
     assert step_of(run, GROUPS).reason == (
-        "It needs data from ParishSoft download sync, which could not be stopped "
+        "It needs data from ParishSoft download, which could not be stopped "
         f"and may still be running: {why}"
     )
     assert [key for _, key in run_all()] == [CALENDARS]
@@ -1653,25 +1653,25 @@ def test_a_queued_run_says_its_place_and_why_it_waits():
     assert [queue.line(run, 1).place for run in runs] == [None, 1, 2]
     assert reasons(runs[0]) == []
     assert reasons(runs[1]) == [
-        "Waits for a free slot: Sync runs one job at a time, and run "
-        f"{runs[0].pk} is running.",
-        "Starts when ParishSoft download sync in this run finishes.",
+        "Waits for its turn: Sync runs one job at a time, and Calendars sync is "
+        "running.",
+        "Starts when ParishSoft download in this run finishes.",
     ]
 
 
-def test_with_more_slots_the_reason_names_every_run_in_them():
+def test_with_more_slots_the_reason_names_every_job_in_them():
     """Each once, without a stuck step, which holds none."""
     turn_on(*EVERY)
     planted(ROSTERS, stuck=True)
     for key in (CALENDARS, GROUPS, CONTACTS):
         last = queue.run_now(key, "pat@example.org", NOW)
-    first, second = start(2).run_id, start(2).run_id
+    first, _ = start(2).run_id, start(2)
     Step.objects.filter(run=last, module="parishsoft").update(module="calendars")
     Step.objects.filter(run=first).update(module="rosters", job="other")
     waits = next(iter(queue.line(last, 2).reasons.values()))
     assert waits == (
-        "Waits for a free slot: Sync runs 2 jobs at a time, and "
-        f"run {first} and run {second} are running."
+        "Waits for its turn: Sync runs 2 jobs at a time, and rosters other and "
+        "ParishSoft download are running."
     )
 
 
@@ -1745,7 +1745,7 @@ def test_a_producer_that_gave_no_data_skips_its_consumers(state, words):
         REPORT: "skipped",
     }
     assert step_of(run, GROUPS).reason == (
-        f"It needs data from ParishSoft download sync, which {words}: "
+        f"It needs data from ParishSoft download, which {words}: "
         "ParishSoft refused the key."
     )
     run.refresh_from_db()
