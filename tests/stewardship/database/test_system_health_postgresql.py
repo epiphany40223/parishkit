@@ -650,6 +650,10 @@ def test_several_stopped_services_are_one_problem_on_home_and_the_page(
         "than "
         "three minutes"
     ) in page
+    # The Mail panel names both as what email waits for (#4494).
+    assert 'data-mail-part="scheduler"' in page
+    assert 'data-mail-part="worker"' in page
+    assert "Nothing is holding Family email back." not in page
     assert home_count(home)[0] == len(listed(page))
 
 

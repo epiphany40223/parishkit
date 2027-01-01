@@ -16806,6 +16806,15 @@ reason ends (if known), and a link to act on it:
   time ([#4066](https://github.com/epiphany40223/parishkit/issues/4066)).
 - **The mail sender is halted** or **not running:** see the
   [mail sender panel](#mail-sender-panel).
+- **The scheduler** or **the background worker is not running**, or has not
+  reported its status, by the same rule and time as the problem that
+  [Version and services](#health-tiles) lists, which the line links
+  ([#4494](https://github.com/epiphany40223/parishkit/issues/4494)).
+  Invitations, reminders and confirmation emails may wait for the scheduler;
+  invitations and reminders not prepared yet may wait for the worker. The line
+  says that those that still apply go on by themselves once the part runs, and
+  not to send them again, except while **Preparing mail failed** is listed,
+  which waits for its Retry. Mail queue only links this panel.
 - **The Family links are not made yet:** the Testing draft campaign has no
   active link generation, so its Family mail waits
   ([real credential lifecycle](../architecture/spec.md#real-credential-lifecycle)).
@@ -16855,17 +16864,21 @@ Administrator's pause holds everything else back
 ([decision 3](#administrator-decisions-2026-10-13)):
 
 1. "Paused by an Administrator since 9:12 AM";
-2. "Waiting for the daily limit until about 3:10 PM", while a running mail
+2. "Waiting for the scheduler", while it is not running or has not reported;
+   the error itself is the Version and services tile's;
+3. "Waiting for the daily limit until about 3:10 PM", while a running mail
    sender is held at it;
-3. "Held at Gmail's limit until 4:00 PM", likewise, with the earliest
+4. "Held at Gmail's limit until 4:00 PM", likewise, with the earliest
    time when both mail senders are held until different times;
-4. "Family links are not made yet";
-5. "Preparing mail failed";
-6. "Planning is held";
-7. "3 emails waiting to retry", or "3 emails waiting to be cancelled" when the
+5. "Waiting for the background worker", like the scheduler, but after the
+   limits, whose times hold for the emails already prepared;
+6. "Family links are not made yet";
+7. "Preparing mail failed";
+8. "Planning is held";
+9. "3 emails waiting to retry", or "3 emails waiting to be cancelled" when the
    campaign's close left them only to be cancelled;
-8. "Sending", during a Family email send;
-9. "Nothing due".
+10. "Sending", during a Family email send;
+11. "Nothing due".
 
 Each time is a browser-local clock time, with "tomorrow" or the full date
 when it falls on another day. A limit held only by a sender that is not

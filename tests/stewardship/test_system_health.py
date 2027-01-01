@@ -974,9 +974,24 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
         ),
         (
             health(
+                missing_services=("worker", "scheduler"),
+                processes=senders("daily_limit"),
+            ),
+            "scheduler",
+            "Waiting for the scheduler",
+        ),
+        (
+            health(missing_services=("worker",), links_missing=True),
+            "worker",
+            "Waiting for the background worker",
+        ),
+        (
+            health(
                 processes=senders("gmail_held", "daily_limit", sender_until=until),
                 daily_resume_at=until,
                 retry_waiting=2,
+                # Prepared emails still go on at the limit's time (#4494).
+                missing_services=("worker",),
             ),
             "daily_limit",
             f"Waiting for the daily limit until about {until.isoformat()}",
@@ -1028,6 +1043,84 @@ def test_the_mail_summary_names_the_first_wait_that_holds():
         # Every wait is deliberate, so the tile stays Working and names it.
         assert dashboard(model).tiles[0].state == "working", kind
         assert mail_said(model) == words, kind
+
+
+SCHEDULER_WAIT = "Invitations, reminders and confirmation emails may wait until"
+WORKER_WAIT = "Invitations and reminders not prepared yet may wait until it runs"
+
+
+@pytest.mark.parametrize(
+    "stopped, said",
+    [
+        ((), ()),
+        (("scheduler",), (SCHEDULER_WAIT,)),
+        (("worker",), (WORKER_WAIT,)),
+        (("scheduler", "worker"), (SCHEDULER_WAIT, WORKER_WAIT)),
+        # The worker's second process only refreshes from ParishSoft.
+        (("source",), ()),
+        # A mail sender has its own line.
+        (("mail-dispatch",), ()),
+    ],
+)
+def test_the_mail_panel_names_a_stopped_scheduler_or_worker(stopped, said):
+    """#4494: the panel gives the reason exactly while the problems name the
+    part, and never says then that nothing holds email back."""
+
+    def line(service, process="main", key=None):
+        """The process's row, silent for ten minutes if it is stopped."""
+        return row(service, process, age=600 if (key or service) in stopped else 0)
+
+    rows = [line("worker"), line("worker", "source", "source"), line("scheduler")]
+    rows += [line("mail-dispatch"), line("mail-dispatch", "mail")]
+    processes = group_processes(rows, NOW)
+    model = health(processes=processes)
+    body = tiles({"health": model})
+    listed = {
+        subject.service
+        for problem in find_problems(
+            mode="production",
+            processes=processes,
+            missing=(),
+            schema_current=True,
+            incidents={},
+            refresh=None,
+            backup_at=NOW,
+        )
+        for subject in problem.subjects
+        if subject.process == "main" and subject.service != "mail-dispatch"
+    }
+    assert {service for service, _ in model.stopped_parts} == listed
+    assert body.count("data-mail-part=") == len(said)
+    for words in (SCHEDULER_WAIT, WORKER_WAIT):
+        assert (words in body) is (words in said)
+    waits = bool(said) or "mail-dispatch" in stopped
+    assert model.waiting is waits
+    assert ("Nothing is holding Family email back." in body) is not waits
+
+
+@pytest.mark.parametrize("age, held", [(179, False), (181, True)])
+def test_a_part_that_restarts_is_not_named_before_the_problems_do(age, held):
+    """An update's short gap names nothing: the panel waits the three minutes
+    that the problems do (#4494)."""
+    processes = group_processes([row("scheduler", age=age)], NOW)
+    assert health(processes=processes).waiting is held
+    assert ("not_running" in problems(processes)) is held
+    # The new process's first report ends it at once.
+    back = [row("scheduler", age=age), row("scheduler", started=1)]
+    assert not health(processes=group_processes(back, NOW)).waiting
+
+
+def test_a_part_that_never_reported_is_named_so():
+    """Its line says what the problem does, not that it stopped (#4494)."""
+    body = tiles({"health": health(missing_services=("worker", "scheduler"))})
+    assert "The scheduler has not reported its status.</strong>" in body
+    assert "The background worker has not reported its status.</strong>" in body
+    assert "is not running.</strong>" not in body
+    assert body.count("so don't send them again.") == 2
+    # Mail that waits for a Retry does not go on by itself (#3724).
+    failed = health(missing_services=("scheduler",), preparation_failed=True)
+    body = tiles({"health": failed})
+    assert SCHEDULER_WAIT in body and "so don't send them again." not in body
 
 
 def test_the_panel_says_when_emails_only_wait_to_be_cancelled():

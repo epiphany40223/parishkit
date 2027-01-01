@@ -1092,6 +1092,18 @@ def _routed(page, component_origin, answers, shown=None):
             "Mail sender 1 not running",
             "Mail sender 1: Not running.",
         ),
+        (
+            "scheduler",
+            "Working",
+            "Waiting for the scheduler",
+            "The scheduler is not running.",
+        ),
+        (
+            "parts",
+            "Working",
+            "Waiting for the scheduler",
+            "The background worker is not running.",
+        ),
     ],
 )
 def test_the_mail_tile_says_what_mail_is_doing(
@@ -1099,7 +1111,8 @@ def test_the_mail_tile_says_what_mail_is_doing(
 ):
     """The pk-local states of slice 3: a send, a pause and the daily limit
     are Working tiles that name the wait (decision 3) and start closed; a
-    stopped mail sender is an Error tile that starts open. Opened, the band
+    stopped mail sender is an Error tile that starts open. So is a stopped
+    scheduler or worker, but in Version and services (#4494). Opened, the band
     shows the reason with its data and links, passes axe and fits a
     phone."""
     page.set_viewport_size({"width": 320, "height": 900})
@@ -1130,6 +1143,13 @@ def test_the_mail_tile_says_what_mail_is_doing(
     else:
         expect(senders).to_have_count(1)
         expect(senders).to_contain_text("Both mail senders:")
+    parts = band.locator("[data-mail-part]")
+    expect(parts).to_have_count({"scheduler": 1, "parts": 2}.get(state, 0))
+    if state in {"scheduler", "parts"}:
+        # The link leads to the tile that holds the error.
+        parts.first.get_by_role("link", name="See Version and services").click()
+        expect(_band(page, "version")).to_be_visible()
+        expect(page.locator("#health-version")).to_be_in_viewport()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert _axe(page, axe_source) == []
 

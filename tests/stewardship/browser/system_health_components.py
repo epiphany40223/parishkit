@@ -196,8 +196,9 @@ STALE_STATUS = "/system-health-stale/status"
 # that to its polled status as ?loaded=, which the fragment counts.
 # The Mail tile in each state its pk-local check names (slice 3 of #1214):
 # a send, an Administrator's pause, the daily limit and a stopped mail
-# sender. Each page polls its own status, which brings the same state.
-MAIL_STATES = ("sending", "paused", "daily", "stopped")
+# sender; and, during a send, the scheduler stopped, or it and the background
+# worker (#4494). Each page polls its own status, which brings the same state.
+MAIL_STATES = ("sending", "paused", "daily", "stopped", "scheduler", "parts")
 MAIL = "/system-health-mail-"
 LOADED = loaded_states(0, list(RESAVE))
 # The page-load and services tiles (#1214 slice 6), each page in one state
@@ -444,6 +445,12 @@ def mail_state(model, now, state):
             _row(now, "mail-dispatch", age=600),
             _row(now, "mail-dispatch", "mail"),
         ],
+        "scheduler": [_row(now, "scheduler", age=600)],
+        "parts": [
+            _row(now, "scheduler", age=600),
+            _row(now, "worker", age=600),
+            _row(now, "worker", "source", age=600),
+        ],
         # Both mail senders halted (Clear the halt, ADM-13 PR 4b).
         "halted": [
             _row(
@@ -466,10 +473,13 @@ def mail_state(model, now, state):
         "paused": {"delivery_paused": True, "paused_at": now - timedelta(minutes=30)},
         "daily": {"daily_sent": 9562, "daily_resume_at": now + timedelta(hours=5)},
         "stopped": {},
+        "scheduler": {"send_active": True},
+        "parts": {"send_active": True},
         "halted": {},
     }[state]
     if rows:
-        kept = [line for line in model.processes if not line.sender]
+        changed = {row["service"] for row in rows}
+        kept = [line for line in model.processes if line.service not in changed]
         processes = tuple(kept) + group_processes(rows, now)
         values |= {
             "processes": processes,
