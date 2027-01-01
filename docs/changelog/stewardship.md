@@ -6,6 +6,92 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.63.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.62.0...stewardship-v1.63.0) (2027-01-01)
+
+
+### Features
+
+* **stewardship:** export memberships not on the renewal list ([c866320](https://github.com/epiphany40223/parishkit/commit/c866320a47623f8caf4c19c0d1849565f98ec325))
+* **stewardship:** make long lists quicker, clearer and whole on paper ([e16f7a5](https://github.com/epiphany40223/parishkit/commit/e16f7a5fca16f212fc4ab74047b0b9fe4529c6d8))
+* **stewardship:** refuse to update a database that differs ([9ea34a9](https://github.com/epiphany40223/parishkit/commit/9ea34a94d5b327b90526171c23cd28f41651e429))
+* **stewardship:** say when Back has cleared a name search ([f4c9c47](https://github.com/epiphany40223/parishkit/commit/f4c9c472a02bcf44b14d0a55a6b5b77bb5e7998a))
+* **stewardship:** show a Family record's email in the directory ([f0864e0](https://github.com/epiphany40223/parishkit/commit/f0864e07e9b68b7235664c0349958be3a3ef575b))
+* **stewardship:** show at once that a table is working ([ff61810](https://github.com/epiphany40223/parishkit/commit/ff618108d1500cb5cb900376861207e9c0dc80b6))
+* **stewardship:** show which memberships end and are on no list ([ab9805c](https://github.com/epiphany40223/parishkit/commit/ab9805c4b9a69a0ecdf63fbfb23f9b3a4ebfd42a))
+
+
+### Bug Fixes
+
+* **stewardship:** ask before Check this file drops typing ([f8f0a58](https://github.com/epiphany40223/parishkit/commit/f8f0a580ec87bfd08d03e813396fa87f63718b4c))
+* **stewardship:** clearer birth date box and logs file name ([f7958dd](https://github.com/epiphany40223/parishkit/commit/f7958ddf7d4755b84fb5dfe2622415672ba91eea))
+* **stewardship:** count a membership as ended once its date has passed ([4f4479f](https://github.com/epiphany40223/parishkit/commit/4f4479fd8677fffa3d534128ee0b0d6cf0938dd8))
+* **stewardship:** don't let last year's dates slip through ([876d9c7](https://github.com/epiphany40223/parishkit/commit/876d9c7fd63ea10bff21906ca713c4863fa70187))
+* **stewardship:** drop a pointer to a list that is not there ([2b950cb](https://github.com/epiphany40223/parishkit/commit/2b950cb3000a0999f9ecc7750ab7e1b3e2fa6c2f)), refs [#4451](https://github.com/epiphany40223/parishkit/issues/4451)
+* **stewardship:** drop the old-browser notice at Thank You ([d460925](https://github.com/epiphany40223/parishkit/commit/d460925a4acaf337f906a9c800c09d769c3d2f88)), refs [#4485](https://github.com/epiphany40223/parishkit/issues/4485)
+* **stewardship:** explain a changed Confirmed pledge everywhere ([18ffb8b](https://github.com/epiphany40223/parishkit/commit/18ffb8b651751d7af3d0fd08d31d4bae87f7e1a0))
+* **stewardship:** find dates in the starting file's texts ([6edade1](https://github.com/epiphany40223/parishkit/commit/6edade1d63b78b33c10e98e08bd0930303d8b87f))
+* **stewardship:** fit Memberships to renew on a laptop ([0d19fbf](https://github.com/epiphany40223/parishkit/commit/0d19fbf29779d81ee99f3fce273633b188b9b326))
+* **stewardship:** give a refused invitation's true cause ([0d40ba0](https://github.com/epiphany40223/parishkit/commit/0d40ba040c7ab941e0638cdd811236730c06b800)), refs [#4451](https://github.com/epiphany40223/parishkit/issues/4451)
+* **stewardship:** grey out a Census changes PDF that is too long ([4ef8054](https://github.com/epiphany40223/parishkit/commit/4ef80546c29e439d42c3ff6e19399fe46d30b2c8))
+* **stewardship:** judge a send's preparation by its progress ([33c49d8](https://github.com/epiphany40223/parishkit/commit/33c49d8c2401eeaba3bfca8fdcffa021981f63df))
+* **stewardship:** keep last year's settings after the browser's Back ([879832a](https://github.com/epiphany40223/parishkit/commit/879832a4073a531a342c6ef3df9d8c1442345b6f))
+* **stewardship:** keep Mail queue live under a resting mouse ([d3c1494](https://github.com/epiphany40223/parishkit/commit/d3c149447595e4b73dcf8496aceaa6e94040b4af))
+* **stewardship:** keep Save after a refusal by an ended sign-in ([9459559](https://github.com/epiphany40223/parishkit/commit/9459559ef4dd0aee69c2a74e437815acc76aa396))
+* **stewardship:** keep Show all for a pledge that needs four lines ([f6ae9a8](https://github.com/epiphany40223/parishkit/commit/f6ae9a8dcd9ee3e84ace334b6f7950c7ac1c041b))
+* **stewardship:** keep the planned invitation's line under a pause ([5b91806](https://github.com/epiphany40223/parishkit/commit/5b91806f8609576426de1a3137d775e1917d05a6))
+* **stewardship:** keep the Stage counts in step with redrawn rows ([28d749d](https://github.com/epiphany40223/parishkit/commit/28d749dcaa34191862751f835b20b31f4bcecbd5))
+* **stewardship:** keep the time in the line after an email's Apply ([dd2dc7f](https://github.com/epiphany40223/parishkit/commit/dd2dc7f1ca65c7ad0d2e8aee53e89f5e4e4f161d)), refs [#4469](https://github.com/epiphany40223/parishkit/issues/4469)
+* **stewardship:** leave replaced invitations off Needs attention ([4657df3](https://github.com/epiphany40223/parishkit/commit/4657df306d093aa9418e04b032ab800646444e57)), refs [#4456](https://github.com/epiphany40223/parishkit/issues/4456)
+* **stewardship:** let confirmations wait longer during a send ([5517a79](https://github.com/epiphany40223/parishkit/commit/5517a79e4bd7eb1a39c4a551bbc4f67e5abd4ecc))
+* **stewardship:** let Mail queue's pause notice follow the page ([fac7734](https://github.com/epiphany40223/parishkit/commit/fac7734c93684a28a85b860fd0c7f433ab21d04a))
+* **stewardship:** let the unknown birth date box cover not giving it ([b880f69](https://github.com/epiphany40223/parishkit/commit/b880f6901b3032f633c9e2983061955d41942ec5))
+* **stewardship:** name a logs file that stops at the newest 10,000 ([cb5c73e](https://github.com/epiphany40223/parishkit/commit/cb5c73e973967ce84b91e600ca31ae270481a1a0))
+* **stewardship:** name a stopped part as what Family email waits for ([0fda2e8](https://github.com/epiphany40223/parishkit/commit/0fda2e8e9195bf2d7a1f016c41136678739b911a))
+* **stewardship:** name the invitation going live sends at once ([3eb71be](https://github.com/epiphany40223/parishkit/commit/3eb71be317e830fea67feabc4295610024e43bf5)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** name the IT person in three alerts, as pages do ([5bd7411](https://github.com/epiphany40223/parishkit/commit/5bd741193dfe9aee5c52682fa84b7e5938b862e8))
+* **stewardship:** open a pause preview where it can be confirmed ([58dcbef](https://github.com/epiphany40223/parishkit/commit/58dcbef1e67f7d8bfb5bfc96b787332a715a83e7))
+* **stewardship:** open Confirm Production in Check's step bar ([a941e1d](https://github.com/epiphany40223/parishkit/commit/a941e1dbd7b87f6c0e868fe8c6f03c5d9d9cd375)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** pause mail after the clock was set back ([188374d](https://github.com/epiphany40223/parishkit/commit/188374d567d73225c6e433465529dc3fe0f4de2b))
+* **stewardship:** point a refused refresh to its counts ([cad238a](https://github.com/epiphany40223/parishkit/commit/cad238a2a01c8961254d13a98269d8725d9df6bb)), refs [#4451](https://github.com/epiphany40223/parishkit/issues/4451)
+* **stewardship:** print sortable headings on every sheet ([7a03e3f](https://github.com/epiphany40223/parishkit/commit/7a03e3fa7c9eacca6ef07c6235161206080e5396))
+* **stewardship:** read no pledge amounts when none is Confirmed ([9d670c1](https://github.com/epiphany40223/parishkit/commit/9d670c199f97bec421a75b406c29c5ff21dee854))
+* **stewardship:** recall last year's file before going live ([5069b80](https://github.com/epiphany40223/parishkit/commit/5069b8040cdbfb6d9cd00dbdf93e58be3f1cee22))
+* **stewardship:** refuse to resend an invitation made again since ([78ffe38](https://github.com/epiphany40223/parishkit/commit/78ffe3890b69ea03e6781973a92c47b964e611b8)), refs [#4454](https://github.com/epiphany40223/parishkit/issues/4454)
+* **stewardship:** say a changed page where the person looks ([1170ea7](https://github.com/epiphany40223/parishkit/commit/1170ea72a4b30f13f5dd2b35bba6f2650b504b4f))
+* **stewardship:** say four things around going live more clearly ([289b857](https://github.com/epiphany40223/parishkit/commit/289b857a795b539fc99feb605d1eb0d5aaf3b141))
+* **stewardship:** say on Check when the invitation goes out ([7c41e80](https://github.com/epiphany40223/parishkit/commit/7c41e802a3046c5a34da63178d0bfeca3e8d8658)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** say on Prepare that a worker isn't running ([a441c46](https://github.com/epiphany40223/parishkit/commit/a441c465e3149ef5e1ca7e4fcd66df33b79ebe74)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** say on Prepare why ParishSoft was refused ([4f622f3](https://github.com/epiphany40223/parishkit/commit/4f622f39652b18f39ea803a2c4c990662f8b5fbc)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** say that a pledge's amount is for the whole year ([3aa26da](https://github.com/epiphany40223/parishkit/commit/3aa26da53bbce42a18aefff230a419c71f623d5d))
+* **stewardship:** say that an email was changed, not missing ([c1bd9b6](https://github.com/epiphany40223/parishkit/commit/c1bd9b67b009e9ec958d85e1175f656f967889e2))
+* **stewardship:** say that trying the form can refuse Start go-live ([a9c87b2](https://github.com/epiphany40223/parishkit/commit/a9c87b203981480c10f3c57258ac5c11ca413d9a)), refs [#4455](https://github.com/epiphany40223/parishkit/issues/4455)
+* **stewardship:** say what a pause and a failed go-live step hold up ([6b63cb0](https://github.com/epiphany40223/parishkit/commit/6b63cb0df5565f5e41a1ad7545d9a70e63bff324))
+* **stewardship:** say what a stop's second count counts ([f7fc4bf](https://github.com/epiphany40223/parishkit/commit/f7fc4bf6e72ef9c2054e24946b0f421b0eb5fcef))
+* **stewardship:** say what a zero ParishSoft pledge means ([233d4db](https://github.com/epiphany40223/parishkit/commit/233d4db2faaa30f95f5bdeebb05fac6ff833e08b))
+* **stewardship:** say what is so when mail or going live meets trouble ([faae491](https://github.com/epiphany40223/parishkit/commit/faae491a328a31c5503262aa6dd36e68ad3210c0))
+* **stewardship:** say what the starting file can't bring along ([c72f6a6](https://github.com/epiphany40223/parishkit/commit/c72f6a6be84b680082185a16accd93c34ffb09e3))
+* **stewardship:** say what to compare before accepting a change ([8a50ef5](https://github.com/epiphany40223/parishkit/commit/8a50ef53bd80832aab069cbab1f26396e4416e90))
+* **stewardship:** say what to do when a go-live cleanup fails ([47981a0](https://github.com/epiphany40223/parishkit/commit/47981a0c7ffd0f5ff36f72065dbd0c108e0e408f))
+* **stewardship:** say when a Confirmed join ends in ParishSoft ([433099d](https://github.com/epiphany40223/parishkit/commit/433099dbd5ab9b8901900b87acde9d8a20e7e3e2))
+* **stewardship:** say when no test email can be sent ([c9df75d](https://github.com/epiphany40223/parishkit/commit/c9df75d87392259397a4cf198c264ff5910c2d36)), refs [#4451](https://github.com/epiphany40223/parishkit/issues/4451)
+* **stewardship:** say where an accepted row went ([f8163a7](https://github.com/epiphany40223/parishkit/commit/f8163a774578e182b2fc3ba86b717a4f2a2a72cb))
+* **stewardship:** send only the newest alert that waited for mail ([85c1a99](https://github.com/epiphany40223/parishkit/commit/85c1a996112c734fac336174765fc091a4e70af3))
+* **stewardship:** show a Confirmed pledge that changed since ([e1809f9](https://github.com/epiphany40223/parishkit/commit/e1809f91093321ef4523551e3ff2ce550511fd9c)), refs [#4459](https://github.com/epiphany40223/parishkit/issues/4459)
+* **stewardship:** show a join's end date on the Family's page too ([b021f3d](https://github.com/epiphany40223/parishkit/commit/b021f3dd05e3e364a3d7bab1ffd85483be92008e))
+* **stewardship:** show an example in the email address message ([1b5ab41](https://github.com/epiphany40223/parishkit/commit/1b5ab416cf731db1ab013a8324f47608bae68ddb))
+* **stewardship:** show examples in the ZIP code and email messages ([201afcc](https://github.com/epiphany40223/parishkit/commit/201afcc87709656178792cafee3b247a2f14e423))
+* **stewardship:** show the count of the longest Stage choice ([b1b4675](https://github.com/epiphany40223/parishkit/commit/b1b46750185281a5fd4db56e4d33d623ee4b64d6))
+* **stewardship:** show the hyphen in the ZIP code message ([d3d37ff](https://github.com/epiphany40223/parishkit/commit/d3d37ff895039eb55f795f925c7bee928df405ea))
+* **stewardship:** show what still needs a person, and pause any time ([3a0659f](https://github.com/epiphany40223/parishkit/commit/3a0659f67360d1f898e47b69fbd87b3a530c65e5))
+* **stewardship:** start a form again after Back ([5ee89dc](https://github.com/epiphany40223/parishkit/commit/5ee89dc171cb3ac1a43fe7d71efab59f4cc17860)), refs [#4468](https://github.com/epiphany40223/parishkit/issues/4468)
+* **stewardship:** take a Family code typed with its period ([c6ca88d](https://github.com/epiphany40223/parishkit/commit/c6ca88d20849fe4cc98eaf77f3b220a111b6e305)), refs [#4474](https://github.com/epiphany40223/parishkit/issues/4474)
+* **stewardship:** tell Staff while ParishSoft's data is refused ([2ba2937](https://github.com/epiphany40223/parishkit/commit/2ba2937619a2af513bb239c92dfb93b8c1bd7033))
+
+
+### Performance Improvements
+
+* **stewardship:** stop a long list freezing the browser ([8df0d88](https://github.com/epiphany40223/parishkit/commit/8df0d880c7fcf3c54d1d8a00f0c7acc02807a5af))
+
 ## [1.62.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.61.0...stewardship-v1.62.0) (2026-12-31)
 
 
