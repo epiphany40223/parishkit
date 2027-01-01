@@ -16,8 +16,19 @@
  *   the service is asked, that region holds one that reads itself
  *   (sync.js); once the answer is there, it is taken out of it, which ends
  *   the reading.
+ * - The form is filled in only when it can go (``send``). What is asked
+ *   while its request, or a change, is out waits in ``wanted``, the latest
+ *   of each kind, and goes after it. Each request notes its picker, as the
+ *   form may be another's by the time the answer comes.
  * - The radios, the filter and the ID belong to that form too, so the
- *   page's own form neither sends nor counts them.
+ *   page's own form neither sends nor counts them. ``changed`` tells
+ *   config-form.js of a choice in an open panel, before leaving.
+ *
+ * What a picker's element remembers from one opening to the next:
+ * pkOpening (which opening this is), pkPicked (the value selected, by the
+ * person or as a look-up's answer, or null), pkLooked (the ID looked up
+ * last, or null), pkPending (its answer is still to come) and pkSince
+ * (the person selected something since it was asked for).
  */
 (function () {
   "use strict";
@@ -25,6 +36,8 @@
   var sync = null;
   var COUNT_MS = 400; // after the last letter typed: then the count is said
   var counting = 0;
+  var wanted = []; // what waits to be asked: {root, what, id, actor, opening}
+  var asking = null; // the one of them that is being sent
 
   /** Wires the page, when it has pickers' form and sync.js is there. */
   function init() {
@@ -46,19 +59,30 @@
       test: function (form) {
         return form.hasAttribute("data-picker-form");
       },
+      onStart: function (request) {
+        request.data.asked = asking;
+      },
       onAnswer: function (request) {
-        var region = document.getElementById(request.form.getAttribute("data-inplace-region"));
-        if (region) {
-          answered(rootOf(region), region);
+        var asked = request.data.asked;
+        if (!asked.root.isConnected) {
+          return;
+        }
+        var region = part(asked.root, asked.what);
+        if (asked.what === "one" && asked.opening !== asked.root.pkOpening) {
+          region.replaceChildren(); // the panel was closed since
+          sync.say(part(asked.root, "one-status"), "");
+        } else {
+          answered(asked.root, region);
         }
       },
       onFail: function (request) {
-        var region = document.getElementById(request.form.getAttribute("data-inplace-region"));
-        if (region && region === part(rootOf(region), "list")) {
-          failed(rootOf(region));
-        }
+        unanswered(request.data.asked);
       }
     });
+    // What waits goes once nothing is in its way: any request of the page.
+    window.ParishKitRequests.watch({ onAnswer: sendSoon, onFail: sendSoon, onCalledOff: sendSoon });
+    document.addEventListener("close", sendSoon, true); // a dialog's
+    window.ParishKitPicker = { changed: changed };
   }
 
   /* ---- The parts of a picker ---------------------------------------------- */
@@ -111,6 +135,19 @@
     return !part(root, "panel").hidden;
   }
 
+  /** Whether an entry is the one the field holds. */
+  function isNow(root, radio) {
+    return keyOf(root, radio.value) === keyOf(root, valueOf(root).value);
+  }
+
+  /** Whether an open panel holds another choice than its field. */
+  function changed() {
+    return Array.prototype.some.call(document.querySelectorAll("[data-picker]"), function (root) {
+      var chosen = isOpen(root) ? chosenIn(root) : null;
+      return !!chosen && !isNow(root, chosen);
+    });
+  }
+
   /* ---- Opening and closing ------------------------------------------------- */
 
   /** Opens a picker's panel, closing any other, and asks for its list. */
@@ -126,7 +163,9 @@
     part(root, "id").value = "";
     part(root, "one").replaceChildren();
     sync.say(part(root, "one-status"), "");
-    root.pkPicked = null; // what the person selects from here on
+    root.pkOpening = (root.pkOpening || 0) + 1;
+    root.pkPicked = root.pkLooked = null;
+    root.pkPending = root.pkSince = false;
     holdSave();
     pick(root);
     filter(root);
@@ -163,21 +202,30 @@
 
   /**
    * Puts the entry chosen in the field, then closes the panel. An ID typed
-   * and not looked up is said, never dropped without a word.
+   * that wasn't looked up, or whose answer is still to come with nothing
+   * selected since, is said, never dropped without a word. The field's own
+   * entry is written too: its proof may be what the field lacks ("Choose it
+   * again"), and the service has it, whatever a mark says.
    */
   function done(root) {
     var chosen = chosenIn(root);
-    if (part(root, "id").value.trim() && root.pkPicked === null) {
-      sync.say(part(root, "one-status"), "Look this ID up first, or clear it.", "error");
+    var typed = part(root, "id").value.trim();
+    var looked = keyOf(root, typed) === root.pkLooked;
+    if (typed && (!looked || (root.pkPending && !root.pkSince))) {
+      sync.say(part(root, "one-status"), looked ?
+        root.getAttribute("data-picker-where") + " hasn't answered yet. Wait, or clear the ID." :
+        "Look this ID up first, or clear it.", "error");
       goTo(root, "id");
       return;
     }
     var input = valueOf(root);
     close(root);
-    if (chosen && keyOf(root, chosen.value) !== keyOf(root, input.value)) {
+    if (chosen) {
       var label = chosen.closest("label");
       var sub = label.querySelector(".picker-sub");
-      input.value = chosen.value;
+      if (!isNow(root, chosen) || part(root, "error").textContent.trim()) {
+        input.value = chosen.value; // else only its case could change
+      }
       part(root, "proof").value = chosen.getAttribute("data-proof") || "";
       part(root, "name").textContent = chosen.value ? label.querySelector(".picker-name").textContent : "None chosen";
       part(root, "detail").textContent = sub ? sub.textContent : "";
@@ -191,31 +239,93 @@
 
   /* ---- Asking the service -------------------------------------------------- */
 
+  /** The line that says how the list (or ``one``) stands. */
+  function lineOf(root, what) {
+    return part(root, what === "one" ? "one-status" : "count");
+  }
+
+  /** What that line says while the service is asked. */
+  function working(root, what) {
+    var where = root.getAttribute("data-picker-where");
+    return what === "one" ? "Asking " + where + "…" : "Loading " + nouns(root, 2) + " from " + where + "…";
+  }
+
   /**
    * Asks for a picker's list, or (``what`` "one") for the entity whose ID
-   * was typed, through the page's one form for it.
+   * was typed: now, or once nothing is in its way. The latest wins.
    */
   function ask(root, what, actor) {
+    wanted = wanted.filter(function (each) {
+      return each.root !== root || each.what !== what;
+    });
+    wanted.push({ root: root, what: what, id: part(root, "id").value, actor: actor || null, opening: root.pkOpening });
+    if (what === "list") {
+      part(root, "failed").hidden = true;
+    }
+    send();
+    if (waits(root, what)) {
+      sync.say(lineOf(root, what), working(root, what), "working");
+    }
+  }
+
+  /** Whether a picker's request is still to be sent. */
+  function waits(root, what) {
+    return wanted.some(function (each) {
+      return each.root === root && each.what === what;
+    });
+  }
+
+  /** Sends what waits, after every script has seen what just ended. */
+  function sendSoon() {
+    window.setTimeout(send, 0);
+  }
+
+  /**
+   * Sends the first that waits, through the page's one form for it, unless
+   * that form's request or a change is out, or a dialog is open: then it is
+   * called again when that ends. Nothing on the form changes before. A
+   * panel that closed meanwhile asks nothing.
+   */
+  function send() {
     var form = document.querySelector("[data-picker-form]");
-    var id = root.getAttribute("data-picker");
-    var one = what === "one";
-    var line = id + (one ? "-one-status" : "-count");
+    wanted = wanted.filter(function (each) {
+      return each.root.isConnected && isOpen(each.root) && each.opening === each.root.pkOpening;
+    });
+    if (!wanted.length || window.ParishKitRequests.writing() || sync.modalDialog()) {
+      return;
+    }
+    asking = wanted.shift();
+    var root = asking.root;
+    var one = asking.what === "one";
+    var line = lineOf(root, asking.what);
     form.setAttribute("action", root.getAttribute("data-picker-action"));
-    form.removeAttribute("data-action");
-    form.setAttribute("data-inplace-region", id + "-" + what);
-    form.setAttribute("data-inplace-status", line);
-    form.setAttribute("data-inplace-working", one ? "Asking " + root.getAttribute("data-picker-where") + "…" :
-      "Loading " + root.getAttribute("data-picker-noun") + "s from " + root.getAttribute("data-picker-where") + "…");
+    form.setAttribute("data-inplace-region", part(root, asking.what).id);
+    form.setAttribute("data-inplace-status", line.id);
+    form.setAttribute("data-inplace-working", working(root, asking.what));
     form.elements.namedItem("kind").value = root.getAttribute("data-picker-kind");
     var typed = form.elements.namedItem("id");
     typed.disabled = !one;
-    typed.value = one ? part(root, "id").value : "";
-    if (!one) {
-      part(root, "failed").hidden = true;
+    typed.value = one ? asking.id : "";
+    sync.say(line, "");
+    sync.submit(form, asking.actor);
+    if (!sync.hasReason(form, "busy")) {
+      unanswered(asking); // not sent: sync.js said why on the line
+      sendSoon();
     }
-    sync.submit(form, actor || null);
-    if (!one && !sync.hasReason(form, "busy")) {
-      failed(root); // not sent: sync.js said why on the line
+  }
+
+  /** No answer came, as the line says: a list's place says what to do, and
+      an ID counts as not looked up. */
+  function unanswered(asked) {
+    var root = asked.root;
+    if (!root.isConnected || asked.opening !== root.pkOpening) {
+      return;
+    }
+    if (asked.what === "one") {
+      root.pkLooked = null;
+      root.pkPending = false;
+    } else {
+      failed(root);
     }
   }
 
@@ -231,10 +341,13 @@
     var how = state.getAttribute("data-picker-state");
     var words = state.getAttribute("data-picker-words");
     var one = region === part(root, "one");
-    var line = part(root, one ? "one-status" : "count");
+    var line = lineOf(root, one ? "one" : "list");
     if (how === "running") {
       sync.say(line, words, "working");
       return;
+    }
+    if (one) {
+      root.pkPending = false;
     }
     region.replaceChildren(state);
     region.querySelectorAll("[data-picker-choice]").forEach(function (radio) {
@@ -250,9 +363,15 @@
     if (one) {
       var found = region.querySelector("[data-picker-choice]");
       if (found) {
-        root.pkPicked = found.value;
-        found.checked = true;
-        sync.say(line, "Found and selected. Done keeps it.", "ok");
+        // A choice made since, or another ID typed, is newer than this one.
+        var still = !root.pkSince && keyOf(root, part(root, "id").value.trim()) === root.pkLooked;
+        if (still) {
+          root.pkPicked = found.value;
+          found.checked = true;
+        }
+        show(root, found);
+        sync.say(line, still ? "Found and selected. Done keeps it." :
+          "Found, at the top of the list. What is selected stays.", "ok");
       }
       return;
     }
@@ -275,14 +394,17 @@
     choicesOf(root).forEach(function (radio) {
       radio.checked = keyOf(root, radio.value) === now;
     });
-    var chosen = chosenIn(root);
-    var list = root.querySelector(".picker-scroll");
-    if (chosen && list.contains(chosen)) {
-      // The third row in view, never moving the page; the last is cut, as
-      // without a scroll (picker.css).
-      var row = chosen.closest("label").getBoundingClientRect();
-      list.scrollTop += row.top - list.getBoundingClientRect().top - 2 * row.height;
+    if (chosenIn(root)) {
+      show(root, chosenIn(root));
     }
+  }
+
+  /** Scrolls the list to an entry: the third row in view, never moving the
+      page; the last is cut, as without a scroll (picker.css). */
+  function show(root, radio) {
+    var list = root.querySelector(".picker-scroll");
+    var row = radio.closest("label").getBoundingClientRect();
+    list.scrollTop += row.top - list.getBoundingClientRect().top - 2 * row.height;
   }
 
   /* ---- The list ------------------------------------------------------------ */
@@ -324,9 +446,8 @@
     }).length;
     var words = part(root, "filter").value.trim() ? shown + " of " + all.length + " shown." :
       all.length + " " + nouns(root, all.length) + ".";
-    var now = valueOf(root).value;
-    var listed = !now || choicesOf(root).some(function (radio) {
-      return keyOf(root, radio.value) === keyOf(root, now);
+    var listed = !valueOf(root).value || choicesOf(root).some(function (radio) {
+      return isNow(root, radio);
     });
     sync.say(part(root, "count"), words + (listed ? "" : " The one chosen now isn't on this list."));
   }
@@ -373,12 +494,23 @@
       holdSave();
     } else if (root && event.target.hasAttribute("data-picker-choice")) {
       root.pkPicked = event.target.value;
+      root.pkSince = true;
     }
   }
 
-  /** Looks up the ID typed, if there is one. */
+  /** Looks up the ID typed, if there is one. What the last look-up found
+      goes; if it was selected, the field's own entry is again. */
   function look(root) {
-    if (part(root, "id").value.trim()) {
+    var typed = part(root, "id").value.trim();
+    if (typed) {
+      part(root, "one").replaceChildren();
+      if (!chosenIn(root)) {
+        root.pkPicked = null;
+        pick(root);
+      }
+      root.pkLooked = keyOf(root, typed);
+      root.pkPending = true;
+      root.pkSince = false;
       ask(root, "one", part(root, "look"));
     } else {
       sync.say(part(root, "one-status"), "Enter an ID first.", "error");

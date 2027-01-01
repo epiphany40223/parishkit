@@ -753,16 +753,28 @@ its module's schema. The example's fields are illustrative; the
     among them, or why the list couldn't be loaded, with Try again in the
     list's place.
   - **"Not on the list? Look it up by its ID"** stands under the list, with
-    where to find an ID (*Proposed*). What it finds is ticked. Done with an ID
-    that wasn't looked up says so and stays open, so the ID is never dropped
-    without a word.
+    where to find an ID, always in view. What it finds stands at the top of the
+    list, in view, and is ticked, unless the person chose another or typed
+    another ID since: then the line says that it was found and that the choice
+    stays. Its line keeps room for two lines, so Done doesn't move. On a phone
+    the words for a failure can need more, and then it does.
+  - **Done** with an ID that wasn't looked up, or whose answer is still to
+    come, says so and stays open, so the ID is never dropped without a word.
+    Otherwise it writes the ticked entry to the field, the same one too, and
+    the field's marks go. That is how "Choose it again" is obeyed.
+  - **Pressing Change while the panel is open** does what Done does.
+  - **Asking while something is asked:** a list or a look-up that can't be
+    sent yet goes as soon as the one before it is answered, and its line says
+    meanwhile that it is loading. No other control says to wait for a change,
+    as none is made.
   - **Keyboard:** the filter has focus when the panel opens. Enter in it does
     nothing, Down goes to the list, and Escape empties it. Enter in the ID's
     field looks it up. None of them saves the form or closes the panel. Done
     and Cancel give focus back to Change.
   - **While a panel is open** Save is unavailable with "Finish choosing first:
     Done or Cancel.", which also describes it to a screen reader. One panel is
-    open at a time: opening another cancels the first.
+    open at a time: opening another cancels the first. Leaving the page with
+    another choice in it asks first, as for any unsaved change.
 
 ### Runs
 
@@ -1101,6 +1113,15 @@ One more has the Administrator's 2026-12-01 approval
   the bar's reserved line), and the summary appears after the control
   that was used, as UI-R-011 allows.
 
+One more has the Administrator's 2027-01-01 approval
+([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
+
+- **On a phone a collection table moves up when its last broken record is
+  mended or deleted**, against
+  [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). Below 40rem
+  the notice's button takes a line only while it is shown, as an empty line
+  would stand above every table without a broken record.
+
 One more (*Proposed*) waits for the Administrator's approval
 ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
 
@@ -1111,9 +1132,7 @@ One more (*Proposed*) waits for the Administrator's approval
   two lines, which the usual messages need. Room for the longest would leave
   a gap above the table all the time, and nobody is pointing at the table
   while a message arrives. The notice may also take a line more or less
-  there, and below 40rem its button takes a line only while it is shown: the
-  table moves up when the last broken record is mended or deleted. Wider
-  columns keep room for the longest.
+  there. Wider columns keep room for the longest.
 
 ## Back-end behaviour the designs assume
 

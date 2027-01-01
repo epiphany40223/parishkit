@@ -1190,6 +1190,31 @@ def module_enabled(request, name):
     )
 
 
+def every_problem(loaded: Loaded, document: dict, wrong: dict, part: str = "") -> dict:
+    """The marks for a form that holds IDs nobody looked up (``wrong``:
+    ``pickers.unknown``), with whatever else is wrong in it, so that the
+    person sees all of it at once. ``document`` is what the save would make,
+    and ``part`` the place of the form's record in it ("" for the module's
+    own fields)."""
+    marks = {part + path: text for path, text in wrong.items()}
+    if lock_reason(loaded):
+        return marks  # nothing of it can be saved, whatever the fields hold
+    records = schema.collections(loaded.tree)
+
+    def mine(path):
+        """Whether a problem is the form's own."""
+        if part:
+            return f"{path}.".startswith(part)
+        return path.partition(".")[0] not in records
+
+    try:
+        storage.validate(loaded.name, document)
+    except storage.Invalid as error:
+        others = {path: text for path, text in error.errors.items() if mine(path)}
+        return {**others, **marks}
+    return marks
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def module_page(request, name):
     """A module's page; a POST saves its module-level settings."""
@@ -1236,7 +1261,9 @@ def module_page(request, name):
         )
 
     if wrong := pickers.unknown(loaded.tree, part, keys, picks):
-        return refused(400, REFUSED, errors=wrong)
+        document = {**schema.fields_of(loaded.document), **part}
+        wrong = every_problem(loaded, document, wrong)
+        return refused(400, REFUSED, errors=wrong, document=document)
     try:
         revision = storage.save(
             name, part, actor=actor(request), base=base or 0, keys=keys
@@ -1336,8 +1363,11 @@ def record_page(request, name, collection, record_id):
         )
 
     if wrong := pickers.unknown(node.item, part, keys, picks):
-        wrong = {f"{collection}.{index}.{path}": text for path, text in wrong.items()}
-        return refused(400, REFUSED, errors=wrong, document=loaded.document)
+        records = [*storage.items_of(loaded.document, collection)]
+        records[index] = {**part, "id": record_id}
+        document = {**loaded.document, collection: records}
+        wrong = every_problem(loaded, document, wrong, f"{collection}.{index}.")
+        return refused(400, REFUSED, errors=wrong, document=document)
     try:
         revision = storage.save_record(
             name,
@@ -1404,11 +1434,14 @@ def record_new(request, name, collection):
     part = forms.parse(node.item, request.POST, stored, keys=keys)
     picks = pickers.sent(name, request.POST)
     wrong = pickers.unknown(node.item, part, keys, picks)
-    prefix = f"{collection}.{len(storage.items_of(loaded.document, collection))}."
+    records = storage.items_of(loaded.document, collection)
+    prefix = f"{collection}.{len(records)}."
     try:
         if wrong:
-            marks = {prefix + path: text for path, text in wrong.items()}
-            raise storage.Invalid(marks, {}, document=loaded.document)
+            records = [*records, {**part, "id": schema.new_id()}]
+            document = {**schema.fields_of(loaded.document), collection: records}
+            marks = every_problem(loaded, document, wrong, prefix)
+            raise storage.Invalid(marks, {}, document=document)
         revision, record_id = storage.add_record(
             name,
             collection,
@@ -1771,7 +1804,7 @@ def reference_choices(request, name):
         if "id" in asked:
             entity_id = pickers.typed(kind, asked["id"])
             if entity_id is None:
-                raise storage.Refused("invalid", pickers.NO_ID)
+                raise storage.Refused("invalid", pickers.no_id(kind))
             out = pickers.of_one(name, kind, mark, value, entity_id)
         else:
             out = pickers.of_list(name, kind, mark, value)
@@ -1787,8 +1820,8 @@ def reference_choices(request, name):
 
 def picker_answer(request, name: str, kind: str, out: lookups.Lookup | None):
     """How a picker's lookup stands, with what it found once it is over."""
-    state = pickers.state(kind, out)
     region = inplace.region(request)
+    state = pickers.state(kind, out, one=PICKER.fullmatch(region)[1] == "one")
     poll = ""
     if state["state"] == lookups.RUNNING and not region.endswith("-reads"):
         query = urlencode({"kind": kind, "lookup": out.id})

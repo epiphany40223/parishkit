@@ -12,7 +12,7 @@ import pytest
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from parishkit.sync.modules import lookups, names, storage
+from parishkit.sync.modules import lookups, names, pickers, storage
 from parishkit.sync.modules.names import Found
 from parishkit.sync.secrets import slots
 
@@ -76,6 +76,458 @@ def opened(page, begun, field=MAIN, found=LISTED):
 def panel(page, field=MAIN):
     """A field's panel."""
     return page.locator(f"{field}-panel")
+
+
+class Gate:
+    """Holds the POSTs that pickers send, until it is opened."""
+
+    def __init__(self, page, only=""):
+        self.held, self.shut = [], True
+        self.page, self.only = page, only
+        page.route("**/choices/", self.pass_on)
+
+    def pass_on(self, route):
+        """Hold a request, or let it go."""
+        if self.shut and self.only in (route.request.post_data or ""):
+            self.held.append(route)
+        else:
+            route.continue_()
+
+    def wait(self, number=1):
+        """Until so many are held."""
+        for _ in range(100):
+            if len(self.held) >= number:
+                return
+            self.page.wait_for_timeout(50)
+        raise AssertionError(f"{len(self.held)} requests came")
+
+    def open(self):
+        """Let all go, those to come too. They pass no handler then, which
+        would wait for ``answer``'s sleep."""
+        self.shut = False
+        for route in self.held:
+            route.continue_()
+        self.page.unroute("**/choices/", self.pass_on)
+
+
+VISITS = {"visits@example.org": Found("Visits")}
+
+
+def look_up(page, entity_id="visits@example.org", field=MAIN):
+    """Type an ID and press Look up."""
+    page.locator(f"{field}-id").fill(entity_id)
+    page.locator(f"{field}-look").click()
+
+
+def ticked(page, field=MAIN):
+    """The values of a panel's ticked radios: one at most."""
+    return panel(page, field).evaluate(
+        """(panel) => Array.from(panel.querySelectorAll("input[type=radio]:checked"),
+             (radio) => radio.value)"""
+    )
+
+
+def hidden_by_the_list(page, name):
+    """How much of an entry's row the list's scroll box cuts off, in pixels.
+    Where the page itself is scrolled to is the browser's matter."""
+    return (
+        panel(page)
+        .get_by_role("radio", name=name)
+        .evaluate(
+            """(radio) => {
+              const row = radio.closest("label").getBoundingClientRect();
+              const list = radio.closest(".picker-scroll").getBoundingClientRect();
+              return Math.max(0, list.top - row.top, row.bottom - list.bottom);
+            }"""
+        )
+    )
+
+
+def test_a_look_up_pressed_while_the_list_is_asked_for_goes_after_it(page, app, begun):
+    """Both answers come to their places: one group of radios, so that the
+    last one ticked is what Done takes."""
+    visit(page, app.url(address(building())))
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    look_up(page)
+    line = page.locator(f"{MAIN}-one-status-outcome")
+    expect(line).to_have_text("Asking Google Calendar…")
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text(LOADING)
+    page.wait_for_timeout(200)
+    assert len(gate.held) == 1
+    gate.open()
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_contain_text("15 calendars.")
+    answer(begun, 1, VISITS)
+    assert [ids for _, ids, _ in begun] == [None, {"visits@example.org"}]
+    expect(line).to_have_text("Found and selected. Done keeps it.")
+    assert ticked(page) == ["visits@example.org"]
+    panel(page).get_by_role("radio", name="Chapel").check()
+    panel(page).get_by_role("radio", name="Church").check()
+    assert [ROOMS[each].name for each in ticked(page)] == ["Church"]
+    panel(page).get_by_role("button", name="Done").click()
+    expect(page.locator(f"{MAIN} [data-picker-name]")).to_have_text("Church")
+
+
+def test_of_two_look_ups_that_wait_only_the_last_goes(page, app, begun):
+    """The person has typed another ID since."""
+    visit(page, app.url(address(building())))
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    look_up(page, "first@example.org")
+    look_up(page)
+    gate.open()
+    answer(begun, 0, LISTED)
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(
+        "Found and selected. Done keeps it."
+    )
+    assert [ids for _, ids, _ in begun] == [None, {"visits@example.org"}]
+
+
+def test_a_look_up_that_waits_goes_once_a_dialog_is_closed(page, app, begun):
+    """Nothing of the page outside a dialog is sent while it is open."""
+    visit(page, app.url(address(building())))
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    look_up(page)
+    page.locator("#leave-dialog").evaluate("(dialog) => dialog.showModal()")
+    gate.open()
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    line = page.locator(f"{MAIN}-one-status-outcome")
+    expect(line).to_have_text("Asking Google Calendar…")
+    assert len(begun) == 1
+    page.locator("#leave-dialog").evaluate("(dialog) => dialog.close()")
+    answer(begun, 1, VISITS)
+    expect(line).to_have_text("Found and selected. Done keeps it.")
+
+
+def test_what_was_found_stays_ticked_when_the_list_comes_later(page, app, begun):
+    """The list is drawn with what was selected before it came."""
+    visit(page, app.url(address(building())))
+    page.locator(f"{MAIN}-change").click()
+    expect(page.locator(f"{MAIN}-list-reads")).to_be_attached()
+    look_up(page)
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_contain_text("Found")
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    assert ticked(page) == ["visits@example.org"]
+    assert hidden_by_the_list(page, "Visits") < 1
+
+
+def test_nothing_says_to_wait_for_a_change_while_the_list_is_asked_for(
+    page, app, begun
+):
+    """It changes nothing. Another field's picker opens meanwhile, and asks
+    once it can; the closed one's look-up is dropped."""
+    visit(page, app.url(address(building())))
+    gate = Gate(page)
+    page.locator(f"{MAIN}-change").click()
+    gate.wait()
+    look_up(page)
+    expect(page.locator("body")).not_to_contain_text("Wait for the current change")
+    panel(page).get_by_role("button", name="Cancel").click()
+    expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
+    page.locator("#f-spare-change").click()
+    expect(panel(page, "#f-spare")).to_be_visible()
+    expect(page.locator("#f-spare-count-outcome")).to_have_text(LOADING)
+    gate.open()
+    answer(begun, 0, LISTED)
+    expect(page.locator("#f-spare-count-outcome")).to_have_text("15 calendars.")
+    assert len(begun) == 1  # the same list, and no look-up
+    expect(page.locator("[data-unavailable~=quiet]")).to_have_count(0)
+
+
+def test_a_look_up_of_a_panel_closed_since_is_dropped(page, app, begun):
+    """Also when its answer comes to the panel opened again."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    gate = Gate(page, only="visits")
+    look_up(page)
+    gate.wait()
+    panel(page).get_by_role("button", name="Cancel").click()
+    page.locator(f"{MAIN}-change").click()
+    gate.open()
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text("")
+    expect(page.locator(f"{MAIN}-one")).to_be_empty()
+    assert ticked(page) == [HALL.id]
+
+
+def test_a_late_answer_leaves_a_choice_made_since(page, app, begun):
+    """What it found stands in view, and the line says so."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    panel(page).get_by_role("radio", name="Room 8").check()
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(
+        "Found, at the top of the list. What is selected stays."
+    )
+    assert hidden_by_the_list(page, "Visits") < 1
+    assert [ROOMS[each].name for each in ticked(page)] == ["Room 8"]
+    panel(page).get_by_role("button", name="Done").click()
+    expect(page.locator(MAIN)).to_contain_text("Room 8")
+
+
+def test_another_look_up_takes_back_what_the_last_one_found(page, app, begun):
+    """The field's own entry is selected again, in case nothing is found."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    answer(begun, 1, VISITS)
+    expect(panel(page).get_by_role("radio", name="Visits")).to_be_checked()
+    look_up(page, "gone@example.org")
+    answer(begun, 2, {}, gone={"gone@example.org"})
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_contain_text(
+        "shows no calendar with this ID"
+    )
+    expect(panel(page).get_by_role("radio", name="Visits")).to_have_count(0)
+    assert ticked(page) == [HALL.id]
+
+
+def test_done_keeps_a_choice_made_while_an_id_is_looked_up(page, app, begun):
+    """The choice is newer, so it needn't wait for the answer."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    panel(page).get_by_role("button", name="Done").click()
+    expect(panel(page)).to_be_hidden()
+    expect(page.locator(MAIN)).to_contain_text("Kitchen")
+
+
+def test_an_answer_about_an_id_typed_over_isnt_selected(page, app, begun):
+    """The person has gone on to another."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    page.locator(f"{MAIN}-id").fill("other@example.org")
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_contain_text("stays.")
+    assert ticked(page) == [HALL.id]
+
+
+def test_a_typed_id_is_never_dropped_without_a_word(page, app, begun):
+    """Not after a choice from the list either, nor while it is asked for;
+    once looked up, the person may choose another."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    line = page.locator(f"{MAIN}-one-status-outcome")
+    done = panel(page).get_by_role("button", name="Done")
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    page.locator(f"{MAIN}-id").fill("visits@example.org")
+    done.click()
+    expect(line).to_have_text("Look this ID up first, or clear it.")
+    page.locator(f"{MAIN}-look").click()
+    expect(line).to_have_text("Asking Google Calendar…")
+    done.click()
+    expect(line).to_have_text(
+        "Google Calendar hasn't answered yet. Wait, or clear the ID."
+    )
+    expect(page.locator(f"{MAIN}-id")).to_be_focused()
+    answer(begun, 1, VISITS)
+    expect(line).to_have_text("Found and selected. Done keeps it.")
+    page.locator(f"{MAIN}-id").fill("another@example.org")
+    done.click()
+    expect(line).to_have_text("Look this ID up first, or clear it.")
+    page.locator(f"{MAIN}-id").fill("VISITS@example.org")
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    done.click()
+    expect(panel(page)).to_be_hidden()
+    expect(page.locator(MAIN)).to_contain_text("Kitchen")
+
+
+def test_what_cant_be_an_id_is_told_and_the_list_stays(page, app, begun):
+    """With what one looks like. It wasn't looked up, so Done says so."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    line = page.locator(f"{MAIN}-one-status-outcome")
+    look_up(page, "primary")
+    expect(line).to_contain_text("looks like an email address")
+    expect(panel(page).get_by_role("radio")).to_have_count(15)
+    expect(page.locator(f"{MAIN}-again")).to_be_hidden()
+    panel(page).get_by_role("button", name="Done").click()
+    expect(line).to_have_text("Look this ID up first, or clear it.")
+
+
+@pytest.mark.parametrize("how", ["refused", "lost", "not sent"])
+def test_a_list_that_wasnt_asked_for_can_be_asked_for(page, app, begun, how):
+    """Whatever kept the request from being answered."""
+    visit(page, app.url(address(building())))
+    if how == "refused":
+        page.route(
+            "**/choices/",
+            lambda route: route.fulfill(
+                status=429,
+                content_type="application/json",
+                body='{"error": "too_soon", "message": "A moment ago."}',
+            ),
+        )
+    if how == "lost":
+        page.route("**/choices/", lambda route: route.abort())
+    if how == "not sent":
+        page.evaluate(
+            """() => ParishKitSync.addReason(
+                 document.getElementById("cf-pick"), "maintenance")"""
+        )
+    page.locator(f"{MAIN}-change").click()
+    expect(page.locator(f"{MAIN}-again")).to_be_visible()
+    expect(page.locator(f"{MAIN}-count")).not_to_contain_text("Loading")
+    page.unroute("**/choices/")
+    page.evaluate(
+        """() => ParishKitSync.removeReason(
+             document.getElementById("cf-pick"), "maintenance")"""
+    )
+    assert begun == []
+    page.locator(f"{MAIN}-again").click()
+    answer(begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    expect(page.locator(f"{MAIN}-again")).to_be_hidden()
+
+
+def test_the_list_is_asked_for_anew_after_a_look_up(page, app, begun):
+    """The form they share sends no ID then."""
+    visit(page, app.url(address(building())))
+    page.locator(f"{MAIN}-change").click()
+    answer(begun, 0, words="Google refused it.")
+    expect(page.locator(f"{MAIN}-again")).to_be_visible()
+    look_up(page)
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_contain_text("Found")
+    page.locator(f"{MAIN}-again").click()
+    answer(begun, 2, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    assert begun[2][1] is None
+
+
+def test_what_was_looked_up_is_gone_when_the_panel_opens_again(page, app, begun):
+    """With the ID that was typed."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    answer(begun, 1, VISITS)
+    expect(panel(page).get_by_role("radio", name="Visits")).to_be_checked()
+    panel(page).get_by_role("button", name="Cancel").click()
+    page.locator(f"{MAIN}-change").click()
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    expect(panel(page).get_by_role("radio", name="Visits")).to_have_count(0)
+    expect(page.locator(f"{MAIN}-id")).to_have_value("")
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text("")
+    assert ticked(page) == [HALL.id]
+
+
+def test_choose_it_again_is_obeyed_by_choosing_the_same(page, app, begun):
+    """Done writes the entry's proof, and its mark goes."""
+    record = building()
+    visit(page, app.url(address(record)))
+    opened(page, begun)
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    panel(page).get_by_role("button", name="Done").click()
+    page.locator("[name='pick:main']").evaluate("(proof) => { proof.value = ''; }")
+    page.locator("#cf-save").click()
+    mark = page.locator(f"{MAIN}-error")
+    expect(mark).to_have_text(pickers.AGAIN)
+    page.locator(f"{MAIN}-change").click()
+    expect(panel(page).get_by_role("radio", name="Kitchen")).to_be_checked()
+    panel(page).get_by_role("button", name="Done").click()
+    expect(mark).to_have_text("")
+    page.locator("#cf-save").click()
+    expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
+    assert ROOMS[stored(record)["main"]].name == "Kitchen"
+
+
+def test_an_id_is_the_same_in_another_case(page, app, begun):
+    """A calendar's: it is ticked, listed, and no change of the field."""
+    visit(page, app.url(address(building(main=HALL.id.upper()))))
+    opened(page, begun)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    assert ticked(page) == [HALL.id]
+    panel(page).get_by_role("button", name="Done").click()
+    expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
+
+
+def test_the_words_for_a_missing_one_go_with_a_new_choice(page, app, begun):
+    """They were about the one before."""
+    record = building()
+    names.saw("calendar", {}, asked=timezone.now(), complete=False, gone=[HALL.id])
+    visit(page, app.url(address(record)))
+    missing = page.locator(".picker [data-picker-missing]")
+    expect(missing).to_have_count(1)
+    opened(page, begun, found=ROOMS | VISITS)
+    panel(page).get_by_role("button", name="Cancel").click()
+    expect(missing).to_have_count(1)
+    page.locator(f"{MAIN}-change").click()
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    panel(page).get_by_role("button", name="Done").click()
+    expect(missing).to_have_count(0)
+
+
+def test_the_count_is_said_once_the_person_stops_typing(page, app, begun):
+    """Not at each letter, which a screen reader would read out."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    page.evaluate(
+        """() => {
+          const line = document.getElementById("f-main-count-outcome");
+          window.said = [];
+          new MutationObserver(() => window.said.push(line.textContent))
+            .observe(line, { childList: true, characterData: true, subtree: true });
+        }"""
+    )
+    page.evaluate(
+        """async () => {
+          const box = document.querySelector("#f-main-panel [data-picker-filter]");
+          for (const typed of ["r", "ro", "roo"]) {
+            box.value = typed;
+            box.dispatchEvent(new Event("input", { bubbles: true }));
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          }
+        }"""
+    )
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("9 of 15 shown.")
+    assert set(page.evaluate("window.said")) == {"9 of 15 shown."}
+
+
+def test_leaving_with_a_choice_in_an_open_panel_asks_first(page, app, begun):
+    """As for any unsaved change; one that was cancelled doesn't, nor does a
+    panel that only stands open."""
+    url = app.url(address(building()))
+    visit(page, url)
+    opened(page, begun)
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    away = page.get_by_role("link", name="Return to Buildings")
+    away.click()
+    dialog = page.locator("#leave-dialog")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Stay").click()
+    expect(panel(page)).to_be_visible()
+    panel(page).get_by_role("button", name="Cancel").click()
+    away.click()
+    expect(panel(page)).to_have_count(0)
+    assert page.url != url
+    visit(page, url)
+    page.locator(f"{MAIN}-change").click()  # its list is still held
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    away.click()
+    expect(panel(page)).to_have_count(0)
+    assert page.url != url
+
+
+def test_change_closes_an_open_panel_as_done_does(page, app, begun):
+    """It is the button that opened it."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    panel(page).get_by_role("radio", name="Kitchen").check()
+    page.locator(f"{MAIN}-change").click()
+    expect(panel(page)).to_be_hidden()
+    expect(page.locator(MAIN)).to_contain_text("Kitchen")
 
 
 def test_one_is_chosen_from_the_list_and_saved(page, app, begun):
@@ -339,6 +791,19 @@ def test_nothing_around_the_list_moves_as_it_comes(browser_engine, app, begun, w
         panel(page).locator("[data-picker-filter]").fill("kitchen")
         expect(page.locator(f"{MAIN}-count-outcome")).to_contain_text("1 of 14 shown.")
         assert tops() == pytest.approx(before, abs=0.5)
+        line = page.locator(f"{MAIN}-one-status-outcome")
+        look_up(page)
+        expect(line).to_have_text("Asking Google Calendar…")
+        assert tops() == pytest.approx(before, abs=0.5)
+        answer(begun, 1, VISITS)
+        expect(line).to_have_text("Found and selected. Done keeps it.")
+        assert hidden_by_the_list(page, "Visits") < 1
+        assert tops() == pytest.approx(before, abs=0.5)
+        if width > 640:  # on a phone the words for a failure need more lines
+            look_up(page, "gone@example.org")
+            answer(begun, 2, {}, gone={"gone@example.org"})
+            expect(line).to_contain_text("shows no calendar with this ID")
+            assert tops() == pytest.approx(before, abs=0.5)
     finally:
         context.close()
 

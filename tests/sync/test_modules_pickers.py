@@ -8,6 +8,8 @@ the test ends it (``answer``).
 import html as markup
 import logging
 import re
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -70,7 +72,7 @@ def answer(begun, found=None, words="", when=None, **more):
         if found is None:
             lookups.settle(lookup, lookups.FAILED, words)
             return
-        lookups.hold(lookup, Answer(found, **more), when or timezone.now())
+        lookup.answer, lookup.asked = Answer(found, **more), when or timezone.now()
         lookups.settle(lookup, lookups.DONE, "x")
 
 
@@ -186,26 +188,106 @@ def test_a_held_list_is_shown_at_once_until_the_credential_changes(
     assert slots.version(MODULE, "google") == ""
 
 
-def test_the_list_is_let_go_after_a_while(signed_in, asked, monkeypatch):  # noqa: F811
-    """A timer drops it, as it may name people who are in no config."""
-    timers = []
-
-    class Timer:
-        def __init__(self, *args):
-            self.args = args
-
-        def start(self):
-            """Not really: the test calls the function."""
-            timers.append(self.args)
-
-    monkeypatch.setattr(lookups.threading, "Timer", Timer)
+def test_a_pickers_lookups_are_let_go_after_a_while(signed_in, asked, clock):  # noqa: F811
+    """Each in its time, with what it found and the ID that was typed, as
+    both may name people who are in no config. Check now's stays."""
     first = ask(signed_in)
     answer(asked[0], {CHAPEL.id: Found(PRIVATE)})
-    ((seconds, drop),) = timers
-    assert seconds == lookups.HELD == 300
-    drop()
-    assert asked[0][0].answer is None
-    assert state(reads(signed_in, poll(first))) == ("failed", lookups.INTERRUPTED)
+    check = lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
+    clock[0] += 100
+    one = ask(signed_in, ONE, id=CHAPEL.id)
+    assert lookups.HELD == 300
+    assert lookups.sweep() == 200
+    clock[0] += 199
+    lookups.sweep()
+    assert state(reads(signed_in, poll(first))) == ("done", "")
+    clock[0] += 1
+    assert lookups.sweep() == 100
+    assert state(reads(signed_in, poll(first))) == (
+        "failed",
+        "The list couldn't be loaded. Try again.",
+    )
+    clock[0] += 100
+    assert lookups.sweep() is None
+    assert state(reads(signed_in, poll(one), "f-main-one-reads")) == (
+        "failed",
+        "The ID couldn't be looked up. Try again.",
+    )
+    assert list(lookups._lookups.values()) == [check]
+
+
+def test_a_thread_lets_them_go(monkeypatch, asked):  # noqa: F811
+    """One for all of them, which ends with the last, and starts anew."""
+    monkeypatch.setattr(lookups, "HELD", 0.05)
+    monkeypatch.setattr(lookups, "THREADS", 4)
+    for _ in range(2):
+        pickers.of_list(MODULE, "calendar", "1", lambda: "x")
+        pickers.of_one(MODULE, "calendar", "1", lambda: "x", CHAPEL.id)
+        sweepers = [
+            each for each in threading.enumerate() if each.name == "sync-lookup-sweep"
+        ]
+        for thread in sweepers:
+            thread.join(5)
+            assert thread.daemon and not thread.is_alive()
+        assert len(sweepers) <= 1
+        assert not lookups._lookups
+        assert lookups._watch is None
+
+
+def test_nothing_is_asked_that_could_not_be_let_go(signed_in, asked, monkeypatch):  # noqa: F811
+    """Without a thread for it, none starts, and the next one can."""
+
+    class Thread:
+        def __init__(self, **how):
+            pass
+
+        def start(self):
+            """As when the system has no thread left."""
+            raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(lookups.threading, "Thread", Thread)
+        refused = ask(signed_in)
+        assert refused.status_code == 429
+        assert refused.json()["message"] == lookups.CROWDED
+    assert asked == [] and not lookups._lookups and lookups._threads == 0
+    assert state(ask(signed_in)) == ("running", LOADING)
+
+
+def test_many_typed_ids_push_out_no_check_now(asked, monkeypatch):  # noqa: F811
+    """Nor its half a minute; they push out each other."""
+    monkeypatch.setattr(lookups, "THREADS", 1000)
+    check = lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
+    answer((check,), words="No.")
+    for number in range(lookups.KEPT + 1):
+        entity_id = f"{number}@example.org"
+        pickers.of_one(MODULE, "calendar", "1", lambda: "x", entity_id)
+    assert len(lookups._lookups) == lookups.KEPT + 1
+    assert lookups.find(MODULE, check.id) is check
+    with pytest.raises(lookups.Refused, match="asked a moment ago"):
+        lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
+
+
+def test_an_empty_list_can_be_asked_for_again_at_once(signed_in, asked, clock):  # noqa: F811
+    """A calendar may have been added meanwhile, unlike after a failure."""
+    ask(signed_in)
+    answer(asked[0], {})
+    assert state(ask(signed_in)) == ("running", LOADING)
+    assert len(asked) == 2
+
+
+def test_a_fault_of_syncs_is_told_in_the_panels_words(signed_in, asked):  # noqa: F811
+    """Of the list or the ID, as nobody pressed Check now."""
+    first = ask(signed_in)
+    one = ask(signed_in, ONE, id=CHAPEL.id)
+    for begun in asked:
+        answer(begun, words=lookups.BROKEN)
+    assert state(reads(signed_in, poll(first)))[1] == (
+        "The list couldn't be loaded because of an error in Sync."
+    )
+    assert state(reads(signed_in, poll(one), "f-main-one-reads"))[1] == (
+        "The ID couldn't be looked up because of an error in Sync."
+    )
 
 
 def test_a_picker_and_check_now_dont_stand_in_each_others_way(asked):  # noqa: F811
@@ -299,11 +381,16 @@ def test_one_that_isnt_found_says_so(signed_in, asked, clock, more, words):  # n
     assert len(asked) == 2
 
 
-@pytest.mark.parametrize("typed", ["", "  "])
+@pytest.mark.parametrize(
+    "typed", ["", "  ", "primary", "Parish Hall", "a b@example.org", "@example.org"]
+)
 def test_an_id_that_cant_be_one_is_refused(signed_in, asked, typed):  # noqa: F811
-    """Before any service is asked."""
+    """Before any service is asked, with what one looks like and where it
+    is. Google would take "primary" for the account's own calendar."""
     refused = ask(signed_in, ONE, id=typed)
     assert refused.status_code == 400
+    assert "looks like an email address" in refused.json()["message"]
+    assert "“Integrate calendar”" in refused.json()["message"]
     assert asked == []
 
 
@@ -311,7 +398,10 @@ def test_a_typed_id_is_read_in_its_kinds_own_type():
     """A number for ParishSoft's, text for the others."""
     assert pickers.typed("ps_ministry", " 4417 ") == 4417
     assert pickers.typed("ps_ministry", "44x") is None
-    assert pickers.typed("calendar", "4417") == "4417"
+    assert pickers.typed("drive_file", "4417") == "4417"
+    assert pickers.no_id("ps_ministry") == pickers.NO_ID
+    holidays = "en.usa#holiday@group.v.calendar.google.com"
+    assert pickers.typed("calendar", f" {holidays} ") == holidays
 
 
 # ---- Who may, and when it can't -------------------------------------------
@@ -378,6 +468,58 @@ def test_an_old_proof_still_saves_but_hides_no_newer_name(signed_in):
     assert references.name(CHAPEL) == "New"
 
 
+def test_a_page_that_stayed_open_for_days_still_saves(signed_in, monkeypatch):
+    """A proof never runs out."""
+    record = building()
+    days_ago = time.time() - 30 * 24 * 3600
+    with monkeypatch.context() as patched:
+        patched.setattr(pickers.signing.time, "time", lambda: days_ago)
+        old = proof()
+    assert choose(signed_in, address(record), with_=old).status_code == 200
+    assert stored(record)["main"] == CHAPEL.id
+
+
+def test_a_save_stands_though_the_servers_clock_was_put_back(signed_in):
+    """The proof is then from the future: its name counts as new."""
+    record = building()
+    later = proof(when=timezone.now() + timedelta(hours=1))
+    before = timezone.now()
+    assert choose(signed_in, address(record), with_=later).status_code == 200
+    assert stored(record)["main"] == CHAPEL.id
+    row = names.EntityName.objects.get(kind="calendar", key=CHAPEL.id)
+    assert row.name == "Chapel"
+    assert before <= row.answered_at <= timezone.now()
+
+
+def test_a_save_stands_though_the_name_cant_be_stored(signed_in, monkeypatch, caplog):
+    """And the log says so without the name or the ID."""
+    record = building()
+
+    def fail(*args, **how):
+        """As a database that is locked, with private words."""
+        raise OSError(PRIVATE)
+
+    page = address(record)
+    data = sent(body(signed_in.get(page)), main=CHAPEL.id)
+    data["pick:main"] = [proof()]
+    monkeypatch.setattr(names, "saw", fail)
+    assert post(signed_in, page, data).status_code == 200
+    assert stored(record)["main"] == CHAPEL.id
+    assert "could not be stored (OSError)" in caplog.text
+    assert PRIVATE not in caplog.text and CHAPEL.id not in caplog.text
+
+
+def test_every_proof_that_a_form_sends_is_read(signed_in):
+    """Two fields chosen for one save."""
+    record = building()
+    data = sent(body(signed_in.get(address(record))), main=CHAPEL.id, spare=ROOM.id)
+    data["pick:main"] = [proof()]
+    data["pick:spare"] = [proof(ROOM, "Room 1")]
+    assert post(signed_in, address(record), data).status_code == 200
+    assert (stored(record)["main"], stored(record)["spare"]) == (CHAPEL.id, ROOM.id)
+    assert references.name(ROOM) == "Room 1"
+
+
 @pytest.mark.parametrize(
     "wrong",
     [
@@ -436,6 +578,64 @@ def test_a_refused_form_keeps_what_was_chosen(signed_in):
     assert references.name(CHAPEL) == "Chapel"
 
 
+def test_a_calendar_just_chosen_isnt_marked_missing(signed_in):
+    """The service showed it after an older answer lacked it."""
+    add(MODULE, "buildings", main=CHAPEL.id)
+    names.saw("calendar", {}, asked=timezone.now(), complete=False, gone=[CHAPEL.id])
+    url = f"{PAGE}buildings/new/"
+    refused = choose(signed_in, url, with_=proof(), spare="nowhere")
+    assert refused.status_code == 400
+    assert "data-picker-missing>" not in body(refused)
+    refused = choose(signed_in, url, spare="nowhere")
+    assert "data-picker-missing>" in body(refused)
+
+
+@pytest.mark.parametrize("new", [True, False])
+def test_every_problem_of_a_record_is_told_at_once(signed_in, new):
+    """An ID that nobody looked up, and a field left empty; but no problem
+    of another record's."""
+    record = building(spare=ROOM.id)
+    url = f"{PAGE}buildings/new/" if new else address(record)
+    refused = choose(signed_in, url, "spare", with_="", main="")
+    assert refused.status_code == 400
+    html = body(refused)
+    marked = re.findall(r'data-error-for="([^"]+)"', html)
+    assert marked == ["f-main-change", "f-spare-change"]
+    assert markup.unescape(html).count(pickers.AGAIN) == 2  # its mark, the summary
+    assert stored(record)["spare"] == ROOM.id
+
+
+def test_every_problem_of_the_settings_is_told_at_once(signed_in, monkeypatch):
+    """Of the module's own fields alone."""
+    building()
+    errors = {"home": "Other words.", "buildings.0.main": "Another's.", "": "All."}
+
+    def fail(name, document):
+        """Refuse the document that the save would make."""
+        assert document["home"] == CHAPEL.id and len(document["buildings"]) == 1
+        raise storage.Invalid(errors, {}, document=document)
+
+    monkeypatch.setattr(storage, "validate", fail)
+    html = markup.unescape(body(choose(signed_in, PAGE, "home")))
+    assert pickers.AGAIN in html and "All." in html
+    assert "Other words." not in html and "Another's." not in html
+
+
+def test_another_records_problem_isnt_told_on_this_one(signed_in, monkeypatch):
+    """Its own, one of the whole record too, are."""
+    record = building()
+    errors = {"buildings.0": "Whole.", "buildings.1.main": "Another's.", "": "All."}
+
+    def fail(name, document):
+        """Refuse whatever it is given."""
+        raise storage.Invalid(errors, {}, document=document)
+
+    monkeypatch.setattr(storage, "validate", fail)
+    html = markup.unescape(body(choose(signed_in, address(record))))
+    assert pickers.AGAIN in html and "Whole." in html
+    assert "Another's." not in html and "All." not in html
+
+
 def test_an_empty_one_is_none_or_refused(signed_in):
     """By what the field allows."""
     record = building(spare=ROOM.id)
@@ -457,9 +657,16 @@ def test_one_is_chosen_in_the_modules_settings(signed_in):
 
 
 def test_an_id_of_another_type_is_left_alone():
-    """As an older version may have stored one: no picker, and it is kept."""
-    node = registry.tree(MODULE).child("home")
+    """As an older version may have stored one: no picker, and it is kept,
+    with a note, and no mark to choose it again."""
+    tree = registry.tree(MODULE)
+    node = tree.child("home")
     assert forms.misfit(node, 7) and not forms.misfit(node, "7")
+    (home,) = forms.fields(tree, {"home": 7})
+    pickers.dress([home], registry.get(MODULE), {})
+    assert home.note and not home.slot
+    assert pickers.unknown(tree, {"home": 7}, {}, {}) == {}
+    assert pickers.unknown(tree, {"home": "7"}, {}, {}) == {"home": pickers.AGAIN}
 
 
 def test_one_is_chosen_in_a_union_and_a_list(signed_in):
@@ -529,6 +736,24 @@ def test_only_kinds_with_a_lister_have_a_picker():
     tree = registry.tree(MODULE).child("buildings").item
     assert forms.has_picker(tree.child("main"))
     assert forms.editable(tree.child("spare"))
+
+
+def test_a_kind_without_a_list_has_no_picker_and_no_proof(
+    signed_in,
+    asked,  # noqa: F811
+    monkeypatch,
+    django_assert_num_queries,
+):
+    """Though its names can be looked up: nothing is asked about its IDs."""
+    record = building()
+    monkeypatch.delitem(lookups.LISTERS, "calendar")
+    assert ask(signed_in).status_code == 404
+    assert asked == []
+    html = body(signed_in.get(address(record)))
+    assert "data-picker-panel" not in html
+    with django_assert_num_queries(0):
+        found = pickers.unknown(registry.tree(MODULE), {"home": "x"}, {}, {})
+    assert found == {}
 
 
 def test_no_list_reaches_a_log_or_the_disk(signed_in, asked, caplog):  # noqa: F811

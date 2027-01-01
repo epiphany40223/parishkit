@@ -202,9 +202,9 @@ Each is added to the spec in the pull request that implements it.
     - Where a service can't be asked, the page says why, for example that its credential is missing, with a link to where that is fixed.
     _Spec: spec.md#lookups, ../ui/spec.md#collection-table_
   - [x] **5.3** The picker for one entity (`pr/sync-picker`), calendars first, and the form reading a reference, inside unions and added items too. The record's own page marks a missing entry wherever it stands, a union's fields included. Browser and axe tests.
-    - A picker's lookup keeps the list's entries in memory for 5 minutes, which Check now doesn't need. Neither they nor the filter's text reach the disk or a log.
+    - A picker's lookup keeps the list's entries, and an ID that was typed, in memory for 5 minutes, which Check now doesn't need. Neither they nor the filter's text reach the disk or a log.
     - A save takes the names of newly chosen entities from the signed proof that each entry of the list carries, not from the list in memory, which may be gone by then. Each has the time at which the service was asked.
-    - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
+    - Calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
     - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.

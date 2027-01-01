@@ -45,14 +45,18 @@
 .picker-loading .skeleton { width: 60%; }
 .picker-loading .skeleton + .skeleton { width: 40%; margin-top: var(--s5); }
 .picker-loading .skeleton:last-child { width: 52%; }
+/* One looked up by its ID: its own line says that the service is asked. */
+.picker-one .picker-loading { display: none; }
+.picker-one .picker-list { border-bottom: 1px solid var(--border); }
 
-.picker-by-id { padding: var(--s3) var(--s3) 0; }
+.picker-by-id { padding: var(--s3) var(--s3) var(--s2); }
 .picker-by-id .label { font-size: var(--text-sm); }
 .picker-id { display: flex; gap: var(--s2); margin-top: var(--s1); }
 .picker-id .input { flex: 1 1 auto; min-width: 0; }
 .picker-id .btn { flex: none; }
-.picker-by-id .picker-list { margin-inline: calc(-1 * var(--s3)); }
-.picker-by-id .picker-loading { display: none; }
+/* What a look-up says takes two lines at most, but on a phone, where one
+   that failed can take more. */
+.picker-by-id .picker-line { min-height: 2lh; }
 .picker-footer { display: flex; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
 
 @media (width < 40rem) {

@@ -578,8 +578,10 @@ ministries:
 Single-reference fields use the same picker with single selection.
 
 - **What a picker offers** is what the service lists for the account that the
-  credential acts as. *Proposed:* one that isn't on the list is found by its
-  ID, as a calendar can be shared with the account without being on it.
+  credential acts as. One that isn't on the list is found by its
+  ID, as a calendar can be shared with the account without being on it. What
+  can't be a calendar's ID (`primary`, a name) isn't asked for. The page says
+  what an ID looks like and where Google Calendar shows it.
 - **Only what Sync showed can be saved.** Each entry carries its kind, ID and
   name, the module it was shown for and the time at which the service was
   asked, signed with the server's secret. A save that brings in an ID takes it
@@ -589,7 +591,11 @@ Single-reference fields use the same picker with single selection.
   or over a restart, still saves.
 - **The name is stored with the save,** in the
   [current-names table](#current-names-table), as of the time at which the
-  service was asked. So an old proof never hides a newer name.
+  service was asked. So an old proof never hides a newer name. The time counts
+  as now if it lies ahead, as the server's clock may have been put back. The
+  save stands even if the name can't be stored, which the log says.
+- **All that is wrong with a form is told at once:** an ID that needs
+  choosing again, and every other field's problem.
 
 ### Lookups
 
@@ -622,7 +628,8 @@ fields no picker.
   asks meanwhile joins it. The next may begin 30 seconds after the last one
   began, however that ended, so nobody can flood a service. A picker's list
   and each typed ID are lookups of their own, which don't wait for Check now.
-  There the next may begin after 3 seconds, as the person waits to try again.
+  There the next may begin after 3 seconds, as the person waits to try again,
+  and at once after an empty list.
 - **During an update** none starts, as with any change, and an answer that
   comes after the update began is dropped.
 - **The credential** is the one chosen for the module's slot. It may be used
@@ -644,9 +651,11 @@ fields no picker.
   (`invalid_grant`, `invalid_client`), and asks for the scopes only if Google
   says that they are missing. What a proxy or a broken server answers never
   makes somebody replace a good key.
-- **A picker's answer is held in memory for 5 minutes,** then dropped, as a
-  list can name people who are in no config. Until then the panel opens at
-  once, for another administrator too. One that found nothing is never used
+- **A picker's answer is held in memory for 5 minutes** from when it was asked
+  for, then dropped, together with the ID that was typed, as both can name
+  people who are in no config. One thread drops them all in their time; if it
+  can't be started, no lookup starts. Until then the panel opens at once, for
+  another administrator too. One that found nothing is never used
   again: what was missing may have been shared since. An answer is held for
   the module and its credential's present value, so another credential, or a
   new key, asks anew.
@@ -664,8 +673,8 @@ fields no picker.
   certificate, so it sees which service is asked, but neither the credential
   nor an ID nor an answer. Who can set the environment could read the
   credential anyway.
-- **After a restart** of the portal, a page that waits for a lookup is told
-  that it was interrupted.
+- **After a restart** of the portal, a page that waits for Check now is told
+  that it was interrupted, and a picker that its list couldn't be loaded.
 
 ### Current-names table
 

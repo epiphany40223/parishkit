@@ -158,9 +158,11 @@
       });
   }
 
-  /** Whether any form on the page holds unsaved edits. */
+  /** Whether any form on the page holds unsaved edits, or an open picker a
+      choice that isn't in its field yet (picker.js). */
   function dirty() {
-    return Array.prototype.some.call(document.querySelectorAll("form[data-cf-form]"), changed);
+    return Array.prototype.some.call(document.querySelectorAll("form[data-cf-form]"), changed) ||
+      !!(window.ParishKitPicker && window.ParishKitPicker.changed());
   }
 
   /**

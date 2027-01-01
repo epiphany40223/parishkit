@@ -12,12 +12,15 @@ however long the person took and even after a restart. An ID that no proof
 comes with, and that no config ever held, isn't saved (``unknown``).
 """
 
+import logging
+import re
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from typing import NamedTuple
 
 from django.core import signing
 from django.urls import reverse
+from django.utils import timezone
 from pydantic import TypeAdapter, ValidationError
 
 from parishkit.sync.secrets import slots
@@ -25,12 +28,24 @@ from parishkit.sync.secrets import slots
 from . import forms, lookups, names, references, schema, table
 from .manifest import Manifest
 
+LOGGER = logging.getLogger(__name__)
 SALT = "parishkit.sync.reference"
 # A proof's input is named so, with its field's place in the form
 # (``forms.Field.key``): outside the config's own names.
 PROOF_PREFIX = "pick:"
 AGAIN = "Choose it again: Sync can't tell that it exists."
 NO_ID = "Enter the whole ID."
+# What the ID of a kind looks like, and the words for one that doesn't.
+# Google takes "primary" for a calendar too, which names another one for each
+# account.
+SHAPES = {
+    "calendar": (
+        re.compile(r"[^@\s]+@[^@\s]+"),
+        "A calendar's ID looks like an email address, such as "
+        "name@example.org. Google Calendar shows it in that calendar's "
+        "settings, under “Integrate calendar”.",
+    ),
+}
 # Where a person finds the ID of an entity that isn't on the list.
 WHERE_IDS = {
     "calendar": "Google Calendar shows it in that calendar's settings, under "
@@ -97,7 +112,6 @@ def unknown(node: schema.Node, part: dict, keys: dict, picks: Mapping) -> dict:
         item.path: AGAIN
         for item in found
         if forms.has_picker(item.node)
-        and not item.note
         and item.stored
         and references.Use(item.node.reference, item.stored) in new
     }
@@ -105,21 +119,41 @@ def unknown(node: schema.Node, part: dict, keys: dict, picks: Mapping) -> dict:
 
 def remember(node: schema.Node, part: dict, picks: Mapping) -> None:
     """After a save: store what the service calls the entities chosen on the
-    page, as of when it was asked, so that no page shows a bare ID."""
+    page, as of when it was asked, so that no page shows a bare ID.
+
+    The save is done by now, so nothing here may fail it. A proof can be from
+    the future, if the server's clock was put back since: it counts as new."""
     for use in set(schema.references_in(part, node)) & picks.keys():
         pick, _ = picks[use]
-        names.saw(use.kind, {use.id: pick.found}, asked=pick.asked, complete=False)
+        asked = min(pick.asked, timezone.now())
+        try:
+            names.saw(use.kind, {use.id: pick.found}, asked=asked, complete=False)
+        except Exception as error:  # its words could hold the name
+            LOGGER.warning(
+                "The name of a %s that was chosen could not be stored (%s). "
+                "The choice itself was saved.",
+                references.KINDS[use.kind].title.lower(),
+                type(error).__name__,
+            )
 
 
 def typed(kind: str, text: str):
-    """The ID that a person typed, in its kind's own type, or ``None``."""
+    """The ID that a person typed, in its kind's own type, or ``None`` when
+    it can't be one (``no_id`` has the words)."""
     wanted = references.KINDS[kind].id_type
     text = text.strip()
+    if kind in SHAPES and not SHAPES[kind][0].fullmatch(text):
+        return None
     try:
         value = int(text) if wanted is int else text
         return IDS[wanted].validate_python(value)
     except (ValueError, ValidationError):
         return None
+
+
+def no_id(kind: str) -> str:
+    """The words for what was typed when it can't be an ID of ``kind``."""
+    return SHAPES[kind][1] if kind in SHAPES else NO_ID
 
 
 def of_list(name: str, kind: str, mark: str, credential: Callable[[], str]):
@@ -178,22 +212,25 @@ def entries(answer: lookups.Answer, lookup: lookups.Lookup) -> list[dict]:
     return sorted(shown, key=lambda each: (each["name"].casefold(), str(each["id"])))
 
 
-def state(kind: str, lookup: lookups.Lookup | None) -> dict:
+def state(kind: str, lookup: lookups.Lookup | None, *, one: bool) -> dict:
     """How a picker's lookup stands: its ``state``, the ``words`` for the
     panel's line, and once it is done the ``entries`` it found. One that this
-    process doesn't know, or whose answer is no longer held, was
-    interrupted."""
+    process doesn't know, or no longer holds, failed: ``one`` says whether
+    it was for one entity."""
     where = references.KINDS[kind].where
     title = references.KINDS[kind].title.lower()
+    failed = "The ID couldn't be looked up" if one else "The list couldn't be loaded"
     if lookup is not None and not lookup.over:
-        one = lookup.about.startswith("one:")
         words = f"Asking {where}…" if one else f"Loading {title}s from {where}…"
         return {"state": lookups.RUNNING, "words": words, "entries": []}
     if lookup is not None and lookup.state == lookups.FAILED:
-        return {"state": lookups.FAILED, "words": lookup.words, "entries": []}
+        words = lookup.words
+        if words == lookups.BROKEN:
+            words = f"{failed} because of an error in Sync."
+        return {"state": lookups.FAILED, "words": words, "entries": []}
     answer = lookup.answer if lookup else None
     if answer is None:
-        words = lookups.INTERRUPTED
+        words = f"{failed}. Try again."
         return {"state": lookups.FAILED, "words": words, "entries": []}
     if answer.unsure:
         words = f"{where} gave no clear answer. Try again later."
