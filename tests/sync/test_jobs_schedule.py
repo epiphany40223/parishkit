@@ -93,10 +93,38 @@ def test_a_time_due_is_later_than_the_one_given():
     ]
 
 
-def test_a_time_without_a_zone_is_refused():
+@pytest.mark.parametrize("name", ["next_due", "last_due"])
+def test_a_time_without_a_zone_is_refused(name):
     """It would be read in the server's zone."""
     with pytest.raises(ValueError, match="without a zone"):
-        parse("every 1h").next_due(datetime(2027, 1, 4), NEW_YORK)
+        getattr(parse("every 1h"), name)(datetime(2027, 1, 4), NEW_YORK)
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    ["every 50m", "every 7h", "daily 02:30", "daily 00:00", "weekly sun 01:30"],
+)
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    [
+        ("America/New_York", "2026-03-08"),
+        ("America/New_York", "2026-11-01"),
+        ("America/Havana", "2024-03-10"),
+    ],
+)
+def test_the_last_time_due_is_the_one_next_due_gave(schedule, zone, day):
+    """Over each clock change: at a time, and up to the next one, it is the
+    last, and the moment before it isn't yet."""
+    zone, text = ZoneInfo(zone), parse(schedule)
+    moment, blink = at(day) - timedelta(days=8), timedelta(microseconds=1)
+    times = []
+    while moment < at(day) + timedelta(days=8):
+        moment = text.next_due(moment, zone)
+        times.append(moment)
+    for before, after in pairwise(times):
+        assert text.last_due(before, zone) == before
+        assert text.last_due(after - blink, zone) == before
+        assert text.last_due(before, zone).utcoffset() == timedelta(0)
 
 
 def test_intervals_start_with_the_parishs_day_so_they_meet():

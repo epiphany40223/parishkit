@@ -2,10 +2,11 @@
 and Concurrency).
 
 Plain functions over the database and a given time. The scheduler will call
-them: ``tick`` for what is due, ``start_next`` for the next step to start,
-``finish`` when a step has ended, or ``stick`` when it could not be stopped. A
-person's Run now is ``run_now``, and their Cancel is ``cancel``. None of them
-starts or stops anything.
+them: ``settle`` once, for what the last container left, ``tick`` for what is
+due, ``start_next`` for the next step to start, ``finish`` when a step has
+ended, or ``stick`` when it could not be stopped. A person's Run now is
+``run_now``, and their Cancel is ``cancel``. None of them starts or stops
+anything.
 
 Each change is one transaction, which takes SQLite's write lock as it begins,
 so two callers can't decide on the same rows. What is logged or sent about it
@@ -23,15 +24,22 @@ A job never runs twice at once, Previews aside, and the queue stays bounded:
 
 A job is also skipped when a producer it needs is off, ended badly in this
 run, or could not be stopped (stuck), as waiting would have no end.
+
+A job that missed a time, or was interrupted, runs once more only if its next
+time is far off (``take_turn``). Then its step is a catch-up, and one that is
+cut off is not caught up again (``note_interruption``). So no job that brings
+Sync or the server down can do it over and over.
 """
 
+import contextlib
 import logging
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from django.db import transaction
+from django.db import DatabaseError, connection, transaction
+from django.db.models import Q
 
 from parishkit.sync import logbook, notify
 from parishkit.sync.core.models import CoreSettings
@@ -41,7 +49,17 @@ from parishkit.sync.modules.storage import Refused
 from . import catalog, graph, schedule
 from .catalog import Entry
 from .graph import JobKey
-from .models import ACTIVE, ENDS, JobClock, Kind, PreviewDocument, Run, State, Step
+from .models import (
+    ACTIVE,
+    ENDS,
+    Cut,
+    JobClock,
+    Kind,
+    PreviewDocument,
+    Run,
+    State,
+    Step,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +70,15 @@ ALERT_EVERY = timedelta(hours=24)
 # A job settled later than this from now was settled by a clock since put
 # back. A smaller step back only delays a job by as much.
 CLOCK_SLACK = timedelta(hours=1)
+# A time seen later than this is missed. Every tick comes a little late.
+ON_TIME = timedelta(minutes=5)
+# A job that missed a time runs at once only if its next is further off.
+FAR_OFF = timedelta(hours=2)
+# Why a step ended that was running as Sync did (``settle``).
+LEFT_RUNNING = (
+    "Sync ended while it was running. It may have finished: check what it did "
+    "before you run it again."
+)
 # Why a step that reported success counts as failed (``stick``).
 LEFT_BEHIND = "Something it started could not be stopped."
 # A run's outcome is the first of these that a step of it has.
@@ -90,6 +117,16 @@ class Hold:
 
 
 @dataclass(frozen=True)
+class Turn:
+    """What becomes of a job that is due, missed a time or was interrupted:
+    it runs, as a catch-up or not, or it waits, for the reason in
+    ``let_go``."""
+
+    catch_up: bool = False
+    let_go: str = ""
+
+
+@dataclass(frozen=True)
 class Line:
     """Where a run stands: its place among the runs that have not started,
     from 1 (None once it has), and why each queued step waits, by its id."""
@@ -108,20 +145,57 @@ def title(key: JobKey, entries: dict[JobKey, Entry]) -> str:
     return entries[key].title if key in entries else f"{key.module} {key.job}"
 
 
+@contextlib.contextmanager
+def flushed() -> Iterator[None]:
+    """A transaction that no power cut can undo once it has committed, nor
+    any commit before it. The settings' ``synchronous=NORMAL`` lets the last
+    commits be lost, and a job that brought the server down could then start
+    again and again: nothing would say that it had.
+
+    SQLite takes the setting only outside a transaction, so this is never
+    inside another (``durable``), but for the one a test is wrapped in. What
+    changes nothing costs no write.
+    """
+    wrapped = connection.in_atomic_block
+    if not wrapped:
+        synchronous("FULL")
+    try:
+        with transaction.atomic(durable=True):
+            yield
+    finally:
+        if not wrapped:
+            # It has committed, or has not: a failure here must not say
+            # otherwise. Left as it is, the connection is only slower.
+            with contextlib.suppress(DatabaseError):
+                synchronous("NORMAL")
+
+
+def synchronous(level: str) -> None:
+    """How far this connection's commits wait for the disk."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"PRAGMA synchronous={level}")
+
+
 # ---- Making a run ------------------------------------------------------------
 
 
 def tick(now: datetime) -> Run | None:
     """Queue one run of every job that is due, with the producers they need;
-    None when none is. The caller makes sure no update is in progress."""
+    None when none is. The caller makes sure no update is in progress.
+
+    The jobs whose missed time is let go are skipped steps of the same run,
+    for the history, or of one that only says so. The run and the clocks
+    change together, so after a power cut there are both or neither.
+    """
     zone = parish_zone()
-    with transaction.atomic():
+    with flushed():
         entries = catalog.entries()
-        due = due_jobs(entries, zone, now)
-        if not due:
+        turns = due_jobs(entries, zone, now)
+        if not turns:
             return None
+        due = [key for key, turn in turns.items() if not turn.let_go]
         order, skips = weigh(due, entries)
-        return add(Kind.SCHEDULE, due, order, now, skips=skips)
+        return add(Kind.SCHEDULE, due, order, now, skips=skips, turns=turns)
 
 
 def parish_zone() -> ZoneInfo | None:
@@ -130,8 +204,8 @@ def parish_zone() -> ZoneInfo | None:
 
     Nothing is due then. Another zone would run jobs at the wrong times, and
     an exception at every tick would restart Sync for ever. No job's turn is
-    settled meanwhile, so once a zone is chosen each job that missed a time
-    runs once. Run now needs no zone and goes on.
+    settled meanwhile, so once a zone is chosen each job has missed its
+    times, as if Sync had been down. Run now needs no zone and goes on.
     """
     global _reported_zone
     name = CoreSettings.load().zone
@@ -158,44 +232,103 @@ def alert(level: int, subject: str, body: str) -> None:
 
 def due_jobs(
     entries: dict[JobKey, Entry], zone: ZoneInfo | None, now: datetime
-) -> list[JobKey]:
-    """The jobs that are due, in the fixed order, each settled up to now. None
-    is without a zone, but jobs turned on or off are still noted.
+) -> dict[JobKey, Turn]:
+    """The jobs whose schedule had a time since they were last settled, or
+    that were interrupted, in the fixed order, and what becomes of each
+    (``take_turn``). All are settled up to now. None is without a zone, but
+    jobs turned on or off are still noted.
 
-    A job is due when its schedule had a time since it was last settled. So
-    one that missed any number of times while Sync was down is due once (the
-    spec's question Q2), and a changed parish time zone counts from the
-    last run on: no day is lost, though the day of the change can have two.
+    However many times a job missed, it has one turn. A changed parish time
+    zone counts from the last one: no day is lost, though the day of the
+    change can have two.
 
     A job without a schedule is never due: it makes data for others.
 
     A job that is new, was turned on, or has another schedule starts from
     now. It missed nothing, since it was not to run before.
+
+    One with a step that waits in the queue, such as in a run that had not
+    started when Sync ended, missed nothing either: that step stands for the
+    times that passed. A time that comes just now is skipped as any is
+    (``weigh``).
     """
     clocks = {JobKey(c.module, c.job): c for c in JobClock.objects.all()}
-    due = []
+    waiting = {key_of(step) for step in queued_steps() if not step.preview}
+    turns = {}
     for key, entry in entries.items():
         if not entry.on or entry.schedule is None:
             continue
         clock = clocks.pop(key, None)
         text = entry.schedule.text
-        if (
-            clock is None
-            or clock.schedule != text
-            or clock.settled_at > now + CLOCK_SLACK
-        ):
+        if clock is None or clock.schedule != text:
+            fresh = {
+                "schedule": text,
+                "settled_at": now,
+                "skips": 0,
+                "interrupted": Cut.NO,
+            }
             JobClock.objects.update_or_create(
-                module=key.module,
-                job=key.job,
-                defaults={"schedule": text, "settled_at": now, "skips": 0},
+                module=key.module, job=key.job, defaults=fresh
             )
-        elif zone and entry.schedule.next_due(clock.settled_at, zone) <= now:
-            clock.settled_at = now
-            clock.save(update_fields=["settled_at"])
-            due.append(key)
+            continue
+        if clock.settled_at > now + CLOCK_SLACK:
+            clock.settled_at, clock.skips = now, 0
+            clock.save(update_fields=["settled_at", "skips"])
+        if zone is None:
+            continue
+        last = entry.schedule.last_due(now, zone)
+        if last <= clock.settled_at and clock.interrupted == Cut.NO:
+            continue
+        turn = take_turn(entry.schedule, clock, last, zone, now)
+        if key not in waiting or turn == Turn():
+            turns[key] = turn
+        # Never back, or the times that a clock put back shows again would run.
+        clock.settled_at = max(now, clock.settled_at)
+        clock.interrupted = Cut.NO
+        clock.save(update_fields=["settled_at", "interrupted"])
     # What is left is off, no longer installed, or has no schedule now.
     JobClock.objects.filter(pk__in=[clock.pk for clock in clocks.values()]).delete()
-    return due
+    return turns
+
+
+def take_turn(
+    times: schedule.Schedule,
+    clock: JobClock,
+    last: datetime,
+    zone: ZoneInfo,
+    now: datetime,
+) -> Turn:
+    """What becomes of a job's turn (jobs spec, Missed times), where ``last``
+    is the last time its schedule had.
+
+    Seen on time, it simply runs, whatever was missed before. Otherwise it is
+    caught up, unless its next time is near. A catch-up that was cut off is
+    used up, and the job waits however far its next time is; but a time that
+    it missed after that one counts by itself.
+    """
+    came = last > clock.settled_at
+    if came and now - last <= ON_TIME:
+        return Turn()
+    following = times.next_due(max(now, clock.settled_at), zone)
+    used_up = clock.interrupted == Cut.USED_UP and not came
+    if following - now > FAR_OFF and not used_up:
+        return Turn(catch_up=True)
+    if used_up:
+        why = "Its catch-up run was interrupted."
+    elif clock.interrupted == Cut.YES:
+        why = "It was interrupted."
+    else:
+        why = f"It was due {at(last, now, zone)}, but Sync couldn't start it then."
+    return Turn(let_go=f"{why} It runs next {at(following, now, zone)}.")
+
+
+def at(moment: datetime, now: datetime, zone: ZoneInfo) -> str:
+    """A time on the parish's clocks, with its date unless that is today's."""
+    local = moment.astimezone(zone)
+    clock = f"at {schedule.clock_words(local.time())}"
+    if local.date() == now.astimezone(zone).date():
+        return clock
+    return f"on {local:%A, %B} {local.day} {clock}"
 
 
 def run_now(key: JobKey, actor: str, now: datetime) -> Run:
@@ -280,11 +413,17 @@ def add(
     *,
     actor: str = "",
     skips: dict[JobKey, str] | None = None,
+    turns: dict[JobKey, Turn] | None = None,
 ) -> Run:
     """Store a run with a step for each job in ``order``, those in ``skips``
     already skipped. A Preview's order is ``graph.plan``'s, with no skips:
-    it checks neither what is running nor what is on."""
-    skips = skips or {}
+    it checks neither what is running nor what is on.
+
+    ``turns`` are a tick's: which of the jobs are caught up, and those that
+    are let go, whose skipped steps come last.
+    """
+    skips, turns = skips or {}, turns or {}
+    let_go = {key: turn.let_go for key, turn in turns.items() if turn.let_go}
     with transaction.atomic():
         run = Run.objects.create(kind=kind, actor=actor, queued_at=now)
         steps = [
@@ -293,15 +432,19 @@ def add(
                 position=position,
                 module=key.module,
                 job=key.job,
-                asked=key in asked,
+                asked=key in asked or key in let_go,
+                catch_up=key in turns and turns[key].catch_up,
                 preview=kind == Kind.PREVIEW,
                 state=State.QUEUED,
             )
-            for position, key in enumerate(order, 1)
+            for position, key in enumerate([*order, *let_go], 1)
         ]
         for step in steps:
-            if key_of(step) in skips:
-                skip(step, skips[key_of(step)], now)
+            key = key_of(step)
+            if key in skips:
+                skip(step, skips[key], now)
+            elif key in let_go:
+                skip(step, let_go[key], now, counts=False)
         end_if_done(run, now)
     return run
 
@@ -315,8 +458,12 @@ def start_next(now: datetime, limit: int) -> Step | None:
 
     Steps that can never start are skipped on the way, such as those of a
     module an update removed.
+
+    That a step is ``running`` is on the disk before it starts. Or a job that
+    brings the server down would be found still queued, and start again at
+    each boot.
     """
-    with transaction.atomic():
+    with flushed():
         entries = catalog.entries()
         running = running_steps()
         if slots_taken(running) >= limit:
@@ -393,7 +540,7 @@ def hold_on(
 
 def start(step: Step, now: datetime) -> Step:
     """Mark a step ``running``, and its run if this is the first. A job that
-    starts is no longer being skipped."""
+    starts is no longer being skipped, and has nothing to catch up."""
     own_document = PreviewDocument.objects.filter(run=step.run_id, module=step.module)
     # ``newest`` saves the defaults as revision 1 if there is none, so the
     # child always has a number to read.
@@ -407,7 +554,9 @@ def start(step: Step, now: datetime) -> Step:
         step.run.started_at = now
         step.run.save(update_fields=["started_at"])
     if not step.preview:
-        JobClock.objects.filter(module=step.module, job=step.job).update(skips=0)
+        JobClock.objects.filter(module=step.module, job=step.job).update(
+            skips=0, interrupted=Cut.NO
+        )
     return step
 
 
@@ -446,6 +595,67 @@ def line(run: Run, limit: int) -> Line:
     return Line(place, reasons)
 
 
+# ---- After a restart ---------------------------------------------------------
+
+
+def settle(now: datetime) -> list[Step]:
+    """End what the last container left, and return the steps that were
+    running in it: nothing of them is left to stop.
+
+    The caller does this once, before the first ``tick`` and ``start_next``.
+    Until then a step left ``running`` holds its job and a slot, or the later
+    steps of its run could start, whose datasets are gone.
+
+    The steps of a run that had started are ``interrupted``, also when none
+    of them was running, and so is a Preview that waited, as the person who
+    asked is gone. Any other run that had not started stays in the queue.
+    """
+    with transaction.atomic():
+        left = running_steps()
+        for step in left:
+            # A stuck step's own reason says more: it was being stopped.
+            reason = None if step.stuck else LEFT_RUNNING
+            finish(step, State.INTERRUPTED, now, reason=reason)
+        begun = Q(started_at__isnull=False) | Q(kind=Kind.PREVIEW)
+        for run in Run.objects.filter(begun, ended_at=None):
+            note_interruption(run)
+            end_queued(run, State.INTERRUPTED, now)
+            end_if_done(run, now)
+    return left
+
+
+def note_interruption(run: Run, ending: Step | None = None) -> None:
+    """Note on the clock of each due job of a run that it is being cut off,
+    so that the next tick can catch it up. This comes before any step of the
+    run ends, as it goes by which were running. Those that end are the queued
+    ones, and ``ending`` if it is a running one.
+
+    A catch-up is used up if its own step was running, or that of a job whose
+    data it needs. One whose turn had not come keeps it, or a job behind one
+    that always crashes would never run. If nothing was running, every one is
+    used up, or a run could be cut off for ever without any change.
+
+    Run now and Previews don't count, as a person sees what became of them;
+    nor does a run that a person cancelled, nor a stuck step, which a person
+    was told to look at.
+    """
+    if run.kind != Kind.SCHEDULE or run.cancel_at is not None:
+        return
+    steps = list(run.steps.all())
+    running = {key_of(step) for step in steps if step.state == State.RUNNING}
+    for step in steps:
+        ends = step == ending and not step.stuck
+        if not (ends or step.state == State.QUEUED):
+            continue
+        # A job that is no longer installed has no plan, and soon no clock. One
+        # that is there only for its data never has one.
+        needs = {key_of(step), *graph.plan([key_of(step)])}
+        used_up = step.catch_up and (not running or bool(needs & running))
+        JobClock.objects.filter(module=step.module, job=step.job).update(
+            interrupted=Cut.USED_UP if used_up else Cut.YES
+        )
+
+
 # ---- The end of a step -------------------------------------------------------
 
 
@@ -470,6 +680,8 @@ def finish(
         "peak_memory": peak_memory,
     }
     with transaction.atomic():
+        if state == State.INTERRUPTED:
+            note_interruption(Run.objects.get(pk=step.run_id), step)
         changed = Step.objects.filter(pk=step.pk, state=State.RUNNING).update(
             state=state,
             ended_at=now,
@@ -502,6 +714,9 @@ def stick(
     if state == State.SUCCEEDED:
         state, reason = State.FAILED, LEFT_BEHIND
     with transaction.atomic():
+        if state == State.INTERRUPTED:
+            # The steps that wait end with it. It doesn't, and isn't noted.
+            note_interruption(Run.objects.get(pk=step.run_id))
         changed = Step.objects.filter(pk=step.pk, state=State.RUNNING).update(
             stuck=True, reason=reason
         )
@@ -564,8 +779,9 @@ def skip_consumers(step: Step, entries: dict[JobKey, Entry], now: datetime) -> N
             skip_consumers(other, entries, now)
 
 
-def skip(step: Step, reason: str, now: datetime) -> None:
-    """Mark a queued step skipped, log it, and count it if it was due."""
+def skip(step: Step, reason: str, now: datetime, *, counts: bool = True) -> None:
+    """Mark a queued step skipped, log it, and count it if it was due. A time
+    that is let go doesn't count, as nothing is wrong with the job."""
     # A step already skipped through another producer is left as it is.
     if not Step.objects.filter(pk=step.pk, state=State.QUEUED).update(
         state=State.SKIPPED, ended_at=now, reason=reason
@@ -573,7 +789,7 @@ def skip(step: Step, reason: str, now: datetime) -> None:
         return
     step.state, step.ended_at, step.reason = State.SKIPPED, now, reason
     transaction.on_commit(lambda: log_skip(step, reason), robust=True)
-    if step.run.kind == Kind.SCHEDULE and step.asked:
+    if counts and step.run.kind == Kind.SCHEDULE and step.asked:
         count_skip(step, reason, now)
 
 

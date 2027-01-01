@@ -9,7 +9,8 @@ jobs share, ``datasets``), what it reports (``protocol``, ``traces``,
 Nothing calls the queue or starts such a thread yet: the scheduler will.
 
 The spec's answers marked "Proposed" each live in one place: the schedule's
-forms in ``schedule.parse``, a missed time in ``queue.due_jobs``, the limits
+forms in ``schedule.parse``, a missed time in ``queue.take_turn`` and
+``queue.note_interruption``, with its limits at the top of ``queue``, the limits
 of datasets at the top of ``datasets``, and the two limits below.
 """
 
