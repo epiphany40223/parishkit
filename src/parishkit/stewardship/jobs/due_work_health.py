@@ -10,10 +10,14 @@ time and the mail consumers work through them over tens of minutes, so most
 of them start long after the 90-second limit by design. While that send is
 in progress (``source.send_hold.family_send_active``: at least 10 pieces of
 its work remain, the definition the send hold uses), its waiting delivery
-tasks are judged by the send's own progress instead: it is late only once
-nothing has settled or been prepared for ``SEND_STALL``, or it is still
-going ``SEND_BOUND`` after it fell due. Every other task, and a send's last
-few messages, keep the per-task rule.
+tasks are judged by the send's own progress instead, and so are its waiting
+preparation tasks, since a whole invitation is due for preparation at its due
+time too (#4492). Each kind is judged by its own progress, so a dead worker
+or mail sender shows while the other goes on: waiting deliveries are late only
+once no email has settled for ``SEND_STALL``, waiting preparations once none
+was prepared for as long, and either once it is still waiting ``SEND_BOUND``
+after it fell due. Every other task, and a send's last few emails, keep the
+per-task rule.
 
 When the scan is late it says why, in a closed ``due_work`` context that the
 checkpoint trigger copies into the CRITICAL ``due_work_lag`` entry: the late
@@ -43,6 +47,7 @@ from .operational_models import OperationalIncident, OperationalLogReceipt
 from .operational_sources import configured_policy
 from .operational_storage import record_recovery
 from .ownership import database_now
+from .send_progress import PREPARATION_FAILED_SQL
 from .stuck_mail import STUCK_SQL
 
 MAX_GAP = timedelta(seconds=MAX_AGE_SECONDS)
@@ -51,11 +56,14 @@ RECOVERY_WINDOW = timedelta(minutes=5)
 # test); importing that module here would pull mail dispatch into the scan.
 DELIVERY_TASK_TYPE = "outbox_delivery"
 FAMILY_PURPOSES = ("initial", "reminder")
-# A send in progress with nothing settled or prepared for this long has
-# stalled. Twice the Send progress panel's five-minute "stalled" window, so
-# a brief provider back-off the panel already shows does not by itself start
-# the alarm; with the 15-minute escalation, CRITICAL follows 25 minutes with
-# no progress at all.
+# The Family preparation task type (jobs.family_mail_tasks.TASK_TYPE, pinned
+# by the same test).
+PREPARATION_TASK_TYPE = "family_mail_prepare"
+# A send in progress with nothing settled (or, for its preparations,
+# nothing prepared) for this long has stalled. Twice the Send progress
+# panel's five-minute "stalled" window, so a brief provider back-off the panel
+# already shows does not by itself start the alarm; with the 15-minute
+# escalation, CRITICAL follows 25 minutes without that progress.
 SEND_STALL = timedelta(minutes=10)
 # A send still in progress this long after it fell due is late however it
 # progresses: the source-staleness allowance a send may hold refreshes for
@@ -67,27 +75,36 @@ SEND_BOUND = timedelta(hours=2)
 FALLBACK_CONTEXT = {"limit_seconds": MAX_AGE_SECONDS}
 # The transaction-local setting the checkpoint trigger reads the context from.
 CONTEXT_SETTING = "parishkit.due_work_context"
-# One send's messages, read through the occurrence's definition index and a
+# One send's emails, read through the occurrence's definition index and a
 # primary-key lookup per message (as jobs.send_progress does): those still
-# to send, those settled, and the send's newest progress. The scheduler may
-# read a message's state and delivery task but not its timestamps, so a
-# message's times are its delivery task's (by the root index): prepared when
-# its first run was created, settled when its last run last changed.
+# to send (one not prepared yet has no message, and one whose preparation
+# failed for good only a person prepares again), those settled, and when the
+# newest settled and the newest was prepared. The scheduler may read a
+# message's state and delivery task but not its timestamps, so a message's
+# times are its delivery task's (by the root index): prepared when its first
+# run was created, settled when its last run last changed.
 _SETTLED = "('delivered','permanent_failure','delivery_unknown')"
 _SEND_EVIDENCE = (
-    "SELECT count(*) FILTER (WHERE m.state IN ('pending','retry_wait','submitting') "
-    "AND NOT " + STUCK_SQL.format(m="m") + "), "
+    "SELECT count(*) FILTER (WHERE "
+    "(l.outbox_id IS NULL AND l.state IN ('pending','running') "
+    "AND f.failed IS NOT TRUE) "
+    "OR (m.state IN ('pending','retry_wait','submitting') "
+    "AND NOT " + STUCK_SQL.format(m="m") + ")), "
     "count(*) FILTER (WHERE m.state IN " + _SETTLED + "), "
-    "GREATEST(max(t.changed) FILTER (WHERE m.state IN " + _SETTLED + "), "
-    "max(t.prepared)) "
-    "FROM stewardship_schedule_occurrence o "
-    "JOIN LATERAL (SELECT m.state, m.task_id FROM stewardship_outbox_message m "
-    "WHERE m.id=o.outbox_id LIMIT 1) m ON true "
+    "max(t.changed) FILTER (WHERE m.state IN " + _SETTLED + "), "
+    "max(t.prepared) "
+    "FROM stewardship_schedule_occurrence l "
+    "JOIN stewardship_schedule_definition d ON d.id=l.definition_id "
+    "LEFT JOIN LATERAL (SELECT m.state, m.task_id FROM stewardship_outbox_message m "
+    "WHERE m.id=l.outbox_id LIMIT 1) m ON true "
+    "LEFT JOIN LATERAL ("
+    + PREPARATION_FAILED_SQL.format(mode="l.mode", campaign="d.campaign_id")
+    + ") f ON true "
     "LEFT JOIN LATERAL (SELECT min(r.created_at) AS prepared, "
     "max(r.updated_at) AS changed FROM stewardship_task_run r "
     "WHERE r.root_id=m.task_id) t ON true "
-    "WHERE o.definition_id=%s AND o.revision_id=%s AND o.mode=%s "
-    "AND o.production_cycle=%s"
+    "WHERE l.definition_id=%s AND l.revision_id=%s AND l.mode=%s "
+    "AND l.production_cycle=%s"
 )
 
 
@@ -98,13 +115,14 @@ def _seconds(delta):
 
 @dataclass(frozen=True)
 class SendEvidence:
-    """One Family send's progress, read once per sweep.
+    """One Family send's progress in one kind of its work, read once per sweep.
 
-    ``remaining`` counts its messages still to send (pending, waiting to
-    retry or being submitted), without those that only a person sends again
-    (``stuck_mail``, #3734), and ``done`` those settled (sent, failed or
-    uncertain). ``last_progress_at`` is when the newest of them settled or
-    was prepared, or None before any exists.
+    ``remaining`` counts its emails still to send (not prepared yet, pending,
+    waiting to retry or being submitted), without those that only a person
+    prepares or sends again (``PREPARATION_FAILED_SQL``, and ``stuck_mail``,
+    #3734), and ``done`` those settled (sent, failed or uncertain).
+    ``last_progress_at`` is when the newest settled or, for its preparation
+    tasks, was prepared, or None before any did.
     """
 
     definition_id: UUID
@@ -114,12 +132,15 @@ class SendEvidence:
     last_progress_at: datetime | None
 
 
-def send_context(evidence, *, now, lag):
+def send_context(evidence, *, now, lag, task_type=DELIVERY_TASK_TYPE):
     """The send's ``due_work`` context if it is late by its progress, else None.
 
-    ``lag`` is how long the send's oldest waiting delivery task has been due
-    on the scan's clock, so the send fell due at ``now - lag``. Progress from
-    before then (a reminder prepared ahead of its due time) does not count.
+    ``lag`` is how long the send's oldest waiting ``task_type`` task has been
+    due on the scan's clock, so that kind of its work fell due at
+    ``now - lag``. Progress from before then does not count, and until the
+    first progress the wait counts from then. An invitation's delivery task
+    falls due when its email is prepared, a reminder's (prepared ahead) at
+    the send's due time.
     Pure, so the thresholds are unit tested without a database.
     """
     started = now - lag
@@ -128,7 +149,7 @@ def send_context(evidence, *, now, lag):
     if stall <= SEND_STALL and lag <= SEND_BOUND:
         return None
     context = {
-        "task_type": DELIVERY_TASK_TYPE,
+        "task_type": task_type,
         "definition_id": evidence.definition_id,
         "revision_id": evidence.revision_id,
         "remaining_count": evidence.remaining,
@@ -140,8 +161,11 @@ def send_context(evidence, *, now, lag):
     return sanitize(ContextKind.DUE_WORK, context)
 
 
-def family_sends(message_ids):
-    """Map each Family invitation or reminder message to its send.
+def family_sends(identifiers):
+    """Map each Family invitation or reminder to its send.
+
+    ``identifiers`` are what the waiting tasks name: a delivery task its
+    message, a preparation task its ticket.
 
     A send is one revision of one Family schedule in one mode and Production
     cycle (as in ``jobs.send_progress``); a Family message's semantic key is
@@ -150,32 +174,39 @@ def family_sends(message_ids):
     """
     from parishkit.stewardship.campaigns.schedule_models import ScheduleOccurrence
 
+    from .family_mail_models import FamilyMailPreparation
     from .outbox_models import OutboxMessage
 
-    messages = dict(
+    emails = dict(
         OutboxMessage.objects.filter(
-            pk__in=message_ids, purpose__in=FAMILY_PURPOSES
+            pk__in=identifiers, purpose__in=FAMILY_PURPOSES
         ).values_list("pk", "semantic_key")
+    )
+    emails.update(
+        FamilyMailPreparation.objects.filter(pk__in=identifiers).values_list(
+            "pk", "occurrence_id"
+        )
     )
     occurrences = {
         pk: send
         for pk, *send in ScheduleOccurrence.objects.filter(
-            pk__in=set(messages.values())
+            pk__in=set(emails.values())
         ).values_list("pk", "definition_id", "revision_id", "mode", "production_cycle")
     }
     return {
-        message: tuple(occurrences[key])
-        for message, key in messages.items()
+        email: tuple(occurrences[key])
+        for email, key in emails.items()
         if key in occurrences
     }
 
 
-def send_evidence(definition_id, revision_id, mode, cycle):
-    """Read one send's progress (see ``SendEvidence``)."""
+def send_evidence(definition_id, revision_id, mode, cycle, task_type):
+    """Read one send's progress in its ``task_type`` work (``SendEvidence``)."""
     with connection.cursor() as cursor:
         cursor.execute(_SEND_EVIDENCE, [definition_id, revision_id, mode, cycle])
-        remaining, done, last_progress_at = cursor.fetchone()
-    return SendEvidence(definition_id, revision_id, remaining, done, last_progress_at)
+        remaining, done, settled, prepared = cursor.fetchone()
+    progress = prepared if task_type == PREPARATION_TASK_TYPE else settled
+    return SendEvidence(definition_id, revision_id, remaining, done, progress)
 
 
 def send_in_progress():
@@ -203,12 +234,13 @@ class DueWorkScan:
         self.worst = None
         # The first late Family send's context, which says more than a count.
         self.stalled = None
-        # This page's waiting delivery tasks past MAX_GAP, judged at the end
-        # of the page: message id -> lateness of its task.
+        # This page's waiting delivery and preparation tasks past MAX_GAP,
+        # judged at the end of the page: the message or ticket id -> its
+        # task's (lateness, type).
         self.deferred = {}
         self.deferred_at = None
         # Read at most once per sweep: whether a send is in progress, and
-        # each send's verdict (context or None).
+        # the verdict (context or None) of each kind of each send's work.
         self.active = None
         self.sends = {}
 
@@ -221,8 +253,9 @@ class DueWorkScan:
     def admitted(self, row, instant):
         """Only freshly admitted overdue work contributes to queue lag.
 
-        A waiting delivery task may be a bulk Family send's backlog, so it
-        is set aside and judged with the rest of its page (``_judge``).
+        A waiting delivery or preparation task may be a bulk Family send's
+        backlog, so it is set aside and judged with the rest of its page
+        (``_judge``).
         """
         due_at = (
             row.lease_expires_at
@@ -234,12 +267,13 @@ class DueWorkScan:
         lag = instant - due_at
         if lag <= MAX_GAP:
             return
-        if (
-            row.state in {"queued", "retry_wait"}
-            and row.task_type == DELIVERY_TASK_TYPE
+        if row.state in {"queued", "retry_wait"} and row.task_type in (
+            DELIVERY_TASK_TYPE,
+            PREPARATION_TASK_TYPE,
         ):
-            message = row.domain_request_id
-            self.deferred[message] = max(lag, self.deferred.get(message, lag))
+            waiting = (lag, row.task_type)
+            email = row.domain_request_id
+            self.deferred[email] = max(waiting, self.deferred.get(email, waiting))
             self.deferred_at = max(instant, self.deferred_at or instant)
             return
         self._late(row.task_type, lag)
@@ -252,14 +286,14 @@ class DueWorkScan:
             self.worst = (task_type, lag)
 
     def _judge(self):
-        """Judge this page's set-aside delivery tasks; Family send work by its send.
+        """Judge this page's set-aside tasks; Family send work by its send.
 
         While a send is in progress its tasks are late only if the send is
         (``send_context``). Other delivery tasks (receipts, digests, tests,
         alerts), and every task once no send is in progress (its last few
-        messages, or delivery paused), keep the per-task rule. Each send and
-        the in-progress answer are read once per sweep; the caller owns the
-        bounded transaction.
+        messages, or delivery paused), keep the per-task rule. Each kind of
+        each send's work and the in-progress answer are read once per sweep;
+        the caller owns the bounded transaction.
 
         Each read runs in a savepoint. If telling Family send work apart
         fails, every set-aside task is unknown. If only the send's own
@@ -276,11 +310,11 @@ class DueWorkScan:
             self._unreadable(error)
             return
         family = {}
-        for message, lag in deferred.items():
-            if message in sends:
-                family[message] = (sends[message], lag)
+        for email, (lag, task_type) in deferred.items():
+            if email in sends:
+                family[email] = (sends[email], (lag, task_type))
             else:
-                self._late(DELIVERY_TASK_TYPE, lag)
+                self._late(task_type, lag)
         if not family:
             return
         try:
@@ -290,24 +324,33 @@ class DueWorkScan:
             self._unreadable(error)
 
     def _judge_sends(self, family):
-        """Judge Family send tasks ({message: (send, lag)}) by their sends."""
+        """Judge Family send tasks ({email: (send, (lag, type))}) by their sends.
+
+        A send's preparations and its deliveries are judged apart: the worker
+        does the one and the mail sender the other, and either can stand still
+        while the other goes on (#4492).
+        """
         if self.active is None:
             self.active = send_in_progress()
         if not self.active:
-            for _, lag in family.values():
-                self._late(DELIVERY_TASK_TYPE, lag)
+            for _, (lag, task_type) in family.values():
+                self._late(task_type, lag)
             return
-        lags = {}
-        for send, lag in family.values():
-            lags[send] = max(lag, lags.get(send, lag))
-        for send, lag in lags.items():
-            if send not in self.sends:
-                self.sends[send] = send_context(
-                    send_evidence(*send), now=self.deferred_at, lag=lag
+        oldest = {}
+        for send, (lag, task_type) in family.values():
+            work = (*send, task_type)
+            oldest[work] = max(lag, oldest.get(work, lag))
+        for work, lag in oldest.items():
+            if work not in self.sends:
+                self.sends[work] = send_context(
+                    send_evidence(*work),
+                    now=self.deferred_at,
+                    lag=lag,
+                    task_type=work[-1],
                 )
-            if self.sends[send] is not None:
+            if self.sends[work] is not None:
                 self.late = True
-                self.stalled = self.stalled or self.sends[send]
+                self.stalled = self.stalled or self.sends[work]
 
     def _unreadable(self, error):
         """A failed read leaves its tasks unknown: neither late nor healthy.
