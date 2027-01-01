@@ -99,14 +99,10 @@ COSIGN = LIB_DIR / "cosign"
 # trust root) goes with it, and no file of the host's is read for it.
 COSIGN_HOME = WORK_DIR / "home"
 
-# The installer's lookups before any change (``preflight``): accounts
+# The installer's lookups before any change (``preflight``, 14.1): accounts
 # and groups, and systemd's jobs.
 GETENT = PurePosixPath("/usr/bin/getent")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
-# What installs the packages Sync needs, and what says which are
-# installed (``packages``, task 7.2b).
-APT_GET = PurePosixPath("/usr/bin/apt-get")
-DPKG_QUERY = PurePosixPath("/usr/bin/dpkg-query")
 # The ranges of subordinate IDs each account may map into a user
 # namespace (subuid(5), subgid(5)): none may contain Sync's.
 SUBUID = PurePosixPath("/etc/subuid")
@@ -114,11 +110,6 @@ SUBGID = PurePosixPath("/etc/subgid")
 # The static table of names (hosts(5)): never read, only named to the
 # administrator, since an entry there passes the name's check.
 HOSTS = PurePosixPath("/etc/hosts")
-
-# What says which system this is (os-release(5)): the first when it is a
-# regular file, else the second, which Ubuntu's first is a link to (B-17).
-OS_RELEASE = PurePosixPath("/etc/os-release")
-OS_RELEASE_FALLBACK = PurePosixPath("/usr/lib/os-release")
 
 # Sync's configuration on the host: its bootstrap file and the keyring of
 # credential master keys (deployment spec, Installer).
@@ -133,7 +124,7 @@ QUADLET_DIR = PurePosixPath("/etc/containers/systemd")
 STORAGE_DIR = PurePosixPath("/var/lib/containers/storage")
 VOLUMES_DIR = STORAGE_DIR / "volumes"
 VOLUME_DATA = "_data"
-# The swapfile the installer makes (7.3) on a host without swap: a name
+# The swapfile the installer makes (14.2) on a host without swap: a name
 # of its own, so it is never taken for the administrator's.
 SWAPFILE = PurePosixPath("/swapfile.parishkit-sync")
 
@@ -149,15 +140,6 @@ IMAGE_TMP = PurePosixPath("/tmp")
 # there, a fixed name, so no caller chooses a path inside the image.
 IMAGE_BACKUP = PurePosixPath("/parishkit/backup")
 IMAGE_RESTORE = PurePosixPath("/parishkit/restore")
-
-# Where the installer is run from: root's own directory, so the file
-# root starts again for each held call is one only root can change (the
-# installer's trust check, B-1).
-INSTALLER_DIR = PurePosixPath("/root")
-# What the install guide's copy of the installer reads: the standard
-# input of root's ``install``, which the administrator's own shell
-# opened, so root never opens the download by its name (B-1).
-STANDARD_INPUT = PurePosixPath("/dev/stdin")
 
 # The host command, and where the image keeps the host files the installer
 # copies out after verifying it.
@@ -175,9 +157,9 @@ IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 # (R-DUR-26), so a file written atomically but missing here would leave
 # its leftovers for ever. A structural test holds every such write to a
 # name in this table; each later task that writes another file
-# atomically adds it here (the units and other host files, 7.3;
-# ``snapshot.for``, the swap marker and ``verified_by``, 7.4; the
-# rollback copy's ``.for``, 7.6, at a fixed name, since this table holds
+# atomically adds it here (the units and other host files, 12.2;
+# ``snapshot.for`` and the swap marker, 13.2; the
+# rollback copy's ``.for``, 14.5, at a fixed name, since this table holds
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})
 

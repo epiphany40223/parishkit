@@ -1,6 +1,6 @@
 """Sync's host tools as the shared build makes them (tier L).
 
-``tools.TOOLS`` names Sync's two zipapps, each of modules of Sync's
+``tools.TOOLS`` names Sync's zipapps, each of modules of Sync's
 package and the shared one (``parishkit.hosttools``); the shared
 ``build`` makes them, and its own tests are in ``test_build.py``. Here:
 each tool carries every module its entry imports, ``tools.main`` builds

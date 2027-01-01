@@ -1,6 +1,6 @@
-"""The installer's disk check (tier L, tasks 7.1d2a and 7.1d2b).
+"""The kept disk check (tier L; the installer's, 14.1).
 
-What task 7.1d2a builds of it: ``preflight.swaps``, the strict reading
+First ``preflight.swaps``, the strict reading
 of the kernel's table of the swap in use (B-21), against the fake
 host's, called with the host's own ``swaps``; a table that cannot be
 read refuses in the reader's own words, naming a line by its number and
@@ -8,10 +8,11 @@ never its text, and a host without the table is told apart from one
 without swap. Free space itself is ``durable``'s (test_durable.py) and
 the fake filesystem's (test_fakefs.py).
 
-Then the check itself (7.1d2b): each term and when it counts, the sum
+Then the check itself: each term and when it counts, the sum
 by filesystem with its margin, and every refusal through the "nothing
-was changed" harness (``refused``, R-REF-12). Every size and boundary
-is a literal here, never computed from the constants under test.
+was changed" harness (test_preflight.py's ``refused``, R-REF-12). Every
+size and boundary is a literal here, never computed from the constants
+under test.
 """
 
 import errno
@@ -19,19 +20,15 @@ import re
 
 import pytest
 
-from parishkit.sync.host import backup, paths, preflight
-from parishkit.sync.host import installer as tool
+from parishkit.sync.host import backup, oneoff, paths, preflight
 
 from .fakepodman import Outcome
 from .synchost import SyncHost
 from .test_command import FIELDS, IMAGE
-from .test_installer_state import (
-    BACKUP,
+from .test_preflight import (
     CADDY_IMAGE,
     IMAGE_LOOKS,
-    SQLITE,
-    acquired,
-    change,
+    checks,
     host_with,
     passes,
     refused,
@@ -196,13 +193,13 @@ def test_the_longest_figures_the_form_takes_are_read():
     )
 
 
-# The check itself (task 7.1d2b).
+# The check itself.
 
 VOLUME = "/var/lib/containers/storage/volumes/parishkit-sync-data"
 DATA = f"{VOLUME}/_data"
 DB = f"{DATA}/sync.sqlite3"
 PARTITION_ON = ("/dev/sda2", "partition", 16777212, 0, 5)
-SIX_MIB = SQLITE + b"\0" * 6291356
+ITS = f"bytes ({DB} with its -wal, if any).\n"
 NOT_FOUND = f"The database was not found at {DB} (counted 0).\n"
 SHORT = "There is not enough free disk space for this run. "
 FREE_IT = " Free that space, then run the installer again. Nothing was changed.\n"
@@ -218,6 +215,9 @@ def test_the_names_are_the_hosts_own():
     assert str(preflight.VOLUME) == VOLUME and str(preflight.DATABASE) == DB
     assert (paths.DATABASE, paths.DATABASE_WAL) == ("sync.sqlite3", "sync.sqlite3-wal")
     assert backup.COPY == "sync.sqlite3" == paths.RESTORE_COPY.name
+
+
+OLDER = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "e" * 64
 
 
 def put(host, what, path):
@@ -242,34 +242,38 @@ def database(host, size, wal=None):
 
 def again():
     """The installed release run again: its image there, swap on."""
-    return host_with(), ()
+    return host_with(), None
 
 
 def first():
     """A first install: no state, no Podman, no swap."""
-    return host_with(None, podman=False), ()
+    return host_with(None, podman=False), None
 
 
 def upgrade():
     """An upgrade from 1.1.0, swap on, a database and its log."""
     host = host_with(release("1.1.0"))
     database(host, 3145728, 1048577)
-    return host, ()
+    return host, None
 
 
-def rollback(size=2097152, content=SIX_MIB):
+def rollback(size=2097152, backed_up=6291456):
     """A rollback from 1.3.0 to a backup of 6 MiB, swap on, over a
     database of 2 MiB with no log just now."""
     host = host_with(release("1.3.0"))
     database(host, size)
-    host.plant(BACKUP, content)
-    return host, ("--rollback", str(BACKUP))
+    return host, backed_up
 
 
 def recorded():
     """An unfinished change to this release, its image there, swap on,
     and no database to find."""
-    return host_with(record=change("1.1.0", "1.2.3")), ()
+    record = {
+        **{"from_release": "sync-v1.1.0", "from_version": "1.1.0"},
+        **{"from_image": OLDER, "to_release": "sync-v1.2.3"},
+        **{"to_version": "1.2.3", "to_image": IMAGE},
+    }
+    return host_with(record=record), None
 
 
 STATE_FS = "The filesystem of /var/lib/parishkit-sync has "
@@ -318,7 +322,7 @@ SUMS = [
     # journal is the database's size. Each term is rounded up, and what
     # is needed is their sum as shown (6 + 1 + 1 + 3 + 256 + 1024 + 512).
     (
-        lambda: rollback(3145728, SQLITE),
+        lambda: rollback(3145728, 100),
         f"The database is 3145728 bytes ({DB} with its -wal, if any).\n",
         1888485576,
         f"{STATE_FS}1801 MiB free, and this run needs 1803 MiB there: 6 MiB "
@@ -347,17 +351,15 @@ READS = (6, 8, 6, 12, 12, 6)
 def test_a_filesystem_with_exactly_what_is_needed_passes_and_a_byte_less_refuses(
     made, line, need, short, reads
 ):
-    host, arguments = made()
+    host, size = made()
     if made is not first:
         host.swap = [PARTITION_ON]
     # Blocks of one byte, so the boundary is exact.
     host.space[0] = (need, 1)
     # The database's line is said only when the snapshot is counted (Q5).
-    host.answers = [*host.answers, "yes"]
-    said = acquired(host, *arguments, database=True)
-    assert said == f"{line}{tool.NOT_YET}\n"
+    assert passes(host, backup=size) == line
     host.space[0] = (need - 1, 1)
-    said = refused(host, *arguments, database=True)
+    said = refused(host, backup=size)
     assert said == f"{line}{SHORT}{short}{MARGIN}{FREE_IT}"
     # The parts as shown add up to what is said to be needed.
     stated, *parts = re.findall(r"(?:needs|,|:|of) ([0-9]+) MiB", said)
@@ -367,7 +369,7 @@ def test_a_filesystem_with_exactly_what_is_needed_passes_and_a_byte_less_refuses
 
 
 def test_terms_are_summed_by_filesystem_each_with_its_margin():
-    host, arguments = rollback()
+    host, size = rollback()
     # /: the swapfile and cosign. The state directory's: the snapshot and both
     # copies of the backup, whose directories are not made yet.
     # Podman's: the restore and the images. One with no term: not read.
@@ -375,9 +377,9 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
     podman = host.mount("/var/lib/containers", 1616904192, 1)
     host.mount("/etc/parishkit-sync", 0, 1)
     host.space[0] = (1879048192, 1)
-    passes(host, *arguments)
+    passes(host, backup=size)
     host.space[podman] = (1616904191, 1)
-    said = refused(host, *arguments)
+    said = refused(host, backup=size).removeprefix(f"The database is 2097152 {ITS}")
     assert said == (
         f"{SHORT}The filesystem of {VOLUME} has 1541 MiB free, and this run "
         f"needs 1542 MiB there: 6 MiB for the restore into the database, {IMAGES}, "
@@ -385,7 +387,7 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
     )
     # Every short filesystem is named, in the order first counted.
     host.space[0], host.space[state] = (1879048191, 1), (553648127, 1)
-    said = refused(host, *arguments)
+    said = refused(host, backup=size).removeprefix(f"The database is 2097152 {ITS}")
     assert said.startswith(
         f"{SHORT}The filesystem of / has 1791 MiB free, and this run needs 1792 "
         f"MiB there: 1024 MiB for the swapfile, {COSIGN}, {MARGIN} {STATE_FS}527 "
@@ -399,12 +401,12 @@ def test_terms_are_summed_by_filesystem_each_with_its_margin():
     kept = host.mount(paths.ROLLBACK_DIR, 543162368, 1)
     host.mount(paths.RESTORING, 543162368, 1)
     host.space[state] = (541065216, 1)
-    passes(host, *arguments)
+    passes(host, backup=size)
     host.space[kept] = (543162367, 1)
     assert (
         "The filesystem of /var/lib/parishkit-sync/rollback has 517 MiB free, and "
         f"this run needs 518 MiB there: 6 MiB for the kept copy of the backup, {MARGIN}"
-    ) in refused(host, *arguments)
+    ) in refused(host, backup=size)
 
 
 def test_cosigns_download_counts_on_its_directorys_filesystem_always():
@@ -414,6 +416,7 @@ def test_cosigns_download_counts_on_its_directorys_filesystem_always():
     host, _ = again()
     host.swap = [PARTITION_ON]
     local = host.mount("/usr/local", 805306368, 1)
+    host.plant_dir(paths.LIB_DIR)
     host.space[0] = (536870912, 1)
     passes(host)
     host.space[local] = (805306367, 1)
@@ -519,7 +522,7 @@ def test_a_look_that_fails_refuses_in_the_systems_words_alone(error, why):
     host = host_with(release("1.1.0"))
     database(host, 8)
     failing(host, "fs_statvfs", error)
-    assert refused(host, database=True) == (
+    assert refused(host) == (
         f"The database is 8 bytes ({DB} with its -wal, if any).\nCould not read "
         f"the free space of the filesystem of /: {why}. Nothing was changed.\n"
     )
@@ -673,12 +676,10 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     host.space[0] = (805306368, 1)
     host.swap = [PARTITION_ON]
     passes(host)
-    assert tuple(host.podman.calls[1:]) == IMAGE_LOOKS
+    assert tuple(host.podman.calls) == IMAGE_LOOKS
     assert IMAGE_LOOKS[0] == ("image", "exists", IMAGE)
-    # Last but for the name's own lookup, which follows the disk check,
-    # systemd's jobs once more, after the confirmation, dpkg's look and
-    # release.json's download.
-    last = host.calls[-5]
+    # Last but for the name's own lookup, which follows the disk check.
+    last = host.calls[-2]
     assert tuple(last.argv) == ("/usr/bin/podman", *IMAGE_LOOKS[1])
     # Supervised as every lookup: bounded, unheld, the supervisor's own
     # environment, and (the harness) on the allowlist.
@@ -689,15 +690,13 @@ def test_podman_is_asked_for_each_image_by_its_exact_call_and_last():
     assert f"there: {COSIGN}, {IMAGES}, {MARGIN}" in refused(host)
     # An answer that is not a documented one refuses (R-REF-10).
     host.podman.scripted["image"] = [Outcome(125, b"Error: cannot connect")]
-    assert refused(host) == (
-        f"Could not tell whether the image {IMAGE} exists (podman exited with "
-        "status 125: Error: cannot connect). Nothing was changed.\n"
-    )
+    with pytest.raises(oneoff.OneOffError, match="whether the image .* exists"):
+        checks(host, [])
     # The host's own reads come first: no program is started for a
     # host that cannot be read.
     asked = len(host.podman.calls)
     put(host, "link", paths.SWAPFILE)
-    assert refused(host) == NOT_REGULAR and len(host.podman.calls) == asked + 1
+    assert refused(host) == NOT_REGULAR and len(host.podman.calls) == asked
 
 
 def test_without_podman_installed_the_images_count_and_nothing_is_asked():

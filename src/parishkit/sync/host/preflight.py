@@ -1,29 +1,22 @@
 """The installer's checks of the host itself, before any change.
 
-The host-tooling spec's Layout (``preflight``; the PM's decision of
-2026-12-09, in place of B-26) and The installer. Each check only looks,
-and refuses (``Refused``) in its own words, saying nothing was changed
-(R-REF-12). Pure logic: over the ``durable`` store it is given, and
-``look``, which runs one ``supervise.Call`` unheld and returns its
-``supervise.Result`` (the run's ``plain_run``), so all of it is tested
-against the fake host's getent and systemctl.
+The host-tooling spec's Layout (``preflight``) and The installer. No
+tool carries this module yet: its checks become the hooks Sync gives the
+shared installer (task 14.1), which checks the system itself
+(``parishkit.hosttools.platforms``). Each check only looks, and refuses
+(``Refused``) in its own words, saying nothing was changed (R-REF-12).
+Pure logic: over the ``durable`` store it is given, and ``look``, which
+runs one ``supervise.Call`` unheld and returns its ``supervise.Result``,
+so all of it is tested against the fake host's getent and systemctl.
 
-- **The system** (``supported``, B-17): Ubuntu 24.04 on x86_64, the
-  only one the installer is built and tested for (aarch64 too once an
-  arm64 image ships, #2958). It is checked before the install log is
-  opened, so an unsupported host gets no log directory.
 - **Its own directories** (``trusted_paths``, B-18): each directory the
   installer keeps Sync's files in must be reached from ``/`` through
   directories only root can change, as far as it exists. This comes
-  first under the locks, before ``state.json`` or the record is read:
-  what is read there decides the whole run.
-- **systemd** (``systemd``): without ``systemctl`` there is none, and
-  the installer needs it; then **its jobs** (``wait_for_jobs``,
-  R-PROC-20, B-15): a job queued or running for one of Sync's units
-  (one a killed run's ``systemctl`` left) is waited for, bounded, then
-  refused, naming it. After the confirmation, one more look
-  (``jobs_again``, task 7.1e2b): a job that came meanwhile refuses at
-  once, with no wait.
+  before ``state.json`` or the record is read: what is read there
+  decides the whole run.
+- **systemd's jobs** (``wait_for_jobs``, R-PROC-20, B-15): a job queued
+  or running for one of Sync's units (one a killed run's ``systemctl``
+  left) is waited for, bounded, then refused, naming it.
 - **The account** (``account``, R-REF-14): uid and gid 10001, which
   Sync's containers run as and its keys belong to, must be free or
   ``parishkit-sync``'s, and in no range of subordinate IDs
@@ -45,7 +38,7 @@ getent's and systemctl's answers are read as Podman's are (R-REF-10):
 "absent" only by the documented status (``getent``: 2, no such key;
 ``systemctl is-active``: 3, not active); a timeout, any other status
 or output of another form refuses. The
-forms are the fakes' too, and task 8.1 proves them on a real Ubuntu
+forms are the fakes' too, and task 15.6 proves them on a real Ubuntu
 24.04 (B-16).
 """
 
@@ -58,16 +51,6 @@ from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call, Result, program_answer
 
 from . import oneoff, paths, state
-
-# The one system the installer supports (B-17): os-release's ID and
-# VERSION_ID, and the kernel's names for its machine. Not aarch64 until an
-# arm64 image ships (#2958): the release workflow builds Sync's image for
-# amd64 alone, so on arm64 the run would change the host, then find no
-# image it can run.
-SYSTEM = ("ubuntu", "24.04")
-MACHINES = ("x86_64",)
-# The most of an os-release file that is read: Ubuntu's is under 1 KiB.
-OS_RELEASE_LIMIT = 64 * 1024
 
 # getent's documented status for a key that is not there (R-REF-10), and
 # how many fields an entry of each database has (passwd(5), group(5)).
@@ -157,71 +140,6 @@ class Refused(Exception):
     changed."""
 
 
-def assignments(data):
-    """The ``NAME=value`` lines of an os-release file's bytes, as a dict;
-    a value's one pair of quotes is dropped (os-release(5)), and a later
-    line of a name replaces an earlier, as in the shell that file is
-    written for. A comment that holds a ``=`` is kept under a name that
-    starts with ``#``, which nothing asks for."""
-    found = {}
-    for line in data.decode("utf-8", "replace").splitlines():
-        name, equals, value = line.strip().partition("=")
-        if not equals:
-            continue
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        found[name] = value
-    return found
-
-
-def os_release(store):
-    """os-release's assignments: ``/etc/os-release``'s when it is a
-    regular file, else ``/usr/lib/os-release``'s (B-17); ``ValueError``
-    says why neither can be read.
-
-    On Ubuntu the first is a link to the second, and no read follows a
-    link, so the fallback, os-release(5)'s own, is the file read there.
-    Each name is looked at first, with no link followed, and only a
-    regular file is opened: anything else there (nothing, a link, a
-    socket, a device) passes on to the fallback. A regular file that
-    cannot be read whole (too large, an error) is never passed over for
-    another that might say otherwise.
-    """
-    for path in (paths.OS_RELEASE, paths.OS_RELEASE_FALLBACK):
-        try:
-            if not stat.S_ISREG(store.lstat(path).st_mode):
-                continue
-            return assignments(store.read(path, OS_RELEASE_LIMIT))
-        except FileNotFoundError:
-            continue
-        except OSError as error:
-            raise ValueError(f"{path} cannot be read: {reason(error)}") from None
-    raise ValueError(
-        f"neither {paths.OS_RELEASE} nor {paths.OS_RELEASE_FALLBACK} is a regular file"
-    )
-
-
-def supported(store, machine):
-    """Refuse (``Refused``) unless this is Ubuntu 24.04 on a machine the
-    installer supports (B-17); ``machine`` is the host's
-    (``Host.machine``). The refusal names what was found and what is
-    required."""
-    try:
-        found = os_release(store)
-    except ValueError as error:
-        system = f"a system that could not be identified ({error})"
-    else:
-        name = found.get("ID") or "an unnamed system"
-        system = f"{shown(name)} {shown(found.get('VERSION_ID') or '(no version)')}"
-        if (found.get("ID"), found.get("VERSION_ID")) == SYSTEM and machine in MACHINES:
-            return
-    raise Refused(
-        f"This installer installs Sync only on Ubuntu {SYSTEM[1]}, on "
-        f"{' or '.join(MACHINES)}. This host is {system} on {shown(machine)}. "
-        "Nothing was changed."
-    )
-
-
 def trusted_paths(store, *directories):
     """Refuse (``Refused``) unless each of ``directories``, the
     installer's own (``paths.OWN_DIRS``), is reached from ``/`` through
@@ -261,17 +179,6 @@ def _lookup(what, program, *arguments, limit=oneoff.CALL_LIMIT, grace=oneoff.GRA
 def _text(result):
     """What a lookup wrote, as text."""
     return (result.output or b"").decode("utf-8", "replace")
-
-
-def systemd(store):
-    """Refuse (``Refused``) a host without systemd: Sync runs as its
-    units, and every later step asks ``systemctl``, which is then not
-    there to ask."""
-    if not state.present(store, paths.SYSTEMCTL):
-        raise Refused(
-            f"systemd is required: Sync runs as systemd units, and "
-            f"{paths.SYSTEMCTL} is not on this host. Nothing was changed."
-        )
 
 
 def jobs(look, limit):
@@ -357,27 +264,6 @@ def wait_for_jobs(look, supervisor, say):
             )
             waiting = True
         supervisor.pause(min(end - 2 * JOBS_GRACE, now + JOBS_POLL))
-
-
-def jobs_again(look):
-    """systemd's jobs looked at once more, after the confirmation (task
-    7.1e2b, R-PROC-20): ``Refused`` if one for Sync's units is there,
-    naming each, or if systemd's answer cannot be read (``jobs``).
-
-    ``wait_for_jobs`` found none before the question, which may then
-    have waited up to its own limit: a job queued meanwhile (a timer, an
-    administrator's ``systemctl``) is refused at once, never waited
-    for, since the administrator has already answered and would wait
-    unwarned. One lookup, within the same budget as each of the wait's.
-    """
-    found = jobs(look, JOBS_WAIT - 2 * JOBS_GRACE)
-    if found:
-        raise Refused(
-            "systemd has a job for Sync's units that came after the "
-            f"installer's first look found none: {', '.join(found)}. Nothing "
-            "was changed. Run the installer again once systemctl list-jobs "
-            "shows none of them."
-        )
 
 
 def entry(look, database, key):
@@ -486,7 +372,7 @@ def account(look):
     the gid as its primary one, nor ``paths.ACCOUNT`` be listed twice;
     and of all its groups (a keyed lookup gives only the first of a
     gid), only one, ``paths.ACCOUNT`` without members, may have the gid
-    or the name. The installer makes the account later (7.3); here it
+    or the name. The installer makes the account later (14.2); here it
     only looks. A refusal names the names and the numbers found.
     """
     name, number = paths.ACCOUNT, str(paths.ACCOUNT_ID)
@@ -739,8 +625,8 @@ def resolves(look, name):
     compared with this host's (B-20: cloud images map the host's own
     name to ``127.0.1.1``, and a host behind NAT has no public address
     of its own). So this catches a typo and a name without a record;
-    that the name reaches this host is proved by the HTTPS check (7.5)
-    and from outside (8.1).
+    that the name reaches this host is proved by the HTTPS check (14.3)
+    and from outside (15.6).
     """
     result = look(_lookup(f"resolving {name}", paths.GETENT, "ahosts", name))
     status, _ = program_answer(result, "getent")
@@ -863,7 +749,7 @@ def swapfile(store):
     A look by the name itself, beside the kernel's table, whose names
     are never compared. Its directory is walked to from ``/`` and the
     name looked at there with no link followed. The installer writes
-    its swapfile at this name (7.3), so a link there, or anything else
+    its swapfile at this name (14.2), so a link there, or anything else
     that is no regular file, refuses, as does a look that fails: only
     "not there" is nothing (the PM's decision of 2026-12-09).
     """
@@ -1043,7 +929,7 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
     - the snapshot, twice the database's size (``database_size``; 0
       when it is not found), in the state directory, whenever a record
       exists or ``state.json`` names another release than this one.
-      Twice, since while it is made (7.4) a one-off's copy, the
+      Twice, since while it is made (13.2) a one-off's copy, the
       image's user's, and root's own copy of that are both there, as
       a backup's are. The size
       found is said (``say``), so the install log has what the

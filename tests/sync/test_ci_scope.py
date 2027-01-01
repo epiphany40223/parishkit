@@ -102,7 +102,7 @@ WEB_LINK = re.compile(r"https://\S+")
 # Stewardship's run also checks). A new docs read fails here until
 # SYNC_READS_DOCS and this table name it.
 SYNC_DOCS_READERS = {
-    "tests/sync/host/test_installer.py": [
+    "tests/sync/host/test_install_command.py": [
         "docs/specs/sync/host-tooling/spec.md",
         "docs/specs/sync/deployment/tasks.md",
     ],

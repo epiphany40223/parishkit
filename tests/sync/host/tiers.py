@@ -33,12 +33,8 @@ HERE = Path(__file__).parent
 # test files to the tier they are in.
 LOGIC = frozenset(
     words(
-        "test_backup.py test_command.py test_installer.py "
-        "test_installer_confirm.py test_installer_cosign.py test_installer_disk.py "
-        "test_installer_name.py "
-        "test_installer_packages.py "
-        "test_installer_preflight.py test_installer_release.py "
-        "test_installer_state.py test_installer_sweep.py test_oneoff.py "
+        "test_backup.py test_command.py test_install_command.py test_oneoff.py "
+        "test_preflight.py test_preflight_disk.py test_release.py "
         "test_setup_codes.py test_state.py test_synchost.py test_tools.py"
     )
 )
@@ -48,7 +44,7 @@ STRUCTURAL = frozenset(
 # Python files here that are not test modules.
 HELPERS = frozenset(
     words(
-        "__init__.py conftest.py fakeapt.py fakegetent.py "
+        "__init__.py conftest.py fakegetent.py "
         "fakepodman.py fakesystemctl.py structure.py synchost.py tiers.py"
     )
 )

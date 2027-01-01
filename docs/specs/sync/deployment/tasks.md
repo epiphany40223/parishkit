@@ -876,7 +876,10 @@ CI pin tests updated.
     runs though its name was replaced; P3, one held at 3 already runs
     through it, left open).
 
-Tasks 7.2e2 to 9.1 were written for an installer of Sync's own and are
+What 7.1 to 7.2e built of an installer of Sync's own was removed by task
+14.4, but for what [the table below](#what-becomes-of-syncs-host-package)
+keeps. So the modules and tests they name may be gone. Tasks 7.2e2 to 9.1
+were written for the same installer and are
 replaced by [the plan below](#the-rest-on-the-shared-host-tools). Its
 tables say where each of them, and each finding they carried, went.
 
@@ -917,6 +920,10 @@ Four facts set the order of the work:
 
 ### What becomes of Sync's host package
 
+Task 14.4 removed what is "Replaced" or "Dropped" below in `installer`,
+`packages`, `preflight` and `release`. What is kept there is used by no tool
+yet; each row names the task that uses it.
+
 | Part of `src/parishkit/sync/host/` | Becomes | By what, and why |
 |---|---|---|
 | `installer`: `main`, `parse`, `usage`, `run` | Replaced | `install.main`, `install.options`, `install.run`. `--host NAME` becomes a question, which `--answers FILE` can answer. `--rollback` has no shared home (14.5). |
@@ -930,22 +937,22 @@ Four facts set the order of the work:
 | `installer`: `fetch_release`, `cosign`, `work`, `remove_work` | Replaced | `resolve.Downloads` (`make`, `close`), `Resolver.verified`, `Resolver.check_image`. |
 | `installer`: `check_one_offs`, `done`, `changed` | Kept, or replaced | The one-off check is `host_checks`, `preflight` and `quiesce`. The words about what was changed are `Steps.note`. |
 | `preflight`: `assignments`, `os_release`, `supported`, `systemd` | Replaced | `platforms.os_release`, `platforms.distribution`, `platforms.systemd`, through `platforms.findings`. Closes [#3559](https://github.com/epiphany40223/parishkit/issues/3559). |
-| `preflight`: `trusted_paths` | Kept: `host_checks` | The shared run proves its own file and the state directory (`questions.load`), not Sync's four other directories. |
-| `preflight`: `jobs`, `wait_for_jobs`, `account`, `listing`, `subordinate`, `listening`, `ports` | Kept: `host_checks` | Nothing shared looks at these. |
+| `preflight`: `trusted_paths` | Kept: `host_checks` (14.1) | The shared run proves its own file and the state directory (`questions.load`), not Sync's four other directories. |
+| `preflight`: `jobs`, `wait_for_jobs`, `account`, `listing`, `subordinate`, `listening`, `ports` | Kept: `host_checks` (14.1) | Nothing shared looks at these. |
 | `preflight`: `jobs_again` | Dropped | `units` (12.3) waits for systemd's jobs itself at each start and stop. |
-| `preflight`: `resolves` | Kept: `questions` | It is the check of the DNS name's question. |
-| `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks`, `setup` | The swapfile is Sync's. |
-| `preflight`: `disk`, `filesystem`, `images_needed` | Kept for the installer; replaced in the updater | The shared installer checks no disk space itself. The updater does (`engine.Update.disk`), from the sizes that `disk_needs` gives. |
-| `preflight`: `database_size` | Kept: `disk_needs`, `backup` | |
+| `preflight`: `resolves` | Kept: `questions` (14.1) | It is the check of the DNS name's question. |
+| `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks` (14.1), `setup` (14.2) | The swapfile is Sync's. |
+| `preflight`: `disk`, `filesystem`, `images_needed` | Kept for the installer (14.1); replaced in the updater | The shared installer checks no disk space itself. The updater does (`engine.Update.disk`), from the sizes that `disk_needs` gives. |
+| `preflight`: `database_size` | Kept: `disk_needs` (13.1), `backup` (13.2) | |
 | `state`: `state.json` and the `changing` record | Replaced for the installer and updater | `statefiles.write_state`, `changing_record`, `write_changing`. The host command keeps its reader, trimmed to those forms (11.1). |
-| `state`: `installed_state`, `installed_units`, `NEVER_FIRST` | Kept, trimmed | The marks that only Sync has: its units, volume, snapshot and rollback copies. |
-| `state`: the hold, the pending list, `leftovers` | Kept | Sync's own; the shared spec leaves the start hold to the product. |
-| `release`: `SIGNER`, `SIGNED_BY`, `PINNED`, `COSIGN_PINS` | Kept, as data | They fill a `releases.Product` and a `resolve.Source`. |
+| `state`: `installed_state`, `installed_units`, `NEVER_FIRST` | Kept, trimmed (11.1; the units' use 14.1) | The marks that only Sync has: its units, volume, snapshot and rollback copies. |
+| `state`: the hold, the pending list, `leftovers` | Kept (written by 12.2 and 12.3; `leftovers` 11.1) | Sync's own; the shared spec leaves the start hold to the product. |
+| `release`: `SIGNER`, `SIGNED_BY`, `PINNED`, `COSIGN_PINS` | Kept, as data (11.1) | They fill a `releases.Product` and a `resolve.Source`. |
 | `release`: `FIELDS`, `fetched`, `problem`, `verify_calls`, `install_cosign` | Replaced | `releases.record`, `Resolver.verified`, `cosign.verify_calls`, `cosign.install`. |
-| `release`: `compare` (a release published again) | Kept: `fetch` | `Steps.fetch` does not compare the record's image with `state.json`'s on a repair (14.2). In an update the running release's record must already name the running image. |
+| `release`: `compare` (a release published again) | Kept: `fetch` (14.2) | `Steps.fetch` does not compare the record's image with `state.json`'s on a repair (14.2). In an update the running release's record must already name the running image. |
 | `paths` | Kept | It gains the shared files and a second `Layout` (11.1). |
 | `tools` | Kept | It gains the updater, and the new module lists. |
-| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. |
+| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. It never uses `backup`'s restore, which waits for 13.4 and 14.5, nor `oneoff`'s `volume_exists` and `image_exists`, which wait for 14.1. |
 
 ### What the shared code assumes that does not fit Sync
 
@@ -1215,17 +1222,32 @@ also use; it merges outside the nightly release cutoff.
 
 #### For the first release (0.0.1) and the test install
 
-- [ ] 14.4 **The old installer removed** (deletions, about 10,500 lines, most
+- [x] 14.4 **The old installer removed** (deletions, about 10,500 lines, most
   of them tests; needs nothing; `Closes #3559`). First of all, since 11.1
   changes the readers that it uses, no Sync host exists, and no tool that
-  stays imports it. `installer`, `packages`, the replaced parts of `preflight`
-  and `release`, the installer's entry in `tools.TOOLS`, and their tests. Kept:
-  `state`, which the host command uses; the data in `release`; and the parts
-  of `preflight` that become hooks, which no tool carries until 14.1. Kept
+  stays imports it. Removed: `installer`, `packages`, the replaced parts of
+  `preflight` and `release`, the installer's entry in `tools.TOOLS`, and their
+  tests. Kept: `state`, which the host command uses; the data in `release` and
+  its `compare`; and the parts of `preflight` that become hooks, which no tool
+  carries until 14.1, with their tests, which now call them directly. Kept
   too, without the old code: the test that holds the guide's command (10.1)
   and the host-tooling spec's to one text, the tier P test that runs it, and
   the Podman facts. The host-tooling spec's "The installer" is cut to the
   rules of what is kept.
+  **Rules that no Sync test holds until a later task brings one:**
+  - 12.3: a job of systemd's that comes after the first wait (R-PROC-20), and
+    the ways out while Sync is held (R-REF-13);
+  - 14.1: the units and the volume given as marks of a lost installation
+    (R-REF-2), the installer's look for one-offs (R-LCK-12), and its words,
+    "nothing was changed", when Podman gives no answer (R-REF-10, 12);
+  - 14.2: the removal of the leftovers found (R-DUR-26);
+  - 14.5: a backup's own checks and an unfinished rollback's record (R-REF-4,
+    6), and the one restore that holder mode takes (R-LCK-8).
+
+  The shared installer has tests of its own, in `tests/hosttools`. This task
+  first moved to them what only the old installer's tests held of shared code:
+  the failures of cosign's install and of the working directory, and the trust
+  check of a tool's own file on a real filesystem.
 - [ ] 11.1 **Image commands, paths and one table of calls** (about 1,500; needs
   14.4; shared paths: `deploy/sync/`; `Refs #2225`, `Refs #2226`). In the
   image: `parishkit-sync maintenance on [REASON]` and `off` make and remove the
@@ -1306,8 +1328,8 @@ also use; it merges outside the nightly release cutoff.
   `install_host` (new): `running_release` and `host_checks` (Sync's marks of a
   lost installation, one-offs, systemd's jobs, its four directories, the
   account and subordinate IDs, ports, disk and memory, `/dev/null`), moved from
-  `preflight`, with tests for them again (14.4). `install_questions` (new): the
-  DNS name with its lookup, which a repair may change; and the summary that
+  `preflight` with the tests that 14.4 kept, and tests for the rest again.
+  `install_questions` (new): the DNS name with its lookup, which a repair may change; and the summary that
   lists what will change on the host, and that a repair may stop Sync. R-REF-2,
   10, 14, R-LCK-12, R-PROC-20. Tier L.
 - [ ] 14.2 **Fetching and setting up** (about 1,400; needs 12.2, 12.3, 14.1;
