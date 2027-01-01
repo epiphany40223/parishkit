@@ -160,6 +160,12 @@ Each is added to the spec in the pull request that implements it.
     _Spec: spec.md#saving-preview-and-revisions_
 
 - [ ] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)
+
+  The [job runner's plan](../jobs/tasks.md) needs three more things from 4.3:
+  - `Job.run`, the dotted path of the job's function. Registration checks its form only; the child alone imports it, so the web process never loads a module's client libraries.
+  - Each dataset has exactly one producing module, with exactly one job, and the graph has no cycle.
+  - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is not above the total.
+
   - [ ] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (kind and multiplicity) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). The Broken filter and notice take a `broken(record)` hook that returns nothing until #2217 supplies it.
     _Spec: spec.md#references_
   - [ ] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding. When the typed `credentials: Mapping[str, Slot]` field lands (validated at registration), switch `parishkit.sync.secrets.slots.declared()` from `getattr(manifest, "credentials", {})` to `manifest.credentials`, remove the test-only Manifest subclass in `tests/sync/fake_module/slots.py` used by #2213's slot and page tests and that `getattr` fallback, coordinate the edit with #2213's owner, and add a test that a manifest declaring a slot round-trips through `declared()`. The module name `core` is reserved ([#2213](https://github.com/epiphany40223/parishkit/issues/2213): the core owns the `core/parishsoft` slot), so a manifest named `core` is refused at registration.
