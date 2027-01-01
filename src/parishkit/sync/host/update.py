@@ -27,7 +27,6 @@ from parishkit.hosttools import (
     resolve,
     selfupdate,
     statefiles,
-    timer,
     updater,
 )
 from parishkit.hosttools.locks import program
@@ -53,12 +52,6 @@ ONLY_HANDS_OVER = (
 # The update policy's file, which Sync's Settings will write (the deployment spec,
 # Updater): root's, or the account's that the portal runs as.
 POLICY = policy.place("sync", (0, paths.ACCOUNT_ID))
-# How long systemd waits for a run that it stops, in seconds, before it kills it. The
-# run first ends the call it makes, which has ten seconds for that, and then undoes a
-# hand-over that it has not finished. An updater that needs longer brings a unit that
-# says so, and its first run by the timer only puts that in.
-STOP_LIMIT = 900
-UNITS = timer.units("sync", STOP_LIMIT)
 # The programs of ``--check``, and every call of ``--check-host``, which asks for the
 # server's zone if the update policy is the default.
 LOOKS = (str(paths.CURL), str(paths.COSIGN))
@@ -87,7 +80,7 @@ def parts(version):
             status_gid=paths.ACCOUNT_ID,
             programs=calls.PROGRAMS,
             holds=calls.holds,
-            units=UNITS,
+            units=needs.UNITS,
         ),
         releases=source,
         updater={"release": f"{state.TAG}{version}"},

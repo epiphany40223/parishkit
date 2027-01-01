@@ -27,15 +27,13 @@ sections and requirements, read with each product's names, for how they
 are written until those move there with the package.
 
 **What changes on the shared tools.** This spec describes what is built:
-the host command, and the checks an earlier installer of Sync's own left.
-That installer was never finished, and was removed. The shared installer and
-updater take its place, with Sync's hooks, as the
-[tasks](../deployment/tasks.md#the-rest-on-the-shared-host-tools) plan and
-the deployment spec's
-[On the shared tools](../deployment/spec.md#on-the-shared-tools) says for an
-administrator. [The installer](#the-installer) holds the rules of what was
-kept for the hooks. Where "the installer" is named elsewhere here, it is the
-one the hooks will make. The task numbers 7.1 to 8.2 are the old plan's, and
+the host command, and the shared installer and updater with Sync's hooks. An
+earlier installer of Sync's own was never finished, and was removed. What is
+still to come is in the
+[tasks](../deployment/tasks.md#the-rest-on-the-shared-host-tools), and the
+deployment spec's
+[On the shared tools](../deployment/spec.md#on-the-shared-tools) says what an
+administrator sees. The task numbers 7.1 to 8.2 are the old plan's, and
 the tasks say
 [where each open one went](../deployment/tasks.md#where-each-open-task-went).
 The safety [requirements](#requirements) stay. Those that the shared
@@ -243,17 +241,18 @@ structural tests enforce.
 | `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | what the shared tools are given of Sync's releases: its `Product`, each tool's `Source`, the cosign pin and the release signer; and the comparison of a release published again (14.2) |
-| `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer ([Host files](#host-files) has what a newer one could change), curl, and every host it reaches |
+| `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer ([Host files](#host-files) has what a newer one could change), curl, and every host it reaches; and the units of its timer, which the installer places |
 | `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml`, and the sweep of what cut writes left, for the installer's and the updater's hooks |
 | `units` | Sync held, stopped and started ([Holding, stopping and starting Sync](#holding-stopping-and-starting-sync)) |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
-| `https` | the site asked for one page through its own proxy, until it answers or a limit ([HT-R-027](../../host-tooling/spec.md#snapshots-and-rollback)); Sync's tools do not use it |
+| `https` | the site asked for one page through its own proxy, until it answers or a limit ([HT-R-027](../../host-tooling/spec.md#snapshots-and-rollback)) |
 | `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the recovery tool (14.5; see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
+| `installer` | the installer's entry point: the parts that the shared one is given, and the check of every call ([The installer](#the-installer)) |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
 | `install_setup` | the installer's `fetch` and `setup`, whole, and every call that its hooks hold ([Fetching, and setting Sync up](#fetching-and-setting-sync-up)) |
 | `failed` | what a command of Sync's image wrote when it failed: the line that matters, and all that the log may have ([The first start, and the end](#the-first-start-and-the-end)) |
@@ -263,7 +262,7 @@ structural tests enforce.
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
-| `update` | the updater's entry point: the parts that the shared one is given, `--check`, `--check-host` and the timer's units ([The updater](#the-updater)) |
+| `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool, given each product's list of tools |
@@ -1450,12 +1449,29 @@ not yet say how long (the deployment plan's task 12.3).
 
 ## The installer
 
-Sync has no installer yet. An earlier one of its own, which ended before
-it changed Sync, was removed (task 14.4): Sync's installer will be the
-[shared one](../../host-tooling/spec.md#the-install-sequence) with
-Sync's hooks (tasks 11.1 to 14.3b of the
-[plan](../deployment/tasks.md#the-rest-on-the-shared-host-tools)). The hooks are
-written, and no tool carries them yet. The first three only look: `host_checks` and
+Sync's installer, `parishkit-sync-install`, is the
+[shared one](../../host-tooling/spec.md#the-install-sequence) with Sync's hooks.
+`installer` declares it (`INSTALL`) and is its entry point. Its zipapp carries
+nothing of the updater's engine: the updater that it installs is the release's own
+file, and the timer's units are in `needs`. No release publishes it yet (task 15.2).
+
+**The check of every call** (`installer.check`) refuses what the tables do not have:
+
+- A call that is not held is a lookup: of the shared installer, or in the row of one
+  of the hooks (`installer.LOOKS`). A name that is looked up must be one.
+- A call that changes something is held, and is what the lock holder takes too: a
+  change of packages with exactly the packages below, or a call of `setup`'s four
+  tables.
+- Only a change of packages has variables of its own, and only cosign runs through a
+  descriptor.
+
+**The packages** are Podman, those of every program that the tools run, and four that
+Podman needs for Sync's network and its downloads: `netavark`, `aardvark-dns`,
+`iptables` and `ca-certificates`. They are named since recommended packages are not
+installed. Ubuntu's `netavark` runs `iptables` for published ports but does not
+depend on it.
+
+The first three hooks only look: `host_checks` and
 `running_release` (`install_host`), and `questions` (`install_questions`). Their
 checks are `preflight`'s. This section holds their rules, and those of the data and
 one comparison in `release`; the sections below it hold the others'.

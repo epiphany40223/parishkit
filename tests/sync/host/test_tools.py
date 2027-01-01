@@ -9,12 +9,14 @@ epoch ``build``'s message names.
 """
 
 import ast
+import io
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from parishkit.hosttools import build, selfupdate
-from parishkit.sync.host import tools
+from parishkit.sync.host import installer, tools
 
 # The source tree: build is in src/parishkit/hosttools.
 SOURCE = Path(build.__file__).resolve().parents[2]
@@ -87,12 +89,30 @@ def test_syncs_tools_build_as_the_shared_build_does(tool, tmp_path, monkeypatch)
     assert len(expected) < selfupdate.LIMIT // 8
 
 
+def test_the_installer_is_a_zipapp_of_its_own():
+    # A running updater replaces itself with its release's, so it carries nothing
+    # that only an installer runs; nor the installer any of an update's run.
+    updater = {*tools.TOOLS["parishkit-sync-update"].modules}
+    made = tools.TOOLS[installer.INSTALL.tool]
+    installers = {name for name in made.modules if "install" in name.split(".")[-1]}
+    assert f"{tools.SHARED}.install" in installers and len(installers) > 8
+    assert installers.isdisjoint(updater)
+    of_an_update = tools.named("engine", "updater", "update", "before", "published")
+    assert updater >= {*of_an_update} and not {*of_an_update} & {*made.modules}
+    archive = zipfile.ZipFile(io.BytesIO(build.zipapp(made, "1.2.3", SOURCE, EPOCH)))
+    main = archive.read("__main__.py").decode()
+    assert "'parishkit.sync.host.installer', '1.2.3',\n" in main
+
+
 def test_the_images_build_uses_the_fixed_epoch_the_message_names():
-    # deploy/sync/Dockerfile builds both tools with ZIP_EPOCH, the time
-    # main's message names; a change to either must change both.
+    # deploy/sync/Dockerfile builds its tools with ZIP_EPOCH, the time
+    # main's message names; a change to either must change both. The installer
+    # is no part of the image.
     dockerfile = (SOURCE.parent / "deploy" / "sync" / "Dockerfile").read_text()
     for tool in tools.TOOLS:
         command = f"python -m parishkit.sync.host.tools {tool} --release "
-        assert f'{command}"${{VERSION}}" --out /host/{tool}' in dockerfile
+        built = f'{command}"${{VERSION}}" --out /host/{tool}' in dockerfile
+        assert built is (tool != installer.INSTALL.tool)
+        assert built or tool not in dockerfile
     assert f"SOURCE_DATE_EPOCH={build.ZIP_EPOCH} " in dockerfile
     assert dockerfile.count("SOURCE_DATE_EPOCH=") == 1

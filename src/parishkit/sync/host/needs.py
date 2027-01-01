@@ -1,4 +1,5 @@
-"""What an update of Sync needs of its host: ``NEEDS``, the one list.
+"""What an update of Sync needs of its host: ``NEEDS``, the one list, and the updater's
+two systemd units, which the installer and the updater each install (``UNITS``).
 
 The shared tools check it before they change anything, and
 ``--check-host`` checks it alone (``platforms.Needs``, HT-R-036): the
@@ -8,7 +9,7 @@ No test can hold the hosts that downloads are redirected to, or Docker
 Hub's, to what uses them: a change of registry is to be made here too.
 """
 
-from parishkit.hosttools import platforms
+from parishkit.hosttools import platforms, timer
 from parishkit.hosttools.platforms import Program
 
 from . import paths
@@ -56,3 +57,10 @@ ENDPOINTS = (
 RELEASES = (platforms.UBUNTU_2404,)
 
 NEEDS = platforms.Needs("sync", "podman", RELEASES, PROGRAMS, ENDPOINTS)
+
+# How long systemd waits for a run that it stops, in seconds, before it kills it. The
+# run first ends the call it makes, which has ten seconds for that, and then undoes a
+# hand-over that it has not finished. An updater that needs longer brings a unit that
+# says so, and its first run by the timer only puts that in.
+STOP_LIMIT = 900
+UNITS = timer.units("sync", STOP_LIMIT)

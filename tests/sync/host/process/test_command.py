@@ -168,6 +168,31 @@ def test_the_built_updater_starts_with_its_release_stamped_in(
     assert "(parishkit-sync-update sync-v1.2.3)" in read(output)
 
 
+@pytest.mark.parametrize("argument", ["--help", "--check-host"])
+def test_the_built_installer_starts_and_only_looks(machine, output, trusted, argument):
+    # The release's asset (#2225), started as a person does, from a directory that
+    # only root can change. A container is no server: the check of the host refuses
+    # it, having written nothing.
+    supervisor, reports = machine
+    path = Path(trusted / "parishkit-sync-install-1.2.3.pyz")
+    tool = tools.TOOLS["parishkit-sync-install"]
+    path.write_bytes(build.zipapp(tool, "1.2.3", Path(SOURCE), build.ZIP_EPOCH))
+    argv = (sys.executable, "-IS", "-c", HARNESS + RUN_ZIPAPP, str(path), argument)
+    ended = supervisor.run(
+        Call("parishkit-sync-install", argv, TOOL_LIMIT, 2, output=output.fileno())
+    )
+    help_ = argument == "--help"
+    assert (ended.status, ended.timed_out, reports) == (int(not help_), False, [])
+    said = read(output)
+    if help_:
+        assert "Installs Sync sync-v1.2.3 on this server" in said
+    else:
+        assert "refused: systemd: This host was not started by systemd" in said
+        assert "Nothing was changed." in said
+    for there in (paths.INSTALL_LOG, paths.INSTALL_LAYOUT.work_dir, paths.CONFIG_DIR):
+        assert not Path(str(there)).exists()
+
+
 # A module the zipapp imports (``host`` does) but Python does not load at
 # start: a holder that honoured PYTHONPATH would import this one and end.
 SHADOW = "raise SystemExit(97)\n"

@@ -171,10 +171,9 @@ administrator sees. The installer and updater shared with Stewardship,
 and the platforms they support, are in the ParishKit
 [host-tooling spec](../../host-tooling/spec.md) (a draft under review,
 [#3216](https://github.com/epiphany40223/parishkit/issues/3216)).
-[On the shared tools](#on-the-shared-tools) says what changes here when
-Sync's installer and updater are built as their hooks, which the
-[tasks](tasks.md#the-rest-on-the-shared-host-tools) plan; where the two
-differ, that section holds for what is still to be built. The installer:
+Sync's installer is that one with Sync's hooks.
+[On the shared tools](#on-the-shared-tools) says what that changes here; where
+the two differ, that section holds. The installer:
 
 1. Checks, before anything else, that it runs on Linux under a supported
    Python as root (see [host tooling](../host-tooling/spec.md#runtime)),
