@@ -7531,8 +7531,13 @@ once it is applied the dialog closes and the reader returns to Pages and
 emails, whose status line says what was applied and when ("Family welcome
 changed. Applied at 3:04 PM."), as New and Edit scheduled email return to
 their table: saving an email makes a new revision, so the editor's own
-address would no longer name the current text. Preview changes waits for a
-change ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
+address would no longer name the current text. That earlier address, which the
+browser's Back opens, answers 409 (`stale_page`) with "This email was changed since.
+Open it again from Pages and emails." and that link, as long as the campaign has the
+email. So does the earlier address of its Preview and test page, and neither offers
+the other as the way back. The address of a deleted one, or one that never was, stays
+not found ([#4493](https://github.com/epiphany40223/parishkit/issues/4493)).
+Preview changes waits for a change ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
 A refusal of the values (a placeholder, a hosted file, a required link) stays
 on the form, at the writing area or the field it is about; a
 stale page, an expired or out-of-date preview, or removing an email a

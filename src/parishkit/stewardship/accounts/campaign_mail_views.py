@@ -41,6 +41,8 @@ from .campaign_mail import (
     sample_refusal,
 )
 from .content_forms import EMAIL_LABELS
+from .content_models import ContentVersion
+from .content_views import earlier_refusal
 from .integration_views import ERRORS, _checked
 from .next_mail import held_since
 from .setup_views import _closed, error_response
@@ -297,8 +299,19 @@ def campaign_mail(request, campaign_id, revision_id):
         )
         return _checked(request, service, response)
     except ObjectDoesNotExist:
+        # An email's earlier address says that it was changed, as its editor's (#4493).
+        slot = (
+            ContentVersion.objects.filter(
+                campaign_id=campaign_id, kind="email", record_id=revision_id
+            )
+            .values_list("slot", flat=True)
+            .first()
+        )
         return error_response(
-            LookupError("Campaign test configuration is unavailable.")
+            earlier_refusal(
+                editable_configuration(service), campaign_id, slot, revision_id
+            )
+            or LookupError("Campaign test configuration is unavailable.")
         )
     except ERRORS as error:
         return error_response(error)

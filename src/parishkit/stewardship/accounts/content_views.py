@@ -38,6 +38,7 @@ from parishkit.stewardship.web.content import (
 from parishkit.stewardship.web.contracts import filters
 from parishkit.stewardship.web.refusals import (
     UserFacingError,
+    UserFacingStale,
     stale_text,
     with_default_code,
 )
@@ -85,6 +86,7 @@ from .content_forms import (
     text_is_generated,
 )
 from .content_tabs import OUTSIDE, catalog_url, content_tabs, outcome_id, tab_of
+from .content_versions import changed_since
 from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
@@ -239,6 +241,35 @@ def editor_content(configuration, campaign, kind, slot, revision_id=None):
     if note is not None:
         shown = fold(shown, note["values"], campaign_id=campaign.pk)
     return labels[slot], previous, note, shown
+
+
+def earlier_refusal(configuration, campaign_id, slot, revision_id):
+    """The refusal of the earlier address of an email changed since, or None (#4493).
+
+    Each save gives an email a new ID, so the browser's Back, or an old tab, opens
+    an address that is gone: the editor's, or the test page's. "Not found" would
+    leave it open whether the change was saved. None is for any other address, the
+    caller's own "not found".
+    """
+    if slot not in OFFERED_EMAIL_LABELS or revision_id is None:
+        return None
+    current = [
+        row["id"]
+        for row in _records(configuration, campaign_id)
+        if (row["values"]["kind"], row["values"]["slot"]) == ("email", slot)
+    ]
+    version = configuration.active_configuration
+    if str(revision_id) in current or not changed_since(
+        version.pk, campaign_id, slot, revision_id, current
+    ):
+        return None
+    return UserFacingStale(
+        _("This email was changed since."),
+        fix=_("Open it again from Pages and emails."),
+        link=catalog_url(tab="emails"),
+        link_label=_("Pages and emails"),
+        reason="stale_page",
+    )
 
 
 def _mail_schedules(configuration, campaign_id):
@@ -1267,14 +1298,16 @@ def content_settings(request, campaign_id, kind=None, slot=None, revision_id=Non
                 except LookupError as error:
                     # A saved email is a new revision, so the one an open
                     # editor names is gone once somebody else saved it.
-                    if (
-                        type(error) is LookupError
-                        and request.method == "POST"
-                        and not same_but_users(
+                    if type(error) is LookupError:
+                        if request.method == "POST" and not same_but_users(
                             request.POST.get("base_digest"), configuration
+                        ):
+                            raise stale_text() from None
+                        earlier = kind == "email" and earlier_refusal(
+                            configuration, campaign.pk, slot, revision_id
                         )
-                    ):
-                        raise stale_text() from None
+                        if earlier:
+                            raise earlier from None
                     raise
                 # An own page (#1063) has no default text.
                 own = is_own_page(kind, slot)
