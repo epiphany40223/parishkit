@@ -256,6 +256,7 @@ structural tests enforce.
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
 | `install_setup` | the installer's `fetch` and `setup`, whole, and every call that its hooks hold ([Fetching, and setting Sync up](#fetching-and-setting-sync-up)) |
+| `install_start` | the installer's `first_start`, `health`, `page` and `handoff` ([The first start, and the end](#the-first-start-and-the-end)) |
 | `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the sweep and the volume's look before them ([The server itself](#the-server-itself)) |
 | `install_config` | `setup`'s keyring with its first key, and the portal's name in `sync.yaml` ([The keyring and the settings](#the-keyring-and-the-settings)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
@@ -1448,12 +1449,12 @@ not yet say how long (the deployment plan's task 12.3).
 Sync has no installer yet. An earlier one of its own, which ended before
 it changed Sync, was removed (task 14.4): Sync's installer will be the
 [shared one](../../host-tooling/spec.md#the-install-sequence) with
-Sync's hooks (tasks 11.1 to 14.3 of the
-[plan](../deployment/tasks.md#the-rest-on-the-shared-host-tools)). Three of
-them, which only look, are written (task 14.1), and no tool carries them yet:
-`host_checks` and `running_release` (`install_host`), and `questions`
-(`install_questions`). Their checks are `preflight`'s. This section holds their
-rules, and those of the data and one comparison in `release`.
+Sync's hooks (tasks 11.1 to 14.3b of the
+[plan](../deployment/tasks.md#the-rest-on-the-shared-host-tools)). The hooks are
+written, and no tool carries them yet. The first three only look: `host_checks` and
+`running_release` (`install_host`), and `questions` (`install_questions`). Their
+checks are `preflight`'s. This section holds their rules, and those of the data and
+one comparison in `release`; the sections below it hold the others'.
 
 Each check only looks, and refuses with why and, where "put that right" is not
 enough, with what to do; the installer adds that nothing
@@ -2104,6 +2105,41 @@ on:
 The record must be good by then, as for `trusted_proxies`, so `hostfiles.install`
 comes first. Whether the sign-in provider knows a new name is not checked: the
 summary says to add it there first.
+
+### The first start, and the end
+
+`install_start` has the last four hooks.
+
+**`first_start`** runs on every run. What it does goes by what `setup` left:
+
+| Sync is | |
+|---|---|
+| held | behind the hold `migrate`, `collectstatic`, the network, and its subnet trusted in `sync.yaml`; then `units.start`, which lifts the hold last |
+| not held, and nothing is pending | left alone. Only the subnet of its network is recorded, if Podman has the network. A record that was lost is made anew by `setup` without one, and with another network later nobody could tell which entry of `sync.yaml` is Sync's |
+| not held, but something is pending | refused. `setup` never leaves this, and `migrate` must not run beside a Sync that may run |
+
+A cut leaves Sync held, or let go with its database and pages ready and `restart`
+pending. A test does this at every operation and every call, as for `setup`, and lets
+the next run finish.
+
+**`health`** only looks. It is not healthy if it does not run, if it runs another image
+than this release's, or if `/health`, asked inside the container, says that the
+database cannot be used, that an upgrade of its settings failed, or a reason that only
+a later release knows. One reason is given, with the command that shows Sync's log.
+That is systemd's journal: Podman may give a unit's container a log driver that
+`podman logs` cannot read. Maintenance mode that is still on, and little room for the
+logs, are only said.
+
+**`page`** is the portal's own `/health`, which answers 200 whenever Sync is well: also
+before its setup is finished, and in maintenance mode. If no certificate comes, the
+advice is about the DNS and the firewall. It says that the name must have no AAAA
+record, since Sync's network has no IPv6.
+
+**`handoff`** says what to do next, and runs nothing. After an install that is to run
+`sudo parishkit-sync setup`, to enter its code at the setup page, and to save Sync's
+key. So no setup code is in the installer's output or its log. After a repair it gives
+the portal's address. Whether setup is finished, and whether the name has changed, it
+cannot tell, so it says what to do if so.
 
 ## Backup and restore
 

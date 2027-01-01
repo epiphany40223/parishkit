@@ -1198,14 +1198,14 @@ today's values, in seconds:
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,432 | 2,600 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
-| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag | 5,640 | 5,700 |
+| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload | 5,570 | 5,700 |
 | `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first five sums are two
-tests', which make the calls and add them up (`test_install_setup.py` and
-`test_units.py`); the others are
+Each call counts at its limit and its 10 s grace. The first five sums are three
+tests', which make the calls and add them up (`test_install_setup.py`,
+`test_install_start.py` and `test_units.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1497,27 +1497,31 @@ also use; it merges outside the nightly release cutoff.
     nothing reads either field (11.1).
 
   What the next tasks need to know:
-  - **14.3: `first_start` is called on every run**, also after a `setup` that stopped
-    nothing. It must then do nothing: start Sync only if it is held or something is
-    pending.
-  - **14.3:** `INSTALL` takes `install_setup.fetch`, `setup`, `holds`, `PROGRAMS` and
+  - **14.3b:** `INSTALL` takes `install_setup.fetch`, `setup`, `holds`, `PROGRAMS` and
     `LIMITS`.
-  - **14.3: `first_start` records the subnet of Sync's network**, also when it starts
-    nothing (`hostfiles.trusted_proxies`), with a test there. After a repair of a
-    healthy Sync whose record was damaged or lost, the new record has no subnet.
-    Once the network had another one, every run would then refuse `sync.yaml`, as
-    nothing says which entry is Sync's.
   - **13.2, 13.3:** `hold_and_stop` has one short call more, 70 s, in the sum of every
     hook that calls it without `going_back`. [`quiesce`'s](#the-drain-and-the-shared-time-limits)
     has it.
-- [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
-  `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
-  the pair started), `health`, `page` and its advice. `handoff` prints the
-  setup address and `sudo parishkit-sync setup`, which shows the code. Then
-  `INSTALL`, the new entry point and its place in `tools.TOOLS`. A whole first
-  install, and each case of [a repair](#a-repair-of-a-running-sync), swept with
-  failures, interrupts and power cuts: after each, Sync runs as before or is
-  held, and the next run finishes. R-DUR-6, 17, 25, R-OTH-3, 19. Tiers L, S.
+- [x] 14.3a **First start, health and the end** (about 700; needs 14.2; `Refs #2225`).
+  `install_start` (new): `first_start`, `health`, `page` with its advice, and
+  `handoff`. The host-tooling spec's [The first start, and the
+  end](../host-tooling/spec.md#the-first-start-and-the-end) has what each does.
+  R-DUR-6, 17, 25, R-OTH-3. Tier L. Decided:
+  - **The installer shows no setup code.** It names `sudo parishkit-sync setup`,
+    which does, and the setup page names the same command.
+  - **The page that is tried is `/health`.** `/setup/` answers 200 all the time too,
+    but not that the database works.
+  - **Maintenance mode that is still on is only said.** 13.2, which turns it on, turns
+    it off.
+  - The end of a repair says what to do "if Sync was never set up", since `/health`
+    does not say whether setup is finished.
+- [ ] 14.3b **The installer itself** (about 900; needs 13.1, 14.3a; `Refs #2225`).
+  `INSTALL`, the check of every call, the new entry point and its place in
+  `tools.TOOLS`. A whole first install, and each case of [a
+  repair](#a-repair-of-a-running-sync), swept with failures, interrupts and power
+  cuts: after each, Sync runs as before or is held, and the next run finishes.
+  `INSTALL` takes `first_start`, its `LIMITS`, `LOOKS` (what the check lets run
+  unheld) and `PAGE_ADVICE` from `install_start`. R-OTH-19. Tiers L, S.
 - [ ] 15.1 **The release record for two products** (about 700; needs 13.1;
   shared paths: Stewardship's nightly release, though not
   `parishkit.hosttools`; `Refs #2225`). `tools/ci/release_record.py` takes
@@ -1526,7 +1530,7 @@ also use; it merges outside the nightly release cutoff.
   release gets the floor `0.0.0`. The schema fingerprint is optional for
   Sync until 11.2, and still required for Stewardship. Tests:
   `test_release_record.py`, and Sync's record read by `releases.record`.
-- [ ] 15.2 **The release assets** (about 850; needs 14.3, 15.1; shared
+- [ ] 15.2 **The release assets** (about 850; needs 14.3b, 15.1; shared
   paths: `.github/workflows/`; `Refs #2225`, `Refs #3302`).
   `sync-release.yml` builds and attests the installer, the one-command script
   (`parishkit.sync.host.bootstrap`, which gives the shared `bootstrap.Script`

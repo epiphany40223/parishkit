@@ -45,9 +45,9 @@ from parishkit.hosttools.supervise import said, status
 
 from . import calls, hostfiles, oneoff, paths, state
 
-# The limits of the hooks that start Sync, which a test adds up from every call
-# in them (the plan's "The time limits of the hooks that wait").
-LIMITS = {"start": 2100.0, "barrier_off": 1500.0, "first_start": 5700.0}
+# The limits of the updater's hooks that start Sync, which a test adds up from every
+# call in them (the plan's "The time limits of the hooks that wait").
+LIMITS = {"start": 2100.0, "barrier_off": 1500.0}
 # What a wait's line begins with, before the services it waits for.
 WAITING = "Waiting for "
 # What says which release runs, whichever of them is there.

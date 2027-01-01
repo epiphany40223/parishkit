@@ -79,6 +79,8 @@ TABLE = {
     "install_server": set(words("import:stat stat.S_IMODE")),
     # The installer's fetch and setup: only what the modules above it do.
     "install_setup": set(),
+    # The first start and the installation's end: the same.
+    "install_start": set(),
     # Sync's keyring and the portal's name: the same, and never a key's content.
     "install_config": set(
         words(

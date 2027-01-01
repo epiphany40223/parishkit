@@ -35,7 +35,10 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``network exists NAME``: 0 if it exists, 1 if not;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
   container", for a name that is not there;
-- ``run`` with the options the tools use: 125 if the name is taken (in
+- ``exec NAME ...``, for a command whose last word ``answers`` has: that answer if
+  the container runs, else 125;
+- ``run`` with the options the tools use (a volume that is not there is made): 125
+  if the name is taken (in
   Podman's words for that) or the image is not there (``--pull=never``);
   otherwise the next ``Outcome``
   (``outcomes``), the container removed at its end with ``--rm``, unless
@@ -172,6 +175,8 @@ class FakePodman:
             return self._rm(arguments[2], call)
         if command == "run":
             return self._run(arguments[1:], call)
+        if command == "exec" and arguments[-1] in self.answers:
+            return ended(self._exec(arguments[1], arguments[2:]), call)
         raise AssertionError(f"the fake Podman does not model: podman {arguments}")
 
     def run_unit(self, name, lines):
@@ -218,6 +223,15 @@ class FakePodman:
         if there == [*names]:
             return Outcome(0, said.encode())
         return Outcome(FAILED, f"{said}Error: no such container\n".encode())
+
+    def _exec(self, name, words):
+        """Run a command in a container that runs."""
+        if name not in self.containers:
+            return Outcome(FAILED, f'Error: no such container "{name}"\n'.encode())
+        if not self.containers[name].running:
+            said = "Error: can only create exec sessions on running containers\n"
+            return Outcome(FAILED, said.encode())
+        return self.answers[words[-1]]({}, words)
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""
@@ -307,6 +321,9 @@ class FakePodman:
                 Outcome(FAILED, f"Error: {image}: image not known\n".encode()), call
             )
         self.containers[name] = Container(image, running=starts)
+        mounted = [each.partition(":")[0] for each in options.get("--volume", ())]
+        named = [each for each in mounted if not PurePosixPath(each).is_absolute()]
+        self.volumes.update(named)
         if not starts:
             return ended(Outcome(0, b"0" * 64 + b"\n"), call)
         self.started.append((name, image, options, command, call.terminal))

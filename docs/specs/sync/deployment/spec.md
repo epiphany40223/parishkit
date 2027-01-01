@@ -220,8 +220,9 @@ differ, that section holds for what is still to be built. The installer:
    starts (R-LCK-1 to R-LCK-4). It also refuses while any one-off
    container of the host command exists, since one killed outright may
    still write (R-LCK-12).
-6. Runs a health check through HTTPS, then prints the one-time setup URL and
-   token (see [core](../core/spec.md#first-run-setup)).
+6. Runs a health check through HTTPS, then prints the setup address and the
+   command that shows the one-time setup code, `sudo parishkit-sync setup` (see
+   [core](../core/spec.md#first-run-setup)).
 
 **One upgrade path.** Under the shared
 [HT-R-013](../../host-tooling/spec.md#re-runs) and P-24
