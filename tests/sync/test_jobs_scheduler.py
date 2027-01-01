@@ -27,6 +27,7 @@ from parishkit import pk_cron_runner
 from parishkit.pk_cron_runner import JobResult
 from parishkit.sync import audit, maintenance, notify, runtime
 from parishkit.sync.audit.models import AuditRecord
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import catalog, datasets, loop, queue, supervise
 from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
@@ -89,7 +90,7 @@ class Thread:
     def __init__(self, stage, order, alive, ended):
         self.stage, self.order, self.alive, self._ended = stage, order, alive, ended
         self.live, self.outcome, self.begun = Live(), None, False
-        self.cancelled = False
+        self.cancelled, self.drained = False, None
 
     def start(self):
         """Note it, or fail as asked."""
@@ -102,6 +103,10 @@ class Thread:
     def cancel(self):
         """A person wants it stopped."""
         self.cancelled = True
+
+    def drain(self, limit):
+        """An update wants it stopped."""
+        self.drained = limit
 
     def end(self, state=State.SUCCEEDED, **values):
         """The step ends so."""
@@ -619,6 +624,214 @@ def test_a_step_counts_before_the_barrier_is_looked_at(stage, monkeypatch):
     play.look()
     assert seen == [(1, 0)] * 3
     assert play.loop.steps() == (1, 0)
+
+
+# ---- How long an update waits ------------------------------------------------
+
+
+@pytest.fixture
+def barrier(monkeypatch):
+    """Raises the barrier, lowers it, or makes it unreadable."""
+    now = [False]
+
+    def active():
+        """Answer as the test says."""
+        if now[0] is None:
+            raise OSError(5, "Input/output error")
+        return now[0]
+
+    def put(up):
+        """What it is from now on."""
+        now[0] = up
+
+    monkeypatch.setattr(maintenance, "active", active)
+    return put
+
+
+def wait_at_most(minutes):
+    """Save the setting."""
+    CoreSettings.objects.update_or_create(
+        pk=1, defaults={"drain_limit_minutes": minutes}
+    )
+
+
+def test_an_update_waits_for_the_steps_that_run_and_then_stops_them(stage, barrier):
+    """All of them, at the limit and not before; what comes after them doesn't
+    start any more, and both runs end as interrupted."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    queue.run_now(GROUPS, PAT, NOW)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage(limit=2)
+    play.look()
+    assert play.jobs() == [DOWNLOAD, CALENDARS]
+    barrier(True)
+    play.look(loop.EVERY)
+    play.look(3599)
+    assert [each.drained for each in play.threads] == [None, None]
+    play.look(loop.EVERY)
+    assert [each.drained for each in play.threads] == [HOUR, HOUR]
+    assert play.loop.steps() == (2, 0)
+    for each in play.threads:
+        each.end(State.INTERRUPTED, reason="An update didn't wait for it.")
+    play.look()
+    assert len(play.threads) == 2 and play.loop.steps() == (0, 0)
+    assert set(Run.objects.values_list("outcome", flat=True)) == {"interrupted"}
+    assert not Step.objects.filter(state=State.QUEUED).exists()
+
+
+def test_a_run_of_three_steps_finishes_before_the_update(stage, barrier, monkeypatch):
+    """``/health`` is asked at every look at the clock, and also while the
+    database is locked as the first step ends. It never says 0 in between,
+    and does as soon as the last one has ended."""
+    turn_on(DOWNLOAD, CONTACTS, ROSTERS)
+    queue.run_now(ROSTERS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(True)
+    told = []
+    real = play.loop._clock
+    play.loop._clock = lambda: told.append(play.loop.steps()) or real()
+    with monkeypatch.context() as patch:
+        failing(patch, queue, "finish", times=2)
+        play.threads[0].end()
+        for _ in range(12):
+            play.look(loop.POLL)
+    steps = Step.objects.count()
+    while len(play.threads) < steps:
+        play.threads[-1].end()
+        play.look(loop.POLL)
+    assert steps > 1 and set(told) == {(1, 0)}
+    play.threads[-1].end()
+    play.look(loop.POLL)
+    assert play.loop.steps() == (0, 0)
+    assert Run.objects.get().outcome == "succeeded"
+
+
+def test_a_step_that_succeeds_right_at_the_limit_starts_nothing_more(stage, barrier):
+    """Also if its end is seen in the pass that finds the limit passed. The
+    run's other step is interrupted, and caught up after the update."""
+    turn_on(DOWNLOAD, GROUPS, schedule="daily 08:00")
+    wait_at_most(10)
+    play = stage()
+    play.look()
+    play.start = NOW + HOUR
+    play.look(loop.EVERY)
+    barrier(True)
+    play.look(loop.EVERY)
+    play.threads[0].end()
+    play.look(600)
+    assert play.jobs() == [DOWNLOAD] and play.loop.steps() == (0, 0)
+    steps = Step.objects.order_by("position").values_list("state", flat=True)
+    assert list(steps) == ["succeeded", "interrupted"]
+    barrier(False)
+    play.look(loop.EVERY)
+    assert Step.objects.filter(catch_up=True, job=GROUPS[1]).exists()
+
+
+def test_the_limit_is_the_setting_as_the_barrier_was_seen(stage, barrier):
+    """A change counts from the next drain, and a barrier that was lowered and
+    raised again begins a new one. ``/health`` has the one that holds."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    wait_at_most(20)
+    play = stage()
+    play.look()
+    assert play.loop.drain_limit() is None
+    barrier(True)
+    play.look(loop.EVERY)
+    wait_at_most(10)
+    play.look(900)
+    assert play.loop.drain_limit() == 1200 and play.threads[0].drained is None
+    barrier(False)
+    play.look(loop.EVERY)
+    assert play.loop.drain_limit() is None
+    barrier(True)
+    play.look(loop.EVERY)
+    play.look(599)
+    assert play.loop.drain_limit() == 600 and play.threads[0].drained is None
+    play.look(loop.EVERY)
+    assert play.threads[0].drained == timedelta(minutes=10)
+
+
+def test_a_barrier_that_can_not_be_seen_neither_begins_nor_ends_a_drain(stage, barrier):
+    """No update may be there, so a job isn't stopped for one. But one that was
+    seen still has its limit."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(None)
+    play.look(loop.EVERY)
+    play.look(2 * 3600)
+    assert play.loop.drain_limit() is None and play.threads[0].drained is None
+    barrier(True)
+    play.look(loop.EVERY)
+    barrier(None)
+    play.look(1800)
+    assert play.loop.drain_limit() == 3600
+
+
+def test_the_limit_holds_while_the_database_is_locked(stage, barrier, monkeypatch):
+    """The steps are stopped all the same, and nobody is told 0."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(True)
+    play.look(loop.EVERY)
+    failing(monkeypatch, play.loop, "_be_patient")
+    play.look(3600)
+    assert play.threads[0].drained == HOUR
+    play.threads[0].end(State.INTERRUPTED)
+    play.look()
+    assert play.loop.steps() == (1, 0)
+
+
+def test_a_step_that_gets_stuck_at_the_limit_is_told_apart(stage, barrier, sent):
+    """0 run, and 1 is stuck, by which the updater gives up. What its run had
+    still to do ends."""
+    turn_on(DOWNLOAD, GROUPS)
+    queue.run_now(GROUPS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(True)
+    play.look(loop.EVERY)
+    play.look(3600)
+    play.threads[0].end(State.INTERRUPTED, stuck=True)
+    play.look()
+    assert play.loop.steps() == (0, 1) and len(play.threads) == 1
+    assert not Step.objects.filter(state=State.QUEUED).exists()
+
+
+def test_a_cancel_during_the_wait_works_at_once(stage, barrier):
+    """The next step of the run doesn't start."""
+    turn_on(DOWNLOAD, GROUPS)
+    run = queue.run_now(GROUPS, PAT, NOW)
+    play = stage()
+    play.look()
+    barrier(True)
+    play.look(loop.EVERY)
+    queue.cancel(run, PAT, play.now())
+    play.look(loop.EVERY)
+    assert play.threads[0].cancelled and play.threads[0].drained is None
+    play.threads[0].end(State.CANCELLED)
+    play.look()
+    assert play.loop.steps() == (0, 0) and len(play.threads) == 1
+
+
+def test_for_how_long_nobody_can_say_what_runs(stage, monkeypatch):
+    """0 while passes succeed; at least 1 from the first that fails."""
+    play = stage()
+    play.look()
+    assert play.loop.unsure() == 0
+    with monkeypatch.context() as patch:
+        failing(patch, queue, "tick")
+        play.look(loop.EVERY)
+        assert play.loop.unsure() == 1
+        play.look(601.5)
+        assert play.loop.unsure() == 601
+    play.look(loop.AGAIN)
+    assert play.loop.unsure() == 0
 
 
 # ---- A database that is locked -----------------------------------------------

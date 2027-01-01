@@ -26,19 +26,24 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 6.0 | `pr/sync-jobs-missed` | Missed times and settling, in the queue | 5 | none | no | 1,100 |
 | 6a | `pr/sync-jobs-scheduler` | The scheduler's thread, which nothing starts yet: restart, ticks, starting, recording, shutdown | 6.0 | none | no | 1,400 |
 | 6 | `pr/sync-jobs-start` | One worker per container, the lock, Cancel, and the scheduler starts | 6a | none | yes | 1,300 |
-| 7 | `pr/sync-jobs-drain` | The update drain; PS-R citations in Sync's tests | 6 | none | no | 500 |
-| 8 | `pr/sync-jobs-live` | Run now, Cancel, the live view | 6, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,500 |
-| 9 | `pr/sync-jobs-preview` | Preview | 8 | the Preview include (4.3) | no | 1,200 |
-| 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8 | `references.broken(uses)` (4.1) | no | 1,300 |
+| 7 | `pr/sync-jobs-drain` | The update drain and its setting | 6 | none | no | 900 |
+| 7a | `pr/sync-jobs-pause` | *Proposed:* a job that crashes three times in a row is paused until a person turns it back on | 7 | none | no | 700 |
+| 8a | `pr/sync-jobs-live` | The Runs page: Run now, Cancel, the live run | 7a, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,100 |
+| 8b | `pr/sync-jobs-tail` | The live log below it | 8a | none | no | 700 |
+| 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8b | `references.broken(uses)` (4.1) | no | 1,300 |
+| 9 | `pr/sync-jobs-preview` | Preview | 10 | the Preview include (4.3) | no | 1,200 |
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
 
 Pull request 1 needs nothing from the modules work and can start now. No job
 runs until 6 starts the scheduler, and by then every timeout and stop exists.
 
-**7 lands before the first module is installed**, which is a dependency of
+They are built in the order of the table: 10 before 9.
+
+**No module is installed in production before 8a**, which is a dependency of
 [#2219](https://github.com/epiphany40223/parishkit/issues/2219) and of every
-later module. `SYNC_MODULES` is empty in production until then, so 6 has no
-real job to run before the update drain exists.
+later module. Until then nobody can see a run, cancel it or start one, and
+`SYNC_MODULES` stays empty there. `test_production_installs_no_module` holds
+that, and goes with 8a.
 
 ## Layout
 
@@ -244,22 +249,20 @@ Only a Linux test can show these:
     - the lock between two containers (V5);
     - USR2 (V8).
 
-- [ ] **7** The update drain (`pr/sync-jobs-drain`, Refs #2214; before the first module is installed)
-  - [ ] **7.1** The drain, as [the spec](spec.md#during-an-update) has it. From when the scheduler first sees the barrier:
-    - it reads the limit, a core setting in Settings beside the concurrency, 1 hour by default, from 10 minutes to 2 hours. `DRAIN_LIMIT` in `jobs/__init__.py` goes. A change during a drain counts from the next one;
+- [x] **7** The update drain (`pr/sync-jobs-drain`, Refs #2214; before the first module is installed)
+  - [x] **7.1** The drain, as [the spec](spec.md#during-an-update) has it, in `Loop._drain`. From when the scheduler first sees the barrier:
+    - it reads the limit, a core setting (`drain_limit_minutes`) with a page of its own, Jobs, which the concurrency joins with 11.2: 1 hour by default, from 10 minutes to 2 hours. A change during a drain counts from the next one;
     - runs that have started go on to their last step (6.2). Runs that wait stay queued;
-    - at the limit it asks the thread of each step that still runs to stop (`StepThread.drain`). The steps left of those runs end as `interrupted` with it, through `queue.finish`, and only then are the jobs marked as interrupted (6.0). A step that turns out to be stuck isn't marked;
+    - at the limit it asks the thread of each step that still runs to stop (`StepThread.drain`), also while the database is locked. The steps left of those runs end as `interrupted` with it, through `queue.finish`, and only then are the jobs marked as interrupted (6.0). A step that turns out to be stuck isn't marked. A run of which nothing runs just then, as a step has ended well, is ended by `queue.cut_off`;
     - a barrier that goes down ends the drain. The next one starts a new limit;
-    - the pages go on, with the barrier's notice and the reason that nothing new starts: in the queue, at Run now and at Preview. The barrier's refusal of changes leaves out Cancel for a run that has started, and the page says that it lets the update go on sooner.
+    - `queue.line(..., updating=True)` has the reason of a run that waits for the update. The pages that show it, and Cancel during an update, come with 8a.
     _Spec: spec.md#during-an-update, ../deployment/spec.md#updater_
-  - [ ] **7.2** `/health`'s `steps_running`, without stuck steps, and `steps_stuck` are right through a whole drain. Both are in `/health` from the first release on, and 6.2 fills them (`scheduler.steps`). Their names and values are a contract with every later updater ([The image's commands for the host](../deployment/spec.md#the-images-commands-for-the-host)).
+  - [x] **7.2** What the updater does by each answer is one table, [in the deployment spec](../deployment/spec.md#what-the-updater-does-by-health), for [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (13.2). `/health`'s `steps_running`, without stuck steps, and `steps_stuck` are right through a whole drain. Both are in `/health` from the first release on, and 6.2 fills them (`scheduler.steps`). Their names and values are a contract with every later updater ([The image's commands for the host](../deployment/spec.md#the-images-commands-for-the-host)).
     - `steps_running` goes down only after the transaction that records a step's end has committed: while the database is locked, the step still counts. The pass that records an end also starts the next step of that run, and the number is at least 1 until a pass has succeeded (`Loop.steps`, 6.2). So behind the barrier it is at least 1 until every run that had started has ended, and 0 is final.
-    - Notes for [#2226](https://github.com/epiphany40223/parishkit/issues/2226): `steps_stuck` above 0 before the barrier puts the update off, as today. If it rises during the drain, the update ends as abandoned.
-    - Another for #2226: with no job at all, `steps_running` is 1 for about 6 ms of every 5 s, so one question in about 800 gets a wrong "busy". Before it puts an update off as busy, the updater asks two or three times, a second apart; one 0 is enough. `smoke.sh` asks up to five times.
-    - **A database that fails must not look like a job that runs.** `steps_running` is at least 1 then, so an update is put off as busy for as long as the trouble lasts, although it may be the repair. *Proposed:* `/health` gains `steps_unsure` with this task: the whole seconds since the scheduler's passes began to fail, 0 while they succeed (`Loop.failing` has the fact already). `steps_running` stays as it is, so an older updater goes on putting the update off, which is safe. For [#2226](https://github.com/epiphany40223/parishkit/issues/2226): from 600 on, the updater gives a reason of its own, "Sync can't say what runs", with a status of its own beside that for busy. An update at night is put off with that reason. One that a person starts asks, and if they go on, stops Sync without the wait: a step that runs gets its grace, and is `interrupted` at the next start. The same holds if the trouble begins during the drain. A portal without the field is taken as 0. `healthcheck --idle` needs the third answer too, and its `database` check stays: that one is about reading, and a full disk or a lock doesn't fail it.
-    - **The updater must learn the limit from the portal**, as it can now differ from one installation to another, and a number of its own could be shorter. `/health` gains `drain_limit`, in seconds, filled with this task and so before the first module is installed: the limit of the drain under way, or else the setting. The updater reads it after it has raised the barrier, and again with each question, as the scheduler may see the barrier a moment later. It waits for that long, and a margin for the last stop (35 s) and its record. A portal without the field is older than the first module, so it has nothing to wait for; an answer that isn't a whole number from 600 to 7,200 is an error.
-  - [ ] **7.3** Tests (any machine), in `test_jobs_scheduler.py`: a step that ends within the limit, and one that does not; a run of three steps with the barrier raised in the first, where all three run and `/health` is asked at every change and never says 0 in between; the same with the database locked as the first one ends; two runs at once; a run that waits, which starts only after the barrier is down; a step that gets stuck at the limit; a cancel during the drain; the setting changed during a drain; a barrier lifted during the drain and raised again; `drain_limit` before and during it. The test that no module is installed (6.5) goes.
-  - [ ] **7.4** From [#2672](https://github.com/epiphany40223/parishkit/issues/2672), item 4: Sync's existing tests that enforce a PS rule cite its ID in their docstrings, beside the R-PROC ID they cite now. They are in `tests/sync/host/` and the shared `tests/hosttools/`.
+    - **A database that fails must not look like a job that runs.** `steps_running` is at least 1 then, so an update would wait for nothing, although it may be the repair. *Proposed:* `steps_unsure`, the whole seconds since the scheduler's passes began to fail, 0 while they succeed (`Loop.unsure`). `healthcheck --idle` gives 1 from 600 on, and its `database` check stays: that one is about reading, and a full disk or a lock doesn't fail it.
+    - **The updater must learn the limit from the portal**, as it can now differ from one installation to another, and a number of its own could be shorter: `drain_limit`, in seconds. It is the limit of the drain under way, or else the setting. The updater takes the newest answer, as the scheduler may see the barrier a moment later.
+  - [x] **7.3** Tests (any machine), in `test_jobs_scheduler.py`: a step that ends within the limit, and one that does not; a run of three steps with the barrier raised in the first, where all three run and `/health` is asked at every change and never says 0 in between; the same with the database locked as the first one ends; two runs at once; a run that waits, which starts only after the barrier is down; a step that gets stuck at the limit; a cancel during the drain; the setting changed during a drain; a barrier lifted during the drain and raised again; `drain_limit` before and during it; a step that ends well right at the limit; a barrier that can't be seen. The test that no module is installed (6.5) stays until 8a.
+  - [ ] **7.4** In a small pull request of its own, at any time. From [#2672](https://github.com/epiphany40223/parishkit/issues/2672), item 4: Sync's existing tests that enforce a PS rule cite its ID in their docstrings, beside the R-PROC ID they cite now. They are in `tests/sync/host/` and the shared `tests/hosttools/`.
 
 - [ ] **8** Run now, Cancel and the live view (`pr/sync-jobs-live`, Refs #2214; after #2460)
   - [ ] **8.1** The progress read: each step's state, phase, counts, memory and CPU; a queued run's place and reason. Passive (UI-S-003).
@@ -267,6 +270,7 @@ Only a Linux test can show these:
   - [ ] **8.2** The Runs page's jobs table (a job that makes a dataset has no next run: it says "Runs when another job needs its data", where the prototype shows the download every hour) with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancel requested", using #2460's polling.
     - The live run has two [self-updating regions](../ui/spec.md#self-updating-regions). The first, in the section's header, holds Cancel run and the links to each step's logs, so that nobody loses focus on a link at each read, and nothing that grows moves a button under the pointer. The second, below it, holds what changes every 2 s: every step's state, phase, progress, memory, CPU and changes, and the time each step started, from which the browser counts its elapsed time. The prototype has Cancel run in the header, but each link inside its step; move the links there too.
     - In the jobs table, Run now stands in a region apart from each job's last result and next run.
+    - During an update the pages go on, with the barrier's notice and the reason that nothing new starts: in the queue (`queue.line`), at Run now and at Preview. The barrier's refusal of changes leaves out Cancel for a run that has started, and the page says that it lets the update go on sooner.
     - After Cancel, the page says "Cancel requested", where the prototype has "Cancelling…", and never that the run was cancelled before its state says so: a step that ends well just then still counts as `succeeded`, and so may the run.
     - First, before the log tail: a way for a page script to make passive reads of its own, in `sync.js` (`ParishKitSync`), because the tail is appended to and is no region. Take it out of the regions' engine, which then uses it too, rather than write a second one. A reader has an address, asked for afresh before each read, and a function that is given each answer. It reads only while the session lasts, the tab is shown and no request of the page is out; drops a read when any of those changes, so that nothing is appended from it; has one timer or one request, never two; slows down, fails and recovers as the regions do; and goes through `send`, so that another account's lines are never shown and the page ends. The tail's next address starts after the last line it appended, so a dropped read loses none and shows none twice.
     _Spec: ../ui/spec.md#runs_

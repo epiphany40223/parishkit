@@ -3,7 +3,7 @@
 from parishkit.sync import inplace
 from parishkit.sync.core import changes
 
-from .base import Outcome, Section
+from .base import Outcome, Section, number_fields
 
 # Each field's (posted name, element id, label, help). Each help line says
 # what happens when the limit is reached.
@@ -33,32 +33,19 @@ FIELDS = (
 
 def version() -> str:
     """The version of the limits as saved."""
-    return inplace.fingerprint(changes.saved_retention())
+    return inplace.fingerprint(changes.saved_numbers(changes.RETENTION))
 
 
 def context(request, form: dict) -> dict:
-    """The fields with their errors and values (as typed after a refusal,
-    else as saved)."""
-    values = form["posted"] or changes.saved_retention()
-    return {
-        "retention_fields": [
-            {
-                "name": name,
-                "id": element,
-                "label": label,
-                "help": help_text,
-                "value": values.get(name, ""),
-                "error": form["errors"].get(name, ""),
-            }
-            for name, element, label, help_text in FIELDS
-        ]
-    }
+    """The fields."""
+    saved = changes.saved_numbers(changes.RETENTION)
+    return {"retention_fields": number_fields(FIELDS, saved, form)}
 
 
 def save(posted, who: str) -> Outcome:
     """Change the three limits."""
     return (
-        changes.set_retention(posted, actor=who),
+        changes.set_numbers(changes.RETENTION, posted, actor=who),
         "Saved. Retention uses these limits from its next pass, within the hour.",
     )
 

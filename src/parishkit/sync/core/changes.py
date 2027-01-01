@@ -2,8 +2,8 @@
 
 The parish time zone is chosen from one list (``zone_groups``) that both
 pages offer and ``set_timezone`` accepts: one rule for the browser and the
-server (UI-R-015). Log retention's limits (``set_retention``, Settings
-only) are checked by the model's own validators.
+server (UI-R-015). Limits that are numbers (``set_numbers``, Settings only)
+are checked by the model's own validators.
 """
 
 import functools
@@ -14,7 +14,14 @@ from django.db import transaction
 
 from parishkit.sync import audit
 
-from .models import LOG_SIZE_CAP_FLOOR_BYTES, MAX_AGE_DAYS, MIB, CoreSettings
+from .models import (
+    DRAIN_FLOOR_MINUTES,
+    LOG_SIZE_CAP_FLOOR_BYTES,
+    MAX_AGE_DAYS,
+    MAX_DRAIN_MINUTES,
+    MIB,
+    CoreSettings,
+)
 
 # The time zones offered first, with names a parish office recognises; the
 # rest of the IANA database follows.
@@ -104,35 +111,45 @@ RETENTION = {
 }
 
 
-def saved_retention() -> dict[str, int]:
-    """Log retention's limits as saved, by the names Settings posts them."""
+# The same for the limit of an update's wait for the jobs that run.
+DRAIN = {
+    "drain_limit_minutes": (
+        "drain_limit_minutes",
+        1,
+        "Enter a whole number of minutes from "
+        f"{DRAIN_FLOOR_MINUTES} to {MAX_DRAIN_MINUTES}.",
+    ),
+}
+
+
+def saved_numbers(table: dict) -> dict[str, int]:
+    """The limits of one such table as saved, by the names Settings posts."""
     settings = CoreSettings.load()
     return {
         name: getattr(settings, field) // unit
-        for name, (field, unit, _) in RETENTION.items()
+        for name, (field, unit, _) in table.items()
     }
 
 
-def set_retention(posted, *, actor: str) -> dict:
-    """Save log retention's three limits from ``posted`` (Settings' names).
+def set_numbers(table: dict, posted, *, actor: str) -> dict:
+    """Save the limits of one such table from ``posted`` (Settings' names).
 
-    Each is a whole number (commas allowed); the size cap is typed in
-    megabytes. The model's validators decide what is allowed (ages from 1
-    to ``MAX_AGE_DAYS``, the size cap's floor), and each refusal is put in
-    words under the posted name. Nothing is saved unless all three are
+    Each is a whole number (commas allowed), in the unit it is typed in. The
+    model's validators decide what is allowed, and each refusal is put in
+    words under the posted name. Nothing is saved unless all of them are
     good; the ``settings.set`` audit record holds the changed values only
     (none changed: no record).
     """
     errors: dict[str, str] = {}
     values: dict[str, int] = {}
-    for name, (field, unit, refused) in RETENTION.items():
+    for name, (field, unit, refused) in table.items():
         text = str(posted.get(name, "")).strip().replace(",", "")
         # Twelve digits of megabytes still fit the column; longer is nonsense.
         if text.isascii() and text.isdigit() and len(text) <= 12:
             values[field] = int(text) * unit
         else:
             errors[name] = refused
-    names = {field: name for name, (field, _, _) in RETENTION.items()}
+    names = {field: name for name, (field, _, _) in table.items()}
     with transaction.atomic():
         settings = CoreSettings.load()
         before = {field: getattr(settings, field) for field in values}
@@ -144,7 +161,7 @@ def set_retention(posted, *, actor: str) -> dict:
         except ValidationError as error:
             for field in error.message_dict:
                 if field in names:
-                    errors[names[field]] = RETENTION[names[field]][2]
+                    errors[names[field]] = table[names[field]][2]
         if errors:
             return errors
         changed = {f: v for f, v in values.items() if before[f] != v}

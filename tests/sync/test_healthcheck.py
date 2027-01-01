@@ -261,11 +261,15 @@ def test_json_prints_healths_answer_on_one_line(check, status):
         (b', "steps_stuck": 0, "steps_running": null', 1),
         (b', "steps_stuck": 0, "steps_running": false', 1),
         (b', "steps_stuck": 0, "steps_running": -1', 1),
+        (b', "steps_running": 1, "steps_stuck": 0, "steps_unsure": 599', 3),
+        (b', "steps_running": 1, "steps_stuck": 0, "steps_unsure": 600', 1),
+        (b', "steps_running": 1, "steps_stuck": 0, "steps_unsure": "9"', 1),
     ],
 )
 def test_idle_says_idle_not_yet_or_no_answer(check, counts, expected):
     """0 idle, 3 not yet, 1 otherwise: a stuck step, which waiting does not
-    end, and a count that is missing or none."""
+    end, a count that is missing or none, and a scheduler that hasn't been
+    able to say what runs for too long."""
     status, out, err = check("--idle", http(WELL[:-1] + counts + b"}"))
     assert (status, out) == (expected, "")
     assert bool(err) is (expected == 1)

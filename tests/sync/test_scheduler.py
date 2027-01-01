@@ -215,7 +215,7 @@ def test_gunicorn_has_the_hooks(monkeypatch, tmp_path):
 
 
 def test_production_installs_no_module(monkeypatch, tmp_path):
-    """Until the update drain is there (#2214 task 7)."""
+    """Until a person can see a run and cancel it (#2214 task 8a)."""
     boot = runtime.load(overrides={"data_dir": tmp_path}, environ={})
     monkeypatch.setattr(runtime, "_current", boot)
     name = "parishkit.sync.settings.production"

@@ -59,6 +59,9 @@ LARGEST = 64 * 1024
 # The updater's two questions, and their statuses (see above).
 JSON, IDLE = "--json", "--idle"
 NO_ANSWER, USAGE, NOT_YET = 1, 2, 3
+# Once the scheduler could not say what runs for this many seconds, waiting
+# for it is no use (deployment spec, What the updater does by /health).
+UNSURE = 600
 
 
 def address(bind: str) -> tuple[str, int]:
@@ -161,15 +164,20 @@ def steps(found: dict) -> tuple[int, int]:
 def idle(found: dict) -> int:
     """``--idle``'s status for /health's answer ``found``.
 
-    Two things are no answer, a ``ValueError``: a database that cannot be
-    used, since the steps are recorded there; and a stuck step, which no
-    waiting ends (``--json`` tells it apart).
+    Three things are no answer, a ``ValueError``: a database that cannot be
+    used, since the steps are recorded there; a stuck step, which no waiting
+    ends; and a scheduler that hasn't been able to write for ``UNSURE``
+    seconds (``--json`` tells them apart).
     """
     if found.get("database") is not True:
         raise ValueError("the database cannot be used, so nobody knows what runs")
     running, stuck = steps(found)
     if stuck:
         raise ValueError(f"{stuck} stuck, which waiting does not end")
+    # A portal from before this field doesn't send it.
+    unsure = found.get("steps_unsure", 0)
+    if type(unsure) is not int or not 0 <= unsure < UNSURE:
+        raise ValueError("the scheduler cannot say what runs")
     return NOT_YET if running else 0
 
 

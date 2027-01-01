@@ -5,6 +5,7 @@ from django.db import DatabaseError
 from django.urls import reverse
 
 from parishkit.sync.core import shell, views
+from parishkit.sync.core.models import CoreSettings
 
 PAGE_URLS = ["/", *(f"/{name}/" for name, _ in views.PAGES if name != "dashboard")]
 
@@ -37,6 +38,8 @@ def test_health_is_public_and_uncached(client):
         "storage": "ok",
         "steps_running": 0,
         "steps_stuck": 0,
+        "steps_unsure": 0,
+        "drain_limit": 3600,
     }
     assert "no-cache" in response["Cache-Control"]
     assert not response.cookies
@@ -77,6 +80,8 @@ def test_health_reports_an_unreadable_database(client, monkeypatch):
         "storage": "ok",
         "steps_running": 0,
         "steps_stuck": 0,
+        "steps_unsure": 0,
+        "drain_limit": 3600,
     }
 
 
@@ -84,10 +89,25 @@ def test_health_reports_an_unreadable_database(client, monkeypatch):
 def test_health_reports_the_schedulers_steps(client, monkeypatch):
     """Running and stuck ones each under their own name; neither fails it."""
     monkeypatch.setattr(views.scheduler, "steps", lambda: (2, 1))
+    monkeypatch.setattr(views.scheduler, "unsure", lambda: 7)
     response = client.get("/health")
     assert response.status_code == 200
     found = response.json()
     assert (found["steps_running"], found["steps_stuck"]) == (2, 1)
+    assert found["steps_unsure"] == 7
+
+
+@pytest.mark.django_db
+def test_health_says_how_long_an_update_waits(client, monkeypatch):
+    """The setting, or else the limit of the drain that is under way. Asking
+    writes nothing: no row of settings is made."""
+    CoreSettings.objects.all().delete()
+    assert client.get("/health").json()["drain_limit"] == 3600
+    assert not CoreSettings.objects.exists()
+    CoreSettings.objects.create(drain_limit_minutes=20)
+    assert client.get("/health").json()["drain_limit"] == 1200
+    monkeypatch.setattr(views.scheduler, "drain_limit", lambda: 900)
+    assert client.get("/health").json()["drain_limit"] == 900
 
 
 @pytest.mark.django_db

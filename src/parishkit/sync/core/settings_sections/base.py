@@ -56,6 +56,24 @@ class Section:
         return reverse(f"sync:settings-{self.slug}")
 
 
+def number_fields(fields, saved: dict[str, int], form: dict) -> list[dict]:
+    """What ``settings_number.html`` needs for each (posted name, element id,
+    label, help): its error, and its value as typed after a refusal, else as
+    saved."""
+    values = form["posted"] or saved
+    return [
+        {
+            "name": name,
+            "id": element,
+            "label": label,
+            "help": help_text,
+            "value": values.get(name, ""),
+            "error": form["errors"].get(name, ""),
+        }
+        for name, element, label, help_text in fields
+    ]
+
+
 def me(request) -> AllowlistEntry | None:
     """The signed-in administrator's entry, or ``None`` once a change ended
     their own session (their entry removed, or its binding reset)."""

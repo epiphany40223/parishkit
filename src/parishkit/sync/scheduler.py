@@ -93,6 +93,17 @@ def steps() -> tuple[int, int]:
     return (0, 0) if _loop is None else _loop.steps()
 
 
+def unsure() -> int:
+    """``/health``'s ``steps_unsure``: for how many seconds the scheduler hasn't
+    been able to use its database (``Loop.unsure``)."""
+    return 0 if _loop is None else _loop.unsure()
+
+
+def drain_limit() -> int | None:
+    """The limit of the drain under way, in seconds (``Loop.drain_limit``)."""
+    return None if _loop is None else _loop.drain_limit()
+
+
 def take_lock(path: Path) -> int:
     """Lock this file, or end the worker, saying why. No child inherits it:
     Python opens every file so that a program it starts doesn't."""

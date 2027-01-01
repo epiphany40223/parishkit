@@ -576,11 +576,15 @@ def no_slot(running: list[Step], limit: int) -> str:
     )
 
 
-def line(run: Run, limit: int, *, failing: bool = False) -> Line:
+def line(
+    run: Run, limit: int, *, failing: bool = False, updating: bool = False
+) -> Line:
     """A queued run's place, and why each of its queued steps waits.
 
     While the scheduler is ``failing`` (``Loop.failing``), a step that is still
-    ``running`` here may have ended, so no reason may name it."""
+    ``running`` here may have ended, so no reason may name it. While Sync is
+    ``updating`` (``maintenance.active``), a run that hasn't started waits for
+    that, whatever else is in its way."""
     entries = catalog.entries()
     running = running_steps()
     full = slots_taken(running) >= limit
@@ -595,6 +599,8 @@ def line(run: Run, limit: int, *, failing: bool = False) -> Line:
         hold = hold_on(step, entries, running)
         if failing and not (hold is not None and hold.final):
             reasons[step.pk] = NO_DATABASE
+        elif updating and run.started_at is None and not (hold and hold.final):
+            reasons[step.pk] = "It waits until the update of Sync has ended."
         elif hold is not None:
             reasons[step.pk] = hold.reason
         elif full:
@@ -627,10 +633,26 @@ def settle(now: datetime) -> list[Step]:
             finish(step, State.INTERRUPTED, now, reason=reason)
         begun = Q(started_at__isnull=False) | Q(kind=Kind.PREVIEW)
         for run in Run.objects.filter(begun, ended_at=None):
-            note_interruption(run)
-            end_queued(run, State.INTERRUPTED, now)
-            end_if_done(run, now)
+            interrupt(run, now)
     return left
+
+
+def cut_off(now: datetime) -> None:
+    """End each run that had started and of which no step runs just now, as an
+    update has waited as long as it may. A run with a step that runs ends with
+    that step (``follow``), which is being stopped."""
+    with transaction.atomic():
+        busy = {step.run_id for step in running_steps() if not step.stuck}
+        begun = Run.objects.filter(started_at__isnull=False, ended_at=None)
+        for run in begun.exclude(pk__in=busy):
+            interrupt(run, now)
+
+
+def interrupt(run: Run, now: datetime) -> None:
+    """End the steps of a run that wait, as nothing of it runs any more."""
+    note_interruption(run)
+    end_queued(run, State.INTERRUPTED, now)
+    end_if_done(run, now)
 
 
 def note_interruption(run: Run, ending: Step | None = None) -> None:

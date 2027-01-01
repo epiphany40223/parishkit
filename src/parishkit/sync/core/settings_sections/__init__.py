@@ -24,7 +24,7 @@ entry from ``later.LATER`` and its issue from the list in
 declared by a section is still listed.
 """
 
-from . import administrators, later, logs, parish, sign_in
+from . import administrators, jobs, later, logs, parish, sign_in
 from .base import Section, me
 
 __all__ = ["SECTIONS", "Section", "me", "registered"]
@@ -37,6 +37,7 @@ def registered(coming: tuple[later.Later, ...] = later.LATER) -> tuple[Section, 
         administrators.SECTION,
         sign_in.SECTION,
         parish.SECTION,
+        jobs.SECTION,
         logs.SECTION,
     )
     return (*sections, later.SECTION) if coming else sections

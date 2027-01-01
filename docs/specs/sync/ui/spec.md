@@ -975,6 +975,7 @@ what each section holds and how it saves is in the
 
 - **One page per section**, each with its own address:
   `/settings/administrators/`, `/settings/sign-in/`, `/settings/parish/`,
+  `/settings/jobs/` (no prototype: one number, as in Logs),
   `/settings/logs/` and `/settings/later/`, all under the one "Settings"
   heading. Each page's Save posts to its own address. Administrators'
   add, remove and reset (Unlink account) addresses are under

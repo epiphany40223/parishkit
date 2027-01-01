@@ -15,6 +15,9 @@ DEFAULT_AUDIT_MAX_AGE_DAYS = 730
 # A hundred years: the longest age limit, so "keep forever" typed as a huge
 # number never overflows a date (retention clamps to it as well).
 MAX_AGE_DAYS = 36500
+# How long an update waits for the jobs that run, in minutes (jobs spec, During
+# an update). The updater knows these bounds too, in seconds (``/health``).
+DEFAULT_DRAIN_MINUTES, DRAIN_FLOOR_MINUTES, MAX_DRAIN_MINUTES = 60, 10, 120
 
 
 class CoreSettings(models.Model):
@@ -22,9 +25,9 @@ class CoreSettings(models.Model):
 
     This slice holds the parish timezone (empty until someone saves one,
     so setup can tell a chosen zone from none; ``zone`` reads it with the
-    UTC fallback), whether first-run setup has finished, and log
-    retention's limits (#2215), which ``full_clean`` validates (the size
-    cap has a floor). The issues that own the other core settings
+    UTC fallback), whether first-run setup has finished, and two kinds of
+    limits, which ``full_clean`` validates: log retention's (#2215) and the
+    update drain's (#2214). The issues that own the other core settings
     (notifications, mail, updates, concurrency) add their fields here in
     their own migrations.
     """
@@ -43,12 +46,26 @@ class CoreSettings(models.Model):
         default=DEFAULT_AUDIT_MAX_AGE_DAYS,
         validators=[MinValueValidator(1), MaxValueValidator(MAX_AGE_DAYS)],
     )
+    drain_limit_minutes = models.PositiveIntegerField(
+        default=DEFAULT_DRAIN_MINUTES,
+        validators=[
+            MinValueValidator(DRAIN_FLOOR_MINUTES),
+            MaxValueValidator(MAX_DRAIN_MINUTES),
+        ],
+    )
 
     @classmethod
     def load(cls) -> "CoreSettings":
         """Return the settings row, creating it with defaults if needed."""
         row, _ = cls.objects.get_or_create(pk=1)
         return row
+
+    @classmethod
+    def drain_limit(cls) -> int:
+        """How long an update waits for the jobs that run, in seconds. This
+        writes nothing, as ``/health`` asks it."""
+        saved = cls.objects.filter(pk=1).values_list("drain_limit_minutes", flat=True)
+        return 60 * (saved.first() or DEFAULT_DRAIN_MINUTES)
 
     @property
     def zone(self) -> str:

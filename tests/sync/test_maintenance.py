@@ -90,6 +90,8 @@ def test_health_reports_the_barrier(client, flag):
         "storage": "ok",
         "steps_running": 0,
         "steps_stuck": 0,
+        "steps_unsure": 0,
+        "drain_limit": 3600,
     }
 
 

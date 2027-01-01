@@ -791,9 +791,11 @@ once, and goes on when nothing runs, before anything else can start.
   setting, 1 hour by default. *Proposed:* from 10 minutes to 2 hours, as the
   updater holds the server's lock all that time, and the update can come after
   its window by as much. The setting is read when the scheduler first sees the
-  barrier, and holds for that drain.
+  barrier, and holds for that drain. A flag file that can't be read lets no new
+  run start, but neither begins nor ends a drain, as no update may be there.
 - **At the limit** each step that still runs is stopped as `interrupted`, and
-  the later steps of its run end so too. Whether they run again is under
+  the later steps of its run end so too. Nothing starts any more, also after a
+  step that ended well just then. Whether they run again is under
   [Missed times](#missed-times). Each is recorded so only once it has really
   ended.
 - **A step that is [stuck](#never-twice-at-once)** would keep the container
@@ -806,7 +808,14 @@ once, and goes on when nothing runs, before anything else can start.
   abandoned, the drain is over: a step that wasn't being stopped goes on, and
   the scheduler takes up its work as after any update.
 
-The updater asks `/health` every few seconds:
+**The update goes on at once when the last job ends.** The updater doesn't look
+for a moment without jobs, as on a busy server there may be none at its firings.
+It raises the barrier although a job runs, and then asks `/health` every 5
+seconds. The end of a step wakes the scheduler, which records it within about a
+quarter of a second. So the updater knows within about 5 seconds, and until it
+stops Sync the barrier lets nothing start. What it does by each answer is one
+table in the [deployment spec](../deployment/spec.md#what-the-updater-does-by-health).
+It goes by these fields:
 
 - **`steps_running`** is the number of steps that run, without stuck ones. It
   counts a step from before the last look at the barrier that lets it start,
