@@ -1959,6 +1959,16 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     alert and on Home; it does not hold back other work to force the
     update in. *(Proposed, #3628)* How the nights are counted is
     HT-R-031's **A stuck update**.
+  - **Work that ends behind the barrier.** *Decided (2027-01-01,
+    [#2226](https://github.com/epiphany40223/parishkit/issues/2226)), for
+    Sync:* a product may instead let its running work end behind the
+    barrier, in `quiesce`, within a limit that it declares; its `busy` then
+    names only work that cannot be stopped. [Sync](#sync) does. Such a
+    product's `busy` still fails, or gives no answer, when the product
+    cannot say what runs, and never answers "busy" for that: the firing is
+    put off all the same, but as **When it cannot tell** says, so that the
+    portal alerts after a day and it is no night put off because the site
+    was busy.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -1969,9 +1979,34 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   nothing changed. Only when it is still idle does `quiesce` let work
   in flight end (Sync's drain limit; Stewardship's stop grace) and
   stop whatever writes the product's data.
-  - *Test:* work that starts between the first check and the barrier
-    is found by the second check, and the run is deferred with the
-    product running as before.
+  - **A product whose work ends behind the barrier** (HT-R-022; *Decided
+    2027-01-01, #2226, for Sync*) is asked the same twice, but work in
+    flight that can be stopped is no reason then. `quiesce` waits for it to
+    end, and the update goes on at once when it has. At the limit the product
+    ends what still runs, and the update goes on too.
+    - **The limit** of `quiesce` in the module's `limits` covers that wait,
+      the end of what still runs and the stop of the writers. Each held call
+      in it gets only what is left.
+    - **When `quiesce` fails,** the run ends abandoned, not deferred:
+      `barrier_off` lets work start again, the release stays, and the timer
+      tries again in its next turn, not 15 minutes later
+      ([Timer and policy](#timer-and-policy), A turn). As for
+      any hook, a call that could not be stopped leaves the site held for a
+      person instead, and in a resume the failed record stays and
+      `barrier_off` is not called (HT-R-046).
+    - **The change may come after the window.** The timer's last look is
+      before the barrier, so neither the window's end nor a hold set during
+      the wait stops the run: the change may begin later than that look by as
+      much as the limit, and the backup's time.
+    - **The locks are held throughout,** the server-wide one and the
+      product's own. So the product's host commands refuse meanwhile. On
+      that server another product's timer run is put off to its next firing,
+      and a run of it by hand is refused.
+    - **The portal keeps serving** during the wait (HT-R-024), and says why
+      nothing new starts.
+  - *Test:* in a product that defers, work that starts between the first
+    check and the barrier is found by the second check, and the run is
+    deferred with the product running as before.
 - **HT-R-024 Down as briefly as today.** The public site is down only
   between that stop and the new release's health check, and shows the
   product's maintenance page meanwhile.
@@ -6666,9 +6701,31 @@ previous snapshot; `schema_read`, its SQLite schema
 ([HT-R-044](#the-schema-fingerprint)). Sync's work is paused; when it
 resumes, its remaining installer slices and its updater
 ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) are
-built as these hooks, its other hooks (`busy` and `notify` among them)
+built as these hooks, its other hooks (`notify` among them)
 are settled then, and its platform check (Ubuntu 24.04 only today)
 becomes the [supported set](#supported-set).
+
+**Running jobs end behind the barrier.** *Decided (2027-01-01, #2226):* the
+barrier goes up although a job runs, a running job finishes first within the
+drain limit, and the update goes on at once when the last one ends. This is
+the exception of [HT-R-022 and HT-R-023](#maintenance-barrier), and it needs
+no change of the engine:
+
+- **The drain limit** is a setting of Sync's, 1 hour by default; *Proposed:*
+  from 10 minutes to 2 hours. Sync stops what still runs then, and marks it as
+  interrupted.
+- **`busy`** answers "busy" only for a job that could not be stopped, which
+  would keep the container from ending. When Sync cannot say what runs, `busy`
+  fails.
+- **`quiesce`** declares 7,900 s in the module's `limits` *(Proposed)*: with the
+  longest drain limit, 7,200 s, that leaves 700 s to stop the jobs that still run
+  and mark them, and to stop Sync.
+- **How the Administrator hears of a `quiesce` that failed:** the status file has
+  the abandoned run and why, so Home shows it, and the portal, which serves again,
+  alerts once it lasts. The engine also calls `notify` after each such run, as a
+  `changing` record was there. *Proposed:* that sends nothing from the server when
+  Sync was left as it was, as [Stewardship](#stewardship)'s does not. A person who
+  ran `--now` sees it at the terminal.
 
 ## Order of work
 
@@ -6865,7 +6922,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
 
 The Administrator's directions and decisions beyond the P-items. Each is
-recorded on #3216 (with #3230 for 2026-12-15), except those of #3523, #3526,
+recorded on #3216 (with #3230 for 2026-12-15), except those of #2226, #3523, #3526,
 and of #3574, #3584, #3590, #3611, #3616, #3619, #3622, #3623 and #3635, each
 recorded on its own issue; #3653's is on both. Any other issue that a row
 names is the work it belongs to:
@@ -6902,6 +6959,7 @@ names is the work it belongs to:
 | 2026-12-22 | Automatic updates may be turned on before the database comparison (#3591) exists | [Stewardship](#stewardship) |
 | 2026-12-22 | Stewardship's installer does not ask for the operational alert recipients: alerts already go to every Administrator (#3216) | [Stewardship](#stewardship) |
 | 2026-12-31 | A person may have one hand run go on although the database differs from its release (`--despite-schema`), and a comparison that could not be made, a missing fingerprint included, refuses nothing (#3591) | [HT-R-042](#checks-before-and-after-a-change) |
+| 2027-01-01 | For Sync, the barrier goes up although a job runs; a running job finishes first within a limit that is a setting (1 hour by default), and the update goes on at once when it ends (#2226) | [HT-R-022, HT-R-023](#maintenance-barrier), [Sync](#sync) |
 
 ## Rejected approaches
 
