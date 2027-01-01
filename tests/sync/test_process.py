@@ -436,8 +436,9 @@ def test_system_check_detects_an_outdated_hash(tmp_path):
 
 
 def test_main_reports_a_bad_bootstrap(tmp_path, capsys):
-    """A missing named file is a clear error, not a traceback."""
-    assert cli.main(["--config", str(tmp_path / "missing.yaml"), "check"]) == 2
+    """A missing named file is a clear error, not a traceback, and not the
+    status of a wrong call, for any command: the updater never repeats one."""
+    assert cli.main(["--config", str(tmp_path / "missing.yaml"), "check"]) == 1
     assert "parishkit-sync:" in capsys.readouterr().err
 
 
@@ -480,7 +481,7 @@ def test_foreign_settings_module_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(runtime, "_current", None)
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "otherproject.settings")
     monkeypatch.setattr(cli, "run_command", lambda *call: ran.append(call))
-    assert cli.main(["--data-dir", str(tmp_path), "migrate"]) == 2
+    assert cli.main(["--data-dir", str(tmp_path), "migrate"]) == 1
     assert ran == []
     assert runtime._current is None
     assert not (tmp_path / "sync.sqlite3").exists()

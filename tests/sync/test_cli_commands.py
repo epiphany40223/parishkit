@@ -15,7 +15,10 @@ touches a database, a keyring or a prompt.
 """
 
 import ast
+import contextlib
 import os
+import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -89,7 +92,8 @@ NEEDS = {
 }
 # The installer's own one-offs' Django commands, which the host command
 # never runs: the restore (R-OTH-12).
-INSTALLERS = {"restore": ["/parishkit/restore/sync.sqlite3"]}
+# Nor does it run the updater's record of an event.
+INSTALLERS = {"restore": ["/parishkit/restore/sync.sqlite3"], "host-event": []}
 GUARDED = {**NEEDS, **INSTALLERS}
 # Every spelling of the two options the command's own parser accepts:
 # space and = forms, abbreviations, an empty value. The directory need
@@ -208,7 +212,13 @@ REAL_INSTALLERS = [
         ["/parishkit/restore/sync.sqlite3"],
         {"path": "/parishkit/restore/sync.sqlite3"},
     ),
+    ("host-event", [], {}),
 ]
+
+
+def test_the_host_command_offers_neither_of_the_updaters_commands():
+    """A person never raises the flag or writes an update's record."""
+    assert not {"maintenance", "host-event"} & set(host_commands())
 
 
 def test_the_real_arguments_cover_every_command():
@@ -263,7 +273,144 @@ def test_help_lists_the_commands_without_reading_any_option(tmp_path, executed, 
     Django's help, which reads the global options."""
     assert sync(tmp_path, "help") == 0
     assert "rotate_key" in capsys.readouterr().out
-    with pytest.raises(SystemExit) as stopped:
-        sync(tmp_path, "help", "--pythonpath", "/tmp/attacker")
-    assert stopped.value.code == 1
+    assert sync(tmp_path, "help", "--pythonpath", "/tmp/attacker") == 4
+    assert executed == []
+
+
+# The updater's commands (deployment spec, The image's commands for the host).
+CONTRACT = [
+    ["maintenance", "on", "why"],
+    ["maintenance", "off"],
+    ["host-event"],
+    ["migrate"],
+    ["collectstatic", "--noinput"],
+]
+# A bootstrap as a later release might have it, and one it might leave.
+LATER = "drain_limit: 600\nbind: {address: x}\ntrusted_proxies: [nowhere]\n"
+
+
+def configured(tmp_path, text, *command):
+    """Run a command with a bootstrap file of ``text``."""
+    path = tmp_path / "sync.yaml"
+    path.write_text(text)
+    return cli.main(["--config", str(path), *command])
+
+
+@pytest.mark.parametrize("command", CONTRACT, ids=" ".join)
+@pytest.mark.parametrize(
+    "text",
+    ["data_dir: [", "data_dir: 5\n", "a\n", "bind: a\nbind: b\n"],
+    ids=["cut", "path", "text", "twice"],
+)
+def test_a_configuration_that_cannot_be_read_is_a_failure_to_try_again(
+    tmp_path, executed, capsys, command, text
+):
+    """1, never 2: the updater deletes what gets a 2, and never repeats it."""
+    assert configured(tmp_path, text, *command) == 1
+    done = capsys.readouterr()
+    assert done.out == "" and done.err.startswith("parishkit-sync: ")
+    assert executed == []
+
+
+@pytest.mark.parametrize("command", CONTRACT, ids=" ".join)
+def test_what_undoes_or_records_an_update_outlasts_a_newer_configuration(
+    tmp_path, executed, command
+):
+    """The flag and the event need the file's paths alone. So a key that only
+    a newer release knows, or a value only it can read, stops neither; the
+    rest, which run the release, fail (1)."""
+    data = tmp_path / "volume"
+    data.mkdir()
+    flag = data / "maintenance"
+    flag.touch()
+    status = configured(tmp_path, f"data_dir: {data}\n{LATER}", *command)
+    outlasts = command[0] in ("maintenance", "host-event")
+    assert status == (0 if outlasts else 1)
+    assert flag.exists() is (command != ["maintenance", "off"])
+    if command == ["host-event"]:
+        ((found, _),) = executed
+        assert type(found).__module__.endswith(".host_event")
+        assert runtime.current().database == data / "sync.sqlite3"
+        assert runtime.current().allowed_hosts == ()
+
+
+@pytest.mark.parametrize("command", CONTRACT[2:], ids=" ".join)
+def test_settings_that_are_not_syncs_are_a_failure_too(
+    tmp_path, executed, monkeypatch, command
+):
+    """1: the environment is at fault, not the call."""
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "otherproject.settings")
+    assert sync(tmp_path, *command) == 1
+    assert executed == []
+
+
+def real(tmp_path, *command):
+    """Run the real program on the data directory ``tmp_path``."""
+    program = "import sys; from parishkit.sync.cli import main; sys.exit(main())"
+    return subprocess.run(
+        [sys.executable, "-c", program, "--data-dir", str(tmp_path), *command],
+        env={"PYTHONPATH": str(ROOT / "src"), "PARISHKIT_ROOT": str(tmp_path)},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_settings_that_cannot_be_loaded_are_a_failure_too(tmp_path):
+    """The real program, with a secret key file that is empty: 1."""
+    (tmp_path / "secret_key").touch()
+    done = real(tmp_path, "host-event")
+    assert done.returncode == 1 and "secret key file is empty" in done.stderr
+    assert done.stdout == ""
+
+
+def test_migrate_leaves_a_newer_releases_database_as_it_is(tmp_path):
+    """0, and nothing changed: it only goes forward, so an updater that goes
+    back restores the snapshot first."""
+    database = tmp_path / "sync.sqlite3"
+
+    def dump():
+        with contextlib.closing(sqlite3.connect(database)) as connection:
+            return list(connection.iterdump())
+
+    assert real(tmp_path, "migrate").returncode == 0
+    with contextlib.closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE sync_newer (id integer)")
+        connection.execute(
+            "INSERT INTO django_migrations (app, name, applied) "
+            "VALUES ('sync_audit', '9999_newer', '2030-01-01')"
+        )
+    newer = dump()
+    done = real(tmp_path, "migrate")
+    assert done.returncode == 0, done.stderr
+    assert "No migrations to apply" in done.stdout
+    assert dump() == newer
+
+
+def test_static_files_are_collected_again_without_a_question(
+    tmp_path, settings, monkeypatch
+):
+    """Each update collects into the directory the last one filled, with no
+    input to answer from: as Django would ask, only ``--noinput`` can."""
+    settings.STATIC_ROOT = tmp_path / "static"
+    monkeypatch.setattr("django.setup", lambda: None)
+    monkeypatch.setattr(runtime, "_current", None)
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("it asked"))
+    for _ in range(2):
+        assert sync(tmp_path, "collectstatic", "--noinput") == 0
+    assert any(settings.STATIC_ROOT.iterdir())
+    with pytest.raises(pytest.fail.Exception, match="it asked"):
+        sync(tmp_path, "collectstatic")
+
+
+def test_a_command_this_release_lacks_has_a_status_of_its_own(
+    tmp_path, executed, capsys
+):
+    """4, which no failure uses: a newer updater can tell "this release has
+    no such command" from "it failed" (deployment spec)."""
+    assert sync(tmp_path, "quiesce-everything") == 4
+    assert "Unknown command" in capsys.readouterr().err
+    # The file is read first: 1 while it cannot be, as for any command.
+    assert configured(tmp_path, LATER, "quiesce-everything") == 1
     assert executed == []

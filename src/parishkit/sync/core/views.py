@@ -15,7 +15,7 @@ from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from parishkit.sync import inplace, maintenance
+from parishkit.sync import inplace, maintenance, scheduler
 from parishkit.sync.core.shell import PAGES, previous_page
 from parishkit.sync.logbook import health as log_health
 from parishkit.sync.modules import upgrades
@@ -42,7 +42,10 @@ def health(request):
     failed during the update, so the updater rolls back (modules spec,
     Config upgrades). ``storage`` is ``warning`` while log retention has a
     standing alert (low disk, the size cap), without saying which; it does
-    not fail the check.
+    not fail the check. Nor do the steps that run (``scheduler.steps``).
+
+    The fields are a contract with every later updater (deployment spec, The
+    image's commands for the host).
     """
     try:
         with connection.cursor() as cursor:
@@ -53,6 +56,7 @@ def health(request):
     except DatabaseError:
         database = upgraded = storage = False
     healthy = database and upgraded
+    running, stuck = scheduler.steps()
     return JsonResponse(
         {
             "status": "ok" if healthy else "unavailable",
@@ -60,6 +64,8 @@ def health(request):
             "maintenance": maintenance.active(),
             "config_upgrades": "ok" if upgraded else "failed",
             "storage": "warning" if storage else "ok",
+            "steps_running": running,
+            "steps_stuck": stuck,
         },
         status=200 if healthy else 503,
     )

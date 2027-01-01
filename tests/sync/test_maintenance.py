@@ -88,6 +88,8 @@ def test_health_reports_the_barrier(client, flag):
         "maintenance": True,
         "config_upgrades": "ok",
         "storage": "ok",
+        "steps_running": 0,
+        "steps_stuck": 0,
     }
 
 

@@ -58,7 +58,7 @@ WORK=$(mktemp -d)
 # Every container this run starts, so cleanup removes each one, even a
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
-    "$TAG-sync" "$TAG-caddy")
+    "$TAG-sync" "$TAG-caddy" "$TAG-host-event")
 # Every volume it creates (named $TAG-<name>).
 VOLUMES=(data static keys caddy-data caddy-config)
 
@@ -241,15 +241,20 @@ SYNC_MOUNTS=(
 )
 # One named, hardened, offline run of a parishkit-sync command.
 one_off() {
-    local command=$1
+    local command=$1 words=("$1")
     shift
+    # Django asks before it writes into a directory that is not empty.
+    [ "$command" != collectstatic ] || words+=(--noinput)
     limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
-        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "$command"
+        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${words[@]}"
 }
 one_off create-key -v "$TAG-keys:/parishkit/credentials/sync-keys" >/dev/null
 one_off migrate >/dev/null
 one_off collectstatic >/dev/null
-log "ok: create-key, migrate and collectstatic"
+# As each update does: on a migrated database and a directory that is full.
+one_off migrate >/dev/null
+one_off collectstatic >/dev/null
+log "ok: create-key, and migrate and collectstatic twice"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
@@ -323,6 +328,40 @@ for pair in "parishkit-sync.container:$TAG-sync" "parishkit-sync-caddy.container
         "$RT" exec "${pair#*:}" sh -c "$check"
 done
 caddy_check_fails_when_stopped
+
+# The image's commands for the host (deployment spec): what the updater asks
+# the running container, and an event it records in a one-off, sent twice.
+# answers WHAT EXPECTED COMMAND... requires that exact line from Sync.
+answers() {
+    local what=$1 expected=$2 got
+    shift 2
+    got=$(limited "$what" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "$@")
+    [ "$got" = "$expected" ] || fail "$what answered '$got', expected '$expected'"
+}
+reports_maintenance() {
+    limited "reading /health" "$CALL_LIMIT" "$RT" exec "$TAG-sync" \
+        python3 -m parishkit.sync.healthcheck --json >"$WORK/asked.json"
+    grep -q "\"maintenance\": $1[,}]" "$WORK/asked.json" ||
+        fail "/health does not report maintenance as $1: $(cat "$WORK/asked.json")"
+}
+answers "maintenance on" '{"format": 1, "maintenance": true, "changed": true}' \
+    parishkit-sync maintenance on "Smoke test"
+reports_maintenance true
+answers "maintenance off" '{"format": 1, "maintenance": false, "changed": true}' \
+    parishkit-sync maintenance off
+reports_maintenance false
+answers "--idle" "" python3 -m parishkit.sync.healthcheck --idle
+echo '{"format": 1, "event": "update.done", "id": "smoke", "time": "2027-01-01T00:00:00Z", "to": "smoke"}' \
+    >"$WORK/event.json"
+for recorded in true false; do
+    got=$(one_off host-event --interactive <"$WORK/event.json")
+    case "$got" in
+    *"\"recorded\": $recorded,"*) ;;
+    *) fail "host-event answered '$got', expected recorded to be $recorded" ;;
+    esac
+done
+log "ok: maintenance, --json, --idle and host-event"
+
 # Read the log on its own first: a read that fails must fail the run, not
 # leave nothing for the check below to find (fail reports on fd 3).
 limited "reading Sync's log" "$CALL_LIMIT" "$RT" logs "$TAG-sync" >"$WORK/sync.log" 2>&1

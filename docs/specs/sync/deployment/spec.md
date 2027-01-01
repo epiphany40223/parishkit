@@ -482,6 +482,166 @@ place; from then on it replaces itself.
 
 Tracking: [#2226](https://github.com/epiphany40223/parishkit/issues/2226).
 
+## The image's commands for the host
+
+The host's updater asks the release that runs, in its container or in a
+one-off of its image. That updater may be years newer, and after a rollback
+it talks to the older release. So this section is a contract: what it says of
+a release stays true of that release for good, and no later release takes a
+command, an argument, a status or a field away or changes its meaning. A
+later release may add any of them.
+
+| Command | What it does | On success it prints |
+| --- | --- | --- |
+| `parishkit-sync maintenance on [REASON]` | Raises the update flag, with the reason the portal shows | `{"format": 1, "maintenance": true, "changed": BOOL}` |
+| `parishkit-sync maintenance off` | Lowers it | `{"format": 1, "maintenance": false, "changed": BOOL}` |
+| `python3 -m parishkit.sync.healthcheck --json` | Asks the portal's `/health` | `/health`'s answer |
+| `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
+| `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
+| `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
+| `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
+
+An answer is one line of ASCII JSON on standard output; its reader ignores
+a field that it does not know. Words for a person go to standard error
+(`migrate`'s and `collectstatic`'s also to standard output), and no tool reads
+them. The exit status is:
+
+| Status | Meaning | The updater |
+| --- | --- | --- |
+| 0 | Done, or idle | Goes on |
+| 1 | It failed, or there is no answer. Also a configuration or settings that cannot be read | May ask again, within its limit |
+| 2 | The call itself is wrong: its arguments, or a malformed event | Never repeats it |
+| 3 | `--idle` alone: not yet, steps run | Waits and asks again |
+| 4 | `parishkit-sync` alone: this release does not know the command, `maintenance`'s action, the event or its format | Never repeats it; goes on without, if it can |
+| Any other | It is not known whether anything was done: the command was killed (137), or Podman failed (125 and up) | As for 1 |
+
+So each command may be given again after any end: none does its work twice,
+and none needs a terminal, an input (but `host-event`'s event), a network or
+an empty directory. `collectstatic` has `--noinput` for that: without it
+Django asks before it writes into a directory that is not empty, as it is at
+every update. `healthcheck` gives 2 for an argument that it does not know.
+gunicorn, which `parishkit-sync serve` becomes, has a 4 of its own; `serve` is
+no command of this contract. What a release can do beyond this section, a
+newer updater knows from the version in `state.json`, and holds to 4 (or 2) if
+it asks all the same. The host command offers none of these commands to a
+person but `migrate`.
+
+**Where each runs, and for how long.** A limit counts from Podman's start, and
+the host stops what passes it:
+
+| Command | Where | Allow |
+| --- | --- | --- |
+| `maintenance on`, `--json`, `--idle` | `podman exec` in the running container | 60 s |
+| `maintenance off` | The same, or a one-off while Sync is stopped | 60 s |
+| `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
+| `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
+
+A one-off is `podman run --rm` of the release's image by digest, whose entry
+point is `parishkit-sync`: the words after it are the command's. It has these
+mounts and no other:
+
+- the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
+- the static files' volume, `parishkit-sync-static`, at
+  `/parishkit/sync/static`;
+- the host's `sync.yaml` at `/parishkit/config/sync.yaml`, read-only.
+
+It needs no network (`--network none`) and never gets the keyring. It runs as
+the image's user with a read-only root, a `/tmp` of its own (`--tmpfs /tmp`),
+no capabilities and no new privileges. `host-event` also needs its standard
+input open (`--interactive`), with the event on it and then its end: without
+the option Podman gives it an empty input, which is a malformed event (2).
+
+**The configuration.** An update may be what spoiled the bootstrap file, or
+wrote a key that only the newer release knows. So `maintenance` and
+`host-event`, which undo and record an update, read its paths alone
+(`data_dir`, `database`, `secret_key_file`, `maintenance_file`, `static_root`
+and `keyring_dir`) and look at no other key or value. No later release renames
+one of these keys, or changes what it means. A file that is no YAML, one that
+has any key twice, or a path that is not text, is a failure (1) for these two
+as well. Every other command takes the whole file or fails, and the file is
+read before the command is looked up: so a command that the release does not
+know gives 1, not 4, while the file cannot be read.
+
+- **`migrate`** only goes forward. On the database of a newer release it
+  changes nothing and still exits 0, so 0 does not say that the database is
+  this release's. To go back, restore the snapshot taken before the update
+  first, and then run the older release's `migrate`.
+- **`maintenance`** needs neither Django nor the database. The flag is the
+  file `maintenance_file` names, on the data volume; the image's user writes
+  it, so root never writes where that user can (R-OTH-11). `changed` is false
+  if the flag was up, or down, already: either command may be repeated, and
+  `on` then sets the reason again. The reason is one argument, kept as one
+  printable line of at most 200 characters. The file is written under
+  `.maintenance.new`, flushed and renamed, so a crash leaves it whole or not
+  there, and it is on the disk before the command answers. No link at either
+  name is followed. A missing data directory is a failure: that volume is not
+  mounted. `off` also runs in a one-off while Sync is stopped.
+- **`--json` and `--idle`** make one request of at most 5 seconds and 64 KiB.
+  `--json` exits 0 also when `/health` says that Sync is not well, since that
+  is an answer. `--idle` is never 0 on an error: no answer, a bad one, a
+  database that cannot be used, and a stuck step are all 1. A stuck step is
+  not 3 because waiting does not end it; `steps_stuck` in `--json` tells it
+  apart. A count that is missing, or no whole number, is 1 too.
+- **Idle stays true only behind the flag.** While the flag is down the
+  scheduler may start a step right after `--idle` gave 0. So the flag goes up
+  first, and `--idle` is asked after: 0 then holds until the flag is lowered,
+  since the scheduler starts nothing while it is up. A 0 from before the flag
+  says only that an update need not be put off now.
+- **`/health`'s answer** has these fields, all of them in every answer:
+
+  | Field | Value |
+  | --- | --- |
+  | `status` | `ok`, or `unavailable` when `database` is false or `config_upgrades` is `failed` (HTTP 503 then, else 200) |
+  | `database` | true, or false when it cannot be used or has no tables |
+  | `maintenance` | Whether the update flag is up, true or false |
+  | `config_upgrades` | `ok`, or `failed` when a module's config upgrade failed in this update, or `database` is false |
+  | `storage` | `ok`, or `warning` while log retention has an alert; never a reason for 503 |
+  | `steps_running` | How many steps run, a whole number, without the stuck ones |
+  | `steps_stuck` | How many are stuck |
+
+  A later release may add fields, and a further reason for `unavailable`,
+  which it gives a field of its own. It removes no field, and gives none a new
+  kind of value.
+- **Where the steps come from.** `scheduler.steps` counts them for
+  `/health`. Until Sync has a job runner no step can run, and both are the
+  constant 0. The [jobs plan](../jobs/tasks.md) fills them (its tasks 6.2 and
+  7.2), and a test fails if the scheduler starts anything while they are
+  still constant.
+- **`host-event`** takes one JSON object in UTF-8, at most 16 KiB. It has at
+  most 32 fields, `format` and `event` and those that this release does not
+  know included. No name comes twice, in it or in an object inside it. Names
+  and text are case-sensitive:
+
+  | Field | Form |
+  | --- | --- |
+  | `format` | 1. A larger whole number gives 4, whatever the other fields and however many, if the whole is a JSON object of at most 16 KiB with no name twice; anything else, 2 |
+  | `event` | `update.done`, `update.failed` or `update.rolled_back`. Any other text gives 4 |
+  | `id` | The run's own, 1 to 64 of `A-Za-z0-9._-` |
+  | `time` | When it happened, `YYYY-MM-DDTHH:MM:SSZ` |
+  | `to` | The release the update went to: a letter or digit, then up to 63 of `A-Za-z0-9._+-` |
+  | `from`, `updater` | Optional: the release before, and the updater's own, in the same form |
+  | `step` | Optional: where it ended: a letter or digit, then up to 63 of `A-Za-z0-9._-` and the space |
+  | `message` | Optional: any text, for a person; kept as one printable line cut to 2,000 characters |
+  | `held` | Optional: whether Sync was left held, true or false |
+  | Any other | Left out, whatever its name and value; `ignored` has the first 40 characters of its name |
+
+  A field of these that is missing but needed, or not in its form, gives 2. So
+  does null: an updater leaves an optional field out.
+
+  The record's actor is `host`, its action the event, its target `to`, and
+  its outcome `ok`, `failed` or `rolled_back`; the fields are its details. The
+  record has its own time too, since an event may arrive late. A record
+  without a detail is better than none, so a field that this release does not
+  know never stops one. A later updater that adds a field keeps `format` 1,
+  and takes 2 only if an older release would record something false. An event
+  is recorded once by its `event` and `id`, in one write transaction, and
+  `recorded` is false when it was there already: an updater that never saw the
+  answer sends it again. The record is on the disk before the command answers.
+  A refusal never quotes the event.
+
+The image's smoke test (`deploy/sync/smoke.sh`) runs each of them in a real
+container, and `migrate` and `collectstatic` twice.
+
 ## Disk budget
 
 On the smallest supported VM (8.7 GB usable root filesystem), measured on
