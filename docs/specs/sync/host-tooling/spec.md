@@ -26,6 +26,19 @@ review) says what they do for every product, and uses this spec's
 sections and requirements, read with each product's names, for how they
 are written until those move there with the package.
 
+**What changes on the shared tools.** This spec describes what is built:
+the host command, and an installer of Sync's own that ends before it changes
+Sync. That installer is never finished. The shared installer and updater
+take its place, with Sync's hooks, as the
+[tasks](../deployment/tasks.md#the-rest-on-the-shared-host-tools) plan and
+the deployment spec's
+[On the shared tools](../deployment/spec.md#on-the-shared-tools) says for an
+administrator. [The installer](#the-installer) then shrinks to what the hooks
+do. The task numbers 7.2e2 to 8.2 that it names are the old plan's, and the
+tasks say [where each went](../deployment/tasks.md#where-each-open-task-went).
+The safety [requirements](#requirements) stay. Those that the shared
+tools meet in another way say so, marked *On the shared tools*.
+
 ## Why Python
 
 The first installer, host command and end-to-end test were written in bash
@@ -803,7 +816,7 @@ It provides:
   opened for appending only through `durable` (root's 0600, no link
   followed, one name); `output` writes through it. `/var/log` breaks the
   precondition above: stock Ubuntu 24.04 makes it `root:syslog` 0775,
-  so the syslog group may rename or replace its entries (task 8.1's run
+  so the syslog group may rename or replace its entries (task 15.6's run
   on a real VM confirms the mode). So the log does not rest on
   `/var/log`'s mode (`Durable.open_log`): `/var` is walked to from `/`
   as above, `/var/log` is opened in it and `parishkit-sync` in that,
@@ -1333,7 +1346,7 @@ tests give it endings that are not that.
     so on a host where it never ran the lookup itself can make that
     directory. That is Podman's own side effect, not a change of the
     run's and not a mark (the volume's directory is not made by it);
-    the tests' fake does not model it, and task 8.1 checks it on real
+    the tests' fake does not model it, and task 15.6 checks it on real
     Ubuntu.
 - **A first install's record beside units and the volume is still a
   first install while held.** On a first install the record and the
@@ -1462,10 +1475,10 @@ tests give it endings that are not that.
   names the host's accounts; nor is getent's output said when a
   listing fails. NIS's compat entries (`+::::::`, `+@group`) are the
   known case: a listed name that starts with `+` or `-` refuses, as
-  the entry stands for accounts that cannot be checked (task 8.1
+  the entry stands for accounts that cannot be checked (task 15.6
   confirms how a real getent writes them). What is left: a directory
   service that does not enumerate (sssd with `enumerate = false`, LDAP)
-  can hide an account or a group from the listings; task 8.1 checks a
+  can hide an account or a group from the listings; task 15.6 checks a
   stock host.
 - **The subordinate IDs** (R-REF-14; `preflight.subordinate`), with the
   account. A range in `/etc/subuid` or `/etc/subgid` lets its owner
@@ -1514,7 +1527,7 @@ tests give it endings that are not that.
   holds it to this: a failed HTTPS health check refuses, and no setup
   code is printed. That check is made from the host itself: a redirect
   that applies only to connections from outside (the firewall's
-  prerouting) it cannot see, so task 8.1 checks the setup URL from
+  prerouting) it cannot see, so task 15.6 checks the setup URL from
   outside the host; on a real install the
   administrator then meets another service, or none, at the setup URL
   in a browser.
@@ -1692,17 +1705,17 @@ tests give it endings that are not that.
   passes and none is compared with the host's own (B-20), since a
   host behind NAT has no public address of its own, and cloud images
   map the host's own name to `127.0.1.1`. The HTTPS check (task 7.5)
-  and the check from outside (task 8.1) prove that. What is left: a
+  and the check from outside (task 15.6) prove that. What is left: a
   name that resolves only through `/etc/hosts` passes, and the
   refusal says so; `getent ahosts` uses `AI_ADDRCONFIG`, so on an
   IPv6-only host a name with only an A record (or a split-horizon one
-  this resolver lacks) gives 2 and refuses (8.1 records it); a name asked
+  this resolver lacks) gives 2 and refuses (15.6 records it); a name asked
   without a trailing dot is also tried under `resolv.conf`'s search
   domains, so a typo can pass on a host whose search domain answers
   every name. The dot would stop that, but glibc's `files` source then
   no longer answers the name from `/etc/hosts` (`getent ahosts
   localhost.` gave 2 in task 7.1e1's container), so the name is asked
-  as given and 8.1 checks a search domain;
+  as given and 15.6 checks a search domain;
   the question may wait 600 s under both locks, and nothing is looked at again
   after it but systemd's jobs (ports, disk and the account
   are as read before it, and later steps fail on their own); and
@@ -1972,7 +1985,7 @@ removals; apt (task 7.2b); `release.json` (task 7.2c2); cosign (task
 rest of task 7.2 on add the
 change, the run ends there (the interim end).
 
-The fakes encode what these programs answer, and task 8.1 proves each
+The fakes encode what these programs answer, and task 15.6 proves each
 on a real Ubuntu 24.04, as it does Podman's: `getent`'s status 2 for a
 key not found (`passwd`, `group`), its
 listings of every account and group by `getent passwd` and
@@ -1998,8 +2011,8 @@ user's (task 7.1d2b); and
 as `JOB UNIT TYPE STATE` with status 0, and with no job either
 nothing at all (what systemd 255's source does with `--no-legend`,
 and what the fake answers) or the line "No jobs running.": the
-installer takes both, and 8.1 records which a real host gives. For
-task 7.2b, 8.1 also proves `dpkg-query`'s two line forms and status 1
+installer takes both, and 15.6 records which a real host gives. For
+task 7.2b, 15.6 also proves `dpkg-query`'s two line forms and status 1
 for a package it does not know, apt's "Could not get lock" lines with
 status 100, and that the five packages give a named network its DNS.
 Tier P
@@ -2031,7 +2044,7 @@ from `/etc/hosts` with status 0 in the form the check reads, a
 loopback address among its lines, and a name under `.invalid`: status
 2 and no output, from a resolver that fails (a container with no
 network) and from one that says there is no such name (CI's job,
-which has one) alike (a public name that resolves is 8.1's). 8.1
+which has one) alike (a public name that resolves is 15.6's). 15.6
 answers the question under real `sudo` with standard output piped
 to `tee` and sent to a file, and with Ctrl-S typed before it and
 Ctrl-Q within its limit. systemctl needs a running systemd.
@@ -2596,7 +2609,9 @@ makes unnecessary, kept so its number is not reused.
   written.
 - **R-DUR-6** The release barrier: before the hold is removed,
   `state.json`, every unit, the Caddyfile, `sync.yaml`, the host command
-  and their directories are flushed.
+  and their directories are flushed. *On the shared tools* the `changing`
+  record is flushed in `state.json`'s place, which is written later
+  (R-DUR-15).
 - **R-DUR-7** *(New)* A rollback copy and its `.for` are flushed before
   their renames, and `rollback/` (and its parent when just made) after
   them, before anything touches the database or replaces the snapshot.
@@ -2631,10 +2646,14 @@ makes unnecessary, kept so its number is not reused.
   recorded in `changing` before the database is first touched, and the
   record is removed only once `state.json` names the release the change
   ends on and the hold is gone. The record's form is in
-  [State files](#state-files).
+  [State files](#state-files). *On the shared tools* the core writes it, in
+  its own form, and one record covers a change and its rollback; a first
+  install has the mark in `answers.json` instead.
 - **R-DUR-15** `state.json` naming the new release is written right after
   a successful `migrate`; `https_verified` becomes true only after the
-  HTTPS check.
+  HTTPS check. *On the shared tools* `state.json` is written only after the
+  health check, HTTPS included, so there is no `https_verified`; until then
+  the `changing` record names the release.
 - **R-DUR-16** The start hold is placed before Sync is stopped for a change
   (on a first install, before any unit is installed), removed only after
   R-DUR-6 right before Sync starts, or when a stop or snapshot fails while
@@ -2670,7 +2689,8 @@ makes unnecessary, kept so its number is not reused.
 - **R-DUR-25** *(New)* The reboot invariant: at every point of every flow,
   whatever a power cut leaves, if no hold survives, the units that survive
   run the release whose database the data volume holds, and `state.json`
-  names it.
+  names it. *On the shared tools*, `state.json`, the `changing` record or a
+  first install's mark names it.
 - **R-DUR-26** *(New)* The installer (and the updater), holding the
   deployment lock exclusively, removes an atomic write's power-cut
   leftovers before its first write; a host command, which holds the lock
@@ -2682,12 +2702,16 @@ makes unnecessary, kept so its number is not reused.
   directory is listed, and each leftover looked at, before any is
   removed, so a listing or look that fails refuses with nothing
   removed; anything at a leftover's name that is no regular file is
-  left and said ([The installer](#the-installer)).
+  left and said ([The installer](#the-installer)). *On the shared tools*
+  Sync's hooks make this sweep, before Sync's own first write: the core has
+  none, and writes its log, saved answers and records before.
 
 ### Locking
 
 - **R-LCK-1** The installer (and the updater) hold the deployment lock
-  exclusively for their whole run; a host command holds it shared.
+  exclusively for their whole run; a host command holds it shared. *On the
+  shared tools* they, and the recovery tool, take the server-wide lock
+  first.
 - **R-LCK-2** A second installer is refused, saying how to find the holder.
 - **R-LCK-3** While a host command holds the lock, the installer waits a
   bounded time, interruptibly, then refuses with nothing changed.
@@ -2838,7 +2862,9 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-REF-10** A lookup answers "absent" only by the program's documented
   absent status; anything else refuses.
 - **R-REF-11** A host command refuses while a restart is pending or Sync
-  is held, telling the administrator to run the installer again.
+  is held, telling the administrator to run the installer again. *On the
+  shared tools* it also refuses while a `changing` record exists, since
+  `state.json` may then name an older release than the database's.
 - **R-REF-12** Every refusal comes before any change of the run's own and
   says "nothing was changed" only when true.
 - **R-REF-13** While Sync is held, every failure under the locks names
@@ -2890,7 +2916,8 @@ The `PS-R-…` rules cited are ParishKit's
   content is untampered ([Backup and restore](#backup-and-restore)).
 - **R-OTH-11** Where the image's user can write, root re-checks before it
   acts and never follows a planted link.
-- **R-OTH-12** Only the installer restores; a non-Sync file is refused
+- **R-OTH-12** Only the installer restores (*on the shared tools*, the
+  updater's rollback and the recovery tool); a non-Sync file is refused
   before copying; a database in WAL mode with another page size restores.
 - **R-OTH-13** *(New)* A unit name the image ships must match the units'
   pattern; a unit no longer shipped is stopped and removed.
@@ -2905,7 +2932,8 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-OTH-18** Every run rewrites `sync.yaml`'s trusted proxies from the
   Podman network's current subnet.
 - **R-OTH-19** `collectstatic` runs once `state.json` names the new
-  release and before the hold is lifted.
+  release and before the hold is lifted. *On the shared tools:* once
+  `migrate` has run, and before the hold is lifted.
 - **R-OTH-20** *(New)* The published installer has a build-provenance
   attestation and a checksum, uploaded to a draft release before it is
   published, and is never replaced.

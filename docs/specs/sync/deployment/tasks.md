@@ -1,6 +1,6 @@
 # ParishKit Sync — Release, image and installer tasks
 
-Implementation tasks for the [deployment spec](spec.md), in two parts
+Implementation tasks for the [deployment spec](spec.md), in three parts
 under epic [#2205](https://github.com/epiphany40223/parishkit/issues/2205):
 
 - **Release and image** (phases 1–3), for the spec's
@@ -10,12 +10,12 @@ under epic [#2205](https://github.com/epiphany40223/parishkit/issues/2205):
   landed as three pull requests, one per phase; the last said
   `Closes #2209`.
 - **[Installer and host runtime](#installer-and-host-runtime-2225)**
-  (phases 4–10), tracked in
+  (phases 4–7), tracked in
   [#2225](https://github.com/epiphany40223/parishkit/issues/2225), which
-  consumes what the first part publishes; its own section says how it
-  lands. The updater
-  ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) comes
-  after it.
+  consumes what the first part publishes: what is built so far.
+- **[The rest, on the shared host tools](#the-rest-on-the-shared-host-tools)**
+  (phases 10–15): the installer's remaining work and the updater
+  ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)).
 
 Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 `[-]` skipped.
@@ -173,14 +173,13 @@ The [Installer](spec.md#installer) and [HTTPS](spec.md#https), tracked in
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225), written
 in Python as [host tooling](../host-tooling/spec.md) describes. The work
 lands as the small pull requests below, in order, each under about 1,500
-changed lines including its tests and each reviewed on its own diff. Every
-pull request but the last says `Refs #2225`; the last says `Closes #2225`.
+changed lines including its tests and each reviewed on its own diff. Each
+says `Refs #2225`, until the last of
+[the rest](#the-rest-on-the-shared-host-tools) closes it.
 Each one names the requirements (`R-…`, listed in
 [host tooling](../host-tooling/spec.md#requirements)) whose tests it adds;
 a requirement is done when its test passes in the tier the pull request
-names. The updater
-([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) reads
-what these lay down and reuses the package.
+names.
 
 ### Installer design decisions
 
@@ -218,14 +217,16 @@ what these lay down and reuses the package.
 - **State for the updater** is `/var/lib/parishkit-sync/state.json`: the
   release, both digests, the DNS name and an install ID for the update
   jitter. The configuration and the keyring live in `/etc/parishkit-sync/`.
+  On the shared tools the shared core writes it, with these fields kept.
 - **Proved without a release:** logic tests drive the flows against a fake
   host with a power-cut model; process tests run in their CI job or a
   container; an end-to-end run in its own CI job (and on a throwaway
   Ubuntu 24.04 VM) installs a locally built image from a local registry,
   signed with a key generated for the run, using a test-stamped installer
-  that is never published. Key verification and the `--rehearsal` mode
-  (`main`'s identity, for a human run before the first release) exist only
-  in that build.
+  that is never published. Key verification exists only in that build.
+  (15.3 and 15.4 are its form on the shared tools, which have no
+  `--rehearsal` mode: the release workflow's rehearsal checks `main`'s
+  identity.)
 - **The bash installer is the reference, not the base.** The branch
   `pr/sync-install-script` (never merged) and its fourteen review rounds
   are where the requirements came from; no code is ported line by line.
@@ -874,219 +875,711 @@ CI pin tests updated.
     file holds its standard error alone; P2, a held descriptor's file
     runs though its name was replaced; P3, one held at 3 already runs
     through it, left open).
-  - [ ] 7.2e2 **Verification** (planned as about 920, a cap of about
-    1,242; needs 7.2e): cosign's `HOME` made under the working
-    directory, cosign opened as the file this run checked (R-OTH-5)
-    and held open while the three checks run through it, unheld,
-    before any pull, each failure in words. Every directory under the
-    working directory is root's and writable by root alone, and the
-    working directory itself is 0700: 7.2c2's accepted `rmdir` residual
-    in `Durable.remove_tree_at` rests on that. cosign's `HOME` (0700)
-    and the directories cosign makes in it with `MkdirAll` (0755)
-    satisfy it, as will 7.2f's extraction's. Tiers L, S. From 7.2e's
-    independent review (N-1 to N-3, N-5):
-    - [ ] `home` is root's and 0700 before the first check.
-    - [ ] The checks run through `Host.run` (so `oneoff.check`),
-      unheld, in order, before any pull.
-    - [ ] The identity is `identity()` of the installer's own version.
-    - [ ] Exactly the descriptor `opened_cosign` checked is passed (one
-      place holds it, `Installer.cosign_fd`, set by `opened_cosign`
-      alone), with the test that swaps cosign's name after that open.
-    - [ ] The descriptor is closed on every cleanup path.
-    - [ ] A descriptor below 3 (a tool started with 0, 1 or 2 closed),
-      which `Call` refuses, is copied above 2 (`F_DUPFD_CLOEXEC`) or
-      refused in words.
-    - [ ] `quiet`, `HOME` and `program_fd` are pinned in `acquired()`:
-      the fake cosign's scripted ends skip its own checks of them.
-    - [ ] The words for a failed exec name cosign's path, not
-      `/proc/self/fd/3`, which the system's error names.
-    - [ ] Before quiet calls rely on `/dev/null`, preflight checks it
-      is a character device: a regular file there would grow by the
-      SBOM's size on every run. That is older than 7.2e and needs root,
-      or a broken host, to arise.
-  - [ ] 7.2e3 **Pulls** (planned as about 1,160, a cap of about 1,350
-    with its trims; needs 7.2e2): the fake Podman's `pull` and `image
-    inspect`; Sync's image and its Caddy pulled by digest if absent,
-    each inspected once and read strictly as JSON, the architecture
-    and the version and Caddy labels checked, the Caddy reference
-    compared exactly, its tag included. R-OTH-6, R-OTH-7. Tiers L, S,
-    and two assertions in the Podman fact (CI only).
-  - [ ] 7.2f **Host files and the dry run** (needs 7.2e3). Every
-    directory under the working directory stays root's and writable by
-    root alone, as in 7.2e2.
-- [ ] 7.3 **Host changes** (about 1,400; needs 7.2): swapfile and `fstab`,
-  `multipathd`, the account, the keyring and `create-key`, host files,
-  the pending list's use, `sync.yaml`, units no longer shipped.
-  R-DUR-18, 19 (its use), 23 (the keyring), 26 (the names of the host
-  files it writes atomically in `paths`' table; the keyring's temporary
-  is a directory, outside the file sweep, so 7.3 says how its leftover is
-  removed, by exact name, no link followed), R-OTH-10, 13, 14, 18. Tier L.
-  As in 7.2, every file it writes atomically must live in one of
-  `paths.OWN_DIRS` (7.1e2b, S-1).
-  The confirmation's list of the host's changes
-  (`installer.HOST_CHANGES`, 7.1e2b), which the administrator consents
-  to, is kept in step with what 7.3 changes.
-  7.3 makes the 1 GiB swapfile only when no swap is in use (as the
-  bash's `setup_swap` did); 7.1d2b's swap term relies on this. A
-  swapfile `swapon` refuses (one with holes, say) is made again. Its
-  name and size are `paths.SWAPFILE` and `preflight.SWAPFILE_SIZE`.
-  On a first install, 7.4's record and hold come before any of 7.3's
-  units or the volume (B-6): they are marks of an installation
-  (R-REF-2), and only the record, while held, keeps an interrupted first
-  install one its installer may run again.
-- [ ] 7.4 **A change, part 1** (about 1,400; needs 7.3): the start hold,
-  the record, the snapshot and its swap, the barriers, `migrate`,
-  `state.json`, `collectstatic`. R-DUR-4 to 6, 8 to 11, 14 (its use), 15,
-  16, R-OTH-16, 19, R-LCK-12 (the second look). Its own space check
-  for the snapshot stays, at its point (7.1d2b's is a reading made
-  earlier, R-DUR-11): it reads the database's size only after the
-  portal is stopped, and counts the snapshot's working copy too (the
-  one-off's copy and root's own, twice the database's size). A first install writes its
-  record before it places the hold ([State files](../host-tooling/spec.md#state-files)).
-  On a first install they come before 7.3's units and the volume (see
-  7.3, B-6).
-  Before the record is written, the snapshot is swapped in, or the
-  advice to "restore the snapshot taken before it began" (`unfinished`,
-  `ways_out`) checks the snapshot's `.for` file: a run stopped between
-  a record written first and the swap would leave an earlier change's
-  snapshot, and the advice would restore older data (7.1b review N-2).
-  The snapshot's `.new` copy, its `.for` file and the swap marker, which
-  only an upgrade or rollback makes, join `state.NEVER_FIRST` (R-REF-2).
-  It writes `state.json`'s `cosign` field (`version`, `path`, `sha256`)
-  from `release`'s constants (7.2d2), as the bash did, its `sha256` the
-  hash of the descriptor 7.2e2 checked.
-  Tier L.
-- [ ] 7.5 **A change, part 2** (about 1,300; needs 7.4): the start through
-  systemd's jobs (`--no-block` start and stop, and the polling against
-  the call's deadline, which also covers a job that arrives after the
-  installer's looks; the wait and refusal before any change is 7.1c's,
-  and the one look after the confirmation 7.1e2b's, B-15), the HTTPS
-  check (a failed HTTPS health check refuses, and no setup code is
-  printed), the setup code; first install and upgrade end to end, with the
-  power-cut sweep and the reboot invariant over both, a later run
-  removing a mid-write temporary included. R-DUR-17, 25, 26, R-PROC-11,
-  20 (the start and stop), R-REF-7, R-OTH-17. Tier L.
-- [ ] 7.6 **Going back** (about 1,500; needs 7.5): `--rollback`, the
-  copy's whole life (staging, kept copies, retiring, restore), the sweep
-  over every rollback scenario. R-DUR-7, 12, 13, R-REF-6 (the retry).
-  Tier L. The restore runs through 6.2's pieces: `backup.stage_restore`
-  puts the copy where the one-off reads it, `backup.restore_call` is the
-  one-off, and `backup.clear_restoring` removes the staging afterwards
-  and from an earlier interrupted run (R-PROC-11). The staged copy is
-  one more copy of the database, so the space check (7.6's own, at its
-  point, beside 7.1d2b's earlier reading) counts it, and the restore's
-  write into the live database in the volume, at its
-  actual size, never a fixed 1 GB: the disk budget's 1 GB is the
-  retention cap's, not a bound the database is held to (6.2 backs up a
-  database of up to 2 GiB, `backup.LARGEST`), and every copy the
-  installer makes is as large as the database. 7.6 also decides whether
-  `stage_restore` refuses a file over `backup.LARGEST`, as the backup
-  does.
 
-### Phase 8: the end-to-end test (`Refs #2225`)
+Tasks 7.2e2 to 9.1 were written for an installer of Sync's own and are
+replaced by [the plan below](#the-rest-on-the-shared-host-tools). Its
+tables say where each of them, and each finding they carried, went.
 
-- [ ] 8.1 **Its machine and first phases** (about 1,400; needs 7.6;
-  shared paths: `ci.yml`): the sentinel check, the test-stamped build
-  with key verification, a local registry and the run's key, the first
-  install, a rerun and the refusals, a whole run to the confirmation
-  and through the sweep with a leftover planted (7.1e2b), the quadlet
-  generator over the filled-in units and `podman healthcheck run` on
-  both, no setup code in any log; its own CI job, gated on
-  host-tooling paths and full runs.
-  It also proves, on the real machine, what the fakes encode of getent's,
-  systemctl's, `dpkg-query`'s and apt's answers (7.2b), that an install
-  with `NEEDRESTART_SUSPEND=1` restarts no unit and that a host with a
-  package that conflicts (Docker CE's containerd.io, say) refuses with
-  nothing removed (7.2b), `/proc/swaps`
-  and free space on a second real filesystem, `podman image exists`'s 0 and 1, and that stock
-  Ubuntu's Podman storage, its `volumes` and a volume's directory are
-  root's alone with `_data` the image's user's (B-16; listed in
-  [The installer](../host-tooling/spec.md#the-installer)), and it
-  checks the setup URL from outside the host. Ubuntu's sudo runs
-  commands in its own pty (`use_pty`), so it answers the prompt under
-  real sudo, the paste-after-answer case included, and with standard
-  output piped or sent to a file, and Ctrl-S typed before it: the
-  question shows after Ctrl-Q within 7.1e2a's bounded wait (its 600 s
-  limit), and past it the refusal shows after Ctrl-Q (7.1e1's review,
-  S-1; #2927); and `getent ahosts`'s `AI_ADDRCONFIG`, which on an
-  IPv6-only host fails a name with only an A record (N-6). And cosign's
-  (7.2d2): its release's URL redirects to GitHub's asset host, within
-  `--max-redirs 5`; the asset is 147,143,814 bytes, under the 256 MiB
-  bound; it hashes to the amd64 pin; and it runs from
-  `/usr/local/lib/parishkit-sync`. And the checks and pulls (7.2e to
-  7.2e3): the three cosign calls pass on a real release with `HOME`
-  under the working directory, standard output dropped, through
-  `/proc/self/fd/3`; cosign ends with status 1 for another identity,
-  in its standard-error form; the size of the SBOM attestation's
-  output is recorded from the first Sync release (none is published
-  yet), against R-PROC-22's bound; `podman pull --quiet` ends with 0,
-  and with 125 for an unknown digest; and Caddy's `tag@digest` pull is
-  inspected as amd64. It records the modes cosign gives what it makes
-  under `HOME`: 7.2-Q6 claims them writable by root alone, though
-  7.2c2's `rmdir` residual rests only on the working directory's 0700.
-  `verify_calls` takes no rehearsal's identity or image: `IDENTITY`
-  refuses one not of a `sync-v` tag and `SYNC_IMAGE` the rehearsal's
-  repository, and the test-stamped build's key verification must not
-  widen either (R-OTH-21). So 8.1 proves verification by running the
-  installer against the first published `sync-v` release, its real
-  identity and image through the real cosign on the real host, and the
-  refusal by running the same argument list by hand with one character
-  of the identity's tag changed, which must end with status 1.
-  R-REF-8, R-LCK-15, R-OTH-15, R-OTH-3 (the test's own scrubbing), R-OTH-21
-  (the split of the builds). Tiers L, E.
-- [ ] 8.2 **Remaining phases** (about 1,300; needs 8.1): an upgrade and a
-  rollback, an interrupted change, a killed host command, a reboot
-  mid-change. Tier E. It includes `backup DIR` through real Podman (6.2
-  proves its flow against the fake host and its filesystem work on a
-  real disk in tier P, but no real one-off writes a copy before this),
-  and a rollback from that backup. Before it is ticked, a human runs
-  the install guide's full command line (`installer.checked_run`: the
-  copy from `/dev/stdin`, the check, the rename and the run) once, with
-  real `sudo`, on Ubuntu 24.04, and records that it did: tier P runs
-  the same line as root with `sudo` stripped, so nothing automated
-  proves `sudo` passes the shell's open file on to `install`.
+## The rest, on the shared host tools
 
-### Phase 9: the release assets (`Refs #2225`)
+Sync and Stewardship share one installer and one updater
+([#3216](https://github.com/epiphany40223/parishkit/issues/3216), slice 11 of
+the shared spec's [Order of work](../../host-tooling/spec.md#order-of-work)).
+The engine is in `src/parishkit/hosttools/` and runs in production for
+Stewardship. Each product gives it **hooks**: functions the engine calls at
+fixed points ([Hooks](../../host-tooling/spec.md#hooks)). This section plans
+Sync's hooks for the installer
+([#2225](https://github.com/epiphany40223/parishkit/issues/2225)) and the
+updater ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)).
 
-- [ ] 9.1 (about 600; needs 8.2; shared paths: `sync-release.yml`) Build
-  the installer zipapp, stamped with the release, and `SHA256SUMS` in the
-  release workflow's read-only build job; attest both in its publish job;
-  the release created as a draft, every asset uploaded to it (no
-  `--clobber` anywhere, `release.json`'s included), then published; the
-  dry run builds them, checks the build is reproducible and verifies the
-  checksums. Immutable releases are not turned on: that repository-wide
-  setting needs a joint decision with Stewardship.
-  R-OTH-20, R-OTH-21 (the published asset has no test module).
-  Phase 9 must choose which zipapp is canonical (the image's copy, built
-  with the fixed `SOURCE_DATE_EPOCH` 315532800, or a release asset), or
-  build both with the same epoch, so they cannot differ byte for byte.
+"Shared" below means a module of `parishkit.hosttools`. Every claim about it
+was read in the code on 2027-01-01, not only in its spec. Tiers are as
+[above](#how-these-pull-requests-land).
 
-### Phase 10: documentation (`Closes #2225`)
+Four facts set the order of the work:
 
-- [ ] 10.1 (about 400; needs 9.1) The Sync install guide: prerequisites
-  (Ubuntu 24.04, its Python), the download into a private directory, the
-  attestation, then the copy into root's own directory, the checksum
-  check of that copy, its rename and the run (7.1a's trust check), from
-  the download directory, with exactly
+1. **An updater that hands over comes first.** The shared installer refuses a
+   release whose record names no updater (`install_steps.Steps.fetch`), then
+   installs that updater and turns on its timer. But an updater first
+   replaces itself with the newer release's, and only then decides anything
+   (`engine.Update.attempt`). So the first one only has to hand over safely;
+   the second release brings the one that updates Sync.
+2. **The running release answers the updater's questions.** A later updater
+   asks the image that runs to raise the maintenance barrier and for its
+   health. So the first release must already have those commands (11.1).
+3. **No Sync release exists.** No host has Sync's state, log or units, so
+   nothing is migrated and today's forms may change freely.
+4. **A production site runs the shared updater every night.** So this plan
+   needs no change to `parishkit.hosttools`; [waiting](#how-the-hooks-wait)
+   came nearest to needing one. A task that
+   finds it does need one stops and says so; such a change is a pull request
+   of its own, with Stewardship's tests.
+
+### What becomes of Sync's host package
+
+| Part of `src/parishkit/sync/host/` | Becomes | By what, and why |
+|---|---|---|
+| `installer`: `main`, `parse`, `usage`, `run` | Replaced | `install.main`, `install.options`, `install.run`. `--host NAME` becomes a question, which `--answers FILE` can answer. `--rollback` has no shared home (14.5). |
+| `installer`: `trusted_zipapp`, `launcher` | Replaced | `install.trusted`; `selfupdate.still_there` also notices a file replaced while a question waited. |
+| `installer`: `untrusted`, `checked_run`, `checksum` | Dropped | The shared refusal points to the install guide, which keeps the command (10.1). |
+| `installer`: locks, `hold`, `held_call`, `holder_keeps` | Replaced | `Installer.take_locks` adds the server-wide lock; `entry.holding` checks both inherited locks. |
+| `installer`: `read_state`, `unfinished`, `rollback_during`, `release_order`, `kind`, `ways_out` | Replaced | `Installer.look`, `Installer.unrecorded`, `Steps.note`. Sync's own marks of an installation move to `host_checks` (14.1). |
+| `installer`: `name`, `typed_name`, `ask`, `confirm`, `banner` | Replaced | `questions.collect`, `questions.confirm`; the name's rule is `names.public`. The `getent` lookup stays, as the question's check (14.1). |
+| `installer`: `leftovers`, `sweep` | Kept, moved | The shared tools sweep only the updater's own copies (`selfupdate.sweep`). Sync's hooks call `state.leftovers` (11.1). |
+| `installer`: `acquire`, `apt_run`; all of `packages` | Replaced | `distro.Apt.missing` and `distro.Layer.install`, with the same apt options. `apt-get clean` is dropped: the shared layer has none, and it only saved space. |
+| `installer`: `fetch_release`, `cosign`, `work`, `remove_work` | Replaced | `resolve.Downloads` (`make`, `close`), `Resolver.verified`, `Resolver.check_image`. |
+| `installer`: `check_one_offs`, `done`, `changed` | Kept, or replaced | The one-off check is `host_checks`, `preflight` and `quiesce`. The words about what was changed are `Steps.note`. |
+| `preflight`: `assignments`, `os_release`, `supported`, `systemd` | Replaced | `platforms.os_release`, `platforms.distribution`, `platforms.systemd`, through `platforms.findings`. Closes [#3559](https://github.com/epiphany40223/parishkit/issues/3559). |
+| `preflight`: `trusted_paths` | Kept: `host_checks` | The shared run proves its own file and the state directory (`questions.load`), not Sync's four other directories. |
+| `preflight`: `jobs`, `wait_for_jobs`, `account`, `listing`, `subordinate`, `listening`, `ports` | Kept: `host_checks` | Nothing shared looks at these. |
+| `preflight`: `jobs_again` | Dropped | `units` (12.3) waits for systemd's jobs itself at each start and stop. |
+| `preflight`: `resolves` | Kept: `questions` | It is the check of the DNS name's question. |
+| `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks`, `setup` | The swapfile is Sync's. |
+| `preflight`: `disk`, `filesystem`, `images_needed` | Kept for the installer; replaced in the updater | The shared installer checks no disk space itself. The updater does (`engine.Update.disk`), from the sizes that `disk_needs` gives. |
+| `preflight`: `database_size` | Kept: `disk_needs`, `backup` | |
+| `state`: `state.json` and the `changing` record | Replaced for the installer and updater | `statefiles.write_state`, `changing_record`, `write_changing`. The host command keeps its reader, trimmed to those forms (11.1). |
+| `state`: `installed_state`, `installed_units`, `NEVER_FIRST` | Kept, trimmed | The marks that only Sync has: its units, volume, snapshot and rollback copies. |
+| `state`: the hold, the pending list, `leftovers` | Kept | Sync's own; the shared spec leaves the start hold to the product. |
+| `release`: `SIGNER`, `SIGNED_BY`, `PINNED`, `COSIGN_PINS` | Kept, as data | They fill a `releases.Product` and a `resolve.Source`. |
+| `release`: `FIELDS`, `fetched`, `problem`, `verify_calls`, `install_cosign` | Replaced | `releases.record`, `Resolver.verified`, `cosign.verify_calls`, `cosign.install`. |
+| `release`: `compare` (a release published again) | Kept: `fetch` | `Steps.fetch` does not compare the record's image with `state.json`'s on a repair (14.2). In an update the running release's record must already name the running image. |
+| `paths` | Kept | It gains the shared files and a second `Layout` (11.1). |
+| `tools` | Kept | It gains the updater, and the new module lists. |
+| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. |
+
+### What the shared code assumes that does not fit Sync
+
+- **Docker:** nothing in the engine or the installer calls it. The only
+  mentions are comments and `platforms.PRODUCTS`, which already names Sync's
+  runtime as Podman and refuses it beside Docker Stewardship (P-14). Podman
+  has no service to be asleep, so Sync gives no `updater.Parts.runtime`.
+- **Its log.** The shared form is `/var/log/parishkit/sync-install.log` and
+  `sync-update.log`, as JSON events. Sync's two tools share
+  `/var/log/parishkit-sync/install.log` today (11.1).
+- **Its working directories.** One each: the installer's fits; the updater
+  needs `/run/parishkit-sync-update`.
+- **Its state fields.** `state.json` keeps fields it does not know, so Sync's
+  `host` and `verified_by` stay, given by `setup`. But `state.json` is
+  written last, after the health check. The `changing` record needs a release
+  it goes from, so it cannot describe a first install, and it has no
+  `restored`, `rollback_from` or `rollback_backup`.
+- **Its rollback.** One record covers a change and going back. After a power
+  cut past the point of no return the next run restores nothing by itself: it
+  marks the record failed and waits for a person, unless the product's
+  `undo` shows that the change had not begun (13.4).
+- **Its messages.** Every line is scrubbed of secrets on the terminal too
+  (`output.Output`), so `handoff` cannot print a setup code (14.3).
+- **Its options.** No `--host`, no `--rollback`.
+- **Its supported systems.** The table has six; Sync names those it supports
+  (`platforms.Needs.releases`), Ubuntu 24.04 at first.
+- **Its release record.** It needs `product`, `upgrade` and `updater`, which
+  Sync's `release.json` lacks, and a signed bundle beside it (15.1, 15.2).
+  `upgrade.min_from_version` must be older than the release, and a first
+  release has no older one.
+- **A schema reader.** `schema_read` is required, and Sync has no reader and
+  no published fingerprint (11.2).
+- **Its waits.** An updater's hook gets no `pause`; see
+  [How the hooks wait](#how-the-hooks-wait).
+- **Its host checks.** `platforms.findings` refuses a host whose clock is not
+  synchronized, whose OpenSSH offers no post-quantum key exchange, or whose
+  SELinux is enforcing. Sync's installer checks none of these today, and its
+  deployment spec does not ask for them. Ubuntu 24.04 should meet
+  them as installed, which 15.6 shows; 10.1 names them as prerequisites.
+- **The firewall.** The shared installer opens TCP 80 and 443 in an active
+  firewall (`distro.Layer.open_web`). Sync's old plan never touched it. 14.1's
+  summary says so, and 15.6 checks the site from outside.
+- **Its rule for work behind the barrier** (HT-R-023); see
+  [the drain](#the-drain-and-the-shared-time-limits).
+- **Its time limits.** A hook that changes nothing has 300 s
+  (`hooks.SHORT`); see [the drain](#the-drain-and-the-shared-time-limits).
+
+### Where each open task went
+
+| Old task | Now |
+|---|---|
+| 7.2e2 Verification | Shared: `resolve.Downloads` and `Resolver.check_image`. |
+| 7.2e3 Pulls | 11.1 (the calls), 12.2 |
+| 7.2f Host files and the dry run | 12.2 |
+| 7.3 Host changes | 12.2 (host files, units, `sync.yaml`, pending list), 14.2 (account, keyring, swapfile, `multipathd`); the confirmation's list is 14.1's summary |
+| 7.4 A change, part 1 | 12.3 (hold), 13.2 (snapshot), 13.3 (`migrate`, `collectstatic`); the record and `state.json` are shared |
+| 7.5 A change, part 2 | 12.3 (start and stop), 13.3 and 14.3 (health), 13.4 (power-cut sweep); the HTTPS check is `https.check` |
+| 7.6 Going back | 13.4 (by itself), 14.5 (by a person) |
+| 8.1, 8.2 End to end | 15.3, 15.4 (CI), 15.6 (a real server) |
+| 9.1 Release assets | 13.1, 15.1, 15.2 |
+| 10.1 Install guide | 10.1, kept under its number, which a test looks for |
+
+**Findings carried by the old tasks:**
+
+| Finding | Now |
+|---|---|
+| 7.2e2: `home` root's and 0700 before the first check | Shared: `Downloads.make` |
+| 7.2e2: the checks unheld, in order, before any pull | Shared: `Resolver.check_image` runs before `fetch` |
+| 7.2e2: the identity is that of the installer's own version | Shared: `signer.identity(version)` in `check_image` |
+| 7.2e2: only the descriptor that was checked is passed; it is closed on every path | Shared: `cosign.kept`, `Downloads.cosign_fd`, `Downloads.close` in cleanup |
+| 7.2e2: a test that swaps cosign's name after the open | 11.1, as a test only: `tests/hosttools/test_cosign.py` runs the kept descriptor but never swaps the name |
+| 7.2e2: a descriptor below 3 | Dropped: each entry point first fills descriptors 0 to 2 (`host.standard_descriptors`) |
+| 7.2e2: `quiet`, `HOME`, `program_fd` pinned in `acquired()` | Dropped with `acquired()`; `tests/hosttools/test_cosign.py` pins the calls |
+| 7.2e2: the words when cosign cannot be started | Shared: `cosign.cannot_run` |
+| 7.2e2: `/dev/null` is a character device | 14.1 |
+| 7.2e2, 7.2f: every directory under the working directory is root's alone | 12.2, tested for what it extracts |
+| 7.2e3: architecture, version and Caddy labels; Caddy compared whole, its tag too | 12.2 |
+| 7.3: a swapfile only when no swap is in use; one that `swapon` refuses made again | 14.2 |
+| 7.3: the keyring's temporary directory removed by its exact name | 14.2 |
+| 7.3: atomic files only in `paths.OWN_DIRS` | 11.1 (the structural test), then each task |
+| 7.3, 7.4 (B-6): on a first install, the record and hold before any unit or volume | Changed: the shared mark in `answers.json` is the record, written at the first change (`Steps.save`); `setup` places the hold first (14.2) |
+| 7.4: space counted after the stop, twice the database | 13.2 |
+| 7.4 (N-2): the snapshot swapped in before the record, or its `.for` checked | 13.2: the shared record comes first, so whoever restores checks `.for` |
+| 7.4: `.new`, `.for` and the marker join `NEVER_FIRST` | 13.2 |
+| 7.4: `state.json`'s `cosign` field | Dropped: the shared tools check cosign against their own pin, and nothing reads it |
+| 7.5: no setup code unless HTTPS works | Shared order: `page` is step 11 and `handoff` step 15 |
+| 7.6: copies counted at their real size; a limit in `stage_restore` | 14.5 |
+| 8.1, 8.2: facts only a real machine shows | 15.6's list; those below are named one by one |
+| 8.1: `podman healthcheck run` on both units; Caddy's `tag@digest` inspected as amd64 | 15.3 |
+| 8.1: `podman pull --quiet` ending 0 and 125 | 12.2, in the Podman test |
+| 8.1: text pasted after the answer; the modes cosign gives its files | 15.6 |
+| 8.1: an IPv6-only host and a name with only an IPv4 address | 15.6, if such a server can be had. GitHub's runners cannot show it, and the worst outcome is a refusal |
+| 8.2: a killed host command, end to end | 15.3 |
+| 8.2: a rollback from a real `backup DIR` | 15.4, once 14.5 exists |
+| 9.1: which zipapp is canonical | 13.1 (the updater, in the image) and 15.2 (the installer, an asset) |
+| [#2959](https://github.com/epiphany40223/parishkit/issues/2959) | Done in `sync-release.yml`, which uploads to a draft without `--clobber` and refuses a published release. The host's side is 14.2. |
+| [#2579](https://github.com/epiphany40223/parishkit/issues/2579) | Still separate. The shared refusal also asks for a copy of `state.json`, and 10.1 says to keep one. |
+| [#2590](https://github.com/epiphany40223/parishkit/issues/2590) | 11.3 |
+
+### Where each requirement went
+
+The requirements are in
+[host tooling](../host-tooling/spec.md#requirements). "Done" is built and
+tested, in Sync's package or the shared one, and stays. Retired ones are left
+out.
+
+| Requirement | Home |
+|---|---|
+| R-DUR-1 | Done (`durable`, `statefiles`); the snapshot's files 13.2; the rollback copy 14.5 |
+| R-DUR-2, 3, 20, 21, 22 | Done; the structural tests cover each new module |
+| R-DUR-4, 6, 16, 17 | 12.3, used by 13.2, 13.3 and 14.3 |
+| R-DUR-5 | `engine.Update.gate` writes the record; the barrier before `migrate` is 13.3, before a restore 13.4 |
+| R-DUR-7, 12, 13 | 14.5 |
+| R-DUR-8, 9, 11 | 13.2 |
+| R-DUR-10 | 13.2; its `--rollback` half 14.5 |
+| R-DUR-14 | Shared: `engine.Update.gate` and `finish`; a first install's mark, `Steps.save` and `record` |
+| R-DUR-15 | Changed: shared, after the health check (`finish`, `Steps.record`) |
+| R-DUR-18, 19 | 12.2 |
+| R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2 |
+| R-DUR-25 | 13.4, as restated in the requirement |
+| R-DUR-26 | 11.1, called by `setup` (14.2) and `prune` (13.1) |
+| R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for the recovery tool |
+| R-LCK-5, 9, 16 | Done (the host command) |
+| R-LCK-12 | 13.2 (`preflight`, and again in `quiesce`), 14.1 (`host_checks`) |
+| R-LCK-15 | 15.3 |
+| R-PROC-1 to 9, 13, 14, 16 to 19, 21, 22 | Done (`supervise`, `syscalls`, `locks`, and the tier gate) |
+| R-PROC-10 | Done for the host command; the hooks' one-offs 11.1 |
+| R-PROC-11 | Working directories done (`workdir`); extraction containers 12.2; the snapshot's and rollback's 13.2, 14.5 |
+| R-PROC-20 | 12.3; the wait before any change 14.1 |
+| R-REF-1, 3 | `Installer.load`, `engine.Update.load`; the host command's reader 11.1 |
+| R-REF-2 | `Installer.unrecorded`; Sync's own marks 14.1 |
+| R-REF-4 | `Installer.look`, `engine.Update.records`; the recovery tool 14.5 |
+| R-REF-5 | `Installer.look`, which refuses an older and a newer release; the walk in `resolve` finds only newer ones |
+| R-REF-6 | 14.5 |
+| R-REF-7 | Done (structural tests); the published bytes 15.2 |
+| R-REF-8 | 15.3 |
+| R-REF-9, 10 | Done (`runtime`); each task's own lookups |
+| R-REF-11 | 12.3, which adds a gap found here |
+| R-REF-12 | `install.unchanged`, `Steps.note` |
+| R-REF-13 | 12.3: one function gives every hook that fails under the hold its words, by what is there |
+| R-REF-14 | Root, done; the account 14.1, 14.2 |
+| R-REF-15 | `questions.confirm` |
+| R-OTH-1, 2, 11, 16, 17 | Done; for the hooks' own calls 11.1, 13.2 |
+| R-OTH-3 | 14.3, 15.3 |
+| R-OTH-4, 13, 18 | 12.2 |
+| R-OTH-5, 8, 9 | Done (`cosign`, `download`, `distro`; `tests/test_host_cosign_pins.py`) |
+| R-OTH-6, 7 | `releases.record`, `Resolver.check_image`; the label 12.2; the calls 11.1; a release published again 14.2 |
+| R-OTH-10, 14 | 14.2 |
+| R-OTH-12 | 13.4, 14.5 |
+| R-OTH-15 | 15.3 |
+| R-OTH-19 | 13.3, 14.3, as restated |
+| R-OTH-20 | 15.2 |
+| R-OTH-21 | 15.2, 15.3 |
+
+### How the hooks wait
+
+The host tools must wait for three things: a unit to start or stop, a
+container to be healthy, and running steps to end. The engine gives an
+updater's hook no way to pause: only the installer's `Context` has `pause`
+(`install.Installer.hook`; `engine.Update.hook` passes none). A plain sleep in
+a hook could not be ended by a signal.
+
+**Each wait is therefore one held call**, a short `bash` loop that asks and
+sleeps, as Stewardship's `docker.WAIT` is. No shared change is needed:
+
+- A signal ends it. The supervisor sends TERM to the call's whole group, the
+  loop's `sleep` included, then KILL after the grace
+  (`supervise`, "Stopping").
+- It cannot outlast its hook: `engine.Update.hook_call` cuts each call's limit
+  to what is left of the hook's.
+- It stays non-blocking for systemd (R-PROC-20): `systemctl --no-block` is a
+  call of its own, and the loop only asks.
+
+The installer uses the same calls, so there is one way to wait. A loop that
+gets no answer fails; only the answer "not yet" goes round again.
+
+### The drain and the shared time limits
+
+The [jobs spec](../jobs/spec.md#job-control) lets steps in flight finish for a
+drain limit (10 minutes, proposed there as its
+[Q4](../jobs/tasks.md#open-questions)), and its [task
+7](../jobs/tasks.md#tasks) reports `steps_running` and `steps_stuck` in
+`/health`. No release before it runs steps, so a missing field counts as 0, and
+no task here waits for it. In the engine:
+
+- **The wait is `quiesce`'s**, not `busy`'s. `busy` changes nothing, so it
+  has 300 s in all, less than the drain; `quiesce` declares its own limit.
+- **`quiesce`'s limit is 900 s:** the drain's 600 s, a minute for the
+  scheduler to see the barrier, 35 s to stop a step that overran it, up to
+  45 s for each container to stop (Podman's 30 s, then the unit), and a
+  margin. Jobs task 6.1 adds the 30 s, `PodmanArgs=--stop-timeout=30`, to the
+  quadlet. Whichever of 13.2 and jobs task 7 comes second adds a test that
+  computes the limit from the jobs' constants.
+- **Nothing shared cuts it short.** The updater's unit has no start limit
+  (`TimeoutStartSec=infinity`), and the update window is asked for the last
+  time before the barrier. The portal stays up, in maintenance mode, while
+  it waits.
+- **`steps_stuck` above 0 puts the update off**, whenever `busy` is asked: a
+  stuck step would keep the container from ending.
+- **`steps_running` above 0 puts it off before the barrier** (HT-R-022).
+  Behind the barrier `quiesce` drains it. This departs from
+  [HT-R-023](../../host-tooling/spec.md#maintenance-barrier), which undoes the
+  barrier and defers for any work found behind it. The exception it needs is
+  proposed to Stewardship, and is not yet in the shared spec. Until it is, 13.2
+  follows HT-R-023 as written, which is one condition in `busy`.
+- **A failure differs from a deferral.** A deferral leaves the night's turn
+  unused, and after three nights the portal alerts. A `quiesce` that fails (a
+  container that does not stop) ends the run abandoned and uses the turn.
+
+### The time limits of the hooks that wait
+
+A hook that changes the host declares its limit, and the engine ends it there.
+Each limit is added up from its parts, by a test that reads them: the
+quadlets' own values, the code's (`oneoff.CALL_LIMIT` and `GRACE`,
+`command.LIMIT`, `backup.LIMIT`), and the number of calls in each hook. Then a
+longer start period, or one more call, cannot pass a limit unseen. With
+today's values, in seconds:
+
+| Part | Made of | Limit |
+|---|---|---|
+| A short call | 60, and 10 to stop it | 70 |
+| The pair stopped | 45 each | 90 |
+| The pair started and healthy | Sync's start job, 300 (`TimeoutStartSec`), then Caddy's, 300, since its unit starts after Sync's. Then the slower health verdict: Sync's start period, 120, and three checks, each a 60 interval and its 10 | 930 |
+| Host files | about 10 short calls: the image's files copied out, the dry run, the reload | 700 |
+| A one-off for the database or `collectstatic` | 1,800, and 10 to stop it | 1,810 |
+
+| Hook | Made of | Sum | Declared |
+|---|---|---|---|
+| `start`, `barrier_off` | the hold lifted and the flag (5 short calls), the pair started | 1,280 | 1,500 |
+| `change` | host files, `migrate`, `collectstatic` | 4,320 | 4,500 |
+| `undo` | the look for one-offs (1 short call), host files | 770 | 900 |
+| `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 7,570 | 7,800 |
+| `first_start` | `migrate`, `collectstatic`, then as `start` | 4,900 | 5,100 |
+
+These are limits for a broken or very slow server, not what an update takes.
+A wait ends early on a clear answer: healthy, or a unit that failed or
+restarted, or a health state of `unhealthy`. Only `starting` goes round again.
+
+### A repair of a running Sync
+
+Running the installed release's installer again is a repair. Its `setup`
+compares before it writes:
+
+- **Nothing differs and Sync is healthy:** nothing is stopped, and running
+  steps go on.
+- **Something differs, a restart is pending, or Sync is held or down:** the
+  hold is placed, the pair stopped, the files put in place, `migrate` (which
+  has nothing to do in the same release) and `collectstatic` run, the hold
+  lifted and the pair started. The summary before the confirmation says that
+  Sync may stop. Once the job runner exists, the repair first raises the
+  maintenance flag and drains as an update does, and with a stuck step it
+  refuses before it stops anything.
+- **It fails or is cut short before the hold:** Sync runs as it did.
+- **After the hold:** Sync stays stopped, also over a reboot, and the message
+  says to run the installer again, which finishes. Nothing is rolled back:
+  the release and its database are the same. Only the hold protects
+  against a start on half-written files, so it goes last.
+- **An update's `changing` record is there:** the shared installer refuses
+  (`Installer.look`) and names the updater.
+
+### The tasks
+
+They are grouped by the release that needs them, so that a first real test
+install comes soon. Numbers that are missing were merged into others.
+**Shared paths** marks a task whose files Stewardship's checks or release
+also use; it merges outside the nightly release cutoff.
+
+#### For the first release (0.0.1) and the test install
+
+- [ ] 14.4 **The old installer removed** (deletions, about 10,500 lines, most
+  of them tests; needs nothing; `Closes #3559`). First of all, since 11.1
+  changes the readers that it uses, no Sync host exists, and no tool that
+  stays imports it. `installer`, `packages`, the replaced parts of `preflight`
+  and `release`, the installer's entry in `tools.TOOLS`, and their tests. Kept:
+  `state`, which the host command uses; the data in `release`; and the parts
+  of `preflight` that become hooks, which no tool carries until 14.1. Kept
+  too, without the old code: the test that holds the guide's command (10.1)
+  and the host-tooling spec's to one text, the tier P test that runs it, and
+  the Podman facts. The host-tooling spec's "The installer" is cut to the
+  rules of what is kept.
+- [ ] 11.1 **Image commands, paths and one table of calls** (about 1,500; needs
+  14.4; shared paths: `deploy/sync/`; `Refs #2225`, `Refs #2226`). In the
+  image: `parishkit-sync maintenance on [REASON]` and `off` make and remove the
+  flag file as the image's user, so root never writes where that user can
+  (R-OTH-11); `python3 -m parishkit.sync.healthcheck` gains `--json` (prints
+  `/health`'s answer) and `--idle`, whose exit status is 0 for idle, 3 for "not
+  yet" (steps run), and 1 or 2 for no answer, as for any failure. 3 is its own,
+  since Podman uses 125 and up, so a loop never takes an error for "not yet".
+  `parishkit-sync host-event` reads one bounded JSON event (an update done,
+  failed or rolled back) and writes the audit record; the host command offers
+  it to no person. Later updaters ask all of these of the release that runs, so
+  the first must have them: after a rollback to 0.0.1, it is 0.0.1 that writes
+  the record. On the host: `paths` gains the shared `StateFiles`, a `Layout`
+  for each tool with the shared logs, and the host command's own
+  `sync-command.log`, since a file of JSON events has one form. `needs` (new):
+  Ubuntu 24.04, Podman with its floor, and the endpoints an update reaches.
+  `release` gives the shared `Product` and `Source`. `calls` (new) is the one
+  table of every held call, read by the hooks and by the holder's check.
+  `state`'s reader and `leftovers` follow the shared forms, and the sweep
+  covers the shared files too (`StateFiles.written`). R-DUR-26, R-PROC-10,
+  R-REF-1, R-OTH-1, 2, 7. Tiers L, S; the image's smoke test.
+- [ ] 12.2 **Pulls and host files** (about 1,450; needs 11.1; shared paths:
+  `deploy/sync/`, and `ci.yml` if the Podman job changes; `Refs #2225`).
+  `hostfiles` (new): each image pulled by digest if absent and inspected
+  once, its architecture, version and Caddy label checked against the
+  verified record; the host files and the updater copied out of a container
+  that never starts; the placeholders filled in; the quadlet generator's dry
+  run; then installing them, with the pending list, units no longer shipped
+  removed, and `sync.yaml`'s trusted proxies. R-DUR-18, 19, R-PROC-11,
+  R-OTH-4, 6, 7, 13, 18. Tiers L, S. The Podman test (CI only) proves the
+  facts the fakes encode: `podman pull --quiet` ends 0, and 125 for an
+  unknown digest; `podman image exists` ends 0 and 1.
+- [ ] 12.3 **The hold, starting and stopping, and the waits** (about 1,200;
+  needs 11.1; `Refs #2225`). `units` (new): the hold placed and lifted behind
+  its barriers; the calls of [How the hooks wait](#how-the-hooks-wait); started
+  means the hold is gone and the unit active and healthy. **What a held host is
+  told** depends on what is there, in one function that the hooks and the host
+  command use: an unfinished install or repair (the mark, or `state.json` with
+  no `changing` record) ends by running the installer again; a `changing`
+  record not marked failed, by the updater's next run; one marked failed, by
+  `parishkit-sync-update --resume`, and by the recovery tool once 14.5 exists.
+  **A gap to close here:** the host command does not look at the `changing`
+  record (`command.Job.go`). On the shared engine the new release starts before
+  `state.json` names it, so after a run was killed there a host command would
+  run the old image on the new database. It must refuse while a `changing`
+  record exists. R-DUR-4, 6, 16, 17, R-PROC-20, R-REF-11, 13. Tier L, and one
+  tier P test: a signal ends a waiting loop, `sleep` included, and its limit
+  does too. And the test that adds up each [time
+  limit](#the-time-limits-of-the-hooks-that-wait), for `start`, `barrier_off`
+  and `first_start`; 13.4 adds `rollback` and `undo`.
+- [ ] 13.1 **An updater that hands over** (about 1,300; needs 12.2; shared
+  paths: `deploy/sync/`; `Refs #2226`). `update`, `published` and `before`
+  (new), as Stewardship's are: the releases object; `running_release`,
+  `images`, `prune`, `disk_needs`; and `--check` and `--check-host`. For a
+  release whose updater differs, which is every one, the engine prunes, pulls
+  the image, and hands the run to that release's updater before it asks
+  `preflight`, `schema_read` or the barrier (`engine.Update.attempt`). So
+  **this updater's `preflight` always refuses, in words, and it can change
+  nothing of Sync's**; the other required hooks refuse too, as a second guard.
+  `busy` answers idle, since handing over interrupts nothing and the next
+  updater asks again. `running_release` answers also for a Sync that is
+  unhealthy, still starting or in a crash loop, or a broken release could never
+  be replaced: from the container in whatever state, and between two restarts,
+  when there is none, from the installed unit's `Image=`, as long as systemd
+  has the unit active or restarting. `tools.TOOLS` gains
+  `parishkit-sync-update`, and the Dockerfile builds it with its fixed epoch.
+  The image's copy is the only one: the release workflow rebuilds it and
+  compares the bytes. Its systemd units come from `timer.units`, whose stop
+  limit a test holds above the longest grace of any held call. Tests: every
+  path of this updater that does not hand over ends refused, with nothing
+  changed beyond the prune and the updater's own units; it hands over to a
+  newer updater, also beside a crash-looping Sync; a cut at each step of that
+  leaves one that the next run puts right. Once a host has this code, only a
+  person can replace it if it fails (the newer updater's `--install-self`), so
+  15.3 proves it again for real. R-DUR-26. Tiers L, S, and the built-image
+  tests.
+- [ ] 14.1 **Checks and questions** (about 1,300; needs 11.1; `Refs #2225`).
+  `install_host` (new): `running_release` and `host_checks` (Sync's marks of a
+  lost installation, one-offs, systemd's jobs, its four directories, the
+  account and subordinate IDs, ports, disk and memory, `/dev/null`), moved from
+  `preflight`, with tests for them again (14.4). `install_questions` (new): the
+  DNS name with its lookup, which a repair may change; and the summary that
+  lists what will change on the host, and that a repair may stop Sync. R-REF-2,
+  10, 14, R-LCK-12, R-PROC-20. Tier L.
+- [ ] 14.2 **Fetching and setting up** (about 1,400; needs 12.2, 12.3, 14.1;
+  `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused when
+  the release's record names another image than `state.json` (#2959).
+  `setup`: the sweep, what differs, the hold first, the account, the
+  directories, the keyring and `create-key`, the swapfile and `fstab`,
+  `multipathd`, `sync.yaml` and the host files; it returns `host` and
+  `verified_by`. Each step is safe to repeat. R-DUR-16, 18, 23, 26, R-REF-14,
+  R-OTH-6, 10, 14, 18. Tier L.
+- [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
+  `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
+  the pair started), `health`, `page` and its advice. `handoff` prints the
+  setup address and `sudo parishkit-sync setup`, which shows the code. Then
+  `INSTALL`, the new entry point and its place in `tools.TOOLS`. A whole first
+  install, and each case of [a repair](#a-repair-of-a-running-sync), swept with
+  failures, interrupts and power cuts: after each, Sync runs as before or is
+  held, and the next run finishes. R-DUR-6, 17, 25, R-OTH-3, 19. Tiers L, S.
+- [ ] 15.1 **The release record for two products** (about 700; needs 13.1;
+  shared paths: Stewardship's nightly release, though not
+  `parishkit.hosttools`; `Refs #2225`). `tools/ci/release_record.py` takes
+  the product's values as data; Stewardship's output stays the same byte for
+  byte, which a test proves against its fixtures. A product with no earlier
+  release gets the floor `0.0.0`. The schema fingerprint is optional for
+  Sync until 11.2, and still required for Stewardship. Tests:
+  `test_release_record.py`, and Sync's record read by `releases.record`.
+- [ ] 15.2 **The release assets** (about 850; needs 14.3, 15.1; shared
+  paths: `.github/workflows/`; `Refs #2225`, `Refs #3302`).
+  `sync-release.yml` builds and attests the installer, the one-command script
+  (`parishkit.sync.host.bootstrap`, which gives the shared `bootstrap.Script`
+  Sync's values), `release.json` and `SHA256SUMS`, each with its bundle; the
+  dry run builds and checks them all. The job that signs is the job that
+  builds, as in `release.yml`. No asset holds a test module. The environment
+  approval stays. R-REF-7, R-OTH-20, 21.
+- [ ] 10.1 **The install guide** (about 250; needs 15.2; `Refs #2225`)
+  `docs/guides/sync-install.md`: prerequisites; the one-command script; and
+  the manual way, from a private download directory after checking the
+  attestation, with exactly
   `sudo install -m 0600 -o root -g root /dev/stdin /root/parishkit-sync-install-X.Y.Z.pyz.new < parishkit-sync-install-X.Y.Z.pyz && awk 'NF == 2 && ($2 == "parishkit-sync-install-X.Y.Z.pyz" || $2 == "*parishkit-sync-install-X.Y.Z.pyz") {print $1 " *parishkit-sync-install-X.Y.Z.pyz.new"}' SHA256SUMS | sudo sh -c 'cd /root && sha256sum -c --strict' && sudo mv -f /root/parishkit-sync-install-X.Y.Z.pyz.new /root/parishkit-sync-install-X.Y.Z.pyz && sudo python3 -IS /root/parishkit-sync-install-X.Y.Z.pyz`
-  (`installer.checked_run` for the release's file name, which a test
-  holds this text to: the administrator's shell opens the download, the
-  copy is root's 0600, the check is of that copy alone, so a stale
-  `SHA256SUMS` fails, and it comes before the rename, so a copy that
-  fails is never at the release's name), what the installer changes,
-  running it again, backup (the data volume, every key in escrow and
-  `state.json`), recovery (`--rollback`) and the key commands. Its
-  rehearsal: a human runs that full command line once, as written, with
-  real `sudo`, on Ubuntu 24.04 (8.2 records the same run), and the
-  guide says what to do when the check fails (`sudo rm -f` the fresh
-  copy, as the refusal says).
+  (a test holds this text and the host-tooling spec's to each other). Then,
+  short: what the installer changes; running it again; what to back up (the
+  data volume, every key in escrow and `state.json`), and when `backup DIR` is
+  refused (a directory that others can write to, a restart pending, Sync held,
+  or an update unfinished), so that a copy is made before trouble; the key
+  commands; what to do when the check fails (`sudo rm -f` the fresh copy); and
+  the two ways out when Sync or its updater is broken: a repair (the installed
+  release's installer again), and, for an updater that cannot hand over, a
+  newer release's updater run by hand with `--install-self`. 13.5 and 14.5 add
+  updates and going back.
+- [ ] 15.3 **A first install and a repair in CI** (about 1,300; needs 15.2;
+  shared paths: `.github/workflows/`; `Refs #2225`, `Refs #2226`).
+  `sync-install.yml` and `tools/ci/sync_install_e2e.py`, on GitHub's own
+  Ubuntu 24.04 runner, which is thrown away; the script refuses without its
+  sentinel and cleans up nothing. Until a release exists it installs a
+  locally built image from a local registry, with a tool built for the test
+  alone that has a stand-in cosign's sha256 as its pin (as Stewardship's
+  whole-update test does), and its downloads come from the machine itself,
+  under a certificate authority made on the spot. Cases: `--check-host`; a
+  run killed in each step from 9 on, then finished; the units, hold and
+  timer; `podman healthcheck run` on both units; Caddy's `tag@digest`
+  inspected as amd64; no setup code in any log; a repair that changes
+  nothing, one that does, and one killed while Sync is held; a refusal beside
+  a package that conflicts; a host command killed mid-run, whose one-off the
+  next installer finds; and **the hand-over**: a second image with a newer
+  updater is offered, the installed one hands over to it, and it runs. Not a
+  required check. R-LCK-15, R-REF-8, R-OTH-3, 15, 21. Tier E.
+- [ ] 15.5 **The first release** (`Refs #2225`). **Waits for the
+  Administrator's go-ahead**, and only the Administrator gives it, for every
+  step: the rehearsal, which publishes an image; the pull request that sets
+  the version to 0.0.1; and merging the release pull request. Before it: all
+  of this group, and a dry run.
+- [ ] 15.6 **The real test install** (`Refs #2225`, `Refs #2226`). **Waits
+  for the Administrator's go-ahead and for a server to throw away.** On a
+  fresh Ubuntu 24.04 virtual machine with a public name, a person follows
+  10.1 as written, with real `sudo`, and records each of these:
+  - the one-command script, then the guide's checked command;
+  - the question at the terminal under `sudo`'s own pty, with output sent to
+    `tee` and to a file, with Ctrl-S before it, and with more text pasted
+    after the answer, none of which may reach the shell;
+  - a real certificate, and the setup address opened from another network;
+  - a DNS name with only an IPv4 address, and one that does not exist; and,
+    if the hosting company has one, a server with IPv6 alone and a name with
+    only an IPv4 address, which must be refused;
+  - what `getent`, `dpkg-query`, `apt-get`, `systemctl list-jobs` and
+    `/proc/swaps` print, against the fakes;
+  - Podman's storage directories and modes, and free space on a second
+    filesystem;
+  - cosign's download, its checks on the real release, its refusal
+    (status 1) of an identity changed by one character, the SBOM's size, and the
+    modes of what it makes under its `HOME`;
+  - that no running service was restarted, and no package removed;
+  - `backup DIR`, a repair, a reboot after the install, and a power cut
+    during one.
 
-That is thirty-seven pull requests after the design: 5.1a to 5.1c, 5.2
-to 5.6, 6.1 and 6.2, 7.1a to 7.1e (7.1d and 7.1e in three each), 7.2 in
-nine (7.2b, 7.2c, 7.2c2, 7.2d, 7.2d2, 7.2e, 7.2e2, 7.2e3, 7.2f) and its
-`ci.yml` pull request
-([#2961](https://github.com/epiphany40223/parishkit/pull/2961)), 7.3 to
-7.6, 8.1 and 8.2, 9.1 and 10.1.
+  A fault found here means a new release and a fresh server, since nothing
+  updates a host yet. Ubuntu 26.04 gets the same run before Sync names it as
+  supported.
+
+#### Before any host is updated (the second release)
+
+Until all of this has merged, a later release serves fresh installs only: its
+updater still refuses, so a host that took it over stays as it was.
+
+- [ ] 11.2 **The schema fingerprint** (about 850; needs 15.1; shared paths:
+  `.github/workflows/`; `Refs #2226`). A SQLite reader that gives
+  `parishkit.schema_fingerprint`'s form, in one read-only transaction: columns,
+  indexes and foreign keys from the pragmas, and `sqlite_master`'s text only
+  for checks, triggers and views, as HT-R-044 says; a command that prints it;
+  the release asset, required for Sync from here on; and Sync's own
+  `check_schema` in `published`, the comparison that the engine calls (until
+  now it says "not compared"). The first release has neither command nor asset,
+  so an update from it reads the database with the target's image and logs "not
+  compared", which the engine allows. Tests: two fresh databases give the same
+  bytes; a fresh database and one migrated step by step are equal; each kind of
+  change alters one digest.
+- [ ] 13.2 **Barrier, drain and snapshot** (about 1,450; needs 12.3, 13.1,
+  11.2; `Refs #2226`). `preflight` now refuses only for a reason (a one-off
+  exists, Sync held); `schema_read`; `busy`, from `/health` inside the
+  container (a unit that systemd says is stopped is idle; any other failure is
+  no answer); `barrier_on` and `barrier_off` (the flag; `barrier_off` also
+  lifts the hold and starts the old pair, as an abandoned run needs); `quiesce`
+  ([the drain](#the-drain-and-the-shared-time-limits), one-offs looked for
+  again, the hold, then the stop); `backup` (`snapshot`, new: space counted
+  again, the one-off's copy, root's own, the swap). The remaining hooks still
+  refuse, and above them all stays **the one refusal**: a constant that
+  `preflight` asks first, held by a test, which only 15.7 lifts. R-DUR-4, 8 to
+  11, R-LCK-12, R-OTH-11. Tier L, with the power-cut sweep over the swap.
+- [ ] 13.3 **The change** (about 1,300; needs 13.2; `Refs #2226`). `change`
+  reports `migrations` as `none` at once (the engine has written `partial`
+  before it calls), puts the new host files in place, flushed, and reports
+  `partial`, flushed too, right before `migrate`; then `collectstatic`, and
+  `finished`. `start`: the hold lifted, then the pair, waiting until it is
+  healthy. `page`: `https://NAME/health`. `health`: its body, where
+  `config_upgrades` must be `ok`. `resume`: the flag removed. `recheck` and
+  `serving`, for a person's `--resume` and `--record-running`; `serving`
+  refuses while the flag is up, or Sync would be recorded as healthy but stay
+  in maintenance mode. A schema that differs after the change is only reported
+  (`schema_only_reported`). R-DUR-5, 6, 16, 17, R-OTH-16, 19. Tier L.
+- [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3; `Refs #2226`).
+  `rollback`, when the change or the new release fails: the hold, the stop, the
+  old release's own host files, and its start. **Only if `migrations` is not
+  `none`** does it also restore the snapshot (if `snapshot.for` names the old
+  release) and run the old release's `migrate` and `collectstatic`, after
+  removing, by its exact name, a one-off of this run that outlived its client.
+  While it is `none` the database was not touched, and a container that writes
+  it must not be running when `undo` may start Sync. It removes units that only
+  the new release ships, but no tool: the updater and the recovery tool stay,
+  the newer release's, also after going back to 0.0.1, which has no recovery
+  tool. `undo`, for the next run after a kill or a power cut: while
+  `migrations` is `none` it puts the old release's host files back, and the
+  engine's `barrier_off` then starts Sync again; for anything else it says at
+  once that the change began (`FAILED`), and the engine holds Sync for a
+  person. While `migrations` is `none` and any one-off container exists, it
+  gives no answer (a `HookFailed` with no outcome): the timer's run leaves the
+  record as it is, and the next firing tries again (`engine.Update.put_off`).
+  In a run by hand the engine marks the change failed instead, as it does for
+  every `undo` without an answer, and `--resume` goes on. Without `undo`, a
+  power cut while only files were copied would leave Sync stopped until
+  somebody came. Two narrow cases stay held: a kill between the engine's own
+  record and the hook's `none`, and a signal (not a kill) during the file copy,
+  which the engine always marks failed (`engine.Update.interrupted`). An
+  ordinary reboot sends that signal. Tests: a whole update with a kill, a power
+  cut, a signal and a failure at every host operation; after each, the next run
+  has Sync running on the release of its database, or held and said so. Among
+  them: a copy that fails, and a kill at each step of the rollback that
+  follows; and an `undo` beside a one-off that still runs, which starts
+  nothing. R-DUR-5, 25, R-OTH-12. Tier L.
+- [ ] 13.5 **Telling people** (about 900; needs 13.3 and the answer to
+  [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
+  #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs
+  neither the portal nor the database; a trouble is kept in `notice.json` and
+  tried again until it is sent. After an update that ends well or is rolled
+  back, a one-off of the recorded release also writes the audit record
+  (`host-event`, 11.1). A release that does not know the command or the event
+  is logged once and not tried again. The status file's directory is mounted
+  read-only into the portal, and the policy's directory writable, both by the
+  quadlet. Tier L; `tests/sync/test_host_files.py`.
+- [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4; shared paths:
+  `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
+  FILE`, a host file of the image, in place of the installer's `--rollback`.
+  It follows HT-R-033: the server-wide, intent and deployment locks, in that
+  order; refused while a `changing` record is not marked failed;
+  `state.json` never written; its last line names `parishkit-sync-update
+  --record-running`. It verifies the older release, keeps the backup's copy,
+  takes a snapshot, then reuses 13.4's steps through `backup.stage_restore`,
+  `restore_call` and `clear_restoring`, and lowers the maintenance flag.
+  Every copy is counted at its real size, and `stage_restore` refuses more
+  than `backup.LARGEST`, as the backup does. R-DUR-7, 10, 12, 13, R-LCK-1,
+  R-REF-4, 6, R-OTH-12. Tier L, with the power-cut sweep.
+- [ ] 15.4 **A whole update in CI** (about 1,200; needs 15.3, 13.5, 14.5;
+  shared paths: `.github/workflows/`; `Refs #2226`). On the same machine: an
+  update **from 0.0.1**, by the hand-over of its own updater, built from its
+  tag with the test's stand-in pin, since a published one accepts only signed
+  releases; a release that never turns healthy, rolled back; an update killed
+  while files are copied, undone by the next run; one killed during `migrate`,
+  held, then `--resume`; a rollback with the recovery tool from a real `backup
+  DIR`; a host command refused during the update. Tier E. Until 15.7 the test's
+  own build lifts the refusal, as it swaps cosign's pin; the published tool has
+  no such switch (R-REF-7).
+- [ ] 15.7 **The refusal lifted** (about 50; needs 13.5, 14.5 and 15.4, and is
+  merged last of this group; shared paths: `deploy/sync/`; `Refs #2226`). The
+  one constant of 13.2, and its test turned round. 15.4 then runs the updater
+  as published. Nothing else is in it, so that one review decides whether the
+  updater may change a site. Then, **with the Administrator's go-ahead**, the
+  second release, and 15.6's server updated by its nightly timer, with a power
+  cut during one.
+
+#### Before the first module
+
+The jobs spec's tasks 6.1 (the stop timeout in the quadlet) and 7 (the drain).
+15.4 then gains a step that outlasts the drain and a stuck one, and the repair
+drains too.
+
+#### Later
+
+- [ ] 11.3 **Backup copies without sessions** (about 200; needs nothing;
+  `Closes #2590`). `backup DIR`'s copy has its `django_session` rows
+  removed before it is published. The updater's snapshot keeps them: it
+  never leaves the state directory, and going back should not sign every
+  administrator out.
+- [ ] 13.7 **The portal's side** (its own design first; needs 13.5;
+  `Closes #2226`). The update settings (the policy file, P-9, P-21), the
+  state of updates on the Dashboard and About, and the alerts for a
+  rolled-back update, updates turned off and a lasting trouble. It needs a
+  prototype and the UI conventions' review, so it is planned apart. Until
+  then the default policy applies, and `update --now` works.
+
+### Order
+
+14.4 first, then 11.1; then 12.2 and 12.3, with 14.1 beside them; 13.1 and
+14.2; 14.3; 15.1, which may start once 13.1 has merged; 15.2; 10.1 and 15.3;
+15.5; 15.6. In the second group, 15.7 is last.
+
+| Needed for | Tasks | Pull requests |
+|---|---|---|
+| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 13 |
+| The second release, which updates hosts | 11.2, 13.2, 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 8 |
+| Later | 11.3, 13.7 (counted as one) | 2 |
+
+That is 23 pull requests. 15.6 is a person's run, not code.
+[#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
+once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
+counted.
+
+### Questions for the Administrator
+
+- **Q1: How are people told that an update stopped?** Needed before the second
+  release. Today nothing could tell them: Sync's `notify.send` only writes a
+  log record until
+  [#2468](https://github.com/epiphany40223/parishkit/issues/2468), the
+  updater's own record is in the journal and its log, and the portal is down in
+  exactly that case.
+  - (a) *Recommended:* email or chat through the shared providers
+    (`parishkit.notify`), sent by a one-off of Sync's image that opens no
+    database, with its settings in a file on the host that #2468 writes. So
+    that part of #2468 comes before the second release.
+  - (b) An address that the installer asks for, with a sending path of the
+    host tools' own. It is independent of #2468, but a second set of
+    settings to keep.
+  - (c) Journal and log only, with automatic updates off until (a) exists. A
+    person then runs every update and sees how it ends.
+
+Settled on 2027-01-01, as they follow from earlier decisions: Podman stays in
+Sync's hooks, with no shared runtime interface yet; Ubuntu 24.04 first, 26.04
+after its own test install; going back by hand is a recovery tool, before the
+second release; the first release's `min_from_version` is `0.0.0`; a running
+step puts an update off before the barrier and is drained behind it (the
+shared spec's exception pending); `sudo parishkit-sync setup` shows the setup
+code; a schema that differs after an update is only reported at first, as
+Stewardship does, and one that differs before an update refuses it; only the
+Administrator gives the word for a Sync release, and the
+environment approval stays.
 
 ### Follow-ups this plan changes
 
@@ -1094,7 +1587,7 @@ nine (7.2b, 7.2c, 7.2c2, 7.2d, 7.2d2, 7.2e, 7.2e2, 7.2e3, 7.2f) and its
   ([#2531](https://github.com/epiphany40223/parishkit/issues/2531), its
   second pull request): the bash tests needed about 30 minutes; the logic
   tests are expected to take a small fraction of that. The shard split is
-  decided after 7.6 from measured times, and may not be needed.
+  decided after 14.3, once the new tests are in, from measured times, and may not be needed.
 - **General process-safety rules**
   ([#2638](https://github.com/epiphany40223/parishkit/issues/2638)): the
   rules of [host tooling](../host-tooling/spec.md#processes-and-signals)

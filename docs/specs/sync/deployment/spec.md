@@ -41,7 +41,11 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
 - **GitHub Release:** Release Please drafts one for each tag; the workflow
   completes and publishes it, never marked Latest (that stays
   Stewardship's), with `release.json` naming `version`, `sync_image` and
-  `caddy_image`, each by digest.
+  `caddy_image`, each by digest. Before the first release it becomes the
+  shared [release record](../../host-tooling/spec.md#the-release-record),
+  which also says what the release upgrades from and which updater its image
+  carries, and the other
+  [release assets](../../host-tooling/spec.md#release-assets) join it.
 - **Signature and attestations:** the release workflow adds a keyless
   Sigstore signature, a build-provenance attestation and an SBOM attestation,
   all **pushed to the registry**, so a VM can verify without a GitHub token.
@@ -96,6 +100,63 @@ disabled at compile-time"). Runtime policy enforcement is a possible later
 hardening step on distributions whose Podman includes it; it is not part of
 the baseline.
 
+## On the shared tools
+
+*Decided (2026-12-14, #3216):* Sync and Stewardship share one installer and
+one updater, and each product gives them only its hooks. No Sync release
+exists yet, so nothing on any host has to be moved. What this changes in the
+sections below:
+
+- **The order of an install** is the shared
+  [install sequence](../../host-tooling/spec.md#the-install-sequence). It
+  installs the updater and its timer too. The administrator answers
+  questions, or gives them in a file (`--answers FILE`): there is no
+  `--host` option. Running the installer of the installed release again
+  repairs the host.
+- **The setup code.** The installer ends with the setup address and the
+  command that shows the code, `sudo parishkit-sync setup`. It no
+  longer prints the code itself, because the shared run sends every line to
+  its log too, and scrubs a code from all of them.
+- **One upgrade path** (HT-R-013, P-24): the installer refuses an older and
+  a newer release; the updater upgrades.
+- **Going back by hand** keeps its rules
+  ([No downgrade](#installer)), but is no option of the shared installer.
+  It is a recovery tool of Sync's own, `parishkit-sync-recover`, which comes
+  before the second release, under the shared rules for such tools
+  ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). It never
+  writes `state.json`; it ends by naming `parishkit-sync-update
+  --record-running`.
+- **When `state.json` changes.** The shared core writes it last, once the new
+  release is healthy. Until then the `changing` record names the release the
+  database is for. So the start hold is lifted once `migrate` has run, before
+  `state.json` names the new release, and the host command refuses while a
+  `changing` record exists.
+- **A first install** has no `changing` record: a mark in `answers.json`
+  says that it is unfinished, and the same installer, or a newer one, goes
+  on with it.
+- **One record for a change and its way back.** A rollback needs no record
+  of its own, since `state.json` names the previous release throughout.
+- **Cut short** (a power cut, a killed run): before `migrate` began, the
+  updater's next run puts the old release's host files back and starts it
+  again. Two exceptions wait for a person even then: a kill in the moment
+  between two writes of the record as the change begins, and a signal while
+  the host files are copied, which an ordinary reboot sends too. After
+  `migrate` began, the start hold, if it is still there, keeps Sync
+  stopped; else the new release runs in maintenance mode. The next run
+  restores nothing by itself. It marks the change failed, and a person runs
+  `parishkit-sync-update --resume` or the recovery tool. How people are told
+  is [open](tasks.md#questions-for-the-administrator): nothing can tell them
+  today, since Sync sends no notifications yet and the portal may be down.
+- **A repair** stops Sync only if something differs, a restart is pending,
+  or Sync is held or down. Cut short or failed once it has placed the start
+  hold, it leaves Sync stopped, and running the installer again finishes it.
+- **The first release cannot update Sync.** Its updater only hands over to
+  the next release's, and refuses everything else.
+- **Logs** are `/var/log/parishkit/sync-install.log`, `sync-update.log` and,
+  for the host command, `sync-command.log`.
+- **Supported systems:** Ubuntu 24.04 first. 26.04 follows after a test
+  install of its own on a real server.
+
 ## Installer
 
 The installer is a Python zipapp, `parishkit-sync-install-X.Y.Z.pyz`, a
@@ -109,9 +170,11 @@ requirements (`R-…`) they meet, are in
 administrator sees. The installer and updater shared with Stewardship,
 and the platforms they support, are in the ParishKit
 [host-tooling spec](../../host-tooling/spec.md) (a draft under review,
-[#3216](https://github.com/epiphany40223/parishkit/issues/3216)). This
-section still holds the shared parts until they move to that spec with
-the package; then it keeps only Sync's module. It:
+[#3216](https://github.com/epiphany40223/parishkit/issues/3216)).
+[On the shared tools](#on-the-shared-tools) says what changes here when
+Sync's installer and updater are built as their hooks, which the
+[tasks](tasks.md#the-rest-on-the-shared-host-tools) plan; where the two
+differ, that section holds for what is still to be built. The installer:
 
 1. Checks, before anything else, that it runs on Linux under a supported
    Python as root (see [host tooling](../host-tooling/spec.md#runtime)),
@@ -163,7 +226,7 @@ the package; then it keeps only Sync's module. It:
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)), once Sync
 is on the shared core its installer refuses a newer release: upgrades
 are the [updater's](#updater) (`parishkit-sync-update --now` by hand),
-and `--rollback` stays as a recovery tool.
+and going back by hand stays, as a recovery tool.
 
 **The start hold.** Sync's unit carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
@@ -303,10 +366,11 @@ recovery (including `--rollback`), and running the key commands
 
 ## Updater
 
-A host-side updater runs from a systemd timer. The web app never gets the
-container socket. It is written like the installer, from the same package
-(see [host tooling](../host-tooling/spec.md)), and installed like the host
-command, from each release's verified image.
+A host-side updater, `parishkit-sync-update`, runs from a systemd timer. The
+web app never gets the container socket. It is the shared
+[updater](../../host-tooling/spec.md#the-updater) with Sync's hooks. Each
+release's verified image carries it. The installer puts the first one in
+place; from then on it replaces itself.
 
 - **Policy:** as the shared updater's
   [Timer and policy](../../host-tooling/spec.md#timer-and-policy) says
@@ -323,16 +387,14 @@ command, from each release's verified image.
   the same rules as the [installer](#installer), so neither can undo
   the other's safety. It holds the deployment lock and the intent lock
   exclusively for its whole run (waiting, bounded, for running host
-  commands, then refusing, as the installer does), and refuses while any
-  one-off container of the host command exists. It writes the
-  `changing` record (see [An unfinished change](#installer)) before
-  `migrate` or a restore first touches the database, and removes it only
-  once `state.json` names the release that change ends on and the start
-  hold is lifted. An update that rolls back makes two changes, each with
-  its own record: forward to the new release, then back to the previous
-  one. It replaces the snapshot and `snapshot.for` together through the same
-  swap marker, so `snapshot.for` always names the release whose database
-  the snapshot holds.
+  commands, then refusing, as the installer does), with the server-wide
+  lock, and refuses while any one-off container of the host command exists.
+  The shared core writes the `changing` record before the maintenance
+  barrier, and removes it only once `state.json` names the release that
+  runs: the new one, or after a rollback the previous one, which
+  `state.json` never stopped naming. The updater replaces the snapshot and
+  `snapshot.for` together through the same swap marker, so `snapshot.for`
+  always names the release whose database the snapshot holds.
 - **Steps:**
   1. Resolve the newest eligible `sync-v*` release to its **image pair**: the
      Sync digest and the Caddy digest it names (see [HTTPS](#https)). The
@@ -359,55 +421,62 @@ command, from each release's verified image.
   3. Verify the Sync image (exact release identity, see above) and pull both
      images by digest. A release that keeps the same Caddy digest skips the
      Caddy pull and swap.
-  4. **Maintenance barrier:** tell the running portal to enter maintenance
-     mode. It stops starting new runs, refuses config, credential and
-     settings changes (the UI says an update is in progress), and lets
-     in-flight steps finish up to a drain limit; steps still running at the
-     limit are cancelled and marked `interrupted`. Then place the
-     installer's [start hold](#installer) and stop the old Sync container
-     (and the old Caddy container, if its digest changes), so nothing
-     writes the database and nothing starts Sync meanwhile. The hold is
-     lifted exactly as the installer lifts it: only once the database
-     belongs to the new release (its `migrate` has run) and `state.json`
-     names it, right before the new pair starts (step 5).
+  4. **Maintenance barrier:** first ask the portal whether it is busy. A stuck
+     step (`steps_stuck` above 0 in `/health`) puts the update off, since it
+     would keep the container from ending; so does a running one
+     (`steps_running`), which the shared rule
+     [HT-R-022](../../host-tooling/spec.md#maintenance-barrier) asks for. The
+     next firing of the timer, 15 minutes later, tries again. Once the barrier
+     is up, only a stuck step still puts it off, and a running one is waited
+     for. That departs from
+     [HT-R-023](../../host-tooling/spec.md#maintenance-barrier), which would
+     undo the barrier and defer. The exception is proposed to Stewardship and
+     is not yet in the shared spec. Then tell the running portal to enter
+     maintenance mode. It stops starting new runs, refuses config, credential
+     and settings changes (the UI says an update is in progress), and lets a
+     step that started just then finish up to the [drain
+     limit](../jobs/spec.md#job-control); steps still running at the limit are
+     cancelled and marked `interrupted`. The updater waits for `steps_running`
+     to reach 0, for the drain limit and a margin, and signals no step itself.
+     Then place the installer's [start hold](#installer) and stop the old Sync
+     container (and the old Caddy container, if its digest changes), so nothing
+     writes the database and nothing starts Sync meanwhile. The hold is lifted
+     only once the database belongs to the new release (its `migrate` has run),
+     right before the new pair starts (step 5).
   5. Take a consistent snapshot of the SQLite database (SQLite's online
-     backup API). Then write the record, run the new release's `migrate`
-     in a one-off, write `state.json` naming the new release, and only then
-     lift the hold, remove the record, and start the new pair, with Sync
-     **in maintenance mode**: it runs config upgrades and serves its health
-     check, but schedules nothing and accepts no changes.
-  6. Health-check the pair **through HTTPS** (Caddy serving a valid
-     certificate and proxying to Sync's health endpoint). The health check
-     also fails if any module's config upgrade failed (see
-     [config upgrades](../modules/spec.md#config-upgrades)). On success, the
-     updater lifts maintenance mode and scheduling resumes. On failure, roll
-     back: place the start hold again and stop the new pair; write a record
-     of the change back (from the new release to the previous one, with
-     `rollback_from` the new release and `rollback_backup` the snapshot)
-     before anything touches the database; restore the snapshot (kept as it
-     is, no new one is taken), note in the record that it is restored, and
-     put the previous release's own host files back (units, Caddyfile, host
-     command, from its image, removing a unit only the new release ships)
-     with a reload; run the previous release's `migrate`; write
-     `state.json` naming it; only then lift the hold, remove the record and
-     start the previous Sync and Caddy digests; lift maintenance mode, then
-     record the rollback in the audit trail. An updater stopped part-way
-     leaves the hold and the record, so only the previous release's
-     installer (with `--rollback` and the snapshot, until that is restored)
-     may go on, and every message says so. One stopped after the forward
-     record is gone and before the health check is decided leaves the new
-     release running in maintenance mode: the next updater run repeats step
-     6 first. Because the barrier
-     prevented every run and change between the snapshot and the decision,
-     the restore loses only the new version's own startup logs and upgrade
-     work; no upstream writes or administrator edits happened in that window.
-     The restore is what makes rollback safe: the new version may already
-     have upgraded stored config (see
-     [config upgrades](../modules/spec.md#config-upgrades)) or changed
+     backup API). Then put the new release's host files in place, run its
+     `migrate` in a one-off, and only then lift the hold and start the new
+     pair, with Sync **in maintenance mode**: it runs config upgrades and
+     serves its health check, but schedules nothing and accepts no changes.
+  6. Health-check the pair **through HTTPS** (Caddy serving a valid certificate
+     and proxying to Sync's health endpoint). The health check also fails if
+     any module's config upgrade failed (see [config
+     upgrades](../modules/spec.md#config-upgrades)). On success, the updater
+     lifts maintenance mode and scheduling resumes; then the core writes
+     `state.json` and removes the record. On failure, roll back: place the
+     start hold again and stop the new pair; if `migrate` may have begun,
+     restore the snapshot (kept as it is, no new one is taken), only if
+     `snapshot.for` names the previous release; put the previous release's own
+     host files back (units, Caddyfile, host command, from its image, removing
+     a unit only the new release ships) with a reload; if the snapshot was
+     restored, run the previous release's `migrate`; only then lift the hold
+     and start the previous Sync and Caddy digests; lift maintenance mode, then
+     record the rollback in the audit trail and remove the record. The updater
+     itself stays the new release's. An updater stopped part-way once `migrate`
+     may have begun leaves the record, and the change waits for a person, who
+     runs `parishkit-sync-update --resume` ([On the shared
+     tools](#on-the-shared-tools)). Because the barrier prevented every run and
+     change between the snapshot and the decision, the restore loses only the
+     new version's own startup logs and upgrade work; no upstream writes or
+     administrator edits happened in that window. The restore is what makes
+     rollback safe: the new version may already have upgraded stored config
+     (see [config upgrades](../modules/spec.md#config-upgrades)) or changed
      tables.
   7. Keep the previous image pair and the snapshot until the next update, which
      prunes them in step 2.
-  8. Report the outcome to the portal's log, audit trail and notifications.
+  8. Report the outcome in the update log, the status file that the portal
+     reads, and the audit trail. Notifying people is
+     [an open question](tasks.md#questions-for-the-administrator).
 - **About page:** the UI shows the current version, available versions and
   release notes, fetched live from GitHub Releases.
 
