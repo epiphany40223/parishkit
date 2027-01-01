@@ -15,24 +15,28 @@ the wanted calendars: each failure is one of the sentences here
 (``lookups.Failed``), raised without the error that caused it.
 """
 
+import contextlib
 import json
+import socket
+import threading
 import time
 from collections.abc import Collection
+from types import SimpleNamespace
 from typing import NamedTuple
 from urllib.parse import quote
 
 import requests
 from google.auth import exceptions as google_errors
-from google.auth.transport.requests import Request
 from google.oauth2 import service_account
+from requests.adapters import HTTPAdapter
 
 from .lookups import Answer, Failed, TimedOut
 from .names import Found
 from .references import KINDS
 
 # The narrowest scopes that the two reads need (calendar-reservations spec).
-# They must be granted to the service account as they stand: a token for a
-# scope is refused even where a wider one is granted.
+# They are to be granted to the service account as they stand: Google doesn't
+# document whether a wider scope that is granted covers a narrower one.
 SCOPES = (
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "https://www.googleapis.com/auth/calendar.calendars.readonly",
@@ -45,11 +49,15 @@ PAGE = 250  # the most calendars that Google lists at once
 MOST_PAGES = 20
 MOST_BYTES = 2 * 1024 * 1024  # of one answer
 CONNECT = 10  # seconds
-# ``error`` codes of the token address that mean that the service account
-# exists, but may not act for the parish's account with these scopes.
-NOT_GRANTED = {"unauthorized_client", "access_denied", "invalid_scope"}
-# The reasons Google gives with a 403 that only means "too fast".
-TOO_FAST = {"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"}
+BUSY_CODES = (408, 429)
+# The reasons Google gives with a 403 that only means "too much for now".
+TOO_MUCH = {
+    "rateLimitExceeded",
+    "userRateLimitExceeded",
+    "quotaExceeded",
+    "dailyLimitExceeded",
+    "calendarUsageLimitsExceeded",
+}
 
 BAD_KEY = "This credential's key can't be used. Replace it with a new one."
 REFUSED = "Google refused this credential. Its key or its account may be gone."
@@ -61,28 +69,94 @@ API_OFF = (
     "The Google Calendar API is off in this credential's Google Cloud project. "
     "Turn it on there."
 )
+NO_CALENDARS = (
+    "The account that this credential acts as doesn't use Google Calendar. "
+    "Choose another account for it."
+)
 BUSY = "Google Calendar can't answer now. Try again in a few minutes."
 UNREACHABLE = "Sync couldn't reach Google Calendar. Check this server's connection."
 UNCLEAR = "Google Calendar gave an answer that Sync can't read. Try again later."
 
 
 class Reply(NamedTuple):
-    """An answer, read whole: what google-auth and the reads here use."""
+    """An answer, read whole."""
 
     status_code: int
     headers: dict
     content: bytes
 
 
+class Adapter(HTTPAdapter):
+    """Shows a ``Session`` every connection that is made for it."""
+
+    def __init__(self, session: "Session"):
+        super().__init__()
+        self.session = session
+
+    def get_connection_with_tls_context(self, *args, **kwargs):
+        """The pool a request takes its connection from."""
+        pool = super().get_connection_with_tls_context(*args, **kwargs)
+        session = self.session
+
+        class Watched(pool.ConnectionCls):
+            """A connection the session can end."""
+
+            def _new_conn(self):
+                """Connect, before any TLS or proxy is spoken."""
+                made = super()._new_conn()
+                session.watch(made)
+                return made
+
+        pool.ConnectionCls = Watched
+        return pool
+
+
 class Session(requests.Session):
     """Sends every request of a lookup, the one for its token too: to
     Google's two addresses only, following no redirect, and reading no more
     than ``MOST_BYTES`` or past the time at which the lookup ``ends``
-    (``time.monotonic``)."""
+    (``time.monotonic``).
+
+    A timeout of ``requests`` starts anew with every byte that comes, so a
+    peer that sends one now and then could hold the thread for ever. So a
+    timer ends every connection when the time is over, whatever is waited
+    for then: TLS, headers or the body. ``last`` is the newest answer."""
 
     def __init__(self, ends: float):
         super().__init__()
         self.ends = ends
+        self.last: Reply | None = None
+        self.lock = threading.Lock()
+        self.connections: list[socket.socket] = []
+        for scheme in list(self.adapters):
+            self.mount(scheme, Adapter(self))
+        self.timer = threading.Timer(max(0, ends - time.monotonic()), self.cut)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def watch(self, made: socket.socket) -> None:
+        """Keep a second handle on a new connection: the first one becomes
+        TLS's own, which only its thread may touch."""
+        with self.lock:
+            self.connections.append(made.dup())
+        if time.monotonic() >= self.ends:
+            self.cut()
+
+    def cut(self) -> None:
+        """End every connection, which wakes the thread that waits for one."""
+        with self.lock:
+            for connection in self.connections:
+                with contextlib.suppress(OSError):  # the peer was first
+                    connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        """Let everything go."""
+        self.timer.cancel()
+        super().close()
+        with self.lock:
+            for connection in self.connections:
+                connection.close()
+            self.connections.clear()
 
     def request(self, method, url, *, timeout=None, **kwargs) -> Reply:
         """One request, its errors told apart without their words, which
@@ -99,12 +173,22 @@ class Session(requests.Session):
                 stream=True,
                 **kwargs,
             ) as response:
-                return Reply(
+                self.last = Reply(
                     response.status_code, dict(response.headers), self.body(response)
                 )
+                return self.last
         except requests.RequestException:
             self.left()
             raise Failed(UNREACHABLE) from None
+
+    def for_google_auth(self, url, method="GET", body=None, headers=None, **_):
+        """One request as google-auth makes it (``google.auth.transport``).
+        Its own wrapper of a session closes it once the token is there,
+        which would end the timer before the calendars are asked for."""
+        reply = self.request(method, url, data=body, headers=headers)
+        return SimpleNamespace(
+            status=reply.status_code, headers=reply.headers, data=reply.content
+        )
 
     def body(self, response) -> bytes:
         """The answer's body, unless it is too large or comes too slowly."""
@@ -114,6 +198,7 @@ class Session(requests.Session):
             self.left()
             if len(found) > MOST_BYTES:
                 raise Failed(UNCLEAR)
+        self.left()  # one that was cut off can look like one that ended
         return bytes(found)
 
     def left(self) -> float:
@@ -132,15 +217,16 @@ def read(credential: str, ids: Collection[str], ends: float) -> Answer:
     with Session(ends) as session:
         session.headers["Authorization"] = f"Bearer {token(session, credential)}"
         found = listed(session, wanted)
-        gone, unsure = set(), 0
+        gone, unsure = set(), set()
         for key in sorted(wanted.keys() - found.keys()):
             reply = get(session, f"calendars/{quote(wanted[key], safe='')}")
-            if reply.status_code == 200:
-                found[key] = named(fields(reply))
+            about = content(reply) if reply.status_code == 200 else None
+            if key_in(about) == key:
+                found[key] = named(about)
             elif reply.status_code == 404 and "notFound" in reasons(reply):
                 gone.add(wanted[key])
             else:
-                unsure += 1
+                unsure.add(wanted[key])
     return Answer({wanted[key]: one for key, one in found.items()}, gone, unsure)
 
 
@@ -158,19 +244,26 @@ def token(session: Session, credential: str) -> str:
     except (ValueError, KeyError, TypeError, google_errors.GoogleAuthError):
         raise Failed(BAD_KEY) from None
     try:
-        account.refresh(Request(session))
-    except google_errors.RefreshError as error:
-        if error.retryable:
-            raise Failed(BUSY) from None
-        answer = error.args[1] if len(error.args) > 1 else None
-        code = answer.get("error") if isinstance(answer, dict) else None
-        granted = code not in NOT_GRANTED if isinstance(code, str) else True
-        raise Failed(REFUSED if granted else NO_GRANT) from None
-    except google_errors.GoogleAuthError:
-        raise Failed(UNREACHABLE) from None
-    except (ValueError, KeyError, TypeError):  # not what google-auth expects
-        raise Failed(UNCLEAR) from None
+        account.refresh(session.for_google_auth)
+    except (google_errors.GoogleAuthError, ValueError, KeyError, TypeError):
+        raise Failed(no_token(session.last)) from None
     return account.token
+
+
+def no_token(reply: Reply | None) -> str:
+    """Why the token address gave no token. Only Google's own word says that
+    the credential is refused: a good key must not be replaced because of
+    what a proxy answered."""
+    if reply is None:
+        return UNCLEAR
+    if reply.status_code in BUSY_CODES or reply.status_code >= 500:
+        return BUSY
+    code = (content(reply) or {}).get("error")
+    if code in ("invalid_grant", "invalid_client"):
+        return REFUSED
+    if code in ("unauthorized_client", "access_denied", "invalid_scope"):
+        return NO_GRANT
+    return UNCLEAR
 
 
 def listed(session: Session, wanted: Collection[str]) -> dict[str, Found]:
@@ -184,16 +277,13 @@ def listed(session: Session, wanted: Collection[str]) -> dict[str, Found]:
     }
     for _ in range(MOST_PAGES):
         reply = get(session, "users/me/calendarList", query)
-        if reply.status_code != 200:
-            raise Failed(NO_GRANT if reply.status_code == 403 else UNCLEAR)
-        answer = fields(reply)
-        items = answer.get("items", [])
+        answer = content(reply) if reply.status_code == 200 else None
+        # One without any does no harm: each calendar is then asked for alone.
+        items = answer.get("items", []) if answer is not None else None
         if not isinstance(items, list):
             raise Failed(UNCLEAR)
         for item in items:
-            one = item.get("id") if isinstance(item, dict) else None
-            key = KINDS["calendar"].key(one)
-            if isinstance(one, str) and key in wanted:
+            if (key := key_in(item)) in wanted:
                 found[key] = named(item)
         if not (following := answer.get("nextPageToken")):
             break
@@ -208,9 +298,12 @@ def get(session: Session, path: str, query: dict | None = None) -> Reply:
     reply = session.request("GET", f"{API}/{path}", params=query)
     why = reasons(reply) if reply.status_code >= 400 else set()
     if reply.status_code == 401:
-        raise Failed(REFUSED)
-    if reply.status_code in (408, 429) or reply.status_code >= 500 or why & TOO_FAST:
+        raise Failed(UNCLEAR)
+    busy = reply.status_code in BUSY_CODES or reply.status_code >= 500
+    if busy or why & TOO_MUCH:
         raise Failed(BUSY)
+    if "notACalendarUser" in why:
+        raise Failed(NO_CALENDARS)
     if why & {"accessNotConfigured", "SERVICE_DISABLED"}:
         raise Failed(API_OFF)
     if why & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}:
@@ -218,24 +311,30 @@ def get(session: Session, path: str, query: dict | None = None) -> Reply:
     return reply
 
 
-def fields(reply: Reply) -> dict:
-    """The JSON object in an answer."""
+def content(reply: Reply) -> dict | None:
+    """The JSON object in an answer, ``None`` if it holds something else."""
     try:
         found = json.loads(reply.content)
     except ValueError:
-        found = None
-    if not isinstance(found, dict):
-        raise Failed(UNCLEAR)
-    return found
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def reasons(reply: Reply) -> set[str]:
     """The reasons that Google gives for an error, none for another's page."""
+    error = (content(reply) or {}).get("error")
     try:
-        errors = json.loads(reply.content)["error"]["errors"]
-        return {one["reason"] for one in errors if isinstance(one["reason"], str)}
-    except (ValueError, KeyError, TypeError):
+        told = [*error.get("errors", []), *error.get("details", [])]
+        found = [one.get("reason") for one in told]
+    except (TypeError, AttributeError):
         return set()
+    return {reason for reason in found if isinstance(reason, str)}
+
+
+def key_in(item) -> str | None:
+    """The ID that Google's word about a calendar is for, as IDs compare."""
+    one = item.get("id") if isinstance(item, dict) else None
+    return KINDS["calendar"].key(one) if isinstance(one, str) else None
 
 
 def named(item: dict) -> Found:

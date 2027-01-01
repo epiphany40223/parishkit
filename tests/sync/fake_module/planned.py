@@ -149,6 +149,12 @@ class CalendarsConfig(ConfigModel):
     calendars: list[Calendar] = Field(default_factory=list, title="Calendars")
 
 
+class TwoTablesConfig(CalendarsConfig):
+    """Two tables of calendars, which no planned module has."""
+
+    halls: list[Calendar] = Field(default_factory=list, title="Halls")
+
+
 class Mapping(Record):
     """One workgroup and the list it fills. Two mappings of one list would
     remove each other's members, but one workgroup may fill several."""
@@ -212,6 +218,13 @@ CALENDARS = planned(
     "calendars",
     "Calendars",
     CalendarsConfig,
+    credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
+TWO_TABLES = planned(  # in no list: a test installs it in place of CALENDARS
+    "calendars",
+    "Calendars",
+    TwoTablesConfig,
     credentials=GOOGLE,
     lookups={"calendar": "google"},
 )

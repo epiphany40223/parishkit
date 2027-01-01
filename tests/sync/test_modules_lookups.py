@@ -17,13 +17,22 @@ import threading
 import time
 import traceback
 import types
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.urls import reverse
 
-from parishkit.sync.modules import lookups, names, references, registry, schema, storage
+from parishkit.sync.modules import (
+    lookups,
+    names,
+    references,
+    registry,
+    schema,
+    storage,
+    table,
+)
 from parishkit.sync.modules.lookups import Answer, Failed, Refused
 from parishkit.sync.modules.manifest import ManifestError, check
 from parishkit.sync.modules.names import Found
@@ -112,7 +121,7 @@ def connect():
 
 def begin(kind="calendar", module=MODULE):
     """Start a lookup of one calendar."""
-    return lookups.start(module, kind, [ROOM.id], "credential")
+    return lookups.start(module, kind, [ROOM.id], lambda: "credential")
 
 
 def press(client, **extra):
@@ -330,6 +339,99 @@ def test_an_answer_is_stored_in_a_thread_of_its_own(monkeypatch, reader):
     assert lookups._threads == 0
 
 
+def test_the_threads_database_connection_is_closed(monkeypatch):
+    """In that thread, as each has its own."""
+    closed, done = [], threading.Event()
+
+    def close_all():
+        """Note who closed."""
+        closed.append(threading.current_thread().name)
+        done.set()
+
+    monkeypatch.setattr(lookups, "run", lambda *args: None)
+    monkeypatch.setattr(lookups.connections, "close_all", close_all)
+    lookups.begin(None, frozenset(), "")
+    assert done.wait(10) and closed == ["sync-lookup"]
+
+
+def test_an_answer_being_stored_is_not_cut_off(asked, reader, clock, monkeypatch):
+    """Its time may end meanwhile: it came in time, and both who waits and
+    who asks next are told what came of it."""
+    lookup = begin()
+    during = []
+
+    def saw(*args, **kwargs):
+        """Take longer than is left."""
+        clock[0] += lookups.SECONDS
+        during.append((lookups.find(MODULE, lookup.id).state, begin() is lookup))
+
+    monkeypatch.setattr(names, "saw", saw)
+    lookups.run(*asked[0])
+    assert during == [(lookups.STORING, True)]
+    assert lookup.state == lookups.DONE
+
+
+def test_the_credential_is_opened_only_if_a_lookup_starts(asked, clock, monkeypatch):
+    """Each opening counts as a use: joining a lookup, or being refused, is
+    none. One that can't be opened leaves nothing behind."""
+    opened = []
+
+    def ask(module=MODULE):
+        """Ask, noting that the credential was opened."""
+        return lookups.start(
+            module, "calendar", [ROOM.id], lambda: opened.append(1) or "x"
+        )
+
+    first = ask()
+    assert ask() is first and len(opened) == 1
+    clock[0] += lookups.SECONDS / 2
+    lookups.settle(first, lookups.DONE)
+    with pytest.raises(Refused):
+        ask()
+    monkeypatch.setattr(lookups, "THREADS", 1)
+    with pytest.raises(Refused):
+        ask("rosters")
+    assert len(opened) == 1
+
+    def fail():
+        """No credential."""
+        raise slots.SlotUnavailable(MODULE, "google")
+
+    monkeypatch.setattr(lookups, "THREADS", 3)
+    clock[0] += lookups.SECONDS
+    with pytest.raises(slots.SlotUnavailable):
+        lookups.start(MODULE, "calendar", [ROOM.id], fail)
+    assert lookups._threads == 1 and len(asked) == 1
+    assert ask() is not first and len(asked) == 2
+
+
+def test_the_libraries_are_silent_in_a_lookups_thread_alone(asked, caplog, monkeypatch):
+    """What they log holds addresses, and so IDs. Another thread's records
+    pass, and so do this one's once the lookup is over."""
+    log = logging.getLogger("urllib3.connectionpool")
+
+    def warn(words):
+        """Log from a library."""
+        log.warning(words)
+        logging.getLogger("google.auth.transport.requests").warning(words)
+
+    def read(credential, ids, ends):
+        """Log here and in another thread."""
+        warn(PRIVATE)
+        other = threading.Thread(target=warn, args=("another thread",))
+        other.start()
+        other.join()
+        logging.getLogger("parishkit.sync.other").warning("Sync's own")
+        return Answer({})
+
+    monkeypatch.setattr(lookups, "import_string", lambda path: read)
+    begin()
+    lookups.run(*asked[0])
+    warn("afterwards")
+    said = [r.getMessage() for r in caplog.records if r.name != lookups.__name__]
+    assert said == ["another thread"] * 2 + ["Sync's own"] + ["afterwards"] * 2
+
+
 # ---- What is stored and said -----------------------------------------------
 
 
@@ -337,18 +439,16 @@ def test_an_answer_names_what_config_refers_to(asked, reader, caplog):
     """Never as the whole list: a calendar it doesn't mention stays as it
     was."""
     names.register({ROOM, HALL})
-    reader.answer = Answer({ROOM.id: Found("Room 1")}, unsure=1)
+    reader.answer = Answer({ROOM.id: Found("Room 1")}, unsure={HALL.id})
     with caplog.at_level(logging.INFO, logger="parishkit.sync"):
         lookup = begin()
         lookups.run(*asked[0])
     assert references.name(ROOM) == "Room 1"
     found = references.broken({ROOM, HALL})
-    assert found.missing == set() and found.unchecked == {HALL}
-    assert lookup.words == (
-        "Checked. Google Calendar gave no clear answer about 1 calendar."
-    )
+    assert found.missing == found.unchecked == set() and found.unsure == {HALL}
+    assert lookup.words == "Google Calendar gave no clear answer about 1 calendar."
     (record,) = [r for r in caplog.records if r.name == lookups.__name__]
-    assert "calendar names in Google Calendar: 1 found, 0 not found" in (
+    assert "names in Google Calendar: 1 found, 0 not found, 1 unclear" in (
         record.getMessage()
     )
 
@@ -420,7 +520,7 @@ def test_the_notice_says_before_the_first_check_that_nothing_was(signed_in):
     """Where the page can ask; with the credential to choose first."""
     add(MODULE, "calendars", calendar=ROOM.id)
     html = body(signed_in.get(PAGE))
-    assert "1 calendar uses something that Sync hasn't checked yet." in html
+    assert "<p>1 calendar hasn't been checked yet.</p>" in html
     assert 'value="broken"' in html
     assert "Choose the Google Workspace credential first." in html
     button = re.search(r'<button[^>]*id="ct-check-now-calendars"[^>]*>', html)[0]
@@ -465,6 +565,64 @@ def test_a_check_runs_while_the_page_polls(signed_in, asked, reader):
     again = press(signed_in)
     assert again.status_code == 429
     assert message(again).startswith("Google Calendar was asked a moment ago.")
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_a_check_without_a_clear_answer_says_so(signed_in, asked, reader, answered):
+    """In the warning's tone, and not that nobody checked, unless the
+    service did answer earlier: then that answer stands."""
+    connect()
+    add(MODULE, "calendars", calendar=ROOM.id)
+    if answered:
+        now = names.timezone.now()
+        names.saw("calendar", {ROOM.id: Found("Room")}, asked=now, complete=False)
+    reader.answer = Answer({}, unsure={ROOM.id})
+    started = press(signed_in)
+    lookups.run(*asked[0])
+    words = "Google Calendar gave no clear answer about 1 calendar."
+    polled = signed_in.get(poll_address(started), headers=POLL)
+    assert told(polled) == ("unsure", words)
+    html = body(signed_in.get(f"{PAGE}?status=broken"))
+    unclear = "Sync couldn't tell whether 1 calendar still exists."
+    if answered:
+        assert "<p>No calendar is missing.</p>" in html and unclear not in html
+        assert "1 calendar in all. None is missing." in html
+    else:
+        assert f"<p>{unclear}</p><p>Asked <time" in html
+        assert f"1 calendar in all. {unclear}" in html
+        assert "notice-info" in html and "been checked yet" not in html
+
+
+def test_an_older_question_never_hides_a_newer_one():
+    """Nor does a clear answer leave the unclear one behind."""
+    names.register({ROOM})
+    now = names.timezone.now()
+    for asked_at in (now, now - timedelta(hours=1)):
+        names.saw(
+            "calendar", {}, asked=asked_at, complete=False, unsure=[ROOM.id.upper()]
+        )
+    assert references.broken({ROOM}).tried == now
+    assert references.broken({ROOM}).as_of is None
+    names.saw("calendar", {ROOM.id: Found("Room")}, asked=now, complete=False)
+    known = references.broken({ROOM})
+    assert (known.unsure, known.tried, known.as_of) == (set(), None, now)
+
+
+def test_what_uses_several_is_not_called_missing_itself(signed_in):
+    """A group's rule uses ministries; a calendar to audit is the calendar."""
+    found = {
+        module: [
+            table.stands_for_one(node.item)
+            for node in schema.collections(registry.tree(module)).values()
+        ]
+        for module in (MODULE, GROUPS.name, "rosters", "constant-contact")
+    }
+    assert found == {
+        MODULE: [True],
+        GROUPS.name: [False],
+        "rosters": [False],
+        "constant-contact": [False],
+    }
 
 
 def test_a_poll_starts_nothing(signed_in, asked):

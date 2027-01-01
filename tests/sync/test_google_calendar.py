@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import time
+import traceback
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
@@ -59,9 +60,11 @@ class Google:
     def __init__(self):
         self.answers = {TOKEN: (200, SIGNED_IN), LIST: (200, {"items": []})}
         self.asked = []
+        self.timeouts = []
 
     def send(self, adapter, request, **options):
         """One request, in place of ``HTTPAdapter.send``."""
+        self.timeouts.append(options["timeout"])
         parts = urlsplit(request.url)
         address = f"{parts.scheme}://{parts.netloc}{parts.path}"
         name = unquote(address.removeprefix(API + "/"))
@@ -137,7 +140,7 @@ def test_a_calendar_is_found_on_the_list_or_by_itself(google, credential):
     google.answers[f"calendars/{GONE}"] = error(404, "notFound")
     answer = ask(credential, HALL, ROOM, GONE)
     assert answer.found == {HALL: Found("Parish Hall"), ROOM: Found("Room 1")}
-    assert (answer.gone, answer.unsure) == ({GONE}, 0)
+    assert (answer.gone, answer.unsure) == ({GONE}, set())
     assert PRIVATE not in repr(answer)
     assert google.names() == [
         TOKEN,
@@ -176,27 +179,58 @@ def test_it_only_reads_with_the_two_narrow_scopes(google, credential):
         (404, "<html>A proxy's own page</html>"),
         (302, ""),
         (400, {"error": "odd"}),
+        (200, {}),
+        (200, PRIVATE),
+        (200, {"id": HALL, "summary": PRIVATE}),
+        (200, {"id": [ROOM], "summary": PRIVATE}),
     ],
 )
 def test_only_googles_own_not_found_says_that_a_calendar_is_gone(
     google, credential, answer
 ):
-    """Anything else leaves it as it was."""
+    """Anything else leaves it as it was, and so does a page that isn't
+    about that calendar, which doesn't say that it is there."""
     google.answers[f"calendars/{ROOM}"] = answer
     found = ask(credential, ROOM)
-    assert (found.found, found.gone, found.unsure) == ({}, set(), 1)
+    assert (found.found, found.gone, found.unsure) == ({}, set(), {ROOM})
 
 
 @pytest.mark.parametrize(
     "where, answer, words",
     [
         (TOKEN, (400, {"error": "invalid_grant"}), google_calendar.REFUSED),
+        (TOKEN, (401, {"error": "invalid_client"}), google_calendar.REFUSED),
         (TOKEN, (401, {"error": "unauthorized_client"}), google_calendar.NO_GRANT),
+        (TOKEN, (400, {"error": "invalid_scope"}), google_calendar.NO_GRANT),
+        (TOKEN, (403, {"error": "access_denied"}), google_calendar.NO_GRANT),
+        (TOKEN, (400, {"error": "invalid_request"}), google_calendar.UNCLEAR),
+        (TOKEN, (400, {"error": {"code": 1}}), google_calendar.UNCLEAR),
+        (TOKEN, (403, "<html>A proxy's page</html>"), google_calendar.UNCLEAR),
+        (TOKEN, (302, ""), google_calendar.UNCLEAR),
+        (TOKEN, (200, {}), google_calendar.UNCLEAR),
+        (TOKEN, (429, {}), google_calendar.BUSY),
+        (TOKEN, (502, PRIVATE), google_calendar.BUSY),
         (TOKEN, (503, PRIVATE), google_calendar.BUSY),
         (TOKEN, (200, PRIVATE), google_calendar.UNCLEAR),
         (TOKEN, (200, [PRIVATE]), google_calendar.UNCLEAR),
         (TOKEN, requests.ConnectionError(PRIVATE), google_calendar.UNREACHABLE),
-        (LIST, (401, PRIVATE), google_calendar.REFUSED),
+        (LIST, (401, PRIVATE), google_calendar.UNCLEAR),
+        (LIST, error(403, "forbidden"), google_calendar.UNCLEAR),
+        (LIST, error(403, "notACalendarUser"), google_calendar.NO_CALENDARS),
+        (LIST, error(403, "calendarUsageLimitsExceeded"), google_calendar.BUSY),
+        (
+            LIST,
+            (403, {"error": {"details": [{"reason": "SERVICE_DISABLED"}]}}),
+            google_calendar.API_OFF,
+        ),
+        (
+            LIST,
+            (
+                403,
+                {"error": {"details": [{"reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}},
+            ),
+            google_calendar.NO_GRANT,
+        ),
         (LIST, error(403, "insufficientPermissions"), google_calendar.NO_GRANT),
         (LIST, error(403, "accessNotConfigured"), google_calendar.API_OFF),
         (LIST, error(403, "rateLimitExceeded"), google_calendar.BUSY),
@@ -215,6 +249,8 @@ def test_a_failure_is_told_in_syncs_own_words(google, credential, where, answer,
     with pytest.raises(Failed) as raised:
         ask(credential, ROOM)
     assert raised.value.words == words
+    shown = "".join(traceback.format_exception(raised.value))
+    assert PRIVATE not in shown and "direct cause" not in shown
     assert raised.value.__suppress_context__ or raised.value.__context__ is None
 
 
@@ -234,7 +270,34 @@ def test_a_key_that_cant_be_used_is_never_quoted(google):
         with pytest.raises(Failed) as raised:
             ask(credential, ROOM)
         assert raised.value.words == google_calendar.BAD_KEY
+        assert raised.value.__suppress_context__
     assert google.asked == []
+
+
+def test_a_calendars_id_stays_inside_its_address(google, credential):
+    """Whatever characters it has."""
+    odd = "a/b?c=d#e&f%2F@example.org"
+    google.answers[f"calendars/{odd}"] = (200, {"id": odd, "summary": "Odd"})
+    assert ask(credential, odd).found == {odd: Found("Odd")}
+    address = google.asked[-1][3].url
+    assert "/calendars/a%2Fb%3Fc%3Dd%23e%26f%252F%40example.org?" in address
+
+
+def test_a_list_without_an_end_is_left(google, credential):
+    """After many pages; what it lacked is then asked for alone."""
+    google.answers[LIST] = (200, {"items": [], "nextPageToken": "again"})
+    google.answers[f"calendars/{ROOM}"] = error(404, "notFound")
+    assert ask(credential, ROOM).gone == {ROOM}
+    assert google.names().count(LIST) == google_calendar.MOST_PAGES
+
+
+def test_every_request_has_a_timeout(google, credential):
+    """To connect, and to wait for a byte: never more than is left."""
+    google.answers[f"calendars/{ROOM}"] = error(404, "notFound")
+    ask(credential, ROOM, seconds=20)
+    assert len(google.timeouts) == 3
+    for connect, wait in google.timeouts:
+        assert 0 < connect <= google_calendar.CONNECT and 0 < wait <= 20
 
 
 def test_it_stops_at_the_end_of_its_time(google, credential):

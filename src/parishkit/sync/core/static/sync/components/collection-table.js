@@ -240,8 +240,9 @@
    * Says how the table's check stands (check_state.html) on its line,
    * which outlives every redraw. Once it is over, what read itself is
    * taken away, which ends its polling (sync.js); after one that came to
-   * something the table is read again, in the view it shows, for the
-   * notice, the counts and the rows.
+   * something every table that can show it is read again, in the view it
+   * shows, for the notice, the counts and the rows: a check asks about
+   * all that the module uses. "unsure": something got no clear answer.
    */
   function followCheck(section) {
     var where = part(section, "check");
@@ -251,13 +252,17 @@
       return;
     }
     var state = check.getAttribute("data-ct-check");
-    var over = state === "done" || state === "failed";
-    sync.say(line, check.textContent.trim(), state === "done" ? "ok" : over ? "error" : "working");
-    if (over) {
+    var tone = { done: "ok", unsure: "warn", failed: "error" }[state];
+    sync.say(line, check.textContent.trim(), tone || "working");
+    if (tone) {
       where.replaceChildren();
     }
-    if (state === "done") {
-      requests.read(part(section, "nav"));
+    if (state === "done" || state === "unsure") {
+      document.querySelectorAll("[data-ct]").forEach(function (each) {
+        if (part(each, "check")) {
+          requests.read(part(each, "nav"));
+        }
+      });
     }
   }
 

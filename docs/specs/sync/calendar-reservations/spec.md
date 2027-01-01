@@ -20,8 +20,8 @@ which remains the reference.
   account's list) and
   `https://www.googleapis.com/auth/calendar.calendars.readonly` (one calendar).
   The Administrator grants both to the service account in the Google Admin
-  console (domain-wide delegation), beside the full scope: Google refuses a
-  token for a scope that isn't granted as it stands, even where a wider one is.
+  console (domain-wide delegation), beside the full scope: Google doesn't
+  document whether a wider scope that is granted covers a narrower one.
 
 ## What changes from the CLI tool
 

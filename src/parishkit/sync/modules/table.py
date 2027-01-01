@@ -183,7 +183,8 @@ class Row:
     "On", "Off" or "<value> (not a valid choice)". ``broken`` is its
     references that Sync can no longer find, and ``missing`` the same in
     words (``missing_words``); ``unchecked`` says that no service has
-    answered yet for one of them."""
+    been asked yet about one of them, and ``unsure`` that one was, but gave
+    no clear answer."""
 
     id: str
     label: str
@@ -200,6 +201,7 @@ class Row:
     broken: tuple[references.Use, ...] = ()
     missing: str = ""
     unchecked: bool = False
+    unsure: bool = False
 
 
 def broken_uses(
@@ -222,28 +224,67 @@ def broken_uses(
     return references.broken(uses, kinds) or unchecked
 
 
-def broken_notice(rows: list[Row], noun: str, as_of: datetime | None = None) -> dict:
+def broken_notice(
+    rows: list[Row], noun: str, item: schema.Node, checked: references.Checked
+) -> dict:
     """The notice above a table whose references are known: how many
     records use one that Sync can no longer find; else how many use one not
-    checked yet; and that none is broken only when all were checked
-    (``good``). It never says that one was deleted (``names``). ``as_of``
-    is when the oldest answer it rests on was asked for
-    (``references.Checked``); what wasn't checked has no such time."""
+    checked yet, or one that no service gave a clear answer about; and that
+    none is broken only when all were checked (``good``; ``none`` are its
+    words after a count of them). It never says that one was deleted
+    (``names``). ``as_of`` is when the oldest answer it rests on was asked
+    for (``references.Checked``), and ``tried`` when there was none that is
+    clear; what wasn't checked has no such time.
+
+    Where the record is itself what is missing (``stands_for_one``), as a
+    calendar to audit is, it isn't said to use it."""
     count = sum(1 for row in rows if row.broken)
     unchecked = sum(1 for row in rows if row.unchecked)
+    unsure = sum(1 for row in rows if row.unsure)
+    itself = stands_for_one(item)
+    none = (
+        "None is missing."
+        if itself
+        else "None uses anything that Sync can no longer find."
+    )
     if count:
-        text = f"{using(count, noun)} something that Sync can no longer find."
+        text = (
+            f"{plural(count, noun)} can no longer be found."
+            if itself
+            else f"{using(count, noun)} something that Sync can no longer find."
+        )
     elif unchecked:
-        text = f"{using(unchecked, noun)} something that Sync hasn't checked yet."
+        has = "hasn't" if unchecked == 1 else "haven't"
+        text = (
+            f"{plural(unchecked, noun)} {has} been checked yet."
+            if itself
+            else f"{using(unchecked, noun)} something that Sync hasn't checked yet."
+        )
+    elif unsure:
+        text = "Sync couldn't tell whether " + (
+            f"{plural(unsure, noun)} still {'exists' if unsure == 1 else 'exist'}."
+            if itself
+            else f"everything that {using(unsure, noun)} still exists."
+        )
     else:
-        text = f"No {noun} uses anything that Sync can no longer find."
-    good = not count and not unchecked
+        text = none.replace("None", f"No {noun}", 1)
+    good = not count and not unchecked and not unsure
     return {
         "count": count,
         "text": text,
         "good": good,
-        "as_of": as_of if count or good else None,
+        "none": none,
+        "as_of": checked.as_of if count or good else None,
+        "tried": None if count or unchecked else checked.tried,
     }
+
+
+def stands_for_one(item: schema.Node) -> bool:
+    """Whether a record is one upstream entity with its settings, as a
+    calendar to audit is: it holds one reference only, which no other
+    record may hold (``unique``)."""
+    holding = [child for child in item.children if schema.reference_kinds(child)]
+    return [(one.kind, one.unique) for one in holding] == [("reference", True)]
 
 
 def using(count: int, noun: str) -> str:
@@ -342,6 +383,7 @@ def rows_of(
                 broken=gone,
                 missing=missing_words(gone, held),
                 unchecked=not checked.unchecked.isdisjoint(held),
+                unsure=not checked.unsure.isdisjoint(held),
             )
         )
     return found

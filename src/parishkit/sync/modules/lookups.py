@@ -26,7 +26,8 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from django.db import connections
@@ -45,6 +46,8 @@ LOGGER = logging.getLogger(__name__)
 # ``time.monotonic`` at which the lookup ends, and returns an ``Answer`` or
 # raises ``Failed``. A kind without one can't be checked yet.
 READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
+# The libraries the readers use, whose log records are kept out (``quiet``).
+LIBRARIES = {"charset_normalizer", "google", "requests", "urllib3"}
 
 SECONDS = 30  # how long a lookup may take, as the person sees it
 AGAIN = 30  # seconds from one lookup's start to the next of the same kind
@@ -83,18 +86,19 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Answer:
     """What a service said: the names it ``found``, by ID; the IDs it says
-    it doesn't have (``gone``); and how many it gave no clear answer about
+    it doesn't have (``gone``); and the IDs it gave no clear answer about
     (``unsure``), which stay as they were."""
 
     found: dict[int | str, names.Found]
     gone: Collection[int | str] = ()
-    unsure: int = 0
+    unsure: Collection[int | str] = ()
 
 
 @dataclass(eq=False)
 class Lookup:
     """One lookup. Its ``state`` and ``words`` are changed under ``_lock``
-    alone. ``words`` are its outcome, as the page's status line says it."""
+    alone. ``words`` are its outcome, as the page's status line says it, and
+    ``unsure`` says that the service gave no clear answer about something."""
 
     module: str
     kind: str
@@ -102,6 +106,7 @@ class Lookup:
     began: float = field(default_factory=lambda: time.monotonic())
     state: str = RUNNING
     words: str = ""
+    unsure: bool = False
 
     @property
     def ends(self) -> float:
@@ -122,6 +127,7 @@ class Lookup:
 _lock = threading.Lock()
 _lookups: dict[str, Lookup] = {}  # by id, the oldest first
 _threads = 0  # alive
+_quiet = threading.local()  # ``on`` in a thread whose lookup is out (``quiet``)
 
 
 def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str]]:
@@ -135,13 +141,17 @@ def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str
     return found
 
 
-def start(module: str, kind: str, ids: Iterable[int | str], credential: str) -> Lookup:
+def start(
+    module: str, kind: str, ids: Iterable[int | str], credential: Callable[[], str]
+) -> Lookup:
     """Ask the service what ``ids`` are called, and return at once.
 
     One lookup of a module's kind runs at a time: a second person gets the
     one that is out. Raises ``Refused`` when the last one began less than
     ``AGAIN`` seconds ago, so that nobody can flood a service, or when too
-    many threads still wait for an answer.
+    many threads still wait for an answer. ``credential`` is called only if
+    a lookup really starts, as each opening counts as a use; what it raises
+    is passed on, and no lookup began then.
     """
     global _threads
     with _lock:
@@ -162,7 +172,14 @@ def start(module: str, kind: str, ids: Iterable[int | str], credential: str) -> 
             del _lookups[next(iter(_lookups))]
         _threads += 1
     try:
-        begin(lookup, frozenset(ids), credential)
+        value = credential()
+    except Exception:
+        with _lock:
+            _threads -= 1
+            _lookups.pop(lookup.id, None)
+        raise
+    try:
+        begin(lookup, frozenset(ids), value)
     except RuntimeError:  # no thread can be started
         with _lock:
             _threads -= 1
@@ -248,11 +265,35 @@ def run(lookup: Lookup, ids: frozenset, credential: str) -> None:
             _threads -= 1
 
 
+def heard(record: logging.LogRecord) -> bool:
+    """Whether a record may be logged: not a client library's of a lookup."""
+    library = record.name.partition(".")[0] in LIBRARIES
+    return not (library and getattr(_quiet, "on", False))
+
+
+@contextmanager
+def quiet():
+    """Keep what the client libraries log out of this thread's block: an
+    address holds an entity's ID, and a warning may quote an answer. Other
+    threads' records pass. The root's handlers, which every record of a
+    library comes to, are asked (each gets the filter once): a library can
+    make a logger at any time, and a filter on one above it isn't asked."""
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(heard)
+    _quiet.on = True
+    try:
+        yield
+    finally:
+        _quiet.on = False
+
+
 def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
     """Ask and store; returns the outcome for the log."""
     asked = timezone.now()
     try:
-        answer = import_string(READERS[lookup.kind])(credential, ids, lookup.ends)
+        read = import_string(READERS[lookup.kind])
+        with quiet():
+            answer = read(credential, ids, lookup.ends)
         with _lock:
             expire(lookup)
             if lookup.over:
@@ -263,11 +304,20 @@ def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
             settle(lookup, STORING)
         # Never complete: what the service shows is never all there is.
         names.saw(
-            lookup.kind, answer.found, asked=asked, complete=False, gone=answer.gone
+            lookup.kind,
+            answer.found,
+            asked=asked,
+            complete=False,
+            gone=answer.gone,
+            unsure=answer.unsure,
         )
         with _lock:
+            lookup.unsure = bool(answer.unsure)
             settle(lookup, DONE, said(lookup, answer))
-        return f"{len(answer.found)} found, {len(answer.gone)} not found"
+        return (
+            f"{len(answer.found)} found, {len(answer.gone)} not found, "
+            f"{len(answer.unsure)} unclear"
+        )
     except Failed as error:
         with _lock:
             expire(lookup)
@@ -285,9 +335,9 @@ def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
 def said(lookup: Lookup, answer: Answer) -> str:
     """The words for a lookup that was answered."""
     title = references.KINDS[lookup.kind].title.lower()
-    if answer.unsure:
-        number = f"{answer.unsure} {title}{'' if answer.unsure == 1 else 's'}"
-        return f"Checked. {lookup.where} gave no clear answer about {number}."
+    if count := len(answer.unsure):
+        number = f"{count} {title}{'' if count == 1 else 's'}"
+        return f"{lookup.where} gave no clear answer about {number}."
     return f"Checked with {lookup.where}."
 
 

@@ -214,11 +214,13 @@ def test_tickboxes_are_full_size_targets(browser_engine, app, width):
 
 
 # How tall the bulk bar is and where its buttons are within it.
+# Rounded: Firefox's differences have noise in their last digits.
 BAR_GEOMETRY = """() => {
   const bar = document.querySelector(".ct-bulk").getBoundingClientRect();
   const box = (el) => {
     const r = el.getBoundingClientRect();
-    return [r.x - bar.x, r.y - bar.y, r.width, r.height];
+    return [r.x - bar.x, r.y - bar.y, r.width, r.height]
+      .map((each) => Math.round(each * 100) / 100);
   };
   return {
     bar: [bar.width, bar.height],

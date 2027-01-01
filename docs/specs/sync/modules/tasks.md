@@ -197,6 +197,8 @@ Each is added to the spec in the pull request that implements it.
     - A thread can't be killed. So after 30 seconds the lookup is over for the person whatever the thread does; a late answer is dropped; a hung thread doesn't block the next lookup; and their number has a small limit, past which the page says so.
     - The client libraries are imported when the first lookup needs them, not at start.
     - A credential of a module that is off may be used, as a module is set up before it is turned on: through a function of its own in the [credential store](../credential-store/spec.md#slots-and-binding), which needs a signed-in administrator and serves nothing but lookups.
+    - A timer ends the lookup's connections when its time is over, however slowly the service sends.
+    - What the service gave no clear answer about is stored as such (`unsure`), and the page says so.
     - No list or credential reaches the disk or a log, nor do a client library's messages about them.
     - A lookup calls `names.saw`, never with a complete list. It asks for each referenced calendar that the list lacks by itself, and sends those that the service says it doesn't have as `gone`.
     - Where a service can't be asked, the page says why, for example that its credential is missing, with a link to where that is fixed.

@@ -115,19 +115,17 @@
 /* The reason and the outcome with Undo share one line only where the
    column is wide; narrower they wrap, so their rows are reserved by the
    column's width (container queries: the sidebar takes width from 960px
-   up). Measured with Linux's wider fonts. */
+   up). Measured with Linux's wider fonts. In a phone's column they keep
+   two lines, which the usual messages need: a longer one moves the table,
+   rather than leave a gap above it all the time (Sync UI spec,
+   "Exceptions"). */
 .cf-main:has(.ct-line, .ct-check-bar) { container-type: inline-size; }
 @container (width < 60rem) {
   .ct-line { min-height: 3rem; }
   .ct-check-status { flex-basis: 100%; }
 }
 @container (width < 34rem) {
-  .ct-line { min-height: 5.75rem; }
-  .ct-check-status { min-height: 4.5rem; }
-}
-@container (width < 22rem) {
-  .ct-line { min-height: 7.25rem; }
-  .ct-check-status { min-height: 5.75rem; padding-top: 0; }
+  .ct-check-status { min-height: 2.5rem; padding-top: 0; }
   /* On a line of its own, the link starts where the button does. */
   .ct-check-bar > .btn-quiet { padding-inline: 0; }
 }

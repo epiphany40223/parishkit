@@ -153,7 +153,7 @@ def test_two_people_checking_at_once_share_one_lookup(file_database, monkeypatch
 
     def check():
         """Press Check now."""
-        found.append(lookups.start("calendars", "calendar", [hall.id], "made up"))
+        found.append(lookups.start("calendars", "calendar", [hall.id], str))
 
     try:
         at_once(check, check)

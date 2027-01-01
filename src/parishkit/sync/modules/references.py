@@ -170,11 +170,14 @@ class Checked(NamedTuple):
     """What is known of some uses: those ``missing`` upstream, those
     ``unchecked``, for which no service has answered yet, and when the
     oldest of the answers that this rests on was asked for (``as_of``;
-    ``None`` without an answer)."""
+    ``None`` without an answer). Those ``unsure`` were asked about, the
+    longest ago at ``tried``, but no service ever gave a clear answer."""
 
     missing: frozenset[Use] = frozenset()
     unchecked: frozenset[Use] = frozenset()
     as_of: datetime | None = None
+    unsure: frozenset[Use] = frozenset()
+    tried: datetime | None = None
 
 
 def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> Checked | None:

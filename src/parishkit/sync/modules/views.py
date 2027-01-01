@@ -23,7 +23,7 @@ a form itself gets a page or a redirect.
 
 import copy
 from dataclasses import dataclass
-from functools import wraps
+from functools import partial, wraps
 from urllib.parse import urlencode
 
 from django.http import Http404, HttpResponseRedirect
@@ -757,6 +757,13 @@ def collection_table(
     else:
         showing = f"No {nouns} shown"
     shown_headings = headings(item, view)
+    # None when nobody can tell yet what is broken (``references``) and the
+    # page can't ask either.
+    notice = (
+        table.broken_notice(rows, noun, item, broken)
+        if table.BROKEN in offered and not unlisted
+        else None
+    )
     return {
         "key": key,
         "title": node.title,
@@ -786,17 +793,15 @@ def collection_table(
         ]
         if len(offered) > 1
         else [],
-        # None when nobody can tell yet what is broken (``references``) and
-        # the page can't ask either.
-        "broken": table.broken_notice(rows, noun, broken.as_of)
-        if table.BROKEN in offered and not unlisted
-        else None,
+        "broken": notice,
         "showing": showing,
         "page": page.page,
         "previous": page.page - 1 if page.page > 1 else None,
         "next": page.page + 1 if page.page < page.pages else None,
         "sizes": table.SIZES,
-        "empty": None if page.rows else empty(view, rows, noun, nouns, unlisted, lock),
+        "empty": None
+        if page.rows
+        else empty(view, rows, noun, nouns, unlisted, lock, notice),
         "idle": idle_reason(lock, rows, page.rows, nouns, noun, enabled),
         "lock": lock,
         "writable": not loaded.damage,
@@ -851,7 +856,7 @@ def progress(name: str, key: str, out: list) -> dict:
             if not each or each.state == lookups.FAILED
         )
     else:
-        state = lookups.DONE
+        state = "unsure" if any(each.unsure for each in out) else lookups.DONE
         words = " ".join(each.words for each in out)
     return {
         "key": key,
@@ -913,11 +918,12 @@ def headings(item: schema.Node, view: table.View) -> list[dict]:
     return result
 
 
-def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
+def empty(view, rows, noun, nouns, unlisted, lock, notice) -> dict:
     """Why a table shows no row, and what to do next (UI-R-031): nothing
     listed or stored yet, or nothing matching the search, the Show filter
     or both, naming them and offering to clear them (``action``: what its
-    button clears, the search, the filter or both, and its words)."""
+    button clears, the search, the filter or both, and its words).
+    ``notice`` is the table's, if it has one (``table.broken_notice``)."""
     if unlisted:
         return {"title": unlisted, "text": "", "action": None}
     if not rows:
@@ -941,16 +947,16 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "values in its columns.",
             "action": ("search", "Clear search"),
         }
-    if view.status == table.BROKEN and any(row.unchecked for row in rows):
+    if view.status == table.BROKEN and not notice["good"]:
         return {
             "title": f"No {nouns} are known to be broken",
-            "text": f"{total} {table.broken_notice(rows, noun)['text']}",
+            "text": f"{total} {notice['text']}",
             "action": ("filter", f"Show all {nouns}"),
         }
     if view.status == table.BROKEN:
         return {
             "title": f"No {nouns} are broken",
-            "text": f"{total} None uses anything that Sync can no longer find.",
+            "text": f"{total} {notice['none']}",
             "action": ("filter", f"Show all {nouns}"),
         }
     return {
@@ -1668,7 +1674,7 @@ def table_check(request, name, collection):
         if not ids:
             continue
         try:
-            value = slots.value_for_lookup(request.user, owner, slot)
+            value = partial(slots.value_for_lookup, request.user, owner, slot)
             out.append(lookups.start(name, kind, ids, value))
         except slots.SlotUnavailable:
             label = slots.declared(owner, slot).label
