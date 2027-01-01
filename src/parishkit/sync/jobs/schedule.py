@@ -85,24 +85,29 @@ class Schedule:
                 (minutes // 60, "hour") if minutes >= 60 else (minutes, "minute")
             )
             return f"Every {unit}" if count == 1 else f"Every {count} {unit}s"
-        half = "AM" if self.at.hour < 12 else "PM"
-        clock = f"{self.at.hour % 12 or 12}:{self.at.minute:02} {half}"
         day = "Every day" if self.weekday is None else DAY_NAMES[self.weekday]
-        return f"{day} at {clock}"
+        return f"{day} at {clock_words(self.at)}"
 
     def next_due(self, after: datetime, zone: ZoneInfo) -> datetime:
         """The first time due later than ``after``, in UTC."""
-        if after.tzinfo is None:
-            raise ValueError("a time without a zone can't be compared")
         # An earlier day's times are all past: even one the clocks skip moves
         # no later than the next day's start. The days never run out, as
         # every week has a time.
-        day = after.astimezone(zone).date()
+        day = day_of(after, zone)
         while True:
             for due in self._times(day, zone):
                 if due > after:
                     return due
             day += DAY
+
+    def last_due(self, until: datetime, zone: ZoneInfo) -> datetime:
+        """The last time due at ``until`` or before it, in UTC."""
+        day = day_of(until, zone)
+        while True:
+            times = [due for due in self._times(day, zone) if due <= until]
+            if times:
+                return times[-1]
+            day -= DAY
 
     def _times(self, day: date, zone: ZoneInfo) -> Iterator[datetime]:
         """Each time due on the parish's ``day``, in order, in UTC."""
@@ -114,6 +119,19 @@ class Schedule:
         while due < end:
             yield due
             due += self.every
+
+
+def day_of(moment: datetime, zone: ZoneInfo) -> date:
+    """The parish's date at a moment."""
+    if moment.tzinfo is None:
+        raise ValueError("a time without a zone can't be compared")
+    return moment.astimezone(zone).date()
+
+
+def clock_words(clock: time) -> str:
+    """A time of day as the pages show it, such as "7:05 AM"."""
+    half = "AM" if clock.hour < 12 else "PM"
+    return f"{clock.hour % 12 or 12}:{clock.minute:02} {half}"
 
 
 def instant(day: date, clock: time, zone: ZoneInfo) -> datetime:

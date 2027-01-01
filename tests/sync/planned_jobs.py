@@ -22,8 +22,8 @@ CALENDARS = JobKey("calendars", "sync")
 CONTACTS = JobKey("constant-contact", "sync")
 REPORT = JobKey("constant-contact", "unsubscribed-report")
 EVERY = [DOWNLOAD, GROUPS, ROSTERS, CALENDARS, CONTACTS, REPORT]
-# A Monday, 7:10 in New York.
-NOW = datetime(2027, 1, 4, 12, 10, tzinfo=UTC)
+# A Monday, 7:02 in New York: an hour's time that came at 7:00 is on time.
+NOW = datetime(2027, 1, 4, 12, 2, tzinfo=UTC)
 # A producer that needs another's data, and a module that needs them both.
 NAMES = dataclasses.replace(
     DOWNLOAD_MODULE, name="names", consumes=("parishsoft.core",), produces=("names",)

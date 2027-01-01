@@ -10,6 +10,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from django.db import connection, transaction
 
 import parishkit.sync
 from parishkit.sync import notify, scheduler
@@ -201,7 +202,7 @@ def test_a_tick_queues_the_due_jobs_and_their_producers():
     """In one run; the download is there for its data, not for itself."""
     turn_on(DOWNLOAD, GROUPS, ROSTERS)
     setting(ROSTERS, schedule="every 4h")
-    run = tick_from()  # 8:10, past 8:00
+    run = tick_from()  # 8:02, past 8:00
     assert (run.kind, run.actor, run.queued_at) == ("schedule", "", NOW + HOUR)
     assert steps(run) == [
         (DOWNLOAD, "queued"),
@@ -246,16 +247,6 @@ def test_a_changed_schedule_counts_from_the_change():
     assert queue.tick(NOW + 72 * HOUR) is not None
 
 
-def test_times_missed_while_sync_was_down_run_once():
-    """However many there were (the spec's Q2, as proposed)."""
-    turn_on(CALENDARS)
-    back = NOW + timedelta(days=9)
-    run = tick_from(after=timedelta(days=9))
-    assert steps(run) == [(CALENDARS, "queued")]
-    run_all()
-    assert queue.tick(back + MINUTE) is None
-
-
 def test_a_time_missed_on_the_night_the_clocks_change_is_not_lost():
     """2:30 on March 8 isn't on the clock; the job runs at 3:00, once."""
     turn_on(CALENDARS, schedule="daily 02:30")
@@ -280,14 +271,14 @@ def test_a_time_the_clocks_repeat_runs_once():
 def test_a_changed_parish_zone_moves_the_next_time():
     """No day is lost; the day of the change can have two runs."""
     turn_on(CALENDARS, schedule="daily 07:00")
-    queue.tick(NOW)  # Monday, 7:10 in New York: today's time has passed
+    queue.tick(NOW)  # Monday, 7:02 in New York: today's time has passed
     CoreSettings.objects.update(timezone="America/Los_Angeles")
-    # It is 4:10 there, so Monday's 7:00 is still to come.
+    # It is 4:02 there, so Monday's 7:00 is still to come.
     seven = datetime(2027, 1, 4, 15, tzinfo=UTC)
     assert queue.tick(seven - MINUTE) is None
     assert queue.tick(seven) is not None
     run_all()
-    # Back in New York on Tuesday at 7:10: that day's time has just passed.
+    # Back in New York on Tuesday at 7:02: that day's time has just passed.
     CoreSettings.objects.update(timezone="America/New_York")
     assert queue.tick(NOW + 24 * HOUR) is not None
     run_all()
@@ -299,11 +290,598 @@ def test_a_server_clock_put_back_does_not_stop_the_schedule():
     turn_on(CALENDARS)
     tick_from()
     run_all()
-    assert queue.tick(NOW + HOUR - 11 * MINUTE) is None  # 7:59
+    assert queue.tick(NOW + HOUR - 3 * MINUTE) is None  # 7:59
     assert queue.tick(NOW + HOUR) is None
     past = NOW - timedelta(days=300)
     assert queue.tick(past) is None
     assert queue.tick(past + HOUR) is not None
+
+
+# ---- Missed times ------------------------------------------------------------
+
+
+SEVEN = NOW - 2 * MINUTE
+SECOND = timedelta(seconds=1)
+DAY = timedelta(days=1)
+
+
+def missed(back, *, start=SEVEN):
+    """Count from ``start``, then tick when Sync is back. Return the run."""
+    assert queue.tick(start) is None
+    return queue.tick(back)
+
+
+def caught_up(run):
+    """The jobs of a run that are caught up, in order."""
+    found = run.steps.filter(catch_up=True).order_by("position")
+    return [queue.key_of(step) for step in found]
+
+
+def let_go(run):
+    """The jobs of a run whose time was let go, with the reasons."""
+    found = run.steps.filter(state="skipped").order_by("position")
+    return {queue.key_of(step): step.reason for step in found}
+
+
+def run_until(key, now):
+    """Run the queue, each step succeeding, until this job's step has
+    started; return it, or None if the queue ends first."""
+    while (step := queue.start_next(now, 1)) is not None:
+        if queue.key_of(step) == key:
+            return step
+        finish(step, now=now)
+    return None
+
+
+def crash(step, now):
+    """Sync ends with no word, and the next start settles what it left."""
+    assert Step.objects.get(pk=step.pk) in queue.settle(now)
+
+
+def stop(step, now):
+    """A drain or a shutdown stops the step, and records it."""
+    finish(step, State.INTERRUPTED, now)
+    assert queue.settle(now) == []
+
+
+def test_jobs_that_missed_many_times_run_together_once():
+    """Nine days of them, under different schedules, on one download."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, CALENDARS)
+    setting(GROUPS, schedule="daily 05:00")
+    setting(ROSTERS, schedule="weekly sat 05:00")
+    setting(CALENDARS, schedule="every 5h")
+    back = SEVEN + 9 * DAY + 13.5 * HOUR  # Wednesday, 20:30
+    run = missed(back)
+    assert steps(run) == [
+        (DOWNLOAD, "queued"),
+        (GROUPS, "queued"),
+        (ROSTERS, "queued"),
+        (CALENDARS, "queued"),
+    ]
+    # The download missed nothing: it is there for its data.
+    assert caught_up(run) == [GROUPS, ROSTERS, CALENDARS]
+    run_all()
+    assert queue.tick(back + MINUTE) is None
+    assert Run.objects.count() == 1
+
+
+def utc(text):
+    """A time in UTC."""
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("schedule", "due"),
+    [
+        ("every 4h", "2027-01-04 17:00"),
+        # The clocks go forward in those 2 hours, then back in the others.
+        ("daily 03:30", "2026-03-08 07:30"),
+        ("daily 03:30", "2026-11-01 08:30"),
+    ],
+)
+def test_a_job_waits_if_its_next_time_is_two_hours_away(schedule, due):
+    """In real time. A second more, and it is caught up."""
+    turn_on(CALENDARS, schedule=schedule)
+    due = utc(due)
+    run = missed(due - 2 * HOUR, start=due - 3 * DAY)
+    assert steps(run) == [(CALENDARS, "skipped")]
+    JobClock.objects.update(settled_at=due - 3 * DAY)
+    run = queue.tick(due - 2 * HOUR - SECOND)
+    assert caught_up(run) == [CALENDARS]
+
+
+@pytest.mark.parametrize(
+    ("schedule", "due", "late", "runs"),
+    [
+        ("every 30m", "2027-01-04 13:30", 5 * MINUTE, False),
+        ("every 2h", "2027-01-04 15:00", 5 * MINUTE, False),
+        ("every 4h", "2027-01-04 13:00", 5 * MINUTE, True),
+        # The day's last turn is cut short: the next is at midnight.
+        ("every 5h", "2027-01-05 01:00", 5 * MINUTE, True),
+        ("every 5h", "2027-01-05 01:00", 2 * HOUR, False),
+        ("daily 08:00", "2027-01-04 13:00", 5 * MINUTE, True),
+        ("weekly tue 08:00", "2027-01-05 13:00", 5 * MINUTE, True),
+    ],
+)
+def test_a_time_seen_five_minutes_late_is_on_time(schedule, due, late, runs):
+    """It simply runs. Later than that it is missed, and is caught up only
+    if the next is far off."""
+    turn_on(CALENDARS, schedule=schedule)
+    due = utc(due)
+    run = missed(due + 5 * MINUTE, start=due - MINUTE)
+    assert steps(run) == [(CALENDARS, "queued")] and caught_up(run) == []
+    run_all()
+    JobClock.objects.update(settled_at=due - MINUTE)
+    run = queue.tick(due + late + SECOND)
+    assert steps(run) == [(CALENDARS, "queued" if runs else "skipped")]
+    assert caught_up(run) == ([CALENDARS] if runs else [])
+
+
+def test_a_time_that_comes_on_time_runs_whatever_was_missed_before():
+    """Three turns of a half-hourly job passed, and the fourth is just due:
+    that one is no catch-up, so it can be caught up if it is cut off."""
+    turn_on(CALENDARS, schedule="every 30m")
+    run = missed(SEVEN + 2 * HOUR + MINUTE)
+    assert steps(run) == [(CALENDARS, "queued")] and caught_up(run) == []
+
+
+def test_the_history_says_which_time_was_let_go(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    """One run for the return, which did nothing, with a step for each job.
+    Three in a row raise no alert, as nothing is wrong with the jobs."""
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda *words: sent.append(words))
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    setting(CALENDARS, schedule="daily 00:30")
+    queue.tick(SEVEN)
+    for day in range(4):
+        # 23:10, with the next times at midnight and 0:30.
+        back = SEVEN + day * DAY + 16 * HOUR + 10 * MINUTE
+        with django_capture_on_commit_callbacks(execute=True):
+            run = queue.tick(back)
+        assert (run.outcome, run.started_at, run.ended_at) == ("skipped", None, back)
+    date = "January 8"  # the next times are tomorrow, a Friday
+    words = {
+        GROUPS: "It was due at 11:00 PM, but Sync couldn't start it then. "
+        f"It runs next on Friday, {date} at 12:00 AM.",
+        CALENDARS: "It was due at 12:30 AM, but Sync couldn't start it then. "
+        f"It runs next on Friday, {date} at 12:30 AM.",
+    }
+    assert let_go(run) == words
+    assert sent == [] and not JobClock.objects.exclude(skips=0).exists()
+
+
+def test_a_job_that_waits_is_shown_in_the_run_of_those_that_run():
+    """One run for each return. Its steps come last."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    setting(CALENDARS, schedule="daily 06:00")
+    run = missed(SEVEN + 3.5 * HOUR, start=SEVEN - 2 * HOUR)
+    assert steps(run) == [(CALENDARS, "queued"), (GROUPS, "skipped")]
+    assert caught_up(run) == [CALENDARS]
+    assert [s.asked for s in run.steps.all()] == [True, True]
+    run_all()
+    run.refresh_from_db()
+    assert run.outcome == "succeeded"
+
+
+def test_a_run_queued_before_an_update_stands_for_the_times_missed():
+    """It starts when Sync is back, and its job isn't queued again."""
+    turn_on(DOWNLOAD, GROUPS, schedule="every 4h")
+    first = tick_from()  # 8:02
+    assert queue.settle(SEVEN + 9.5 * HOUR) == []
+    assert queue.tick(SEVEN + 9.5 * HOUR) is None
+    assert run_all() == [(first.pk, DOWNLOAD), (first.pk, GROUPS)]
+    assert queue.tick(SEVEN + 9.5 * HOUR + MINUTE) is None
+
+
+def test_a_preview_that_waits_stands_for_no_time_missed():
+    """It changes nothing, so the job is still caught up."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    preview(CALENDARS)
+    assert caught_up(missed(SEVEN + 3 * HOUR)) == [CALENDARS]
+
+
+@pytest.mark.parametrize("end", [crash, stop])
+def test_an_interrupted_job_counts_as_missed(end):
+    """Each due job of the run that hadn't ended, started or not, by the
+    same rule: the calendars' next time is near."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, CALENDARS, schedule="daily 08:00")
+    setting(CALENDARS, schedule="every 2h")
+    tick_from()
+    running = run_until(ROSTERS, NOW + HOUR)
+    end(running, NOW + 2 * HOUR)
+    run = queue.tick(NOW + 2 * HOUR)
+    assert steps(run) == [
+        (DOWNLOAD, "queued"),
+        (ROSTERS, "queued"),
+        (CALENDARS, "skipped"),
+    ]
+    assert caught_up(run) == [ROSTERS]
+    assert let_go(run) == {
+        CALENDARS: "It was interrupted. It runs next at 10:00 AM.",
+    }
+    assert queue.tick(NOW + 2 * HOUR) is None
+
+
+def test_a_job_that_was_interrupted_and_missed_times_too_runs_once():
+    """It is one turn, and its history says that it was interrupted."""
+    turn_on(CALENDARS, schedule="every 4h")
+    tick_from()
+    crash(start(), NOW + 10 * HOUR)
+    run = queue.tick(NOW + 10 * HOUR)
+    assert caught_up(run) == [CALENDARS]
+    run_all()
+    JobClock.objects.update(interrupted="yes")
+    run = queue.tick(NOW + 16 * HOUR)
+    assert let_go(run) == {
+        CALENDARS: "It was interrupted. It runs next on Tuesday, January 5 at "
+        "12:00 AM.",
+    }
+
+
+@pytest.mark.parametrize("how", ["run now", "preview", "cancelled", "stuck", "new"])
+def test_an_interruption_that_does_not_count(how):
+    """Somebody knows of it; or the job is given another schedule."""
+    turn_on(DOWNLOAD, GROUPS, schedule="daily 08:00")
+    by_hand = how in ("run now", "preview")
+    assert queue.tick(SEVEN + HOUR if by_hand else SEVEN) is None
+    if how == "run now":
+        queue.run_now(GROUPS, "pat@example.org", NOW)
+    elif how == "preview":
+        preview(GROUPS)
+    else:
+        assert queue.tick(SEVEN + HOUR) is not None
+    step = run_until(GROUPS, NOW + HOUR)
+    if how == "cancelled":
+        queue.cancel(step.run, "sam@example.org", NOW + HOUR)
+    elif how == "stuck":
+        queue.stick(step, State.INTERRUPTED, NOW + HOUR)
+    crash(step, NOW + HOUR)
+    if how == "new":
+        assert JobClock.objects.get().interrupted == "yes"
+        setting(GROUPS, schedule="daily 06:00")
+    assert queue.tick(NOW + HOUR) is None
+    assert JobClock.objects.get().interrupted == "no"
+
+
+def test_the_jobs_behind_a_stuck_step_were_interrupted():
+    """When a drain can't stop the step, those that waited end with it. They
+    count, and so the next start catches them up, without the stuck one."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="daily 08:00")
+    tick_from()
+    step = run_until(GROUPS, NOW + HOUR)
+    queue.stick(step, State.INTERRUPTED, NOW + HOUR)
+    crash(step, NOW + HOUR)
+    run = queue.tick(NOW + HOUR)
+    assert steps(run) == [(DOWNLOAD, "queued"), (ROSTERS, "queued")]
+
+
+def test_a_catch_up_behind_a_stuck_one_is_kept():
+    """The stuck step still counts as running when Sync ends, before the next
+    one starts. Or that one's catch-up would be used up by what it never
+    touched."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="daily 08:00")
+    now = SEVEN + 3 * HOUR
+    assert caught_up(missed(now)) == [GROUPS, ROSTERS]
+    step = run_until(GROUPS, now)
+    queue.stick(step, State.TIMED_OUT, now)
+    crash(step, now)
+    run = queue.tick(now)
+    assert steps(run) == [(DOWNLOAD, "queued"), (ROSTERS, "queued")]
+    assert caught_up(run) == [ROSTERS]
+
+
+def test_a_cancel_counts_whatever_the_caller_still_holds():
+    """The person's request came after the step was read, as it does when a
+    page saves it while the scheduler holds the step."""
+    turn_on(DOWNLOAD, GROUPS, schedule="daily 08:00")
+    run = tick_from()
+    step = start()
+    assert step.run.cancel_at is None
+    queue.cancel(Run.objects.get(pk=run.pk), "sam@example.org", NOW)
+    finish(step, State.INTERRUPTED)
+    assert JobClock.objects.get().interrupted == "no"
+    assert queue.tick(NOW + HOUR) is None
+
+
+def test_a_job_that_starts_has_nothing_to_catch_up():
+    """As when a person was quicker."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    tick_from()
+    crash(start(), NOW + HOUR)
+    queue.run_now(CALENDARS, "pat@example.org", NOW + HOUR)
+    run_all()
+    assert queue.tick(NOW + HOUR) is None
+
+
+@pytest.mark.parametrize("end", [crash, stop])
+@pytest.mark.parametrize("culprit", [CALENDARS, GROUPS, DOWNLOAD])
+def test_a_job_that_always_ends_sync_is_caught_up_once_a_day(culprit, end):
+    """No loop: of ten starts a minute apart, each with the step still
+    running, only the first catches it up. Or a job that brings the server
+    down would do it all day, and send its mail each time."""
+    job = CALENDARS if culprit == CALENDARS else GROUPS
+    turn_on(DOWNLOAD, job, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    mine = Step.objects.filter(module=job.module).exclude(state="skipped")
+    for day in range(2):
+        now = SEVEN + HOUR + day * DAY
+        for _ in range(10):
+            queue.tick(now)
+            step = run_until(culprit, now)
+            now += MINUTE
+            if step is not None:
+                end(step, now)
+        marks = list(mine.order_by("id").values_list("catch_up", flat=True))
+        assert marks == [False, True] * (day + 1)
+    last = Run.objects.latest("id")
+    assert let_go(last) == {
+        job: "Its catch-up run was interrupted. It runs next on Wednesday, "
+        "January 6 at 8:00 AM.",
+    }
+
+
+def test_a_job_behind_one_that_always_ends_sync_still_runs():
+    """No starving: nearly every job needs the same download, which had
+    already succeeded."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    now = SEVEN + HOUR
+    for turn in range(2):
+        run = queue.tick(now)
+        assert caught_up(run) == ([GROUPS, ROSTERS] if turn else [])
+        step = run_until(GROUPS, now)
+        now += MINUTE
+        crash(step, now)
+    third = queue.tick(now)
+    assert steps(third) == [
+        (DOWNLOAD, "queued"),
+        (ROSTERS, "queued"),
+        (GROUPS, "skipped"),
+    ]
+    assert caught_up(third) == [ROSTERS]
+    assert [key for _, key in run_all()] == [DOWNLOAD, ROSTERS]
+    assert queue.tick(now + MINUTE) is None
+
+
+@pytest.mark.parametrize("when", ["in the download", "between two steps"])
+def test_all_catch_ups_are_used_up_by_what_they_share(when):
+    """The download that always ends Sync, or an end with no step running:
+    nothing would change, so the run could be cut off for ever."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    now = SEVEN + HOUR
+    for _ in range(2):
+        run = queue.tick(now)
+        step = run_until(DOWNLOAD, now)
+        now += MINUTE
+        if when == "between two steps":
+            finish(step, now=now)
+            assert queue.settle(now) == []
+        else:
+            crash(step, now)
+        run.refresh_from_db()
+        assert (run.outcome, run.ended_at) == ("interrupted", now)
+    assert steps(queue.tick(now)) == [(GROUPS, "skipped"), (ROSTERS, "skipped")]
+
+
+def test_producers_of_producers_count_too(settings, monkeypatch):
+    """The labels need the names, and only those the download that was cut
+    off."""
+    chained = install_chain(settings)
+    needs = {chained[1]: [DOWNLOAD], chained[2]: [chained[1]]}
+    monkeypatch.setattr(graph, "producers", lambda key: needs.get(key, []))
+    setting(chained[2], schedule="daily 08:00")
+    tick_from()
+    for _ in range(2):
+        crash(start(), NOW + HOUR)
+        last = queue.tick(NOW + HOUR)
+    assert steps(last) == [(chained[2], "skipped")]
+
+
+@pytest.mark.parametrize(
+    ("late", "due", "again"),
+    [(GROUPS, ROSTERS, [ROSTERS]), (ROSTERS, GROUPS, [GROUPS, ROSTERS])],
+)
+def test_the_mark_is_on_the_job_and_not_on_its_run(late, due, again):
+    """A run holds a job that missed a time and one that is due just then,
+    and is cut off in the step of the groups. If that was the catch-up, it
+    is used up. If not, both can still be caught up."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    setting(late, schedule="daily 07:30")
+    setting(due, schedule="daily 09:00")
+    now = SEVEN + 2 * HOUR
+    run = missed(now)
+    assert caught_up(run) == [late]
+    assert len(steps(run)) == 3
+    crash(run_until(GROUPS, now), now)
+    assert caught_up(queue.tick(now)) == again
+
+
+def test_two_steps_cut_off_at_once_are_both_noted():
+    """With a second slot. Each used up its catch-up, wherever the other's
+    end is recorded first; the one that waited keeps it."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, CONTACTS, schedule="daily 08:00")
+    missed(SEVEN + 3 * HOUR)
+    finish(start(2))
+    assert [queue.key_of(start(2)) for _ in range(2)] == [GROUPS, ROSTERS]
+    assert len(queue.settle(NOW)) == 2
+    noted = {c.module: c.interrupted for c in JobClock.objects.all()}
+    assert noted == {
+        "google-groups": "used_up",
+        "rosters": "used_up",
+        "constant-contact": "yes",
+    }
+
+
+def test_a_catch_up_still_queued_at_a_restart_runs_then():
+    """It hasn't begun, so nothing cut it off. It has its mark, and so is
+    used up if it is cut off now."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    now = SEVEN + 3 * HOUR
+    run = missed(now)
+    for _ in range(3):
+        assert queue.settle(now) == [] and queue.tick(now) is None
+    step = start()
+    assert (step.run_id, step.catch_up) == (run.pk, True)
+    crash(step, now)
+    assert list(let_go(queue.tick(now))) == [CALENDARS]
+
+
+def test_a_time_missed_after_a_used_up_catch_up_counts_by_itself():
+    """Sync stays down over the next one. And one on time simply runs."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    JobClock.objects.update(interrupted="used_up")
+    assert caught_up(queue.tick(SEVEN + 3 * HOUR)) == [CALENDARS]
+    run_all()
+    JobClock.objects.update(interrupted="used_up")
+    run = queue.tick(SEVEN + DAY + HOUR)
+    assert steps(run) == [(CALENDARS, "queued")] and caught_up(run) == []
+
+
+def test_an_interruption_outlasts_a_clock_put_back_or_an_unknown_zone():
+    """By a little, no time runs twice for it; by much, the job counts from
+    the new time, but it was still cut off."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    tick_from()
+    crash(start(), NOW + HOUR)
+    before = JobClock.objects.values().get()
+    CoreSettings.objects.update(timezone="Mars/Olympus")
+    assert queue.tick(NOW + HOUR) is None
+    assert JobClock.objects.values().get() == before
+    CoreSettings.objects.update(timezone="America/New_York")
+    assert caught_up(queue.tick(NOW + 30 * MINUTE)) == [CALENDARS]
+    assert JobClock.objects.get().settled_at == NOW + HOUR
+    crash(start(), NOW + HOUR)
+    JobClock.objects.update(interrupted="yes")
+    assert caught_up(queue.tick(NOW - 300 * DAY)) == [CALENDARS]
+    assert JobClock.objects.get().settled_at == NOW - 300 * DAY
+
+
+def test_a_tick_that_fails_midway_leaves_no_half_of_a_catch_up(monkeypatch):
+    """Neither the run nor its mark nor a settled clock."""
+    turn_on(DOWNLOAD, GROUPS, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    JobClock.objects.update(interrupted="yes")
+    before = JobClock.objects.values().get()
+    with monkeypatch.context() as patch:
+        patch.setattr(queue, "end_if_done", lambda run, now: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            queue.tick(SEVEN + 3 * HOUR)
+    assert not Run.objects.exists() and not Step.objects.exists()
+    assert JobClock.objects.values().get() == before
+    assert caught_up(queue.tick(SEVEN + 3 * HOUR)) == [GROUPS]
+
+
+def flushing():
+    """How far this connection's commits wait for the disk: 2 is FULL."""
+    with connection.cursor() as cursor:
+        return cursor.execute("PRAGMA synchronous").fetchone()[0]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_catch_up_and_a_start_are_on_the_disk_at_once(monkeypatch):
+    """A power cut can undo Sync's usual commits. Undone, a catch-up that
+    brought the server down would be made again, and a step that did would
+    be found still queued: both for ever. Other commits are as they were,
+    also after a tick that failed."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    queue.tick(SEVEN)
+    JobClock.objects.update(interrupted="yes")
+    seen = []
+
+    def watched(name):
+        """Note the setting as this function of the queue is called."""
+        real = getattr(queue, name)
+        monkeypatch.setattr(
+            queue,
+            name,
+            lambda *a, **k: seen.append((name, flushing())) or real(*a, **k),
+        )
+
+    for name in ("end_if_done", "start", "note_interruption"):
+        watched(name)
+    queue.tick(SEVEN + 3 * HOUR)
+    assert flushing() == 1
+    step = start()
+    assert flushing() == 1
+    crash(step, NOW)
+    assert seen[:3] == [("end_if_done", 2), ("start", 2), ("note_interruption", 1)]
+    monkeypatch.setattr(queue, "due_jobs", lambda *args: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        queue.tick(NOW)
+    assert flushing() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_tick_inside_another_transaction_is_refused():
+    """That one's commit would not wait for the disk."""
+    with transaction.atomic(), pytest.raises(RuntimeError, match="durable"):
+        queue.tick(NOW)
+
+
+# ---- After a restart ---------------------------------------------------------
+
+
+def test_settling_ends_what_the_last_container_left():
+    """Each step that was running, in any kind of run, the later ones of its
+    run, and a Preview that waited with its document. Other runs that had
+    not started stay. A second time there is nothing to do."""
+    turn_on(*EVERY)
+    run = tick_from()
+    download = start()
+    stuck = planted(ROSTERS, stuck=True, reason="Too slow.")
+    shown = preview(CALENDARS)
+    Step.objects.filter(run=run, module="calendars").update(state="succeeded")
+    waits = queue.run_now(CALENDARS, "pat@example.org", NOW)
+    assert [step.pk for step in queue.settle(NOW)] == [download.pk, stuck.pk]
+    assert dict(steps(run)) == {
+        DOWNLOAD: "interrupted",
+        GROUPS: "interrupted",
+        ROSTERS: "interrupted",
+        CALENDARS: "succeeded",
+        CONTACTS: "interrupted",
+        REPORT: "interrupted",
+    }
+    assert "may have finished" in step_of(run, DOWNLOAD).reason
+    assert step_of(run, GROUPS).reason == "Not started."
+    stuck.refresh_from_db()
+    assert (stuck.state, stuck.stuck, stuck.reason) == (
+        "interrupted",
+        False,
+        "Too slow.",
+    )
+    assert steps(shown) == [(CALENDARS, "interrupted")]
+    assert not PreviewDocument.objects.exists()
+    for ended in (run, stuck.run, shown):
+        ended.refresh_from_db()
+        assert (ended.outcome, ended.ended_at) == ("interrupted", NOW)
+    assert steps(waits) == [(CALENDARS, "queued")]
+    assert queue.settle(NOW) == []
+    assert run_all() == [(waits.pk, CALENDARS)]
+
+
+def test_settling_that_fails_changes_nothing(monkeypatch):
+    """It is one transaction, so the caller can simply try again."""
+    turn_on(DOWNLOAD, GROUPS)
+    run = tick_from()
+    start()
+    preview(GROUPS)
+    real = queue.end_if_done
+
+    def fails_late(run, now):
+        """Fail for the Preview, which comes after the running step."""
+        return 1 / 0 if run.kind == Kind.PREVIEW else real(run, now)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(queue, "end_if_done", fails_late)
+        with pytest.raises(ZeroDivisionError):
+            queue.settle(NOW)
+    assert steps(run) == [(DOWNLOAD, "running"), (GROUPS, "queued")]
+    assert JobClock.objects.get().interrupted == "no"
+    assert len(queue.settle(NOW)) == 1
 
 
 # ---- Overlaps ----------------------------------------------------------------

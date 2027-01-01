@@ -48,6 +48,15 @@ class Kind(models.TextChoices):
     PREVIEW = "preview", "Preview"
 
 
+class Cut(models.TextChoices):
+    """Whether a job was interrupted since its clock was last settled."""
+
+    NO = "no", "No"
+    YES = "yes", "Yes"
+    # And it may not be caught up: it waits for its next regular time.
+    USED_UP = "used_up", "Its catch-up is used up"
+
+
 def within_a_day(field: str) -> Q:
     """A timeout within PS-R-012's bounds, or not set."""
     return Q(**{f"{field}__isnull": True}) | Q(
@@ -124,6 +133,10 @@ class JobClock(models.Model):
     ``unreported`` how many it has had since, in a row or not. A start or
     another schedule keeps both, so a job too slow for its schedule raises
     one alert a day, not one for every third turn.
+
+    ``interrupted`` is what the next tick has to know of a run that was cut
+    off (``queue.note_interruption``), which that run's own steps can't tell
+    it once they are deleted.
     """
 
     module = models.CharField(max_length=NAME_LENGTH)
@@ -133,6 +146,7 @@ class JobClock(models.Model):
     skips = models.PositiveIntegerField(default=0)
     alerted_at = models.DateTimeField(null=True, blank=True)
     unreported = models.PositiveIntegerField(default=0)
+    interrupted = models.CharField(max_length=10, choices=Cut.choices, default=Cut.NO)
 
     class Meta:
         constraints = [
@@ -181,6 +195,9 @@ class Step(models.Model):
     job = models.CharField(max_length=NAME_LENGTH)
     # Due or asked for, rather than only added to make data for another.
     asked = models.BooleanField()
+    # It runs because its job missed a time or was interrupted, not because
+    # it was due just then. Cut off, it isn't caught up again.
+    catch_up = models.BooleanField(default=False)
     # The run's kind again, because an index can't look at another table.
     preview = models.BooleanField()
     state = models.CharField(max_length=12, choices=State.choices)

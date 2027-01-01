@@ -88,7 +88,8 @@ time is more than 2 hours away. Otherwise it waits for that time.** At exactly
 - **Missed** is a time that the scheduler sees more than 5 minutes late, for
   whatever reason: Sync was down, an update was under way, the server slept, or
   its saved time zone was unknown. A time seen within 5 minutes is on time and
-  simply runs, as every tick comes a little late.
+  simply runs, as every tick comes a little late, whatever the job missed
+  before it. That run is no catch-up.
 - **Back** is the first tick on which the scheduler may start new runs, so
   after an update when the maintenance barrier is down. The 2 hours count from
   that moment to the next time of the job's schedule, in real time, also over
@@ -116,12 +117,16 @@ time is more than 2 hours away. Otherwise it waits for that time.** At exactly
   catch-up is used up: the job waits for its next regular time, however far
   away. So a job that crashes Sync does it at most once more for each of its
   regular times, and never in a loop.
+  - This assumes a server whose clock is right when Sync starts. If it is more
+    than an hour slow at each boot and corrected only then, the times that the
+    job has already run for look new, and it can be caught up at every boot.
   - **A job whose turn had not come keeps its catch-up.** Otherwise one that
     always comes after a job that crashes would never run. This holds also when
     a producer that it needs had already succeeded, as nearly every job needs
     the same download.
   - If no step was running just then, the catch-ups of all the run's jobs are
     used up. So no cut leaves everything as it was, and there can't be a loop.
+    A [stuck](#never-twice-at-once) step counts as running here.
   - The mark is on the job's step and not on the whole run, as a run can also
     hold a job that was simply due then. That one still has its catch-up.
   - The mark is in the database, written in the transaction that makes the run
@@ -129,6 +134,9 @@ time is more than 2 hours away. Otherwise it waits for that time.** At exactly
     or neither. That transaction is flushed to the disk before the run starts
     (`synchronous=FULL`). A power cut can undo Sync's usual commits, and a job
     that brought the whole server down could then be caught up again and again.
+    For the same reason the record that a step is running is flushed before it
+    starts, in every run: undone, the step would be found still in the queue,
+    and would start again at each boot.
   - A catch-up that waits in the queue when Sync ends stays there with its mark.
     It hasn't begun, so nothing cut it off.
   - A regular time that the job misses afterwards counts by itself.
@@ -138,11 +146,13 @@ time is more than 2 hours away. Otherwise it waits for that time.** At exactly
   job isn't queued a second time.
 - **A time that is let go** shows in the run history: one run for each return,
   with one `skipped` step for each job that waits. Its reason names the last
-  time it missed and the next one: "It was due at 7:00 AM, while Sync wasn't
-  running. It runs next at 8:00 AM." Of an interrupted one it says "It was
-  interrupted." in place of the first sentence, and of a catch-up "Its catch-up
-  run was interrupted." These skips raise no alert and don't count toward the
-  three in a row ([Datasets](#datasets)).
+  time it missed and the next one: "It was due at 7:00 AM, but Sync couldn't
+  start it then. It runs next at 8:00 AM." A time of another day has its date.
+  It doesn't say why, as Sync can't tell: it may have been down, or updating. Of
+  an interrupted one it says "It was interrupted." in place of the first
+  sentence, and of a used-up catch-up "Its catch-up run was interrupted." These
+  skips raise no alert and don't count toward the three in a row
+  ([Datasets](#datasets)).
 - **What follows from it:** an interval of up to 2 hours never catches up. A
   longer one can, also when the day ends before the interval does, as the next
   day's first time is then its next. A daily or weekly job waits only if its

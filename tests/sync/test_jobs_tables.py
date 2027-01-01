@@ -4,7 +4,8 @@
 import pytest
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 
 from parishkit.sync.jobs import catalog, graph
 from parishkit.sync.jobs.models import (
@@ -25,6 +26,7 @@ from .planned_jobs import (
     DOWNLOAD,
     EVERY,
     GROUPS,
+    NOW,
     REPORT,
     ROSTERS,
     install_chain,
@@ -41,6 +43,46 @@ pytestmark = pytest.mark.usefixtures("planned")
 def test_the_migration_matches_the_models():
     """A merged migration is never edited, so it must be right now."""
     call_command("makemigrations", "sync_jobs", check=True, dry_run=True, verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_what_was_there_before_missed_times_missed_nothing():
+    """Migration 0002 keeps every row, a running and a queued step too. None
+    was a catch-up, and no job was interrupted."""
+    executor = MigrationExecutor(connection)
+    executor.migrate([("sync_jobs", "0001_initial")])
+    try:
+        old = executor.loader.project_state(("sync_jobs", "0001_initial")).apps
+        clock = old.get_model("sync_jobs", "JobClock").objects.create(
+            module="rosters",
+            job="sync",
+            schedule="daily 07:00",
+            settled_at=NOW,
+            skips=2,
+        )
+        run = old.get_model("sync_jobs", "Run").objects.create(
+            kind="schedule", queued_at=NOW
+        )
+        for position, state in enumerate(("running", "queued"), 1):
+            old.get_model("sync_jobs", "Step").objects.create(
+                run=run,
+                position=position,
+                module="rosters",
+                job=f"job{position}",
+                asked=True,
+                preview=False,
+                state=state,
+            )
+    finally:
+        call_command("migrate", "sync_jobs", verbosity=0)
+    found = JobClock.objects.get()
+    assert (found.pk, found.settled_at, found.skips) == (clock.pk, NOW, 2)
+    assert found.interrupted == "no"
+    steps = Step.objects.filter(run_id=run.pk).order_by("position")
+    assert list(steps.values_list("state", "catch_up")) == [
+        ("running", False),
+        ("queued", False),
+    ]
 
 
 def test_no_column_can_hold_a_process_or_a_secret():
@@ -69,6 +111,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "skips",
             "alerted_at",
             "unreported",
+            "interrupted",
         },
         "Run": {
             "id",
@@ -88,6 +131,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "module",
             "job",
             "asked",
+            "catch_up",
             "preview",
             "state",
             "reason",
