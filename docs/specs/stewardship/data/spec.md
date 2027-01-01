@@ -2149,6 +2149,24 @@ or semantic request. It records entity type/identifier, field, baseline,
 submitted, current, Admin-edited proposed value, writability classification,
 and provenance.
 
+The trigger `stewardship_response_derived_guard_v1`, called the derived guard or
+the census guard, checks in SQL each change that is stored, updated or deleted,
+and each receipt and request for information. It holds what every row needs,
+the rules of those two, and which updates of a change are allowed at all. It
+calls a function for each kind of change
+([#3904](https://github.com/epiphany40223/parishkit/issues/3904), forward
+migration 0308), so a later rule replaces only the function it belongs to:
+
+- `stewardship_new_change_guard_v1`: a new change against its answer. It calls
+  `stewardship_new_change_merge_guard_v1`, which compares the change with the
+  one before it and with ParishSoft's value;
+- `stewardship_change_publication_guard_v1`: an update by the worker that
+  publishes to ParishSoft;
+- `stewardship_change_reconciliation_guard_v1`: an update by the worker after a
+  refresh;
+- `stewardship_change_web_guard_v1`: a decision, or the replacement by the
+  Family's later answer.
+
 A home address's baseline is ParishSoft's primary address
 ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)), tidied as the
 [Family form](../parishioner-portal/spec.md#family-census) draws it. Its

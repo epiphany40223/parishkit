@@ -18,7 +18,7 @@ from parishkit.stewardship.responses import merge, reconciliation
 from parishkit.stewardship.responses.comparison import canonical_value
 
 from .census_decisions import decide, fresh
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .test_census_taken_back_postgresql import HELD, begin
 from .test_published_refresh_postgresql import published
 from .test_refresh_checks_postgresql import checks
@@ -296,7 +296,7 @@ def test_the_census_guard_finds_no_conflict_either(response_service, nothing):
 
 @pytest.mark.parametrize("stale", [EFFECTS, GUARD, "key", "definer"])
 def test_the_migrations_check_refuses_a_stale_function(stale):
-    """0252's DO block passes on the installed schema, and fails over either
+    """0252's DO block passes on the guard before 0308, and fails over either
     function as it was, a key that reads a blank as a value, or other rights."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
     check = re.search(r"^DO \$check\$.*?^\$check\$;", FROZEN, re.M | re.S)[0]
@@ -308,6 +308,7 @@ def test_the_migrations_check_refuses_a_stale_function(stale):
         "definer": f"ALTER FUNCTION public.{GUARD}() SECURITY DEFINER",
     }
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(broken.get(stale) or definition_before("0252", stale))

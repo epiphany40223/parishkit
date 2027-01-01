@@ -32,7 +32,7 @@ from parishkit.stewardship.responses.models import (
     Submission,
 )
 
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .response_builders import answers_for, ministry_source, post, respond
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -61,11 +61,6 @@ NAME = "stewardship_submission_effects_v1"
 EARLIER = SCHEMA / "migrations/0160_resubmission_phase_order.sql"
 DERIVED = "stewardship_response_derived_guard_v1"
 DERIVED_EARLIER = SCHEMA / "migrations/0163_edit_replacement.sql"
-# The newest definition of each, which a test that changed one puts back.
-INSTALLED = {
-    NAME: SCHEMA / "migrations/0252_removed_value_conflict.sql",
-    DERIVED: SCHEMA / "migrations/0252_removed_value_conflict.sql",
-}
 # The file's three added clauses in the submission check, each from its
 # comment to its end: the answers check's two (left as shown, edited) and
 # the earlier changes check's.
@@ -707,7 +702,7 @@ def test_the_earlier_check_refuses_an_unchanged_submit(response_service):
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, INSTALLED[NAME]))
+            cursor.execute(definition_before("9999", NAME))
     assert changes("nickname") == []
 
 
@@ -732,7 +727,7 @@ def test_the_second_clause_admits_the_ignored_change_left_beside_it(
             again(harness)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(NAME, INSTALLED[NAME]))
+            cursor.execute(definition_before("9999", NAME))
 
 
 @pytest.mark.usefixtures("earlier_submits")
@@ -764,7 +759,7 @@ def test_the_earlier_derived_guard_refuses_an_edit_back(response_service):
             again(harness, set_nickname(parishsoft))
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body(DERIVED, INSTALLED[DERIVED]))
+            cursor.execute(definition_before("9999", DERIVED))
     assert changes("nickname") == []
 
 
@@ -856,8 +851,9 @@ def test_the_do_block_refuses_the_earlier_bodies():
         text.index("SELECT set_config(") : text.index("CREATE OR REPLACE FUNCTION")
     ]
     check = text[text.index("DO $check$") :]
-    # 0252 (#3327) replaced the comparison that the check looks for.
-    installed = definition_before("0252", NAME)
+    # 0252 (#3327) replaced the comparison that the check looks for, and 0308
+    # (#3904) took the derived guard apart.
+    installed = definition_before("0252", NAME) + DERIVED_BEFORE_0308
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(installed)
         cursor.execute(captured)

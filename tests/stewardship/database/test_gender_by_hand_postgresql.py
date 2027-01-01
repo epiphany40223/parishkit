@@ -17,6 +17,7 @@ from django.db import DatabaseError, connection, transaction
 from parishkit.stewardship.responses.member_census import GENDERS
 from parishkit.stewardship.responses.models import ProposedChange
 
+from .earlier_guards import DERIVED_BEFORE_0308
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -163,14 +164,18 @@ def test_the_correction_re_marks_only_open_gender_rows(response_service):
             row.execution,
         )
     assert corrected_events() == [{"outcome": "changed", "count": 2}]
+    # The check reads the guard whole, as it was before 0308 (#3904).
+    current = installed(GUARD)
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
         cursor.execute(correction())
+        cursor.execute(current)
     assert len(corrected_events()) == 1
 
 
 def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service):
-    """The closing check passes as installed, raises once the derived guard is
+    """The closing check passes on the guard before 0308, raises once it is
     put back to 0113's body or its trigger is left disabled, and raises while
     an open gender row is still marked Automatic."""
     harness = response_service
@@ -178,7 +183,9 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
     harness = activate_response_service(harness)
     submit_live(harness)
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
+        transaction.set_rollback(True)
     for statement in (
         previous_guard(),
         "ALTER TABLE public.stewardship_proposed_change"
@@ -189,6 +196,7 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
             transaction.atomic(),
             connection.cursor() as cursor,
         ):
+            cursor.execute(DERIVED_BEFORE_0308)
             cursor.execute(statement)
             cursor.execute(check())
     base = ProposedChange.objects.get(field="first_name")
@@ -198,6 +206,7 @@ def test_do_block_refuses_the_old_definition_and_leftover_rows(response_service)
         transaction.atomic(),
         connection.cursor() as cursor,
     ):
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(check())
 
 

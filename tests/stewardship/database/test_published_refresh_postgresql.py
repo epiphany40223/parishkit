@@ -31,6 +31,7 @@ from parishkit.stewardship.workflows.models import RefreshCheck
 
 from ..census_factory import address, member
 from ..source_samples import TODAY
+from .earlier_guards import DERIVED_BEFORE_0308
 from .response_builders import ministry_source
 from .source_builders import prepare, promote
 from .task_logins import task_login
@@ -542,7 +543,8 @@ def test_do_block_refuses_the_old_definitions(db):
     source, rolled back: later files replace the first with one that reads
     the roster as of the Ministry roster date (0189, #2293) and the second
     with one that reads the home address as the Family form does (0242,
-    #3257), which 0138's check predates."""
+    #3257), which 0138's check predates. 0308 (#3904) took the derived guard
+    apart, so it is put back whole."""
     own = "\n".join(
         _body("0138_published_refresh_conflicts.sql", name)
         for name in (
@@ -550,6 +552,7 @@ def test_do_block_refuses_the_old_definitions(db):
             "stewardship_refresh_census_source_v1",
         )
     )
+    own += DERIVED_BEFORE_0308
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own)
         cursor.execute(_check())

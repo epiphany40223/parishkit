@@ -34,7 +34,7 @@ from parishkit.stewardship.responses.models import ProposalResolution, ProposedC
 from ..policy_factory import address as rule
 from .campaign_builders import change
 from .census_decisions import decide, fresh, mark
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .response_builders import activate_response_service, start, submit_live
 from .task_logins import task_login
 from .test_hide_gone_members_postgresql import definition
@@ -44,7 +44,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 ROOT = Path(__file__).resolve().parents[3]
 FROZEN = ROOT / "src/parishkit/stewardship/schema/migrations/0060_census_resolution.sql"
-GUARDS = ROOT / "src/parishkit/stewardship/schema/guards.sql"
 
 
 def prepared(harness):
@@ -327,13 +326,9 @@ def test_resolution_history_is_immutable(response_service):
 
 
 def old_guard():
-    """The derived guard as it was before 0060, rebuilt from the baseline by
-    removing the resolution branch this migration added."""
-    text = GUARDS.read_text(encoding="utf-8")
-    start_at = text.index(
-        "CREATE FUNCTION public.stewardship_response_derived_guard_v1()"
-    )
-    body = text[start_at : text.index("$$;", start_at) + 3]
+    """The derived guard as it was before 0060, rebuilt from the one before 0308
+    by removing the resolution branch this migration added."""
+    body = DERIVED_BEFORE_0308
     branch = re.search(
         r"                -- A Staff or Administrator resolution \(#528\).*?"
         r"                   AND \(NEW\.decision<>OLD\.decision\n"
@@ -341,7 +336,7 @@ def old_guard():
         body,
         re.S,
     )
-    assert branch, "the resolution branch is in the baseline"
+    assert branch, "the resolution branch is in the guard before 0308"
     old = body.replace(branch[0], "                IF NEW.execution NOT IN", 1)
     # The branch's closing parentheses: since 0133 (#1737) two more, for the
     # Entered by hand alternative the removed branch opens.
@@ -351,7 +346,7 @@ def old_guard():
         1,
     )
     assert "stewardship_proposal_resolution" not in old
-    return old.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
+    return old
 
 
 class Rollback(Exception):
@@ -364,7 +359,10 @@ def test_migration_self_check_refuses_the_old_guard_and_installs_the_new():
     text = FROZEN.read_text(encoding="utf-8")
     check = re.search(r"^DO \$check\$.*?\$check\$;", text, re.M | re.S)[0]
     with connection.cursor() as cursor:
-        cursor.execute(check)
+        with pytest.raises(Rollback), transaction.atomic():
+            cursor.execute(DERIVED_BEFORE_0308)
+            cursor.execute(check)
+            raise Rollback
         with (
             pytest.raises(DatabaseError, match="lacks the resolution branch"),
             transaction.atomic(),

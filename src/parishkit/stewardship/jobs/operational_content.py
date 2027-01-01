@@ -426,6 +426,18 @@ INSTRUCTIONS = MappingProxyType(
             "until that is done. Open Production activation and choose Retry, if "
             "nobody has yet. If it fails again, ask your server operator."
         ),
+        # "Invitation email", as the page says: letters may have gone out. By the
+        # site's records it is always true: only a draft in Testing mode is cleaned,
+        # and one back from Production never reached its start. Only a restored
+        # backup from before the invitations would not know of them. The page offers
+        # no Retry while a retry runs, when a new test email is needed or once the
+        # campaign has ended, and says so (#4488).
+        IncidentKind.PRODUCTION_CLEANUP_FAILED: (
+            "Going live could not finish deleting the Testing data. No invitation "
+            "email has gone to any Family. Open Go live and choose Retry once, if "
+            "the page offers it; otherwise it says what to do. If the deletion fails "
+            "again, call your IT person."
+        ),
         IncidentKind.SEND_EMAILS_FAILED: (
             "At least one email of a send (an invitation, a reminder or a report "
             "email) failed before it was sent, and the site no longer tries to send "

@@ -784,8 +784,8 @@ DESCRIPTIONS = {
     ),
     "production_cleanup_failed": _(
         "Clearing test data when the campaign went live did not finish. Retry "
-        "it from the campaign's go-live page; if it fails again, tell the "
-        "server operator."
+        "it from the campaign's go-live page; if it fails again, call your "
+        "IT person."
     ),
     "source_retention_skipped": _(
         "Removing old ParishSoft copies was skipped this time; the refresh "

@@ -41,6 +41,7 @@ from .campaign_builders import initialized
 from .earlier_guards import (
     CONTEXT_BEFORE_0272,
     CONTEXT_PARTS,
+    DERIVED_PARTS,
     SUBMISSION_BEFORE_0277,
     SUBMISSION_PARTS,
     definition_before,
@@ -912,6 +913,14 @@ FAMILY_SEARCH = (
 # again last.
 # 0307 (#4434) creates nothing: it replaces a baseline guard of an alert's email, which
 # no other file replaces; it runs again last all the same.
+# 0308 (#3904) creates five functions (``CHANGE_GUARD_PARTS``) and replaces the
+# guard of what a response makes, which the reruns from 0060's to 0252's bring
+# back whole: it runs again whole, last of all, after its functions are dropped.
+# 0309 (#4488) creates nothing: it replaces 0306's alert words and comparison, whose
+# rerun brings both back older, so it runs again last.
+CHANGE_GUARD_PARTS = tuple(
+    f"public.{name}({types})" for name, types in DERIVED_PARTS.items()
+)
 ADDRESS_PLACE = (
     "public.stewardship_refresh_address_holds_v1(jsonb,jsonb,boolean,jsonb)",
     "public.stewardship_refresh_address_place_v1(jsonb)",
@@ -3244,6 +3253,9 @@ def swap_pending():
         cursor.execute(SUBMISSION_BEFORE_0277)
         for function in ANSWER_GUARD_PARTS:
             cursor.execute(f"DROP FUNCTION {function}")
+        # 0308's (#3904): the guard that calls them went back older with 0250's.
+        for function in CHANGE_GUARD_PARTS:
+            cursor.execute(f"DROP FUNCTION {function}")
         # 0274's (#1063) with the campaign pointer guard that calls it.
         cursor.execute(definition_before("0274", "stewardship_campaign_pointer_v1"))
         cursor.execute(f"DROP FUNCTION {FAMILY_PAGES_CHANGE}")
@@ -3807,6 +3819,23 @@ def swap_pending():
             module = sys.modules[
                 loader.disk_migrations[
                     ("stewardship_jobs", "0066_newest_alert")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0308 (#3904): the reruns above put back the whole guard of the
+            # changes.
+            for function in CHANGE_GUARD_PARTS:
+                cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_responses", "0057_split_change_guard")
+                ].__module__
+            ]
+            cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
+            # 0309 (#4488): 0306's rerun knows the older words alone.
+            module = sys.modules[
+                loader.disk_migrations[
+                    ("stewardship_jobs", "0067_cleanup_alert")
                 ].__module__
             ]
             cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

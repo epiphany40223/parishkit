@@ -47,7 +47,7 @@ from parishkit.stewardship.responses.publication import (
 from ..census_factory import address
 from ..policy_factory import address as rule
 from .campaign_builders import change
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .plan_work import analyze_all
 from .response_builders import (
     activate_response_service,
@@ -1231,7 +1231,7 @@ def test_only_a_change_that_can_have_the_note_is_read(response_service):
     "stale", ["guard", "definer", "rights", "reading", "chosen", "queued"]
 )
 def test_the_migrations_check_refuses_a_stale_schema(stale):
-    """0244's DO block passes on the installed schema, and fails over 0238's
+    """0244's DO block passes on the guard before 0308, and fails over 0238's
     guard, a function that changed its rights, or a reading without its test of
     the Family's choice or of a change really queued."""
     record = re.search(r"^SELECT set_config\(.*?\), true\);", FROZEN, re.M | re.S)[0]
@@ -1252,6 +1252,7 @@ def test_the_migrations_check_refuses_a_stale_schema(stale):
         "reading": f"DROP FUNCTION {reading}",
     }
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(broken[stale])

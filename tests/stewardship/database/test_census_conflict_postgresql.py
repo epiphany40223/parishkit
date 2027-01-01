@@ -31,6 +31,7 @@ from parishkit.stewardship.responses.publication import (
     plan_entity,
 )
 
+from .earlier_guards import DERIVED_BEFORE_0308
 from .task_logins import task_login
 from .test_census_bulk_review_postgresql import bulk
 from .test_census_edit_postgresql import edit
@@ -640,12 +641,14 @@ def test_do_block_refuses_the_earlier_bodies():
         " DROP CONSTRAINT proposal_review_accepted_shape",
     }
     own = _replaced(text, "stewardship_proposal_review_guard_v1")
+    own += DERIVED_BEFORE_0308
 
     class Rollback(Exception):
         """Ends a check that must leave the database as it found it."""
 
-    # 0128 (#1683) replaced the review guard since: each check runs on this
-    # file's own body for it, rolled back, so it tests this file alone.
+    # 0128 (#1683) replaced the review guard since, and 0308 (#3904) took the
+    # derived guard apart: each check runs on this file's own body for the first
+    # and the whole second, rolled back, so it tests this file alone.
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own)
         cursor.execute(check)

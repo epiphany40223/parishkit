@@ -20,7 +20,7 @@ from parishkit.stewardship.responses import comparison, refresh_checks
 from parishkit.stewardship.responses.models import Submission
 
 from .census_decisions import decide, fresh
-from .earlier_guards import definition_before
+from .earlier_guards import DERIVED_BEFORE_0308, definition_before
 from .test_census_add_page_postgresql import worklist
 from .test_census_additions_postgresql import add
 from .test_census_taken_back_postgresql import HELD, begin, noted
@@ -94,7 +94,8 @@ def before_0268(monkeypatch):
             yield earlier
     finally:
         with transaction.atomic(), connection.cursor() as cursor:
-            cursor.execute(FROZEN)
+            for name in (KEY, READING):
+                cursor.execute(definition_before("9999", name))
 
 
 # --- The refresh's check ------------------------------------------------------
@@ -473,6 +474,7 @@ def test_the_file_installs_over_the_functions_before_it():
     with transaction.atomic(), connection.cursor() as cursor:
         for name in (KEY, READING):
             cursor.execute(definition_before("0268", name))
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(rights, [[KEY, READING]])
         before = cursor.fetchall()
         cursor.execute(f"SELECT {KEY}('gender','\"F\"')")
@@ -495,7 +497,7 @@ def test_the_file_changes_only_how_a_value_taken_back_is_compared():
 
 @pytest.mark.parametrize("stale", [KEY, READING, "guard", "every field", "definer"])
 def test_the_migrations_check_refuses_a_stale_function(stale):
-    """It passes on the installed schema, and fails over either function as it was,
+    """It passes on the guard before 0308, and fails over either function as it was,
     a guard that compares otherwise, a code read in another field and other rights."""
     record, check = parts()
     broken = {
@@ -506,6 +508,7 @@ def test_the_migrations_check_refuses_a_stale_function(stale):
         "definer": f"ALTER FUNCTION public.{KEY}(text,jsonb) SECURITY DEFINER",
     }
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(DERIVED_BEFORE_0308)
         cursor.execute(record)
         cursor.execute(check)
         cursor.execute(broken.get(stale) or definition_before("0268", stale))

@@ -25,6 +25,7 @@ from parishkit.stewardship.responses.census_review import (
 from parishkit.stewardship.responses.models import ProposalReview
 
 from .census_decisions import fresh
+from .earlier_guards import DERIVED_BEFORE_0308
 from .task_logins import task_login
 from .test_census_resolution_postgresql import leader, prepared
 from .test_publication_plans_postgresql import owner, ready  # noqa: F401
@@ -291,12 +292,14 @@ def test_do_block_refuses_the_earlier_guard_and_installs_on_a_bare_database():
         "stewardship_response_derived_guard_v1",
     )
     own = _replaced(text, "stewardship_proposal_review_guard_v1")
+    own += DERIVED_BEFORE_0308
 
     class Rollback(Exception):
         """Ends a check that must leave the database as it found it."""
 
-    # 0128 (#1683) replaced the review guard since: each check runs on this
-    # file's own body for it, rolled back, so it tests this file alone.
+    # 0128 (#1683) replaced the review guard since, and 0308 (#3904) took the
+    # derived guard apart: each check runs on this file's own body for the first
+    # and the whole second, rolled back, so it tests this file alone.
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(own)
         cursor.execute(check)

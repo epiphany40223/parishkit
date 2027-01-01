@@ -572,3 +572,15 @@ number = 307
 issue = 4434
 branch = "pr/newest-alert"
 status = "reserved"
+
+[[reservation]]
+number = 308
+issue = 3904
+branch = "pr/split-change-guard"
+status = "reserved"
+
+[[reservation]]
+number = 309
+issue = 4488
+branch = "pr/cleanup-alert-words"
+status = "reserved"
