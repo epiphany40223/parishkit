@@ -259,6 +259,17 @@ def bindings() -> dict[tuple[str, str], str]:
     }
 
 
+def version(module: str, slot: str) -> str:
+    """A mark of what fills ``module``'s ``slot`` now, which another
+    credential, or a new value of this one, changes; "" for none."""
+    binding = _binding(module, slot)
+    return (
+        f"{binding.credential.pk}-{binding.credential.set_at.timestamp()}"
+        if binding
+        else ""
+    )
+
+
 def choices(module: str, slot: str) -> list[Summary]:
     """The stored credentials whose kind can fill ``module``'s ``slot``."""
     return summaries(declared(module, slot).kinds)

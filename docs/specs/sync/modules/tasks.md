@@ -173,10 +173,8 @@ Each is added to the spec in the pull request that implements it.
   - Each dataset has exactly one producing module, with exactly one job, and the graph has no cycle.
   - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is not above the total.
 
-  - [x] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (its kind; a list of them holds several) that stores durable IDs only. Until #2217 adds the live pickers and current names, the widget shows the stored IDs, and its Change button is unavailable with the reason. Saving with a missing reference is allowed (the UI spec's back-end list). `references.names(uses)` and `references.broken(uses)` came with 5.1. What the pickers (5.3) must change (also listed in `references.py`):
-    - `forms.editable()`, which says no form reads a reference, and `forms.is_reference()`, which gives a field the unavailable reason (`references.PICKERS`) and its template.
-    - `forms.parse()`, which keeps the stored value: it must read a single ID and a list, in the ID's own type, and keep one that is missing.
-    - The include `field_reference.html`, chosen by the field's kind.
+  - [x] **4.1** References ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)): a `Reference` annotation (its kind; a list of them holds several) that stores durable IDs only. A reference without a picker shows what is stored, and its Change button is unavailable with the reason (`references.PICKERS`). Saving with a missing reference is allowed (the UI spec's back-end list). `references.names(uses)` and `references.broken(uses)` came with 5.1, and the picker for one entity with 5.3. What the picker for several (5.5) must change:
+    - `forms.has_picker()`, which is false for a list, and `forms.parse()`, which reads a single ID alone.
     _Spec: spec.md#references_
   - [x] **4.2** Credential slots ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): `Manifest.credentials` maps slot names to `parishkit.sync.secrets.slots.Slot`, checked at registration, and `slots.declared()` reads it. `Manifest.core_credentials` names the slots of Sync's own that its jobs use too, as the ParishSoft download does. The module page's Credentials section shows `slots.status()` and links to `slots.binding_url()`. Config never holds a secret or a binding. The module name `core` is reserved ([#2213](https://github.com/epiphany40223/parishkit/issues/2213): the core owns the `core/parishsoft` slot), so a manifest named `core` is refused at registration.
     _Spec: ../credential-store/spec.md#slots-and-binding_
@@ -203,10 +201,10 @@ Each is added to the spec in the pull request that implements it.
     - A lookup calls `names.saw`, never with a complete list. It asks for each referenced calendar that the list lacks by itself, and sends those that the service says it doesn't have as `gone`.
     - Where a service can't be asked, the page says why, for example that its credential is missing, with a link to where that is fixed.
     _Spec: spec.md#lookups, ../ui/spec.md#collection-table_
-  - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. The record's own page marks a missing entry wherever it stands, a union's fields included. Browser and axe tests.
-    - A picker's lookup keeps the list's entries in memory for 5 minutes, which Check now doesn't need. Neither they nor the filter's text reach the disk or a log.
-    - A save copies the names of newly chosen entities from the list in memory, each with the time at which the service was asked.
-    - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
+  - [x] **5.3** The picker for one entity (`pr/sync-picker`), calendars first, and the form reading a reference, inside unions and added items too. The record's own page marks a missing entry wherever it stands, a union's fields included. Browser and axe tests.
+    - A picker's lookup keeps the list's entries, and an ID that was typed, in memory for 5 minutes, which Check now doesn't need. Neither they nor the filter's text reach the disk or a log.
+    - A save takes the names of newly chosen entities from the signed proof that each entry of the list carries, not from the list in memory, which may be gone by then. Each has the time at which the service was asked.
+    - Calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.4** A missing reference fails its rule (after the jobs' [task 4](../jobs/tasks.md)):
     - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.

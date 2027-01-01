@@ -54,6 +54,8 @@ ASSETS = (
     "sync/components/config-form.js",
     "sync/components/collection-table.css",
     "sync/components/collection-table.js",
+    "sync/components/picker.css",
+    "sync/components/picker.js",
     "sync/components/module-requests.js",
 )
 

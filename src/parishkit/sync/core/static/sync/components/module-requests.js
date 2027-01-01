@@ -94,7 +94,13 @@
  *   (``lock``, ``unlock``); the line's outcome and the control's own
  *   reasons are never touched, and its description follows what its
  *   line says (sync.js's ``describe``). A refused change writes nothing:
- *   its control already shows the reason.
+ *   its control already shows the reason. A picker's request (picker.js)
+ *   is a POST that changes nothing. It locks the same way, but without the
+ *   words (sync.js's "quiet"): the panel's own line says what is loading.
+ *   The panel may be closed since, so after a second they say to wait
+ *   ("asking").
+ *   The pickers' buttons stay available, as picker.js sends what they ask
+ *   once its form is free (data-inplace-quiet names them).
  * - Availability and status lines have one owner, sync.js: every reason
  *   a control is unavailable for (its own prerequisite, such as Save's
  *   "No changes to save." or a table's ticks; an update installing; a
@@ -168,7 +174,10 @@
   var called = []; // entries whose read was called off, to read again
   var holds = []; // the call-offs (``callOff``) not yet released
   var dialogHold = null; // the open modal dialog's call-off
-  var locked = []; // the controls ``lock`` gave the wait reason
+  var locked = []; // the controls ``lock`` gave the reason ``lockedBy``
+  var lockedBy = "wait";
+  var SLOW_MS = 1000; // how long one that changes nothing holds them without words
+  var slow = 0; // that timer
   var pumping = false;
   var going = null; // a form let go to sync.js, its request not yet started
   var counts = { sent: 0, writes: 0, most: 0 }; // for tests (``state``)
@@ -562,13 +571,31 @@
    * declares. A control already waiting is left.
    */
   function lock(request) {
+    // A form that changes nothing (a picker's) says so with data-inplace-quiet:
+    // it makes no control say to wait for a change, and those the selector in
+    // it names don't wait at all.
+    var free = request.form.getAttribute("data-inplace-quiet");
+    lockedBy = free ? "quiet" : "wait";
     document.querySelectorAll(CHANGES).forEach(function (el) {
-      if (el === request.actor || request.form.contains(el) || el.contains(request.form) || sync.hasReason(el, "wait")) {
+      if (el === request.actor || request.form.contains(el) || el.contains(request.form) ||
+          (free && el.matches(free)) || sync.hasReason(el, lockedBy)) {
         return;
       }
       locked.push(el);
-      sync.addReason(el, "wait");
+      sync.addReason(el, lockedBy);
     });
+    slow = free ? window.setTimeout(saySlow, SLOW_MS) : 0;
+  }
+
+  /** A request without words takes long: now they say to wait for it. */
+  function saySlow() {
+    locked.forEach(function (el) {
+      if (el.isConnected) {
+        sync.addReason(el, "asking");
+        sync.removeReason(el, lockedBy);
+      }
+    });
+    lockedBy = "asking";
   }
 
   /**
@@ -577,9 +604,10 @@
    * outcome on its line are as they were (sync.js draws the line again).
    */
   function unlock() {
+    window.clearTimeout(slow);
     locked.forEach(function (el) {
       if (el.isConnected) {
-        sync.removeReason(el, "wait");
+        sync.removeReason(el, lockedBy);
       }
     });
     locked = [];
@@ -746,7 +774,7 @@
       line: line,
       said: entry ? entry.said : line ? line.textContent : "",
       focus: focusOf(entry ? entry.focus : form.pkFocus),
-      target: null, // the answer's focus target (sync.js's "parishkit:ended")
+      target: null, // the answer's focus target (sync.js's "parishkit:ended"), or a watcher's
       after: form.getAttribute("data-focus-after") || "",
       dialog: !!form.closest("dialog"),
       moved: false, // a press since it was sent (``onPointer``)

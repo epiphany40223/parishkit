@@ -110,6 +110,9 @@
      one line high, so a longer count ("3 selected, all on this page")
      never wraps or moves the buttons (UI-R-011). */
   .ct-count { flex-basis: 100%; min-width: 0; white-space: nowrap; }
+  /* The notice's hidden button keeps no row of its own here (Sync UI spec,
+     "Exceptions"). */
+  .ct .notice-action.ct-held { display: none; }
 }
 
 /* The reason and the outcome with Undo share one line only where the

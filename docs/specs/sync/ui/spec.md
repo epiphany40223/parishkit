@@ -689,10 +689,10 @@ its module's schema. The example's fields are illustrative; the
     beside it, else to Add;
   - multi-references as chips that open the [entity picker](#entity-picker);
   - nested option groups.
-  - Until [#2217](https://github.com/epiphany40223/parishkit/issues/2217),
-    a reference field shows what is stored, and its Change button is
-    unavailable with the reason beside it
-    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  - a reference that has no [picker](#entity-picker) yet
+    ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) shows
+    what is stored, and its Change button is unavailable with the reason
+    beside it ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 - **Credentials:** a module that needs any lists them on its Settings tab,
   each with its state in the [Credentials page](#credentials)'s words, its
   credential's label, and a link that opens that page at its slot. Sync's
@@ -735,7 +735,56 @@ its module's schema. The example's fields are illustrative; the
   [the words for it](../modules/spec.md#missing-references) rather than the
   prototype's "no longer in ParishSoft". Nothing is dropped silently.
 - **Renamed entries** show the current name, with a note.
-- **Single-select variant:** a native radio group.
+- **Single-select variant:** a native radio group. It is built, for
+  calendars; the picker for several isn't yet
+  ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)). It
+  differs from the prototype in these ways:
+  - **The field** shows the name and, under it, what tells two of a name
+    apart (a calendar's ID), then Change. Without a usable credential Change
+    is unavailable, with the reason and a link to where one is chosen. The
+    [words for a missing entity](../modules/spec.md#missing-references) stand
+    under the name, and it can stay.
+  - **The list** opens where the chosen entry is, which is ticked. Its height
+    is fixed, so nothing under it moves as it loads, and cuts a row in half,
+    which shows that there is more where the system hides scroll bars. A
+    field that may be empty has "Not set" first.
+  - **The line under the filter** says that the list is loading, how many
+    there are ("14 calendars.", "3 of 14 shown."), that the chosen one isn't
+    among them, or why the list couldn't be loaded, with Try again in the
+    list's place.
+  - **"Not on the list? Look it up by its ID"** stands under the list, with
+    where to find an ID, always in view. What it finds stands at the top of the
+    list and is ticked, unless the person chose another or typed another ID
+    since. The list scrolls to it, unless the person chose or scrolled since:
+    then no row moves. The line names it, cut to 40 letters, as a screen
+    reader hears nothing else of it: "Found Visits and selected it. Done keeps
+    it.", with "at the top of the list" if the list didn't scroll to it, or
+    "What is selected stays." Its line keeps room for two lines, and for three
+    on a phone, so Done doesn't move. On a phone the words for a failure can
+    need more, and then it does.
+  - **A list that comes while the last one still stands there** has the same
+    entry ticked, and focus stays on its entry. If that is gone, the filter
+    has focus.
+  - **Done** with an ID that wasn't looked up, or whose answer is still to
+    come, says so and stays open, so the ID is never dropped without a word.
+    Otherwise it writes the ticked entry to the field, the same one too, and
+    the field's marks go. That is how "Choose it again" is obeyed.
+  - **Pressing Change while the panel is open** does what Done does.
+  - **Asking while something is asked:** a list or a look-up that can't be
+    sent yet goes as soon as the one before it is answered, and its line says
+    meanwhile that it is loading. No other control says to wait for a change,
+    as none is made. Once a request has been out for a second, Save and the
+    page's other changes say "Wait for Sync to answer.", as the panel may be
+    closed by then. After 20 seconds the page gives the request up and says
+    that the server didn't answer, so a dead connection doesn't hold Save.
+  - **Keyboard:** the filter has focus when the panel opens. Enter in it does
+    nothing, Down goes to the list, and Escape empties it. Enter in the ID's
+    field looks it up. None of them saves the form or closes the panel. Done
+    and Cancel give focus back to Change.
+  - **While a panel is open** Save is unavailable with "Finish choosing first:
+    Done or Cancel.", which also describes it to a screen reader. One panel is
+    open at a time: opening another cancels the first. Leaving the page with
+    another choice in it asks first, as for any unsaved change.
 
 ### Runs
 
@@ -1073,6 +1122,15 @@ One more has the Administrator's 2026-12-01 approval
   button (UI-R-011). Each field still shows its own error (Search's on
   the bar's reserved line), and the summary appears after the control
   that was used, as UI-R-011 allows.
+
+One more has the Administrator's 2027-01-01 approval
+([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
+
+- **On a phone a collection table moves up when its last broken record is
+  mended or deleted**, against
+  [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). Below 40rem
+  the notice's button takes a line only while it is shown, as an empty line
+  would stand above every table without a broken record.
 
 One more (*Proposed*) waits for the Administrator's approval
 ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):

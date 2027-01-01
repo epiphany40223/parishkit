@@ -13,17 +13,25 @@ same part of the page, and gives a module page's requests its address;
 components/config-form.js adds the tabs, Save's
 availability, marks that clear on edit, the Revert dialog and the leave
 guard; components/collection-table.js the collection tables' selection,
-bulk bar, Delete dialog and reads (collection.html). No inline script or
+bulk bar, Delete dialog and reads (collection.html); components/picker.js
+the panels that choose a reference (field_reference.html). No inline script or
 style (UI-S-001).
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/config-form.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/collection-table.css' %}">
+<link rel="stylesheet" href="{% static 'sync/components/picker.css' %}">
 <script src="{% static 'sync/components/module-requests.js' %}" defer></script>
 <script src="{% static 'sync/components/config-form.js' %}" defer></script>
-<script src="{% static 'sync/components/collection-table.js' %}" defer></script>{% endblock %}
+<script src="{% static 'sync/components/collection-table.js' %}" defer></script>
+<script src="{% static 'sync/components/picker.js' %}" defer></script>{% endblock %}
 {% block page %}
 <div class="cf-main" data-lines-declared data-focus-owned>
   <div id="cf-region" data-cf-region>{% include "sync/modules/region.html" %}</div>
+  {% comment %}What a field's picker asks (components/picker.js, which fills it
+  in): its panel stands inside the page's form, which holds no form of its
+  own. The server answers at once, as the service is asked meanwhile: after
+  20 seconds the connection is dead.{% endcomment %}
+  <form id="cf-pick" method="post" action="" data-inplace data-inplace-limit="20000" data-inplace-quiet="[data-picker-change]" data-picker-form hidden>{% csrf_token %}<input type="hidden" name="kind" autocomplete="off"><input type="hidden" name="id" autocomplete="off" disabled></form>
   {% comment %}Leaving with unsaved changes by a link inside Sync asks here;
   reloading or closing the tab gets the browser's own prompt.{% endcomment %}
   <dialog class="dialog" id="leave-dialog" aria-labelledby="leave-title" aria-describedby="leave-body" data-leave-dialog>

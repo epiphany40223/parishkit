@@ -119,8 +119,8 @@ Google or Constant Contact data between runs:
 - A run's datasets (for example the ParishSoft download) live in a per-run
   temporary directory that is deleted when the run ends (see
   [jobs](jobs/spec.md#datasets)).
-- Lookup results for config pickers may be held in memory for a few minutes
-  at most, never on disk.
+- Lookup results for config pickers are held in memory for 5 minutes at most,
+  never on disk.
 - **Exception: the current-names table.** For each entity that the config,
   or a revision kept in its history (*Proposed*), references, Sync stores the
   entity's latest name so the UI can show it. Sync never reads members'

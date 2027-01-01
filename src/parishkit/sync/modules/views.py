@@ -22,6 +22,7 @@ a form itself gets a page or a redirect.
 """
 
 import copy
+import re
 from dataclasses import dataclass
 from functools import partial, wraps
 from urllib.parse import urlencode
@@ -42,7 +43,17 @@ from parishkit.sync.core import credentials_page
 from parishkit.sync.core.shell import previous_page
 from parishkit.sync.secrets import slots
 
-from . import forms, lookups, references, registry, runs, schema, storage, table
+from . import (
+    forms,
+    lookups,
+    pickers,
+    references,
+    registry,
+    runs,
+    schema,
+    storage,
+    table,
+)
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
 from .table import number
@@ -55,6 +66,7 @@ SWITCH = "sync/modules/switch.html"
 TABLE = "sync/modules/table.html"
 CHECK = "sync/modules/check_state.html"
 CHECK_PROGRESS = "sync/modules/check_progress.html"
+PICKER_STATE = "sync/modules/picker_state.html"
 
 ROWS = ("25", "50", "100", "all")
 SYSTEM_NAME = "ParishKit Sync"
@@ -417,15 +429,19 @@ def form(
     locked: str = "",
     new: bool = False,
     keys: dict | None = None,
+    manifest: Manifest,
+    picks: dict | None = None,
 ) -> dict:
     """One generated form's state: its fields and their marks, the revision
     token it carries (``base``), and whether it was refused, is out of date
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable). ``keys`` are a refused form's list items
-    (``forms.parse``)."""
+    (``forms.parse``), and ``picks`` what was chosen on it
+    (``pickers.sent``)."""
     uses = [*schema.references_in(values, node), *schema.references_in(document, tree)]
     with references.naming(uses):
         found = forms.fields(node, values, keys=keys)
+        pickers.dress(found, manifest, picks or {})
         marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
@@ -569,6 +585,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
             base=storage.module_base(name, loaded.revision.number),
             tree=loaded.tree,
             locked=locked,
+            manifest=loaded.manifest,
         )
     # One read of who changed each record last, for every table's tokens:
     # as of the revision shown, so a token never runs ahead of its row.
@@ -822,13 +839,8 @@ def check_bar(manifest: Manifest, key: str, node: schema.Node) -> dict | None:
         return None
     reason, used = "", {}
     for _, owner, name in kinds:
-        label = slots.declared(owner, name).label
-        used[owner, name] = {"label": label, "url": slots.binding_url(owner, name)}
-        state = slots.status(owner, name).state
-        if state == slots.NOT_SET:
-            reason = reason or f"Choose the {label} credential first."
-        elif state not in (slots.VALID, slots.EXPIRING_SOON):
-            reason = reason or f"The {label} credential can't be used now."
+        used[owner, name] = pickers.slot_of(owner, name)
+        reason = reason or used[owner, name]["reason"]
     out = [lookups.out(manifest.name, kind) for kind, _, _ in kinds]
     return {
         "reason": reason,
@@ -991,6 +1003,7 @@ def record_context(
             tree=loaded.tree,
             prefix=f"{collection}.{index}.",
             locked=locked,
+            manifest=loaded.manifest,
         )
     label = schema.label(record, node)
     paging = Paging.of(request)
@@ -1041,6 +1054,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
             tree=loaded.tree,
             locked=locked,
             new=True,
+            manifest=loaded.manifest,
         )
     if state is not None:
         state["source"] = source.get("id") if source else ""
@@ -1176,6 +1190,31 @@ def module_enabled(request, name):
     )
 
 
+def every_problem(loaded: Loaded, document: dict, wrong: dict, part: str = "") -> dict:
+    """The marks for a form that holds IDs nobody looked up (``wrong``:
+    ``pickers.unknown``), with whatever else is wrong in it, so that the
+    person sees all of it at once. ``document`` is what the save would make,
+    and ``part`` the place of the form's record in it ("" for the module's
+    own fields)."""
+    marks = {part + path: text for path, text in wrong.items()}
+    if lock_reason(loaded):
+        return marks  # nothing of it can be saved, whatever the fields hold
+    records = schema.collections(loaded.tree)
+
+    def mine(path):
+        """Whether a problem is the form's own."""
+        if part:
+            return f"{path}.".startswith(part)
+        return path.partition(".")[0] not in records
+
+    try:
+        storage.validate(loaded.name, document)
+    except storage.Invalid as error:
+        others = {path: text for path, text in error.errors.items() if mine(path)}
+        return {**others, **marks}
+    return marks
+
+
 @require_http_methods(["GET", "HEAD", "POST"])
 def module_page(request, name):
     """A module's page; a POST saves its module-level settings."""
@@ -1196,6 +1235,7 @@ def module_page(request, name):
     stored = storage.module_part(shown_at(loaded, base), collections)
     keys: dict[str, list[str]] = {}
     part = forms.parse(loaded.tree, request.POST, stored, keys=keys)
+    picks = pickers.sent(name, request.POST)
     action = reverse("sync:module", args=[name])
 
     def refused(status, words, **outcome):
@@ -1208,6 +1248,8 @@ def module_page(request, name):
             tree=loaded.tree,
             refused=True,
             keys=keys,
+            manifest=loaded.manifest,
+            picks=picks,
             **outcome,
         )
         return answer(
@@ -1218,6 +1260,10 @@ def module_page(request, name):
             status_text=words,
         )
 
+    if wrong := pickers.unknown(loaded.tree, part, keys, picks):
+        document = {**schema.fields_of(loaded.document), **part}
+        wrong = every_problem(loaded, document, wrong)
+        return refused(400, REFUSED, errors=wrong, document=document)
     try:
         revision = storage.save(
             name, part, actor=actor(request), base=base or 0, keys=keys
@@ -1228,6 +1274,7 @@ def module_page(request, name):
         return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
+    pickers.remember(loaded.tree, part, picks)
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(action, status=303)
     return answer(
@@ -1289,6 +1336,7 @@ def record_page(request, name, collection, record_id):
     _, then = storage.find(shown_at(loaded, base), collection, record_id)
     keys: dict[str, list[str]] = {}
     part = forms.parse(node.item, request.POST, then or record, keys=keys)
+    picks = pickers.sent(name, request.POST)
     url = reverse("sync:record", args=[name, collection, record_id])
 
     def refused(status, words, **outcome):
@@ -1302,6 +1350,8 @@ def record_page(request, name, collection, record_id):
             prefix=f"{collection}.{index}.",
             refused=True,
             keys=keys,
+            manifest=loaded.manifest,
+            picks=picks,
             **outcome,
         )
         return answer(
@@ -1312,6 +1362,12 @@ def record_page(request, name, collection, record_id):
             status_text=words,
         )
 
+    if wrong := pickers.unknown(node.item, part, keys, picks):
+        records = [*storage.items_of(loaded.document, collection)]
+        records[index] = {**part, "id": record_id}
+        document = {**loaded.document, collection: records}
+        wrong = every_problem(loaded, document, wrong, f"{collection}.{index}.")
+        return refused(400, REFUSED, errors=wrong, document=document)
     try:
         revision = storage.save_record(
             name,
@@ -1328,6 +1384,7 @@ def record_page(request, name, collection, record_id):
         return refused(400, REFUSED, errors=error.errors, document=error.document)
     except storage.Refused as error:
         return refusal(request, error)
+    pickers.remember(node.item, part, picks)
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(url, status=303)
     fresh = load(name)
@@ -1375,8 +1432,16 @@ def record_new(request, name, collection):
     stored.pop("id", None)
     keys: dict[str, list[str]] = {}
     part = forms.parse(node.item, request.POST, stored, keys=keys)
-    position = len(storage.items_of(loaded.document, collection))
+    picks = pickers.sent(name, request.POST)
+    wrong = pickers.unknown(node.item, part, keys, picks)
+    records = storage.items_of(loaded.document, collection)
+    prefix = f"{collection}.{len(records)}."
     try:
+        if wrong:
+            records = [*records, {**part, "id": schema.new_id()}]
+            document = {**schema.fields_of(loaded.document), collection: records}
+            marks = every_problem(loaded, document, wrong, prefix)
+            raise storage.Invalid(marks, {}, document=document)
         revision, record_id = storage.add_record(
             name,
             collection,
@@ -1391,12 +1456,14 @@ def record_new(request, name, collection):
             action=reverse("sync:record-new", args=[name, collection]),
             base=None,
             tree=loaded.tree,
-            prefix=f"{collection}.{position}.",
+            prefix=prefix,
             errors=error.errors,
             document=error.document,
             refused=True,
             new=True,
             keys=keys,
+            manifest=loaded.manifest,
+            picks=picks,
         )
         state["source_base"] = source_base
         return answer(
@@ -1408,6 +1475,7 @@ def record_new(request, name, collection):
         )
     except storage.Refused as error:
         return refusal(request, error)
+    pickers.remember(node.item, part, picks)
     url = reverse("sync:record", args=[name, collection, record_id])
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(url, status=303)
@@ -1701,6 +1769,69 @@ def check_answer(request, check: dict, words: str | None = None):
         {"check": check},
         regions={f"ct-check-{key}": CHECK, f"ct-checking-{key}": CHECK_PROGRESS},
         status_text=words,
+    )
+
+
+# Where a picker shows what it asked for: a field's list, or the one entity
+# looked up by its ID. Each holds, while it waits, the region that reads
+# itself (picker_state.html).
+PICKER = re.compile(r"f-[\w-]+-(list|one)(-reads)?")
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def reference_choices(request, name):
+    """What a field's picker can choose from (modules spec, Pickers): all
+    there is of a ``kind``, or with an ``id`` the one entity that bears it.
+    Like Check now (``table_check``), a POST starts the lookup, joins the one
+    that is out or takes an answer still held, a GET says how the lookup it
+    names stands, and nothing is saved."""
+    manifest = load_manifest(name)
+    asked = request.POST if request.method == "POST" else request.GET
+    kind = asked.get("kind")
+    kinds = lookups.kinds_for(manifest, registry.tree(name))
+    used = {each: (owner, slot) for each, owner, slot in kinds}
+    if kind not in used or kind not in lookups.LISTERS:
+        raise Http404
+    if not PICKER.fullmatch(inplace.region(request) or ""):
+        return HttpResponseRedirect(reverse("sync:module", args=[name]), status=303)
+    if request.method != "POST":
+        found = lookups.find(name, asked.get("lookup", ""))
+        return picker_answer(request, name, kind, found)
+    owner, slot = used[kind]
+    value = partial(slots.value_for_lookup, request.user, owner, slot)
+    mark = slots.version(owner, slot)
+    try:
+        if "id" in asked:
+            entity_id = pickers.typed(kind, asked["id"])
+            if entity_id is None:
+                raise storage.Refused("invalid", pickers.no_id(kind))
+            out = pickers.of_one(name, kind, mark, value, entity_id)
+        else:
+            out = pickers.of_list(name, kind, mark, value)
+    except storage.Refused as error:
+        return refusal(request, error)
+    except slots.SlotUnavailable:
+        words = f"The {slots.declared(owner, slot).label} credential can't be used now."
+        return refusal(request, storage.Refused("no_credential", words))
+    except lookups.Refused as error:
+        return refusal(request, storage.Refused("too_soon", str(error)))
+    return picker_answer(request, name, kind, out)
+
+
+def picker_answer(request, name: str, kind: str, out: lookups.Lookup | None):
+    """How a picker's lookup stands, with what it found once it is over."""
+    region = inplace.region(request)
+    state = pickers.state(kind, out, one=PICKER.fullmatch(region)[1] == "one")
+    poll = ""
+    if state["state"] == lookups.RUNNING and not region.endswith("-reads"):
+        query = urlencode({"kind": kind, "lookup": out.id})
+        poll = f"{reverse('sync:reference-choices', args=[name])}?{query}"
+    return inplace.respond(
+        request,
+        PICKER_STATE,
+        {"picker": state, "poll": poll, "region": region},
+        regions={region: PICKER_STATE},
+        status_text=state["words"],
     )
 
 

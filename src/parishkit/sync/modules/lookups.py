@@ -17,8 +17,9 @@ thread doesn't hold up the next lookup, and there are never more than
 
 What lookups are out is kept in this process alone, as there is one portal
 process. After a restart, a page that waits for one is told that it was
-interrupted. No list, no credential and no word of a service's answer reaches
-the disk or a log: a thread logs one line of its own, and ``names.saw`` keeps
+interrupted. A picker's lookup is held for ``HELD`` seconds (``watch``). No
+list, no credential and no word of a service's answer reaches the disk or a
+log: a thread logs one line of its own, and ``names.saw`` keeps
 the names of what config refers to.
 """
 
@@ -29,6 +30,7 @@ import uuid
 from collections.abc import Callable, Collection, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from django.db import connections
 from django.utils import timezone
@@ -46,13 +48,18 @@ LOGGER = logging.getLogger(__name__)
 # ``time.monotonic`` at which the lookup ends, and returns an ``Answer`` or
 # raises ``Failed``. A kind without one can't be checked yet.
 READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
+# The function that reads all there is of a kind, for its picker (``pickers``):
+# called as a reader is, but without IDs. A kind without one has no picker.
+LISTERS = {"calendar": "parishkit.sync.modules.google_calendar.every"}
 # The libraries the readers use, whose log records are kept out (``quiet``).
 LIBRARIES = {"charset_normalizer", "google", "requests", "urllib3"}
 
 SECONDS = 30  # how long a lookup may take, as the person sees it
 AGAIN = 30  # seconds from one lookup's start to the next of the same kind
+SOON = 3  # the same in a picker, where a person waits to try again
+HELD = 300  # seconds that a picker's lookup is held in memory
 THREADS = 3  # the most lookup threads alive, hung ones included
-KEPT = 50  # how many lookups are remembered for the pages that ask
+KEPT = 50  # how many of Check now's, and of the pickers', are remembered
 
 RUNNING, STORING, DONE, FAILED = "running", "storing", "done", "failed"
 
@@ -98,10 +105,18 @@ class Answer:
 class Lookup:
     """One lookup. Its ``state`` and ``words`` are changed under ``_lock``
     alone. ``words`` are its outcome, as the page's status line says it, and
-    ``unsure`` says that the service gave no clear answer about something."""
+    ``unsure`` says that the service gave no clear answer about something.
+
+    ``about`` tells apart what is asked of a kind: nothing for Check now,
+    else what a picker asks (``pickers``), a typed ID included. Its
+    ``answer`` is then held, with the time at which the service was
+    ``asked``. All of it goes ``HELD`` seconds after it ``began``."""
 
     module: str
     kind: str
+    about: str = ""
+    answer: Answer | None = None
+    asked: datetime | None = None
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     began: float = field(default_factory=lambda: time.monotonic())
     state: str = RUNNING
@@ -127,6 +142,8 @@ class Lookup:
 _lock = threading.Lock()
 _lookups: dict[str, Lookup] = {}  # by id, the oldest first
 _threads = 0  # alive
+_watch: threading.Event | None = None  # ends the thread of ``watch``
+_sweeper: threading.Thread | None = None  # that thread, or the last one
 _quiet = threading.local()  # ``on`` in a thread whose lookup is out (``quiet``)
 
 
@@ -142,23 +159,35 @@ def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str
 
 
 def start(
-    module: str, kind: str, ids: Iterable[int | str], credential: Callable[[], str]
+    module: str,
+    kind: str,
+    ids: Iterable[int | str] | None,
+    credential: Callable[[], str],
+    *,
+    about: str = "",
+    again: int = AGAIN,
 ) -> Lookup:
-    """Ask the service what ``ids`` are called, and return at once.
+    """Ask the service what ``ids`` are called (``None`` for all it has), and
+    return at once.
 
-    One lookup of a module's kind runs at a time: a second person gets the
-    one that is out. Raises ``Refused`` when the last one began less than
-    ``AGAIN`` seconds ago, so that nobody can flood a service, or when too
-    many threads still wait for an answer. ``credential`` is called only if
+    One lookup of a module's kind, ``about`` the same, runs at a time: a
+    second person gets the one that is out, or the one whose answer is still
+    held, unless it found nothing: what was missing may be shared by now.
+    Raises ``Refused`` when the last one began less than ``again``
+    seconds ago, so that nobody can flood a service, or when too
+    many threads still wait for an answer. An empty list may be asked for
+    again at once: the service did answer. ``credential`` is called only if
     a lookup really starts, as each opening counts as a use; what it raises
     is passed on, and whoever joined meanwhile is told that it can't be used.
     """
     global _threads
     with _lock:
-        last = latest(module, kind)
-        if last and not last.over:
+        last = latest(module, kind, about)
+        held = last.answer if last else None  # only one that is done has it
+        if last and (not last.over or (held and held.found)):
             return last
-        wait = last.began + AGAIN - time.monotonic() if last else 0
+        empty = held == Answer({})
+        wait = last.began + again - time.monotonic() if last and not empty else 0
         if wait > 0:
             raise Refused(
                 f"{last.where} was asked a moment ago. Try again in "
@@ -166,10 +195,16 @@ def start(
             )
         if _threads >= THREADS:
             raise Refused(CROWDED)
-        lookup = Lookup(module, kind)
+        if about:
+            watch()
+        lookup = Lookup(module, kind, about)
         _lookups[lookup.id] = lookup
-        while len(_lookups) > KEPT:
-            del _lookups[next(iter(_lookups))]
+        # Counted apart: many typed IDs never push out Check now's.
+        like = [
+            key for key, each in _lookups.items() if bool(each.about) == bool(about)
+        ]
+        for key in like[:-KEPT]:
+            del _lookups[key]
         _threads += 1
     try:
         value = credential()
@@ -186,7 +221,7 @@ def start(
             lookup.began -= AGAIN
         raise
     try:
-        begin(lookup, frozenset(ids), value)
+        begin(lookup, None if ids is None else frozenset(ids), value)
     except RuntimeError:  # no thread can be started
         with _lock:
             _threads -= 1
@@ -194,7 +229,7 @@ def start(
     return lookup
 
 
-def begin(lookup: Lookup, ids: frozenset, credential: str) -> None:
+def begin(lookup: Lookup, ids: frozenset | None, credential: str) -> None:
     """Start the thread. A daemon: one that hangs never holds up a stop."""
 
     def work():
@@ -207,11 +242,11 @@ def begin(lookup: Lookup, ids: frozenset, credential: str) -> None:
     threading.Thread(target=work, name="sync-lookup", daemon=True).start()
 
 
-def latest(module: str, kind: str) -> Lookup | None:
-    """The newest lookup of a module's kind, in its state now. Called with
-    the lock held."""
+def latest(module: str, kind: str, about: str = "") -> Lookup | None:
+    """The newest lookup of a module's kind, ``about`` the same, in its state
+    now. Called with the lock held."""
     for lookup in reversed(_lookups.values()):
-        if (lookup.module, lookup.kind) == (module, kind):
+        if (lookup.module, lookup.kind, lookup.about) == (module, kind, about):
             expire(lookup)
             return lookup
     return None
@@ -252,7 +287,49 @@ def settle(lookup: Lookup, state: str, words: str = "") -> None:
     lookup.state, lookup.words = state, words
 
 
-def run(lookup: Lookup, ids: frozenset, credential: str) -> None:
+def watch() -> None:
+    """See to it that a picker's lookup goes after ``HELD`` seconds, with its
+    answer and the ID that was typed: they may name people who are in no
+    config. One thread does it for all, and ends with the last of them. One
+    that an error ended is replaced. Without it none starts (``Refused``).
+    Called with the lock held."""
+    global _watch, _sweeper
+    if _watch and _sweeper.is_alive():
+        return
+    stop = threading.Event()
+
+    def work():
+        """Let them go, each in its time."""
+        while (wait := sweep()) is not None and not stop.wait(wait):
+            pass
+
+    thread = threading.Thread(target=work, name="sync-lookup-sweep", daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:  # no thread can be started
+        raise Refused(CROWDED) from None
+    _watch, _sweeper = stop, thread
+
+
+def sweep() -> float | None:
+    """Let go of the pickers' lookups whose time is over. Returns the seconds
+    until the next one's, or ``None`` when none is left."""
+    global _watch
+    with _lock:
+        now = time.monotonic()
+        left = []
+        for lookup in [each for each in _lookups.values() if each.about]:
+            if now >= lookup.began + HELD:
+                del _lookups[lookup.id]
+            else:
+                left.append(lookup.began + HELD - now)
+        if not left and _watch:
+            _watch.set()
+            _watch = None
+        return min(left, default=None)
+
+
+def run(lookup: Lookup, ids: frozenset | None, credential: str) -> None:
     """The thread: ask, then store what was said if it came in time. No
     error leaves it, as its words could name a person."""
     global _threads
@@ -297,13 +374,14 @@ def quiet():
         _quiet.on = False
 
 
-def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
+def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
     """Ask and store; returns the outcome for the log."""
     asked = timezone.now()
     try:
-        read = import_string(READERS[lookup.kind])
+        read = import_string((LISTERS if ids is None else READERS)[lookup.kind])
+        what = () if ids is None else (ids,)
         with quiet():
-            answer = read(credential, ids, lookup.ends)
+            answer = read(credential, *what, lookup.ends)
         with _lock:
             expire(lookup)
             if lookup.over:
@@ -323,6 +401,8 @@ def attempt(lookup: Lookup, ids: frozenset, credential: str) -> str:
         )
         with _lock:
             lookup.unsure = bool(answer.unsure)
+            if lookup.about:
+                lookup.answer, lookup.asked = answer, asked
             settle(lookup, DONE, said(lookup, answer))
         return (
             f"{len(answer.found)} found, {len(answer.gone)} not found, "
@@ -353,5 +433,9 @@ def said(lookup: Lookup, answer: Answer) -> str:
 
 def reset() -> None:
     """Forget every lookup (for tests)."""
+    global _watch
     with _lock:
         _lookups.clear()
+        if _watch:
+            _watch.set()
+            _watch = None

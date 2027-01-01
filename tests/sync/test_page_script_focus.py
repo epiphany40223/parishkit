@@ -134,6 +134,18 @@ ALLOWED = [
         " again for real (UI-R-010), through sync.js",
     ),
     (
+        "picker.js",
+        "part(root, name).focus();",
+        "the person pressed Change or Try again (to the panel's first field),"
+        " Done or Cancel, which closes the panel (to the button that opened"
+        " it), or Look up or Done with an ID to finish (to its field)",
+    ),
+    (
+        "picker.js",
+        "to.focus();",
+        "Down in the filter moves focus to the list",
+    ),
+    (
         "settings.js",
         'sync.refocus(opener || document.getElementById("admins-table"));',
         "a confirm dialog's answer replaced the administrators table: focus"

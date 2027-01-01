@@ -119,16 +119,20 @@
   /**
    * The form's named fields as one string: with ``initial``, the values the
    * server rendered, else the current ones. Hidden inputs (the token, the
-   * revision) are left out, and so are fields that aren't sent: another
-   * type's (their fieldset is disabled).
+   * revision) are left out, but for a reference's ID, and so are fields
+   * that aren't sent: another type's (their fieldset is disabled), and what
+   * a picker's panel holds (another form's; picker.js).
    */
   function serialize(form, initial) {
     var values = [];
     form.querySelectorAll("input[name], select[name], textarea[name]").forEach(function (el) {
-      if (el.type === "hidden" || el.matches(":disabled")) {
+      var reference = el.hasAttribute("data-cf-reference");
+      if ((el.type === "hidden" && !reference) || el.form !== form || el.matches(":disabled")) {
         return;
       }
-      if (el.type === "checkbox" || el.type === "radio") {
+      if (reference) {
+        values.push(initial ? el.getAttribute("data-initial") : el.value);
+      } else if (el.type === "checkbox" || el.type === "radio") {
         values.push(initial ? el.defaultChecked : el.checked);
       } else if (el.tagName === "SELECT") {
         var chosen = Array.prototype.filter.call(el.options, function (option) {
@@ -154,9 +158,11 @@
       });
   }
 
-  /** Whether any form on the page holds unsaved edits. */
+  /** Whether any form on the page holds unsaved edits, or an open picker a
+      choice that isn't in its field yet (picker.js). */
   function dirty() {
-    return Array.prototype.some.call(document.querySelectorAll("form[data-cf-form]"), changed);
+    return Array.prototype.some.call(document.querySelectorAll("form[data-cf-form]"), changed) ||
+      !!(window.ParishKitPicker && window.ParishKitPicker.changed());
   }
 
   /**
@@ -215,6 +221,11 @@
    * (UI-R-011).
    */
   function clearMark(field) {
+    var reference = field.getAttribute("data-cf-reference");
+    if (reference) {
+      clearError(reference, reference + "-change"); // chosen in its panel
+      return;
+    }
     if (field.getAttribute("aria-invalid") !== "true") {
       return;
     }
