@@ -64,6 +64,9 @@ sync = [
   "cryptography>=50.0.1,<51",
   "tzdata>=2026.2",
   "pydantic>=2.13,<3",
+  # Service-account tokens for Google's lookups. Not google-auth[requests],
+  # as in the stewardship extra: requests comes with parishkit itself.
+  "google-auth>=2.33.0",
 ]
 google = [
   "google-api-python-client>=2.139.0",
