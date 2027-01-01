@@ -5,25 +5,39 @@ one message. Everything here is made up.
 
 import copy
 import dataclasses
+import errno
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 
 import pytest
-from django.db import OperationalError
+from django.db import DatabaseError, OperationalError
 from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from parishkit.sync import notify
-from parishkit.sync.jobs.errors import StepFailed
-from parishkit.sync.jobs.missing import MissingReference, reported
-from parishkit.sync.modules import missing, names, registry, schema
+from parishkit.sync.jobs import context, queue
+from parishkit.sync.jobs.context import (
+    MissingReference,
+    Outbox,
+    StepFailed,
+    context_for,
+)
+from parishkit.sync.jobs.datasets import Datasets
+from parishkit.sync.jobs.missing import reported
+from parishkit.sync.jobs.models import Kind, PreviewDocument, State, Step
+from parishkit.sync.jobs.protocol import Log
+from parishkit.sync.modules import missing, names, references, registry, schema
+from parishkit.sync.modules.models import ModuleState
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
 from parishkit.sync.settings.base import SYNC_MODULES
 
 from .fake_module import missing as fake
 from .fake_module.planned import PATHS, GroupsConfig
-from .references_gone import GROUPS, WORLDS, check
+from .planned_jobs import GROUPS as SYNC
+from .planned_jobs import NOW
+from .references_gone import GROUPS, WORLDS, check, perform
 from .revisions import plant_revision
 
 GONE = "no longer found in ParishSoft, or no longer shared with Sync's account"
@@ -272,6 +286,225 @@ def test_an_id_of_another_type_is_a_mistake():
     with pytest.raises(TypeError):
         MissingReference("ps_ministry", "4417")
     assert str(MissingReference("ps_ministry", 4417)) == "Ministry 4417"
+
+
+# ---- The worker and ``ctx`` --------------------------------------------------
+
+
+@pytest.fixture
+def started(settings):
+    """A started step of the made-up module, a Preview if asked."""
+    settings.SYNC_MODULES = [f"{fake.HERE}.GROUPS"]
+    ModuleState.objects.create(module="google-groups", enabled=True)
+    GROUPS.prepare()
+    saved()
+
+    def start(preview=False):
+        """Start one."""
+        if not preview:
+            queue.run_now(SYNC, "pat@example.org", NOW)
+        else:
+            run = queue.add(Kind.PREVIEW, [SYNC], [SYNC], NOW, actor="pat@example.org")
+            # The other rule has the Lectors too.
+            document = copy.deepcopy(GROUPS.documents[0])
+            document["rules"][1]["sources"][0]["ministries"] = [1]
+            PreviewDocument.objects.create(
+                run=run, module="google-groups", record="r1", document=document
+            )
+        return queue.start_next(NOW, 1)
+
+    return start
+
+
+FULL = OSError(errno.ENOSPC, "No space")
+
+
+@pytest.mark.parametrize(
+    "error, crashed, reason",
+    [
+        # The job's own error, which it didn't catch, is a crash as ever.
+        (FULL, True, "The job stopped with an error (OSError)."),
+        (
+            ExceptionGroup("", [MissingReference(*LECTORS), FULL]),
+            True,
+            "The job stopped with an error (ExceptionGroup).",
+        ),
+        (ExceptionGroup("", [MissingReference(*LECTORS)]), False, USED),
+        (
+            BaseExceptionGroup(
+                "",
+                [StepFailed("The server's disk is full."), ExceptionGroup("", [FULL])],
+            ),
+            True,
+            "The job stopped with an error (BaseExceptionGroup).",
+        ),
+        # As ``ctx.datasets`` says that the disk is full.
+        (
+            StepFailed("The server's disk is full."),
+            False,
+            f"The server's disk is full. {USED}",
+        ),
+    ],
+)
+def test_a_missing_reference_and_then_another_error(
+    started, monkeypatch, error, crashed, reason
+):
+    """What the worker makes of both at once. The log has what was missing
+    when the reason doesn't."""
+
+    def job(ctx):
+        """Meet the one, go on, and end with the other."""
+        swallowed(LECTORS)()
+        raise error
+
+    monkeypatch.setattr(fake, "sync_groups", job)
+    status, events, result = perform(started())
+    assert (status, result.status) == (1, "failed")
+    assert (result.reason, result.crashed) == (reason, crashed)
+    logged = [each.msg for each in events if isinstance(each, Log)]
+    assert logged == ([USED] if crashed else [])
+
+
+def test_a_disk_that_is_full_after_the_job_is_not_reached(started, monkeypatch):
+    """A step that lacked something publishes nothing, so Sync's own trouble
+    with that can't come on top."""
+
+    def full(datasets):
+        """As Sync's own code would meet it."""
+        raise FULL
+
+    monkeypatch.setattr(Datasets, "publish", full)
+    monkeypatch.setattr(fake, "sync_groups", lambda ctx: swallowed(LECTORS)())
+    _, _, result = perform(started())
+    assert (result.reason, result.crashed) == (USED, False)
+    monkeypatch.setattr(fake, "sync_groups", lambda ctx: None)
+    _, _, result = perform(started_again(started))
+    assert (result.reason, result.crashed) == ("The server's disk is full.", False)
+
+
+def started_again(started):
+    """Another step, once the first has ended."""
+    queue.finish(Step.objects.get(state=State.RUNNING), State.FAILED, NOW)
+    return started()
+
+
+def test_a_service_that_has_no_such_id(started, told):
+    """It is stored, the administrators are told once, and the step fails."""
+    del fake.UPSTREAM["choir"]
+    step = started()
+    assert "'Google Group choir'" in perform(step)[2].reason
+    assert references_missing() == {CHOIR}
+    assert fake.WRITTEN == ["r2"]
+    # It was stored just now, so an answer as old says nothing new.
+    assert told("google_group", "choir") == []
+
+
+def references_missing():
+    """What the pages show as missing."""
+    return set(references.broken({CHOIR, LECTORS}).missing)
+
+
+def test_a_preview_says_it_and_stores_nothing(started):
+    """It fails as a run would, for the record it is of."""
+    del fake.ROSTERS["ps_ministry"][1]
+    step = started(preview=True)
+    status, _, result = perform(step)
+    assert (status, result.reason, result.crashed) == (1, USED, False)
+    fake.ROSTERS["ps_ministry"][1] = set()
+    del fake.UPSTREAM["choir"]
+    assert "Google Group choir is no longer found" in perform(step)[2].reason
+    assert references.broken({CHOIR}) is None
+    ctx = ctx_of(step)
+    found = {"choir": Found("choir@example.org")}
+    ctx.saw("google_group", found, asked=timezone.now(), complete=True)
+    assert references.names({CHOIR}) == {}
+
+
+def ctx_of(step):
+    """A step's ``ctx``, whose events go nowhere."""
+    return context_for(step, Outbox(lambda line: None))
+
+
+def test_a_job_stores_what_a_service_calls_things(started):
+    """A download passes all its names on at once."""
+    ctx = ctx_of(started())
+    found = {2: Found("Ushers"), 3: Found("Choir")}
+    ctx.saw("ps_ministry", found, asked=timezone.now(), complete=True)
+    assert references.name(Use("ps_ministry", 2)) == "Ushers"
+    assert references_missing() == {LECTORS}
+
+
+@pytest.mark.parametrize("error", [PermissionError(), StepFailed("x"), KeyError("x")])
+def test_what_says_nothing_of_the_entity_passes(started, error):
+    """A refusal or an outage makes nothing missing."""
+    ctx = ctx_of(started())
+    with (
+        pytest.raises(type(error)) as caught,
+        ctx.looking_up("google_group", "choir", gone=fake.no_such_group),
+    ):
+        raise error
+    assert caught.value is error
+    assert references.broken({CHOIR}) is None
+
+
+def test_an_error_that_is_it_already_passes(started):
+    """Another entity's, from inside the block: ``gone`` isn't asked."""
+    ctx = ctx_of(started())
+    with (
+        pytest.raises(MissingReference, match="Ministry 1"),
+        ctx.looking_up("google_group", "choir", gone=lambda error: True),
+    ):
+        raise MissingReference(*LECTORS)
+    assert references.broken({CHOIR}) is None
+
+
+def test_a_full_disk_or_a_clock_put_back_hides_nothing(started, monkeypatch):
+    """What can't be stored is still missing."""
+    ctx = ctx_of(started())
+
+    def full(*args, **options):
+        """As SQLite says it."""
+        raise DatabaseError("database or disk is full")
+
+    def look():
+        """The service has no such group."""
+        with (
+            pytest.raises(MissingReference, match="Google Group choir"),
+            ctx.looking_up("google_group", "choir", gone=fake.no_such_group),
+        ):
+            raise fake.NoSuchGroup
+
+    with monkeypatch.context() as patched:
+        patched.setattr(names, "saw", full)
+        look()
+    assert references.broken({CHOIR}) is None
+    now = timezone.now()
+    times = iter([now + timedelta(hours=1)])
+    with monkeypatch.context() as patched:
+        patched.setattr(context.timezone, "now", lambda: next(times, now))
+        look()
+    assert references_missing() == {CHOIR}
+
+
+def test_a_dropped_stop_is_raised_again(started):
+    """As by every other use of ``ctx``."""
+
+    class Stop(BaseException):
+        """As the worker's."""
+
+    def check():
+        """What ``Outbox.check`` does after a stop."""
+        raise Stop
+
+    ctx = ctx_of(started(preview=True))
+    ctx._outbox.check = check
+    with pytest.raises(Stop):
+        ctx.saw("ps_ministry", {}, asked=timezone.now(), complete=False)
+    with (
+        pytest.raises(Stop),
+        ctx.looking_up("google_group", "choir", gone=fake.no_such_group),
+    ):
+        pass
 
 
 # ---- The message -------------------------------------------------------------

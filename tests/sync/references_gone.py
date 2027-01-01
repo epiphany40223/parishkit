@@ -8,16 +8,15 @@ for each of its reference fields. So a module that is added to
 it has one.
 """
 
+import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from django.utils.module_loading import import_string
-
-from parishkit.sync.jobs import catalog, queue
-from parishkit.sync.jobs.context import Outbox, StepFailed, context_for
+from parishkit.sync import worker
+from parishkit.sync.jobs import queue
 from parishkit.sync.jobs.graph import JobKey
-from parishkit.sync.jobs.missing import reported
 from parishkit.sync.jobs.models import State
+from parishkit.sync.jobs.protocol import Event, Reader, Result
 from parishkit.sync.modules import references, registry, schema
 from parishkit.sync.modules.models import ModuleState
 from parishkit.sync.modules.references import Use
@@ -103,16 +102,26 @@ def run(module: str, number: int, document: dict) -> tuple[State, str]:
     )
     queue.run_now(JobKey(module, manifest.jobs[0].name), "pat@example.org", NOW)
     while step := queue.start_next(NOW, 1):
-        ctx = context_for(step, Outbox(lambda line: None))
-        state, reason = State.SUCCEEDED, ""
-        try:
-            with reported(step.module, ctx.config):
-                import_string(catalog.declared(step.module, step.job).run)(ctx)
-            ctx.datasets.publish()
-        except StepFailed as failure:
-            state, reason = State.FAILED, failure.reason
-        queue.finish(step, state, NOW, reason=reason)
-    return state, reason  # the module's own, which runs last
+        _, _, said = perform(step)
+        assert not said.crashed, said.reason
+        queue.finish(step, State(said.status), NOW, reason=said.reason)
+    return State(said.status), said.reason  # the module's own, which runs last
+
+
+def perform(step) -> tuple[int, list[Event], Result]:
+    """Run a started step with the worker's own code, in this process: its
+    exit status, events and result."""
+    out, into = os.pipe()
+    try:
+        status = worker.run(step.pk, worker.Pipe(into), worker.Term())
+    finally:
+        os.close(into)
+        with os.fdopen(out, "rb") as pipe:
+            data = pipe.read()
+    reader = Reader(lambda problem: None)
+    events = reader.feed(data)
+    reader.close()
+    return status, events, reader.result
 
 
 def check(module: str, world: World) -> None:

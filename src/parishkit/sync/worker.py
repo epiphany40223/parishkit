@@ -349,6 +349,7 @@ def perform(number: int, outbox) -> str:
 
     from parishkit.sync.jobs import catalog
     from parishkit.sync.jobs.context import StepFailed, context_for
+    from parishkit.sync.jobs.missing import reported
     from parishkit.sync.jobs.models import State, Step
 
     with own_work():
@@ -361,7 +362,9 @@ def perform(number: int, outbox) -> str:
         job = catalog.declared(step.module, step.job)
     if job is None:
         raise StepFailed("This job is no longer part of Sync.")
-    summary = import_string(job.run)(context)
+    # Before anything is published: a step that lacked something has failed.
+    with reported(step.module, context.config, context.preview_record):
+        summary = import_string(job.run)(context)
     if not (summary is None or isinstance(summary, str)):
         raise TypeError("a job returns its summary, or nothing")
     with own_work():

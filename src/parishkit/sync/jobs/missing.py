@@ -79,7 +79,7 @@ def reported(
         ends = inside(error)
         if not all(isinstance(each, StepFailed | MissingReference) for each in ends):
             # Not at a stop (no ``Exception``), which leaves no time for it.
-            if isinstance(error, Exception):
+            if all(isinstance(each, Exception | StepFailed) for each in ends):
                 LOGGER.warning("%s", reason())
             raise
         own = [each for each in ends if isinstance(each, StepFailed)]

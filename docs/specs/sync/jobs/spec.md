@@ -192,7 +192,7 @@ whether what made it crash is gone.
 | The total or the stall timeout passed | yes |
 | It [could not be stopped](#never-twice-at-once) | yes, once, when that is found |
 | Sync crashed, or the server went down, while it ran | yes |
-| A failure that the job reported itself (`StepFailed`, or a group of nothing else) | no |
+| A failure that the job reported itself (`StepFailed`, [something missing](#something-that-is-missing), or a group of nothing else) | no |
 | Sync's normal stop, an update or a person stopped it | no |
 | It was skipped or never started, or Sync's own code failed, as on a full disk or a locked database before the job's function began or after it ended | no |
 | A Preview, however it ended | no |
@@ -425,6 +425,16 @@ reference for a module's author; this is what it holds:
 - `ctx.count(added=..., removed=..., …)` — adds to the step's counts.
 - `ctx.change(what, whom, why)` — one line of a Preview's list. It does
   nothing outside a Preview, so a job can call it either way.
+- `ctx.looking_up(kind, id, gone=…)` — a `with` block that asks a service about
+  one entity. `gone` says of an exception whether it is the service's own word
+  that there is no such entity. Then the entity is stored as missing and
+  `MissingReference` is raised ([below](#something-that-is-missing)). If it
+  can't be stored, the error is raised all the same.
+- `ctx.saw(kind, found, asked=…, complete=…, gone=…)` — stores what a service
+  calls things, in the
+  [current-names table](../modules/spec.md#current-names-table). Nothing else
+  in a job may write there. In a Preview it does nothing. A job that reads its
+  entities anyway passes their names on, which also ends their being missing.
 - `ctx.heartbeat()` — something was done, and there is nothing else to say. A
   job calls it after each long quiet call, or the
   [stall timeout](#job-control) takes the step for hung. A log message doesn't
@@ -502,10 +512,12 @@ and that isn't there must never pass for an empty source.
   `.get()` alike raise `MissingReference`, also when `.get()` was given a
   default. A ministry or workgroup that exists and has nobody in it gives an
   empty list. `in` says whether there is one, without raising.
-- *Proposed:* **the reason names a rule and an entity as the pages do,** though
-  either may bear a person's name, as a personal calendar does. Everything
-  else in a reason still [holds no personal data](#progress-protocol).
-  Without the name nobody would know which rule to fix.
+- *Proposed:* **the reason names a rule and an entity as the pages do,** and as
+  the log does for a rename. Entities are ministries, workgroups, groups,
+  calendars, lists and files, never a member or a family. Either name may still
+  be a person's, as a personal calendar's is. Without them nobody would know
+  which rule to fix. Everything else in a reason
+  [holds no personal data](#progress-protocol).
 
 #### What a Preview may not do
 

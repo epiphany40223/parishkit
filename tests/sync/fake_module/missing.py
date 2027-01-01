@@ -10,8 +10,7 @@ Google. All names and addresses are made up.
 import dataclasses
 from collections.abc import Mapping
 
-from parishkit.sync.jobs.context import Context
-from parishkit.sync.jobs.missing import MissingReference
+from parishkit.sync.jobs.context import Context, MissingReference
 from parishkit.sync.modules.manifest import Job
 
 from . import planned
@@ -55,6 +54,11 @@ class NoSuchGroup(Exception):
     """What the made-up service raises for an unknown group."""
 
 
+def no_such_group(error: Exception) -> bool:
+    """Whether the service says so with this error."""
+    return isinstance(error, NoSuchGroup)
+
+
 def members_of(group: str) -> set[str]:
     """Who the service says is in a group."""
     if group not in UPSTREAM:
@@ -85,10 +89,8 @@ def write(ctx: Context, rule, people: set[str]) -> None:
 def sync_rule(ctx: Context, rule) -> None:
     """One rule: read everything it needs, and only then write."""
     people = wanted(rule, Rosters("ps_ministry"), Rosters("ps_member_workgroup"))
-    try:
+    with ctx.looking_up("google_group", rule.group, gone=no_such_group):
         members_of(rule.group)
-    except NoSuchGroup:
-        raise MissingReference("google_group", rule.group) from None
     write(ctx, rule, people)
 
 
