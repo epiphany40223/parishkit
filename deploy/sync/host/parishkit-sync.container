@@ -20,7 +20,9 @@
 #
 # TimeoutStopSec= is what the tools' wait for a stop counts on (the
 # deployment plan, "The time limits of the hooks that wait"). Podman's own
-# limit, after which it kills the container, is shorter: 10 s by default.
+# limit, after which it kills the container, is shorter: 30 s, as Sync takes
+# up to 20 s to stop the jobs that run (the jobs spec, "What happens when").
+# This Podman's units have no key of their own for it.
 #
 # The start hold: while /var/lib/parishkit-sync/hold exists, systemd does not
 # start this unit, at boot, when Caddy's unit wants it or by hand. It does
@@ -56,6 +58,7 @@ HealthTimeout=10s
 HealthRetries=3
 HealthStartPeriod=120s
 HealthOnFailure=kill
+PodmanArgs=--stop-timeout=30
 
 [Service]
 Restart=always

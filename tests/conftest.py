@@ -159,7 +159,8 @@ class ContainerOnlyGate:
         "stewardship/test_web_supervisor.py",
         "stewardship/test_whole_update.py",
         "stewardship/test_worker_fatal_exit.py",
-        # Starts, stops and kills real steps of a run (#2214).
+        # These two start, stop and kill real steps of a run (#2214).
+        "sync/test_jobs_supervise_process.py",
         "sync/test_jobs_worker_process.py",
         # smoke.sh runs the real timeout with a kill after it (#2838).
         "sync/test_smoke_script.py",

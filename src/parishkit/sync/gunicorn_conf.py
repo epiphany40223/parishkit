@@ -16,6 +16,10 @@ workers = 1
 worker_class = "gthread"
 threads = 4
 preload_app = False
+# Seconds for the worker to end once it is told to: more than the steps' stop
+# takes, less than Podman's limit for the container (jobs spec, What happens
+# when).
+graceful_timeout = 20
 # Errors to stdout; no access log (see the logging spec's Console output).
 errorlog = "-"
 accesslog = None

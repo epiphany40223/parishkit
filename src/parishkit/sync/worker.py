@@ -2,8 +2,8 @@
 
 ``python -m parishkit.sync.worker STEP --parent PID --pipe FD PATHS...``
 
-The scheduler will start it with ``command`` and ``environment``, through
-``pk_cron_runner.run_job`` (#2214, tasks 5 and 6). Nothing starts it yet.
+``jobs.supervise`` starts it with ``command`` and ``environment``, through
+``pk_cron_runner.run_job``. Nothing calls that until #2214's task 6.
 
 It ends with its parent, reads what to do from the database, runs the job's
 function with a ``Context`` (``jobs.context``) and tells its parent how that
@@ -17,11 +17,13 @@ store when the job asks for it.
 Of an exception that nobody caught, Sync sends only its type and the place in
 its own code, by the pipe or to standard error: its text could hold a person's
 name or a secret. What a job or a library other than Python's and Django's
-prints or logs itself is theirs to keep clean.
+prints or logs itself is theirs to keep clean, but for the credentials the job
+was given: those are taken out of both.
 """
 
 import argparse
 import ctypes
+import io
 import logging
 import os
 import signal
@@ -45,6 +47,9 @@ OOM_FILE = Path("/proc/self/oom_score_adj")
 # after such a wait, and when Sync itself stops, KILL follows 5 s after TERM.
 # ``ctx.state`` waits again (``context.STATE_WAIT``).
 LOCK_WAIT = 3
+# A printed line is passed on in pieces once it is this much longer than the
+# longest credential, in bytes.
+LONGEST_LINE = 64 * 1024
 FAILED = 1
 # As a shell reports a process that TERM ended.
 STOPPED = 128 + signal.SIGTERM
@@ -259,7 +264,7 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
 
     outbox = Outbox(pipe.write, term.check)
     status, summary, reason, place = SAYS_FAILED, "", "", ""
-    with logging_to(outbox):
+    with logging_to(outbox), printing_to(outbox):
         try:
             try:
                 summary = perform(number, outbox)
@@ -326,6 +331,78 @@ def logging_to(outbox) -> Iterator[None]:
     finally:
         for logger, handlers in zip(loggers, before, strict=True):
             logger.handlers[:] = handlers
+
+
+class Cleaned(io.RawIOBase):
+    """Takes what a job prints and passes it on without the credentials it was
+    given. It works on whole lines, as one may be printed in pieces, and cuts a
+    very long one only where no credential can be (``Outbox.cut``)."""
+
+    def __init__(self, stream, outbox):
+        self._stream = stream
+        self._outbox = outbox
+        self._line = bytearray()
+        # A ``__del__`` that prints can come in the middle of a write.
+        self._lock = threading.RLock()
+
+    def writable(self) -> bool:
+        """It is for writing."""
+        return True
+
+    def fileno(self) -> int:
+        """The stream's own, which a library may ask for."""
+        return self._stream.fileno()
+
+    def isatty(self) -> bool:
+        """Never a terminal."""
+        return False
+
+    def write(self, data) -> int:
+        """Pass on the lines that ``data`` completes, and the start of one that
+        gets too long."""
+        data = bytes(data)
+        with self._lock:
+            self._line += data
+            self._pass_first(self._line.rfind(b"\n") + 1)
+            if len(self._line) > LONGEST_LINE:
+                self._pass_first(self._outbox.cut(bytes(self._line), LONGEST_LINE))
+        return len(data)
+
+    def finish(self) -> None:
+        """Pass on a last line without an end."""
+        with self._lock:
+            self._pass_first(len(self._line))
+
+    def _pass_first(self, size: int) -> None:
+        """Write so much of what is kept to the stream itself, at once."""
+        if size:
+            data = bytes(self._line[:size])
+            del self._line[:size]
+            self._stream.write(self._outbox.clean(data.decode("utf-8", "replace")))
+            self._stream.flush()
+
+
+@contextmanager
+def printing_to(outbox) -> Iterator[None]:
+    """Take the job's credentials out of what it prints, as out of its events.
+
+    This covers Python's ``sys.stdout`` and ``sys.stderr``. What another program
+    or a library in C writes to the process's output goes past it, and so does
+    what is written to either stream as it was before, such as
+    ``sys.__stdout__``.
+    """
+    before = sys.stdout, sys.stderr
+    cleaned = [Cleaned(stream, outbox) for stream in before]
+    sys.stdout, sys.stderr = (
+        io.TextIOWrapper(each, "utf-8", "backslashreplace", "", write_through=True)
+        for each in cleaned
+    )
+    try:
+        yield
+    finally:
+        sys.stdout, sys.stderr = before
+        for each in cleaned:
+            each.finish()
 
 
 def start_django(paths: runtime.Bootstrap) -> None:

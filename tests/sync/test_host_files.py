@@ -203,7 +203,10 @@ def test_the_containers_use_only_known_keys():
     }
     sync = unit("parishkit-sync.container")
     caddy = unit("parishkit-sync-caddy.container")
-    assert set(sync["Container"]) == common | (HARDENING_KEYS - {"AddCapability"})
+    assert set(sync["Container"]) == (
+        common | (HARDENING_KEYS - {"AddCapability"}) | {"PodmanArgs"}
+    )
+    assert sync["Container"]["PodmanArgs"] == ["--stop-timeout=30"]
     assert set(caddy["Container"]) == (
         common | HARDENING_KEYS | {"PublishPort", "Environment"}
     )

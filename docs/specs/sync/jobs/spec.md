@@ -352,7 +352,10 @@ reference for a module's author; this is what it holds:
 - `ctx.count(added=..., removed=..., …)` — adds to the step's counts.
 - `ctx.change(what, whom, why)` — one line of a Preview's list. It does
   nothing outside a Preview, so a job can call it either way.
-- `ctx.heartbeat()` — something was done, and there is nothing else to say.
+- `ctx.heartbeat()` — something was done, and there is nothing else to say. A
+  job calls it after each long quiet call, or the
+  [stall timeout](#job-control) takes the step for hung. A log message doesn't
+  count.
 
 Progress, counts and heartbeats can be reported for every record: each is
 sent at most four times a second, and the last one always.
@@ -441,9 +444,17 @@ are named only in a `change`.
 **No secret is in an event.** The child replaces each credential it gave the
 job, and the secret parts at any depth of one that is JSON, wherever they
 stand in an event: as they are, as JSON spells them, and line by line, as for
-a private key. What a job prints is not searched, nor are other forms of a
-secret (an encoded one, or a part of a line): not writing them is the module's
-part.
+a private key. It does the same to what the job prints through Python's
+`sys.stdout` and `sys.stderr`, a whole line at a time; one over 64 KiB is cut
+only where no credential can be. Not writing what gets past is the module's
+part:
+
+- another form of a secret, such as an encoded one or a part of a line;
+- a secret, or a line of one, under 6 characters: replacing so short a text
+  would garble every message;
+- what a library in C or another program prints;
+- what is printed to the streams as they were before the job began, such as
+  `sys.__stdout__` or one that a library kept.
 
 **The parent takes the child for hostile.** A broken or hostile step can write
 anything, and must cost no more than its own run:
@@ -467,7 +478,10 @@ The parent:
   seconds;
 - samples each child's RSS and CPU from `/proc`, shows them live and records
   peak memory per step;
-- captures child stdout and stderr as log records.
+- logs what the child printed once it has ended. *Proposed:* one record for
+  each of standard output and standard error that isn't empty, with its last
+  8,000 characters. Of a chatty job that runs every few minutes, more would
+  fill the log table.
 
 ## Supervision
 
@@ -517,8 +531,9 @@ recorded for signalling after a restart.
 ### Who signals
 
 Only the thread that started a step signals its group, through the unreaped
-handle its start returned (PS-R-006, PS-R-008, PS-R-009). A Cancel, an update
-or a shutdown only asks that thread to stop the step. Nothing looks for
+handle its start returned (PS-R-006, PS-R-008, PS-R-009). It does so through
+`run_job` alone: `jobs/supervise.py` has no signal call of its own. A Cancel, an
+update or a shutdown only asks that thread to stop the step. Nothing looks for
 processes to stop (PS-R-010, PS-R-011). The kernel's own SIGKILLs, above, are
 not sent by number, so they cannot reach a wrong process.
 
@@ -548,6 +563,41 @@ not sent by number, so they cannot reach a wrong process.
 - **A step that runs out of memory** should be the one that dies, not the
   portal, which would take every step along. The child raises its own
   `oom_score_adj`, so the kernel picks it first.
+
+### How a step ends
+
+| What happened | State |
+|---|---|
+| It reported `succeeded` and exited with status 0 | `succeeded` |
+| It reported `failed` and exited with status 1 | `failed`, with its own reason |
+| The two don't agree, it reported nothing, or a signal from elsewhere ended it | `failed` |
+| It printed more than 4 MiB | `failed` |
+| The total timeout passed | `timed_out` |
+| The stall timeout passed | `stalled` |
+| A person cancelled | `cancelled` |
+| The drain limit passed, or Sync stops | `interrupted` |
+| It could not be started, or Sync's own code failed | `failed` |
+| Nobody can say that its whole group has ended | [stuck](#never-twice-at-once), with the state that says why it was being stopped |
+
+- **The state comes from how the process was ended**, which `run_job` says,
+  not from what was asked last. A cancel that comes while only the leftovers of
+  a finished step are being stopped changes nothing.
+- *Proposed:* **a step that had ended by itself keeps its end** when a stop had
+  just begun: its report and its exit status agree, as in the first two rows.
+  In a cancelled run the later steps end all the same. One case is hidden:
+  `run_job` doesn't tell the exit status of a step at its total timeout, so one
+  that succeeds in that very instant is `timed_out`.
+- *Proposed:* **of several reasons at the same look,** the first in this order
+  gives the state, and the shortest grace counts: a cancel, a stall, the drain,
+  Sync's own stop. So a cancel together with a shutdown is `cancelled`, with a
+  grace of 5 s. After that the first reason stands.
+- **A step that reported its end and then hangs** has not ended by itself. If
+  not even KILL ends it, it is stuck as `cancelled` or whatever it was being
+  stopped for, and not as what it had reported.
+- **A stop that is asked before the start** starts nothing.
+- *Proposed:* **a step whose exit status something else took** counts as stuck,
+  and says so: nobody can tell whether its group has ended. It can't happen as
+  long as nothing in the portal waits for children that aren't its own.
 
 ### Stopping never waits for the database
 
@@ -664,8 +714,11 @@ worker faults prove common in production.
     step's thread, and in the transaction that starts each step. So a cancel
     that falls between two steps, or before a thread exists, is not lost.
   - Steps that finished keep their result; no later step starts.
-- **Timeouts:** a total timeout and a separate **stall timeout** (no heartbeat
-  or progress) per job, with manifest defaults the administrator can change.
+- **Timeouts:** a total timeout and a separate **stall timeout** per job, with
+  manifest defaults the administrator can change. *Proposed:* what shows that a
+  step isn't stalled is progress, a heartbeat, counts and a Preview's changes.
+  Its log messages don't: a library can log that it tries again for as long as
+  a call hangs.
   Each is a whole number of seconds from 1 to 86,400, and the stall timeout is
   not above the total (PS-R-012). There is one total timeout, the job's: it
   is the limit `run_job` enforces (whose own upper bound is the same 86,400 s),

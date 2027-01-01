@@ -281,7 +281,8 @@ class Reader:
         self._skipping = False
         self._left = {Log: MOST_LOGS, Change: MOST_CHANGES}
         self._log_bytes = MOST_LOG_BYTES
-        self._dropped = {Log: 0, Change: 0}
+        # How many of each were dropped, as a dropped one shows life too.
+        self.dropped = {Log: 0, Change: 0}
 
     def feed(self, data: bytes) -> list[Event]:
         """The events that ``data`` completes, in order."""
@@ -306,7 +307,7 @@ class Reader:
         if self._problems > MOST_PROBLEMS:
             more = self._problems - MOST_PROBLEMS
             self._tell(f"Skipped {more} more lines from the job that Sync can't read.")
-        for kind, count in self._dropped.items():
+        for kind, count in self.dropped.items():
             if count:
                 self._tell(
                     f"Dropped {count} {KINDS[kind]} events: the job sent too many."
@@ -336,7 +337,7 @@ class Reader:
         elif kind in self._left:
             size = len(line) if kind is Log else 0
             if not self._left[kind] or size > self._log_bytes:
-                self._dropped[kind] += 1
+                self.dropped[kind] += 1
                 return None
             self._left[kind] -= 1
             self._log_bytes -= size

@@ -121,6 +121,8 @@ def imports(path):
 # tools/ci/affected.py follows a dotted path in a string like an import, and
 # the cron runner's would bring every command-line tool into Sync's CI scope.
 RUNNERS = {"child_start", "module_loading", "pk_cron_runner"}
+# What the thread of a step needs: it, and it alone, calls the cron runner.
+SUPERVISION = {"os", "signal", "threading"}
 # What ``datasets.py`` may take from ``os``, by ``from os import`` and so never
 # the module itself: it opens files that only Sync's user can read.
 FILE_CALLS = {
@@ -140,13 +142,20 @@ def test_nothing_starts():
     """The tables and the queue bring no process, thread or timer: no file of
     theirs imports what could start one or runs code as Django starts
     (``ready``), nothing else in Sync calls the queue, and the scheduler's
-    seam is still empty (until #2214's task 6)."""
+    seam is still empty (until #2214's task 6). ``supervise.py`` could start a
+    step, and nothing imports it."""
     files = sorted((SOURCE / "jobs").rglob("*.py"))
     assert {"queue.py", "models.py", "schedule.py"} <= {path.name for path in files}
     for path in files:
         found = imports(path)
         if path.name == "datasets.py":
             found -= FILE_CALLS
+        if path.name == "supervise.py":
+            found = {
+                name
+                for name in found - SUPERVISION
+                if "pk_cron_runner" not in name.split(".")
+            }
         assert not {name.split(".")[0] for name in found} & STARTERS, path
         parts = {part for name in found for part in name.split(".")}
         assert not parts & RUNNERS, path
@@ -154,8 +163,12 @@ def test_nothing_starts():
         names = {
             getattr(node, "name", getattr(node, "id", "")) for node in ast.walk(tree)
         }
-        assert not names & {"ready", "__import__", "os"}, path
+        if path.name != "supervise.py":
+            assert "os" not in names, path
+        assert not names & {"ready", "__import__"}, path
     for path in SOURCE.rglob("*.py"):
+        mine = "supervise" if path in files else "jobs.supervise"
+        assert not any(name.endswith(mine) for name in imports(path)), path
         if path not in files:
             assert not any("jobs.queue" in name for name in imports(path)), path
     turn_on(*EVERY)

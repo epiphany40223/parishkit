@@ -8,7 +8,7 @@ A schedule is text in one of four forms::
     weekly mon 06:00   every week, on a day at a time
 
 Times are the parish's: ``next_due`` is given its time zone, and answers in
-UTC. Only this module knows the forms (the spec's open question Q1).
+UTC. Only this module knows the forms (the spec's question Q1).
 
 * An interval is counted from the start of the parish's day, in real
   minutes. So jobs with different intervals fall due together and share
