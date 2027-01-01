@@ -56,6 +56,10 @@ TABLE = {
     ),
     # What Sync's tools know of its releases: pure logic.
     "release": set(),
+    # What an update needs of its host: data.
+    "needs": set(),
+    # The hooks' calls: pure logic over the run it is given.
+    "calls": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(

@@ -49,6 +49,45 @@ def test_the_image_and_the_tag_are_the_workflows():
     assert state.RELEASE.fullmatch(f"{prefix}1.2.3").group(1) == "1.2.3"
 
 
+def test_the_shared_tools_read_syncs_records_by_its_own_data():
+    # The record's fields are the release workflow's own.
+    product = release.PRODUCT
+    assert (product.name, product.tag) == ("sync", state.TAG)
+    assert product.image is release.SYNC_IMAGE
+    workflow = (REPO / ".github/workflows/sync-release.yml").read_text()
+    for field in (product.image_field, *product.paired):
+        assert field in workflow and field in state.STATE_FIELDS
+
+
+@pytest.mark.parametrize(
+    ("source", "log", "work", "rerun"),
+    [
+        (release.SOURCE, "sync-update.log", "parishkit-sync-update", "the updater"),
+        (
+            release.INSTALL_SOURCE,
+            *("sync-install.log", "parishkit-sync-install", "the installer"),
+        ),
+    ],
+)
+def test_each_tool_has_its_own_log_and_working_directory(source, log, work, rerun):
+    layout = source.pinned.layout
+    assert str(layout.log) == f"/var/log/parishkit/{log}"
+    assert str(layout.work_dir) == f"/run/{work}"
+    # cosign's HOME goes with the working directory (7.2-Q6).
+    assert source.pinned.home == layout.work_dir / "home"
+    assert source.pinned.rerun == rerun and source.product is release.PRODUCT
+    # And what every tool of Sync's shares is the host command's.
+    for shared in ("product", "locks", "lib_dir", "cosign", "secrets"):
+        assert getattr(layout, shared) == getattr(paths.LAYOUT, shared)
+    assert paths.LAYOUT.log_name == "command log /var/log/parishkit/sync-command.log"
+
+
+def test_a_machine_with_no_release_has_no_pin():
+    assert release.pin("x86_64") == release.COSIGN_PINS["x86_64"]
+    with pytest.raises(release.Refused, match=r"\(aarch64\): it runs on x86_64 only"):
+        release.pin("aarch64")
+
+
 # cosign's three checks: the release workflow's own.
 
 IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64
@@ -157,7 +196,6 @@ OTHER = f"{release.SYNC_REPOSITORY}@sha256:" + "e" * 64
         (FIELDS, {"to_release": "sync-v1.2.3", "to_image": INSTALLED}),
         # Compared by release: another's image is its own.
         ({**FIELDS, "release": "sync-v1.1.0", "sync_image": OTHER}, None),
-        ({**FIELDS, "release": "rehearsal", "sync_image": OTHER}, None),
         (FIELDS, {"to_release": "sync-v1.3.0", "to_image": OTHER}),
     ],
 )

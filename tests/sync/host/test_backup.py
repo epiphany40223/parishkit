@@ -218,13 +218,13 @@ def test_once_backed_up_every_reboot_finds_the_backup_whole_and_roots():
 
 
 def swept():
-    """A ready host whose lock files and install log a run before made,
+    """A ready host whose lock files and log a run before made,
     as on any host that has run the host command: the sweep's reboots
     then vary only in what this run does (each new file multiplies them)."""
     host = ready()
     for lock in (paths.DEPLOYMENT_LOCK, paths.INTENT_LOCK, paths.COMMAND_LOCK):
         host.plant(lock)
-    host.plant(paths.INSTALL_LOG)
+    host.plant(paths.COMMAND_LOG)
     return host
 
 
@@ -245,7 +245,7 @@ def test_a_power_cut_anywhere_leaves_no_backup_name_but_a_whole_roots_one():
         host.cut_at = cut
         with contextlib.suppress(PowerCut):
             backed_up(host)
-        log = host.read(paths.INSTALL_LOG)
+        log = host.read(paths.COMMAND_LOG)
         said = log is not None and b"Backed up" in log
         said_at += said
         for rebooted in host.reboots():
@@ -502,7 +502,7 @@ def test_the_backup_directory_is_listed_through_its_descriptor_before_anything(h
     # through the walked descriptor, never by a path.
     backed_up(host)
     used = host.operation_names()
-    # The install log's directories are opened first, before the backup's.
+    # The log's directories are opened first, before the backup's.
     after_log = host.operations[used.index("fs_append_at") :]
     walked = [op for op in after_log if op[0] == "fs_open_dir"]
     listed = host.operations[used.index("fs_list_dir")]
@@ -532,7 +532,7 @@ def test_backup_takes_one_absolute_directory_and_no_other_argument(host, argumen
     )
     assert "backup takes one argument: an absolute path to a directory" in out
     assert "sudo parishkit-sync backup DIR" in out
-    assert not host.names("/var/log/parishkit-sync")
+    assert not host.names(paths.LOG_DIR)
 
 
 @pytest.mark.parametrize("flag", ["-h", "--help"])

@@ -239,14 +239,28 @@ SYNC_MOUNTS=(
     -v "$TAG-static:/parishkit/sync/static"
     -v "$WORK/sync.yaml:/parishkit/config/sync.yaml:ro"
 )
-# One named, hardened, offline run of a parishkit-sync command.
+# What an update asks the image: asked CALL [FIELD=VALUE]... sets WORDS to the
+# words that the installer's and updater's own table of calls has for it
+# (parishkit.sync.host.calls, standard library alone), so the two never differ.
+WORDS=()
+asked() {
+    PYTHONPATH="$HERE/../../src" PYTHONDONTWRITEBYTECODE=1 python3 -c '
+import sys
+from parishkit.sync.host import calls
+fields = dict(pair.split("=", 1) for pair in sys.argv[2:])
+print(*calls.inside(sys.argv[1], **fields), sep="\n")' "$@" >"$WORK/words" ||
+        fail "the hooks' table of calls does not give '$*'"
+    mapfile -t WORDS <"$WORK/words"
+}
+# One named, hardened, offline run of a parishkit-sync command: as the table
+# has it, but create-key, which the host command runs.
 one_off() {
-    local command=$1 words=("$1")
+    local command=$1
     shift
-    # Django asks before it writes into a directory that is not empty.
-    [ "$command" != collectstatic ] || words+=(--noinput)
+    WORDS=("$command")
+    [ "$command" = create-key ] || asked "${command/-/ }"
     limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
-        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${words[@]}"
+        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${WORDS[@]}"
 }
 one_off create-key -v "$TAG-keys:/parishkit/credentials/sync-keys" >/dev/null
 one_off migrate >/dev/null
@@ -331,26 +345,27 @@ caddy_check_fails_when_stopped
 
 # The image's commands for the host (deployment spec): what the updater asks
 # the running container, and an event it records in a one-off, sent twice.
-# answers WHAT EXPECTED COMMAND... requires that exact line from Sync.
+# answers EXPECTED CALL [FIELD=VALUE]... requires that exact line from Sync.
 answers() {
-    local what=$1 expected=$2 got
-    shift 2
-    got=$(limited "$what" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "$@")
+    local expected=$1 what=$2 got
+    shift
+    asked "$@"
+    got=$(limited "$what" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "${WORDS[@]}")
     [ "$got" = "$expected" ] || fail "$what answered '$got', expected '$expected'"
 }
 reports_maintenance() {
-    limited "reading /health" "$CALL_LIMIT" "$RT" exec "$TAG-sync" \
-        python3 -m parishkit.sync.healthcheck --json >"$WORK/asked.json"
+    asked health
+    limited "reading /health" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "${WORDS[@]}" \
+        >"$WORK/asked.json"
     grep -q "\"maintenance\": $1[,}]" "$WORK/asked.json" ||
         fail "/health does not report maintenance as $1: $(cat "$WORK/asked.json")"
 }
-answers "maintenance on" '{"format": 1, "maintenance": true, "changed": true}' \
-    parishkit-sync maintenance on "Smoke test"
+answers '{"format": 1, "maintenance": true, "changed": true}' \
+    "maintenance on" reason="Smoke test"
 reports_maintenance true
-answers "maintenance off" '{"format": 1, "maintenance": false, "changed": true}' \
-    parishkit-sync maintenance off
+answers '{"format": 1, "maintenance": false, "changed": true}' "maintenance off"
 reports_maintenance false
-answers "--idle" "" python3 -m parishkit.sync.healthcheck --idle
+answers "" idle
 echo '{"format": 1, "event": "update.done", "id": "smoke", "time": "2027-01-01T00:00:00Z", "to": "smoke"}' \
     >"$WORK/event.json"
 for recorded in true false; do

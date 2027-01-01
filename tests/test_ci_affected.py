@@ -1186,6 +1186,8 @@ SYNC_CLASSES = [
     # The two that give the installer's commands (#2225 task 7.1a).
     ("docs/specs/sync/host-tooling/spec.md", True, False, False),
     ("docs/specs/sync/deployment/tasks.md", True, False, False),
+    # The one that gives the image's commands for the host (#2226).
+    ("docs/specs/sync/deployment/spec.md", True, False, False),
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
     # Host tooling: nothing the browsers load imports it, but the image's

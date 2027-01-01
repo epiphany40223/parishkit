@@ -228,7 +228,7 @@ structural tests enforce.
 | `questions` | the shared installer's questions, the checks of their answers, `--answers FILE` and the saved answers ([host tooling](../../host-tooling/spec.md#questions-and-answers)) |
 | `install` | the shared install run, up to the confirmation, what a product's installer supplies, and the shared installer's entry point ([host tooling](../../host-tooling/spec.md#the-install-sequence)) |
 | `install_steps` | the shared install run's steps that change the server |
-| `state` | `state.json`, the `changing` record, the start hold, the pending list |
+| `state` | what Sync's own tools read of `state.json` and the `changing` record, the marks of an installation, the start hold, the pending list and the sweep of leftovers |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16) |
 | `resolve` | the release an update would install, found from GitHub's list and verified, with its image (HT-R-015), and the shared installer's own release, verified the same way |
@@ -242,7 +242,9 @@ structural tests enforce.
 | `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode |
 | `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
-| `release` | Sync's cosign pin and release signer, as data for the shared tools (11.1), and the comparison of a release published again (14.2) |
+| `release` | what the shared tools are given of Sync's releases: its `Product`, each tool's `Source`, the cosign pin and the release signer; and the comparison of a release published again (14.2) |
+| `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer, curl, and every host it reaches |
+| `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
@@ -807,18 +809,21 @@ It provides:
   supervisor's check, which a host command's `durable` is given, so HUP,
   INT or TERM ends a copy after the chunk in hand and its cleanup runs as
   after any failure (R-PROC-2).
-- **The install log** (`/var/log/parishkit-sync/install.log`;
-  *(Proposed)* it moves when the shared tools take Sync over, slice 11
-  of the shared [Order of work](../../host-tooling/spec.md#order-of-work)):
-  opened for appending only through `durable` (root's 0600, no link
-  followed, one name); `output` writes through it. `/var/log` breaks the
+- **The log.** Each tool has its own in `/var/log/parishkit`, the directory
+  that every product's tools share: `sync-install.log` and `sync-update.log`
+  hold JSON events, as the shared tools write them, and `sync-command.log`
+  the host command's lines of text, since a file has one form. "The install
+  log", here and elsewhere in this spec, is the one of the tool that runs:
+  the rules are the same for each. It is opened for appending only through
+  `durable` (root's 0600, no link followed, one name); `output` writes
+  through it. `/var/log` breaks the
   precondition above: stock Ubuntu 24.04 makes it `root:syslog` 0775,
   so the syslog group may rename or replace its entries (task 15.6's run
   on a real VM confirms the mode). So the log does not rest on
   `/var/log`'s mode (`Durable.open_log`): `/var` is walked to from `/`
-  as above, `/var/log` is opened in it and `parishkit-sync` in that,
+  as above, `/var/log` is opened in it and `parishkit` in that,
   each with no link followed (`O_NOFOLLOW | O_DIRECTORY`). If absent,
-  `parishkit-sync` is made with a plain `mkdirat` at 0700 and then opened
+  `parishkit` is made with a plain `mkdirat` at 0700 and then opened
   by its name like one that was there; nothing re-owns or re-modes it,
   since root's `mkdir` in a `/var/log` that is not setgid already makes it
   `root:root` (one another run made first, `EEXIST`, is opened the same
@@ -826,7 +831,7 @@ It provides:
   permission for its group or others (`mode & 0o077 == 0`), so a
   directory the syslog group swaps in between the make and the open is
   refused, never adopted, and so is one a setgid `/var/log` gave its
-  group. `install.log` is then opened in it (`O_NOFOLLOW | O_APPEND`): a
+  group. The log is then opened in it (`O_NOFOLLOW | O_APPEND`): a
   new one is made root's 0600, and an existing one is never re-owned or
   re-moded but must be root's alone too (`root:root`, one name,
   `mode & 0o077 == 0`; the log Sync made earlier is root's 0600). If the
@@ -839,13 +844,13 @@ It provides:
   that directory only root makes, removes or links a name, so the log's
   link-count check is not raced. The residual, accepted: the syslog
   group can still rename another entry of `/var/log` into
-  `parishkit-sync`'s place, but the owner and mode check passes only a
+  `parishkit`'s place, but the owner and mode check passes only a
   directory of root's alone, and no other account can move one of those
   into `/var/log` from elsewhere (moving a directory to another parent
   needs write permission on it), so a log line can land only inside
   `/var/log` (in systemd's `private`, say), never in a configuration
-  directory, and only in an `install.log` already root's alone: another
-  service's file there is refused, never re-owned.
+  directory, and only in a file of the log's name already root's alone:
+  another service's file there is refused, never re-owned.
 - **Publishing without replacing:** `link` of an open file to a name
   that must not exist (a backup's), refusing whatever is there, in a
   directory open at a descriptor (`Durable.link_new`, which takes the
@@ -917,12 +922,18 @@ tests could not do.
 
 ### State files
 
-Sync's state on the host is four files in `/var/lib/parishkit-sync/`,
-each written by the atomic write above. The three that are read
-(`state.json`, `changing` and `pending`) are read only as a regular file
-with one name, root's, not writable by others, at most 64 KiB and ending
-in a newline; an empty or cut-short one is damaged, never "none"
-(R-DUR-3). The hold is never read. Their forms are defined here, and `state.py` follows this text.
+Sync's state on the host is in `/var/lib/parishkit-sync/`, each file written
+by the atomic write above. `state.json`, `changing` and the files beside them
+(`answers.json`, `policy.json` and the rest of `layout.StateFiles`) are the
+[shared tools'](../../host-tooling/spec.md#host-state-and-locks), and only
+they write them; `hold`, `pending` and `event.json` (the event that a one-off
+gives to
+[`host-event`](../deployment/spec.md#the-images-commands-for-the-host)) are
+Sync's own. Each is read only as a regular file with one name, root's, not
+writable by others, at most 64 KiB and ending in a newline; an empty or
+cut-short one is damaged, never "none" (R-DUR-3). The hold is never read.
+What Sync's own tools check of them is defined here, and `state.py` follows
+this text.
 [Why Python](#why-python) says "The bash branch
 (`pr/sync-install-script`, never merged) is the reference for
 behaviour"; it is not a reference for these forms. As it never merged,
@@ -931,41 +942,29 @@ installed from that branch is not upgradeable in place and needs a fresh
 install.
 
 - **`state.json`** (R-REF-1) is a JSON object in UTF-8, each field at most
-  once, with no NaN or infinity. It must have `release` (`sync-vX.Y.Z`,
-  or `rehearsal` for a rehearsal, which has no version of its own),
+  once, with no NaN or infinity. It must have `release` (`sync-vX.Y.Z`),
   `version` (`X.Y.Z`, each part at most nine digits, so a damaged
   file's longer one is refused here, never compared as a number;
-  `release` is `sync-v` and it, unless `release` is
-  `rehearsal`), `sync_image` (an image by digest,
+  `release` is `sync-v` and it) and `sync_image` (an image by digest,
   `REGISTRY/NAME[:TAG]@sha256:HEX`: the registry in lowercase DNS labels
   with a dot or a port, or `localhost`; the name one or more lowercase
   components, none empty; an optional tag,
   `[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}`; and 64 lowercase hexadecimal
-  digits), `host` (the lowercase DNS name Sync is served at) and
-  `verified_by` (`keyless` or `test-key`). It may have `caddy_image` (by
+  digits). It may have `caddy_image` (by
   digest, in the same form: `deploy/sync/caddy-image` names Caddy by a
   tag and a digest, and the image's label and `release.json` carry it as
-  it is), `install_id`, `installed_at` and
-  `rollback_backup` (text, not empty), `cosign` (an object), `units` (a
-  list of text, none empty), `https_verified` and `rehearsal` (true or false) and
-  `rollback_from` (a release). Any other field is accepted unchecked, so a
-  newer release's file stays readable by the release a rollback goes back
-  to.
-- **`changing`**, the record of an unfinished change (R-DUR-14), is a JSON
-  object in the same form. It must have `from_release`, `from_version`
-  and `from_image`, the release the change goes from (all three null on a
-  first install, otherwise all given), and `to_release`, `to_version` and
-  `to_image`, the release it goes to; each release matches its version as
-  in `state.json`. It may have `rollback_from` (a release),
-  `rollback_backup` (text, not empty) and `restored` (true or false), and
-  any other field unchecked. A first install's record with
-  `rollback_from` or `rollback_backup` is refused: a first install is no
-  rollback, and no run could finish or go back from such a change. As a release reads a record a newer one wrote
-  (a rollback finishing an upgrade), one that adds a field the run
-  finishing the change must honour also makes the record one an older
-  release refuses. A first install writes its record before it places
-  the hold, so every interrupted first install that is held has its
-  record, and the hold without one is never a first install's.
+  it is). Any other field is accepted unchecked: the shared tools' own
+  (`updater`), and a newer release's, whose file so stays
+  readable by the release a rollback goes back to.
+- **`changing`**, the record of an unfinished update (R-DUR-14), is in the
+  shared tools' form (`statefiles.read_changing` checks it).
+  Only an update writes one: it always names the release it goes from, and
+  it covers the update's own rollback too.
+- **A first install** has no such record. What marks it unfinished is
+  `install` in `answers.json`, which the shared installer writes at its first
+  change, before the hold, and takes out once `state.json` is written
+  (`state.began`). With `state.json` missing, answers that cannot be read
+  are refused, since nothing then says whether the installation finished.
 - **The hold** (`hold`, R-DUR-16) holds a line saying why, but only its
   presence counts: anything at its name, a link or a directory included,
   keeps Sync from starting.
@@ -1155,6 +1154,39 @@ output file that cannot be made or read back) is said, naming the step
 it stopped, so it reaches the install log, and the run exits with 1 once
 cleanup has run.
 
+## The hooks' calls
+
+Every call that Sync's installer and updater hooks hold is in one table,
+`calls.CALLS`, each with its whole argument list. A value that varies has a
+form of its own (`calls.FIELDS`): a one-off's name, Sync's image by digest,
+either image of a release by digest (Sync's or Caddy's, each from its one
+repository), and the reason for maintenance, in printable ASCII and not
+starting with a hyphen. A call is given exactly the values it has. The
+hooks write a call with `calls.argv`, and the lock holder accepts
+one with `calls.holds`, both from the table, so neither can know a call that
+the other does not: no other Podman command, option or image gets through.
+Each later task adds the calls of its hooks there. A held call has no terminal
+and no input, so none may ask a question, also not the second time: the image's
+smoke test takes what it asks the image from the table (`calls.inside`), and
+runs what fills a volume twice. The host command's holder keeps its own,
+narrower check (`command.flow_holds`).
+
+- **In the container,** `podman exec parishkit-sync` runs the
+  [image's commands](../deployment/spec.md#the-images-commands-for-the-host)
+  as the image's user.
+- **One-offs** (`calls.OneOffs`) are hardened and mounted as the smoke test
+  runs them, with no network and no keyring. Each is named by its number in
+  the run and the run's ID (R-OTH-1): a run's hooks share one count, which
+  starts again in the updater that a run is handed over to. One that
+  did not end with 0 is removed by its exact name (R-PROC-10), and a removal
+  that fails is said, with the command that does it. A name that is taken is
+  a container that this call did not make: it is left, and the hook fails.
+  After a signal nothing more is started; the next run looks for one-offs
+  before it changes anything.
+- **A one-off that reads a file** (`host-event`): a held call has no input, so
+  `bash` opens the file and becomes Podman (`oneoff.READ`). The run-time check
+  reads the Podman call inside, and refuses any other use of bash.
+
 ## The installer
 
 Sync has no installer yet. An earlier one of its own, which ended before
@@ -1181,8 +1213,9 @@ become hooks in task 14.1.
   Before any file of Sync's is read, each directory Sync's files are
   kept in must be one only root can change:
   `/var/lib/parishkit-sync`, `/etc/parishkit-sync`,
-  `/etc/containers/systemd`, `/usr/local/sbin` and
-  `/usr/local/lib/parishkit-sync` (cosign's), each walked from `/`
+  `/etc/containers/systemd`, `/usr/local/sbin`,
+  `/usr/local/lib/parishkit-sync` (cosign's) and
+  `/var/lib/parishkit-sync/status` (the status file's), each walked from `/`
   (`Durable.walk_trusted`) as far as it exists. A name not there yet
   passes, since every directory above it passed and a first install makes
   the rest itself; anything that exists and fails (another owner, group
@@ -1450,14 +1483,15 @@ become hooks in task 14.1.
   R-DUR-26). A mark is, beside those `state` knows, every entry of
   `/etc/containers/systemd` whose name matches the units' pattern
   (`state.UNIT`, its one definition, which R-OTH-13 uses too), and Sync's
-  data volume. A first install's record that is held is still a first
-  install, whatever marks are beside it; one that is not held beside a
-  unit or the volume is one that finished, and R-REF-2's refusal stands.
+  data volume. A first install that began (its mark in `answers.json`) makes
+  all of these itself, so none then counts; what it never makes (the
+  snapshot, anything in `rollback/`, a `changing` or `handoff` record) still
+  does.
   The sweep lists and removes by path, so every directory of `paths`'
   table of files written atomically must be one of `paths.OWN_DIRS`,
   which the check above proved root's alone; any other refuses before
   any listing.
-- **Sync's release data** (`release`, for 11.1): cosign's version and its
+- **Sync's release data** (`release`): cosign's version and its
   sha256 (R-OTH-5), the workflow that signs Sync's releases, and the one
   repository its image may be from (R-OTH-6). Tests hold each to
   `sync-release.yml`. cosign is pinned for amd64 alone until an arm64
@@ -2051,7 +2085,7 @@ makes unnecessary, kept so its number is not reused.
 ### Durability and power cuts
 
 - **R-DUR-1** Every file that says which release the database is, or is
-  the one copy of a database (`state.json`, `changing`, `verified_by`, the
+  the one copy of a database (`state.json`, `changing`, the
   swap marker, `snapshot.for`, the new snapshot, a rollback copy and its
   `.for`), is written by atomic write.
 - **R-DUR-2** Every write under the host's state goes through `durable`
@@ -2290,19 +2324,16 @@ The `PS-R-…` rules cited are ParishKit's
   is refused, never taken for a first install; a held host with
   `state.json` lost says to stop and ask for help
   ([#2579](https://github.com/epiphany40223/parishkit/issues/2579)). A
-  first install that never finished (its record, the release it goes
-  from null, and nothing a first install never makes: the snapshot,
-  anything in `rollback/`, or `rollback/` itself if it is not a directory
-  that can be listed) holds no installation: that installer is run
-  again. A first install's record beside something a first install never
-  makes is no first install's.
+  first install that never finished (its mark in `answers.json`, and nothing
+  a first install never makes: the snapshot, a `changing` or `handoff`
+  record, anything in `rollback/`, or `rollback/` itself if it is not a
+  directory that can be listed) holds no installation: that installer is
+  run again.
 - **R-REF-3** A damaged `changing` record is refused, naming the way out;
   with a snapshot there, the way out keeps a copy of it first, since the
   run that goes on no longer knows the change was unfinished (R-DUR-11).
-  With `state.json` missing too, the way out puts `state.json` back first
-  when anything else marks an installation (the hold included), and,
-  when the record is the only mark, is a first install's: the record
-  moved aside and that installer run again.
+  With `state.json` missing too, R-REF-2 decides: only an update writes a
+  record, so even a damaged one marks an installation.
 - **R-REF-4** While a change is unfinished, only the run that finishes it
   or an allowed `--rollback` may go on.
 - **R-REF-5** No downgrade but by `--rollback BACKUP`.
@@ -2339,7 +2370,9 @@ The `PS-R-…` rules cited are ParishKit's
 ### Other safety requirements
 
 - **R-OTH-1** Each one-off is named `parishkit-sync-run-PID-RANDOM`; an
-  existing name is refused, never removed; removal is by exact name.
+  existing name is refused, never removed; removal is by exact name. A hook
+  is given no process ID, so its one-offs' names have their number in the
+  run there, and the run's ID as RANDOM.
 - **R-OTH-2** Every one-off and extraction container runs with
   `--log-driver none`, enforced where the host runs it.
 - **R-OTH-3** A setup code reaches the terminal only; the end-to-end test

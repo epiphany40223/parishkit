@@ -1,4 +1,4 @@
-"""Every host path Sync's tools use, in one table, and Sync's ``LAYOUT``.
+"""Every host path Sync's tools use, in one table, and each tool's layout.
 
 These are the host's layout (docs/specs/sync/deployment/spec.md), not
 settings: no environment variable or option moves them, so a published
@@ -7,11 +7,13 @@ they run against a fake host. A structural test keeps every other
 absolute path out of the package (but ``layout``'s, the paths every host
 has, which this table takes from there), and ``/proc`` to the host alone,
 except ``runtime``'s kernel-name check, which runs before this module may
-be imported. ``LAYOUT``, at the end, is what the shared modules are given
-of Sync's own (``layout.Layout``), its secrets' shape among them.
+be imported. The layouts, at the end, are what the shared modules are
+given of Sync's own (``layout.Layout``), its secrets' shape among them:
+``LAYOUT`` for the host command, ``INSTALL_LAYOUT`` and ``UPDATE_LAYOUT``.
 Each later pull request adds the paths its flow uses.
 """
 
+import dataclasses
 import re
 from pathlib import PurePosixPath
 
@@ -29,13 +31,19 @@ DATABASE_WAL = f"{DATABASE}-wal"
 # Sync's state on the host: which release the database is, and the
 # records of an unfinished change.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-sync")
-STATE = STATE_DIR / "state.json"
-CHANGING = STATE_DIR / "changing"
+# The files the shared installer and updater keep there (``statefiles``),
+# and the two of them that Sync's own tools name.
+FILES = layout.StateFiles(STATE_DIR)
+STATE = FILES.state
+CHANGING = FILES.changing
 SNAPSHOT = STATE_DIR / "snapshot.sqlite3"
 # The start hold (Sync's unit does not start while it exists) and the
 # restarts and reload an unfinished change still needs.
 HOLD = STATE_DIR / "hold"
 PENDING = STATE_DIR / "pending"
+# The event a one-off gives to ``parishkit-sync host-event``, kept until the
+# image has recorded it (``calls``, "host event").
+EVENT = STATE_DIR / "event.json"
 ROLLBACK_DIR = STATE_DIR / "rollback"
 # Where the installer's restore one-off reads the copy it restores: a
 # directory root makes for it, root's with the image's group, and the copy
@@ -49,10 +57,14 @@ RESTORE_COPY = RESTORING / DATABASE
 # example only, as DIR is always the administrator's choice.
 BACKUP_EXAMPLE = PurePosixPath("/var/backups/parishkit-sync")
 
-# The installer's log, which every message also reaches (setup codes
-# scrubbed).
-LOG_DIR = PurePosixPath("/var/log/parishkit-sync")
-INSTALL_LOG = LOG_DIR / "install.log"
+# Each tool's log, which its every message also reaches (setup codes
+# scrubbed), in the directory every product's tools share. The installer's
+# and the updater's are JSON events, as the shared tools write them; the
+# host command's lines are text, so its log is its own: a file has one form.
+LOG_DIR = PurePosixPath("/var/log/parishkit")
+INSTALL_LOG = LOG_DIR / "sync-install.log"
+UPDATE_LOG = LOG_DIR / "sync-update.log"
+COMMAND_LOG = LOG_DIR / "sync-command.log"
 
 # The deployment, intent and host-command locks (host-tooling spec,
 # Locks). They live on /run, a tmpfs a reboot empties, and are opened in
@@ -72,6 +84,8 @@ OUTPUT_DIR = layout.OUTPUT_DIR
 # The programs the tools run, and the host's own Python, which starts a
 # tool's zipapp again as a lock holder.
 PODMAN = PurePosixPath("/usr/bin/podman")
+# Opens the file a call reads, then becomes Podman (``oneoff.READ``).
+BASH = PurePosixPath("/usr/bin/bash")
 PYTHON = PurePosixPath("/usr/bin/python3")
 # Sync's account and group on the host, and their uid and gid: the
 # image's user's (deploy/sync/Dockerfile's USER), which its containers
@@ -81,13 +95,14 @@ ACCOUNT_ID = 10001
 
 # Downloads (``download``, R-OTH-8): curl, and the system's certificate
 # authorities alone (``layout``'s, every host's).
-# Each download but cosign's is written into the installer's working
+# Each download but cosign's is written into the tool's own working
 # directory in /run, a small RAM tmpfs that systemd, Podman and the
 # locks share (R-PROC-22), so ``download`` holds each to 16 MiB there.
 CURL = layout.CURL
 CA_BUNDLE = layout.CA_BUNDLE
 NO_CA_DIR = layout.NO_CA_DIR
 WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
+UPDATE_WORK_DIR = PurePosixPath("/run/parishkit-sync-update")
 # The pinned cosign the installer verifies the release with, where the
 # bash installer kept it (7.2-Q5): written atomically by the installer,
 # its temporary file downloaded by curl into its own directory on disk,
@@ -98,6 +113,7 @@ COSIGN = LIB_DIR / "cosign"
 # under the working directory, so what cosign keeps there (sigstore's
 # trust root) goes with it, and no file of the host's is read for it.
 COSIGN_HOME = WORK_DIR / "home"
+UPDATE_COSIGN_HOME = UPDATE_WORK_DIR / "home"
 
 # The installer's lookups before any change (``preflight``, 14.1): accounts
 # and groups, and systemd's jobs.
@@ -147,21 +163,26 @@ HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 # The directories the installer writes Sync's own files into, each of
 # which must be one only root can change before it reads or writes
 # anything there (``preflight.trusted_paths``, B-18); the state directory
-# first, which the installer walks before the rest.
+# first, which the installer walks before the rest. The status file's own
+# directory (``StateFiles.status_dir``) is mounted read-only into the portal.
 OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent, LIB_DIR)
+OWN_DIRS += (FILES.status_dir,)
 IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 
 # Every file the tools write atomically (``durable``'s ``write`` and
 # ``write_by``). A power cut mid-write can leave ``.NAME.TOKEN.tmp``
 # beside one, which the installer removes by exactly those names
 # (R-DUR-26), so a file written atomically but missing here would leave
-# its leftovers for ever. A structural test holds every such write to a
-# name in this table; each later task that writes another file
+# its leftovers for ever. ``FILES.written`` are the shared tools' files. A
+# structural test holds every such write to a name in this table, and every
+# directory in it to ``OWN_DIRS``; each later task that writes another file
 # atomically adds it here (the units and other host files, 12.2;
 # ``snapshot.for`` and the swap marker, 13.2; the
 # rollback copy's ``.for``, 14.5, at a fixed name, since this table holds
 # fixed names only).
-WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})
+WRITTEN_ATOMICALLY = frozenset(
+    {*FILES.written, HOLD, PENDING, EVENT, HOST_COMMAND, COSIGN}
+)
 
 # Sync's secrets, which every message its tools write is scrubbed of
 # (``layout.Layout.secrets``). A setup code is ``secrets.token_urlsafe(32)``
@@ -183,17 +204,20 @@ SETUP_CODE = re.compile(
 SECRETS = layout.Secrets(SETUP_CODE, "[setup code removed]")
 
 # What the shared modules are given of Sync's own (``layout.Layout``):
-# its name in messages, the install log and what messages call it, the
+# its name in messages, the tool's log and what messages call it, the
 # three locks, where its downloads and its pinned cosign go, and its
-# secrets. Both of Sync's tools write the install log, so one layout
-# serves both.
+# secrets. The host command's, then the two that differ from it by tool.
 LAYOUT = layout.Layout(
     product="Sync",
-    log=INSTALL_LOG,
-    log_label="install log",
+    log=COMMAND_LOG,
+    log_label="command log",
     locks=layout.LockFiles(DEPLOYMENT_LOCK, INTENT_LOCK, COMMAND_LOCK),
     work_dir=WORK_DIR,
     lib_dir=LIB_DIR,
     cosign=COSIGN,
     secrets=SECRETS,
+)
+INSTALL_LAYOUT = dataclasses.replace(LAYOUT, log=INSTALL_LOG, log_label="install log")
+UPDATE_LAYOUT = dataclasses.replace(
+    LAYOUT, log=UPDATE_LOG, log_label="update log", work_dir=UPDATE_WORK_DIR
 )

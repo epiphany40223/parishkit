@@ -261,7 +261,9 @@ automatically is the [updater's](#updater).
 **An unfinished change.** From the moment a change of release (or a
 rollback, or a first install) first touches the database until
 `state.json` names the new release and the start hold is lifted, the
-installer records it in `/var/lib/parishkit-sync/changing` (R-DUR-14).
+installer records it in `/var/lib/parishkit-sync/changing` (R-DUR-14;
+[on the shared tools](#on-the-shared-tools), a first install has its mark in
+`answers.json` instead).
 While that record is there, only a run that finishes the change, or an
 allowed `--rollback`, may go on; any other is refused before it changes
 anything, naming the ways out (R-REF-4). A record or `state.json` that
@@ -640,7 +642,10 @@ know gives 1, not 4, while the file cannot be read.
   A refusal never quotes the event.
 
 The image's smoke test (`deploy/sync/smoke.sh`) runs each of them in a real
-container, and `migrate` and `collectstatic` twice.
+container, and `migrate` and `collectstatic` twice. On the host, `calls.CALLS`
+is the one table of these calls and of every other call the hooks hold
+([host tooling](../host-tooling/spec.md#the-hooks-calls)); the smoke test
+takes its words from it.
 
 ## Disk budget
 

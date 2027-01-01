@@ -1,0 +1,207 @@
+"""Every call Sync's installer and updater hooks hold, in one table, and
+the one way to make them.
+
+``CALLS`` gives each call's whole argument list, ``<field>`` standing for
+a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
+``holds`` (``hooks.Module.holds``) reads the same table, so what the
+hooks run and what a lock holder accepts cannot differ: no other Podman
+command, option or image gets through. Each later task adds the calls of
+its hooks here. The host command's own calls are not here: what its
+holder accepts is ``command.flow_holds``, which this never widens.
+
+Those that ask the image something are the deployment spec's "The image's
+commands for the host", and ``NOT_YET`` and ``UNKNOWN`` their statuses.
+"""
+
+import re
+
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.supervise import Call, Interrupted, Unfinished, status
+
+from . import oneoff, paths, release
+
+# Sync's container, as its unit names it (deploy/sync/host).
+CONTAINER = "parishkit-sync"
+# What the image's own commands answer beside 0, a wrong call (2) and a
+# failure (1, and every other status): steps still run ("idle"), and an older
+# release that does not know the command or the event.
+NOT_YET = 3
+UNKNOWN = 4
+
+FIELDS = {
+    "name": oneoff.NAME.pattern,
+    # Sync's own image, from the one repository its releases are signed for.
+    "image": release.SYNC_IMAGE.pattern,
+    # Either image of a release, and no other: Sync's own, or the Caddy image
+    # that its label names, by a tag and a digest.
+    "pinned": f"{release.SYNC_IMAGE.pattern}|{release.CADDY_IMAGE.pattern}",
+    # Why maintenance is on: printable ASCII, as the image would cut it, and
+    # nothing that could be read as an option.
+    "reason": r"[!-,.-~][ -~]{0,199}",
+}
+FIELD = re.compile("<([a-z]+)>")
+
+_PODMAN = str(paths.PODMAN)
+_INSIDE = (_PODMAN, "exec", CONTAINER)
+_HEALTH = (*_INSIDE, "python3", "-m", "parishkit.sync.healthcheck")
+
+
+def _one_off(*arguments, options=()):
+    """A one-off of Sync's image, hardened as every one is, with no network
+    and the volumes and bootstrap file ``smoke.sh`` tries these commands
+    with: none of them needs the keyring (R-OTH-4)."""
+    return (
+        *(_PODMAN, "run", *oneoff.REQUIRED["run"], "--name", "<name>"),
+        *(*oneoff.HARDENED, *options, "--network", "none"),
+        *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+        *("--volume", f"{oneoff.STATIC_VOLUME}:{paths.IMAGE_STATIC}"),
+        *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+        *("<image>", *arguments),
+    )
+
+
+CALLS = {
+    # The update flag, made and removed as the image's user (R-OTH-11); and
+    # removed while the container is stopped.
+    "maintenance on": (*_INSIDE, "parishkit-sync", "maintenance", "on", "<reason>"),
+    "maintenance off": (*_INSIDE, "parishkit-sync", "maintenance", "off"),
+    "maintenance off stopped": _one_off("maintenance", "off"),
+    "health": (*_HEALTH, "--json"),
+    "idle": (*_HEALTH, "--idle"),
+    # By digest alone. Quiet, since its progress is no answer.
+    "image exists": (_PODMAN, "image", "exists", "<pinned>"),
+    "pull": (_PODMAN, "pull", "--quiet", "<pinned>"),
+    "migrate": _one_off("migrate"),
+    # Without --noinput Django asks before it writes into a directory that is
+    # not empty, as it is at every update, and a held call has no input.
+    "collectstatic": _one_off("collectstatic", "--noinput"),
+    # The event is in ``paths.EVENT``, which bash opens as its input.
+    "host event": (
+        *(*oneoff.READING, str(paths.EVENT)),
+        *_one_off("host-event", options=("--interactive",)),
+    ),
+    "one-offs": (
+        *(_PODMAN, "ps", "--all", "--filter", f"name=^{oneoff.PREFIX}"),
+        *("--format", "{{.Names}}"),
+    ),
+    "remove": (_PODMAN, "rm", "--force", "<name>"),
+}
+# Each call's limit in seconds, if not a short call's: the deployment plan's
+# "The time limits of the hooks that wait" adds them up.
+LIMITS = {"pull": 3600.0, **dict.fromkeys(("migrate", "collectstatic"), 1800.0)}
+# The programs of these calls (``hooks.Module.programs``).
+PROGRAMS = (paths.PODMAN, paths.BASH)
+
+
+def pattern(arguments):
+    """The pattern of a call's arguments, joined by NULs, which none can
+    hold."""
+    parts = FIELD.split("\0".join(arguments))
+    return re.compile(
+        "".join(
+            f"(?:{FIELDS[text]})" if part % 2 else re.escape(text)
+            for part, text in enumerate(parts)
+        )
+    )
+
+
+PATTERNS = tuple(pattern(arguments) for arguments in CALLS.values())
+
+
+def holds(argv, store=None):
+    """Whether ``argv`` is exactly one of ``CALLS``, each field's value of
+    its form (``hooks.Module.holds``; it reads nothing of the host)."""
+    joined = "\0".join(argv)
+    return any(each.fullmatch(joined) for each in PATTERNS)
+
+
+def filled(name, arguments, fields):
+    """``arguments`` of the call ``name`` with their ``fields`` filled in:
+    exactly those they have, each held to its form, or ``ValueError``."""
+    wanted = {field for argument in arguments for field in FIELD.findall(argument)}
+    if wanted != fields.keys():
+        raise ValueError(f"{name}: its fields are {sorted(wanted)}, not {[*fields]}")
+    for field, value in fields.items():
+        if not isinstance(value, str) or not re.fullmatch(FIELDS[field], value):
+            raise ValueError(f"{name}: not a valid {field}: {value!r}")
+    return tuple(
+        FIELD.sub(lambda found: fields[found[1]], argument) for argument in arguments
+    )
+
+
+def argv(name, /, **fields):
+    """The call ``name`` with its ``fields`` filled in (``filled``)."""
+    return filled(name, CALLS[name], fields)
+
+
+def inside(name, /, **fields):
+    """What the call ``name`` runs in the container, or gives the image's
+    entry point: the smoke test (``deploy/sync/smoke.sh``) takes it from
+    here, so it tries what the hooks ask."""
+    arguments = CALLS[name]
+    start = CONTAINER if CONTAINER in arguments else "<image>"
+    return filled(name, arguments[arguments.index(start) + 1 :], fields)
+
+
+def result(run, name, what, /, **fields):
+    """Make the call ``name`` through ``run`` (``hooks.Context.run``),
+    called ``what`` in messages, and return how it ended."""
+    limit = LIMITS.get(name, oneoff.CALL_LIMIT)
+    return run(Call(what, argv(name, **fields), limit, oneoff.GRACE))
+
+
+class OneOffs:
+    """One run's one-off containers (R-OTH-1, R-PROC-10), each named by the
+    run's ID and its number in the run.
+
+    The hooks of a run share one object, made at the first that needs it, so
+    no two that one process makes have the same name. Each call is given its
+    hook's own ``run``, which has that hook's limit.
+
+    A run that hands over to a newer updater keeps its ID, and the new
+    process counts from 1 again, so it may use a name that the old one used.
+    That is safe: ``result`` returns only once its one-off is gone, and
+    raises if it could not remove it. Should one be left all the same, the
+    new one does not start, and the old is left and named."""
+
+    def __init__(self, run_id):
+        self.run_id, self.made = run_id, 0
+
+    def result(self, run, name, what, /, **fields):
+        """Make the call ``name`` in a one-off of its own, and return how it
+        ended.
+
+        Unless it ended cleanly (``--rm`` then removed it) its client may
+        have left it running, so it is removed by its exact name;
+        ``HookFailed`` if that fails, or if a container has the name
+        already, which is not this one's and so is left. After a signal, or
+        a call that could not be stopped, nothing more is started: the next
+        run looks for one-offs before it changes anything.
+        """
+        self.made += 1
+        one_off = oneoff.name(self.made, self.run_id)
+        try:
+            ended = result(run, name, what, name=one_off, **fields)
+        except (Interrupted, Unfinished):
+            raise
+        except Exception:
+            self.remove(run, one_off)
+            raise
+        if oneoff.name_taken(ended, one_off):
+            raise HookFailed(
+                f"{what} did not start: a container named {one_off} exists "
+                "already, which this call did not make. It is left as it is."
+            )
+        if status(ended) != 0:
+            self.remove(run, one_off)
+        return ended
+
+    def remove(self, run, one_off):
+        """Remove the one-off ``one_off``; one already gone is removed."""
+        try:
+            oneoff.remove(run, one_off)
+        except oneoff.OneOffError as error:
+            raise HookFailed(
+                f"{error} It may still be running. Remove it by hand: "
+                f"sudo podman rm --force {one_off}"
+            ) from None

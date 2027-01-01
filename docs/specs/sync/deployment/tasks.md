@@ -961,12 +961,12 @@ yet; each row names the task that uses it.
   runtime as Podman and refuses it beside Docker Stewardship (P-14). Podman
   has no service to be asleep, so Sync gives no `updater.Parts.runtime`.
 - **Its log.** The shared form is `/var/log/parishkit/sync-install.log` and
-  `sync-update.log`, as JSON events. Sync's two tools share
-  `/var/log/parishkit-sync/install.log` today (11.1).
+  `sync-update.log`, as JSON events. The host command writes lines of text, so
+  it has `sync-command.log` beside them (11.1).
 - **Its working directories.** One each: the installer's fits; the updater
-  needs `/run/parishkit-sync-update`.
-- **Its state fields.** `state.json` keeps fields it does not know, so Sync's
-  `host` and `verified_by` stay, given by `setup`. But `state.json` is
+  has `/run/parishkit-sync-update` (11.1).
+- **Its state fields.** `state.json` keeps fields it does not know, so `setup`
+  may add Sync's own, but Sync's reader needs none (11.1). And `state.json` is
   written last, after the health check. The `changing` record needs a release
   it goes from, so it cannot describe a first install, and it has no
   `restored`, `rollback_from` or `rollback_backup`.
@@ -1023,7 +1023,7 @@ yet; each row names the task that uses it.
 | 7.2e2: the checks unheld, in order, before any pull | Shared: `Resolver.check_image` runs before `fetch` |
 | 7.2e2: the identity is that of the installer's own version | Shared: `signer.identity(version)` in `check_image` |
 | 7.2e2: only the descriptor that was checked is passed; it is closed on every path | Shared: `cosign.kept`, `Downloads.cosign_fd`, `Downloads.close` in cleanup |
-| 7.2e2: a test that swaps cosign's name after the open | 11.1, as a test only: `tests/hosttools/test_cosign.py` runs the kept descriptor but never swaps the name |
+| 7.2e2: a test that swaps cosign's name after the open | Done, as a test only, in `tests/hosttools/test_cosign.py` (11.1) |
 | 7.2e2: a descriptor below 3 | Dropped: each entry point first fills descriptors 0 to 2 (`host.standard_descriptors`) |
 | 7.2e2: `quiet`, `HOME`, `program_fd` pinned in `acquired()` | Dropped with `acquired()`; `tests/hosttools/test_cosign.py` pins the calls |
 | 7.2e2: the words when cosign cannot be started | Shared: `cosign.cannot_run` |
@@ -1032,7 +1032,7 @@ yet; each row names the task that uses it.
 | 7.2e3: architecture, version and Caddy labels; Caddy compared whole, its tag too | 12.2 |
 | 7.3: a swapfile only when no swap is in use; one that `swapon` refuses made again | 14.2 |
 | 7.3: the keyring's temporary directory removed by its exact name | 14.2 |
-| 7.3: atomic files only in `paths.OWN_DIRS` | 11.1 (the structural test), then each task |
+| 7.3: atomic files only in `paths.OWN_DIRS` | Done: the structural test (11.1) holds each later task too |
 | 7.3, 7.4 (B-6): on a first install, the record and hold before any unit or volume | Changed: the shared mark in `answers.json` is the record, written at the first change (`Steps.save`); `setup` places the hold first (14.2) |
 | 7.4: space counted after the stop, twice the database | 13.2 |
 | 7.4 (N-2): the snapshot swapped in before the record, or its `.for` checked | 13.2: the shared record comes first, so whoever restores checks `.for` |
@@ -1079,7 +1079,7 @@ out.
 | R-LCK-12 | 13.2 (`preflight`, and again in `quiesce`), 14.1 (`host_checks`) |
 | R-LCK-15 | 15.3 |
 | R-PROC-1 to 9, 13, 14, 16 to 19, 21, 22 | Done (`supervise`, `syscalls`, `locks`, and the tier gate) |
-| R-PROC-10 | Done for the host command; the hooks' one-offs 11.1 |
+| R-PROC-10 | Done (the host command; `calls.OneOffs` for the hooks) |
 | R-PROC-11 | Working directories done (`workdir`); extraction containers 12.2; the snapshot's and rollback's 13.2, 14.5 |
 | R-PROC-20 | 12.3; the wait before any change 14.1 |
 | R-REF-1, 3 | `Installer.load`, `engine.Update.load`; the host command's reader 11.1 |
@@ -1133,10 +1133,11 @@ gets no answer fails; only the answer "not yet" goes round again.
 
 The [jobs spec](../jobs/spec.md#job-control) lets steps in flight finish for a
 drain limit (10 minutes, proposed there as its
-[Q4](../jobs/tasks.md#open-questions)), and its [task
-7](../jobs/tasks.md#tasks) reports `steps_running` and `steps_stuck` in
-`/health`. No release before it runs steps, so a missing field counts as 0, and
-no task here waits for it. In the engine:
+[Q4](../jobs/tasks.md#open-questions)). `/health` has `steps_running` and
+`steps_stuck` from the first release on, both 0 until the jobs plan's [tasks
+6.2 and 7.2](../jobs/tasks.md#tasks) fill them, so no task here waits for
+those. A missing count is an error, never 0 ([the
+contract](spec.md#the-images-commands-for-the-host)). In the engine:
 
 - **The wait is `quiesce`'s**, not `busy`'s. `busy` changes nothing, so it
   has 300 s in all, less than the drain; `quiesce` declares its own limit.
@@ -1248,7 +1249,7 @@ also use; it merges outside the nightly release cutoff.
   first moved to them what only the old installer's tests held of shared code:
   the failures of cosign's install and of the working directory, and the trust
   check of a tool's own file on a real filesystem.
-- [ ] 11.1 **Image commands, paths and one table of calls** (about 1,500; needs
+- [x] 11.1 **Image commands, paths and one table of calls** (about 1,500; needs
   14.4; shared paths: `deploy/sync/`; `Refs #2225`, `Refs #2226`). In the
   image: `parishkit-sync maintenance on [REASON]` and `off` make and remove the
   flag file as the image's user, so root never writes where that user can
@@ -1269,6 +1270,33 @@ also use; it merges outside the nightly release cutoff.
   `state`'s reader and `leftovers` follow the shared forms, and the sweep
   covers the shared files too (`StateFiles.written`). R-DUR-26, R-PROC-10,
   R-REF-1, R-OTH-1, 2, 7. Tiers L, S; the image's smoke test.
+
+  Done. The commands are fixed in the spec's [The image's commands for the
+  host](spec.md#the-images-commands-for-the-host). What later tasks need to
+  know:
+  - Status 4 is `parishkit-sync`'s for what a release does not know. An unknown
+    command had Django's 1, which an updater could not tell from a failure. 2
+    is a wrong call alone: a configuration that cannot be read had it too, and
+    now gives 1.
+  - `--idle` gives 1, not 3, for a stuck step. 13.2 puts the update off for it
+    by `--json`'s `steps_stuck`.
+  - `/health` has both counts from this release on, as the constant 0. Jobs
+    tasks 6.2 and 7.2 fill them (`scheduler.steps`).
+  - A held call has no input, so none may ask: `collectstatic` has
+    `--noinput`, without which every update after the first install would have
+    failed. Of the other calls none asks, and none needs a terminal, an empty
+    directory or, but for `pull`, a network.
+  - The hooks of a run share one `calls.OneOffs`, made by the first that needs
+    it, so that no two one-offs have one name.
+  - `state` needs only the fields of `state.json` that the shared tools write
+    themselves. The old form also required `host` and `verified_by`, which
+    `setup` would have had to return (the shared installer merges its fields):
+    nothing reads them, so a `state.json` without them was refused for
+    nothing. `state` writes neither file any more.
+  - The event goes to its one-off in `/var/lib/parishkit-sync/event.json`,
+    which bash opens as Podman's standard input, since a held call has none.
+    Task 13.5 writes the file, and removes it once the image answers 0, 2 or
+    4.
 - [ ] 12.2 **Pulls and host files** (about 1,450; needs 11.1; shared paths:
   `deploy/sync/`, and `ci.yml` if the Podman job changes; `Refs #2225`).
   `hostfiles` (new): each image pulled by digest if absent and inspected
@@ -1337,9 +1365,11 @@ also use; it merges outside the nightly release cutoff.
   the release's record names another image than `state.json` (#2959).
   `setup`: the sweep, what differs, the hold first, the account, the
   directories, the keyring and `create-key`, the swapfile and `fstab`,
-  `multipathd`, `sync.yaml` and the host files; it returns `host` and
-  `verified_by`. Each step is safe to repeat. R-DUR-16, 18, 23, 26, R-REF-14,
-  R-OTH-6, 10, 14, 18. Tier L.
+  `multipathd`, `sync.yaml` and the host files. It returns no fields for
+  `state.json` (an empty object), so neither `host` nor `verified_by`: the name
+  is in `sync.yaml`, the shared tools verify a release in one way only, and
+  nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
+  23, 26, R-REF-14, R-OTH-6, 10, 14, 18. Tier L.
 - [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
   `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
   the pair started), `health`, `page` and its advice. `handoff` prints the

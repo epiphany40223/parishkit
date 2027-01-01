@@ -1,0 +1,342 @@
+"""The one table of the calls Sync's hooks hold, and their one-offs (tier L).
+
+What ``argv`` writes, the holder's check accepts (``holds``) and the
+run-time check lets start (``oneoff.check``), and nothing near it is
+accepted; the calls are the ones the image's smoke test tries; and a
+one-off is removed by its exact name unless it ended cleanly (R-OTH-1,
+R-OTH-2, R-OTH-7, R-PROC-10).
+"""
+
+import json
+import re
+import shlex
+from pathlib import Path
+
+import pytest
+
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
+from parishkit.sync.host import calls, command, oneoff, paths, release, state
+
+from .fakepodman import Container, Outcome
+from .synchost import SyncHost
+
+ROOT = Path(__file__).resolve().parents[3]
+SPEC = "docs/specs/sync/deployment/spec.md"
+SMOKE = (ROOT / "deploy/sync/smoke.sh").read_text()
+RUN_ID = "00000000000000a1"
+IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "a" * 64
+CADDY = (ROOT / "deploy/sync/caddy-image").read_text().strip()
+GIVEN = {
+    "name": f"parishkit-sync-run-1-{RUN_ID}",
+    "image": IMAGE,
+    "pinned": CADDY,
+    "reason": "Updating to 0.0.2",
+}
+
+
+def filled(name):
+    """The call ``name`` with a good value of each of its fields."""
+    fields = set(calls.FIELD.findall(" ".join(calls.CALLS[name])))
+    return calls.argv(name, **{field: GIVEN[field] for field in fields})
+
+
+@pytest.mark.parametrize("name", calls.CALLS)
+def test_each_call_is_held_and_passes_the_run_time_check(name):
+    argv = filled(name)
+    assert calls.holds(argv)
+    oneoff.check(Call(name, argv, 5, 1))
+    assert argv[0] in map(str, calls.PROGRAMS)
+
+
+@pytest.mark.parametrize("name", calls.CALLS)
+def test_nothing_near_a_call_is_held(name):
+    argv = filled(name)
+    assert not calls.holds((*argv, "x"))
+    assert not calls.holds(argv[:-1])
+    for at in range(len(argv)):
+        assert not calls.holds((*argv[:at], "--privileged", *argv[at:]))
+        if argv[at] != GIVEN["reason"]:
+            assert not calls.holds((*argv[:at], argv[at] + "\n", *argv[at + 1 :]))
+
+
+@pytest.mark.parametrize(
+    ("name", "fields"),
+    [
+        ("maintenance on", {"reason": ""}),
+        ("maintenance on", {"reason": "a\nb"}),
+        ("maintenance on", {"reason": "a\0b"}),
+        ("maintenance on", {"reason": "x" * 201}),
+        ("maintenance on", {"reason": None}),
+        ("pull", {"pinned": f"{release.SYNC_REPOSITORY}:latest"}),
+        ("pull", {"pinned": "--all-tags"}),
+        # By its digest, but neither of a release's images.
+        ("pull", {"pinned": "docker.io/library/nginx@sha256:" + "a" * 64}),
+        ("pull", {"pinned": "example.org/library/caddy@sha256:" + "a" * 64}),
+        ("pull", {"pinned": f"{release.SYNC_REPOSITORY}-x@sha256:" + "a" * 64}),
+        ("maintenance on", {"reason": "--help"}),
+        # A one-off runs Sync's own image, and no other.
+        ("migrate", {"name": GIVEN["name"], "image": CADDY}),
+        ("remove", {"name": "parishkit-sync"}),
+        ("remove", {"name": "--all"}),
+    ],
+)
+def test_a_value_out_of_its_form_is_never_written_or_held(name, fields):
+    with pytest.raises(ValueError, match="not a valid"):
+        calls.argv(name, **fields)
+    near = {key: value or "" for key, value in fields.items()}
+    words = (calls.FIELD.sub(lambda f: near[f[1]], word) for word in calls.CALLS[name])
+    assert not calls.holds(tuple(words))
+
+
+@pytest.mark.parametrize(
+    ("name", "fields"),
+    [
+        ("remove", {}),
+        ("migrate", {"image": IMAGE}),
+        ("maintenance off", {"reason": "why"}),
+        ("pull", {"pinned": IMAGE, "image": IMAGE}),
+        ("pull", {"digest": IMAGE}),
+    ],
+)
+def test_a_call_is_given_exactly_its_own_fields(name, fields):
+    with pytest.raises(ValueError, match="its fields are"):
+        calls.argv(name, **fields)
+
+
+def test_either_image_of_a_release_may_be_pulled():
+    for image in (IMAGE, CADDY, CADDY.replace(":2.", ":3.")):
+        assert calls.holds(calls.argv("pull", pinned=image))
+        assert calls.holds(calls.argv("image exists", pinned=image))
+    assert release.CADDY_IMAGE.fullmatch(CADDY)
+
+
+def test_each_calls_limit_is_its_own():
+    # The deployment plan's "The time limits of the hooks that wait" adds
+    # them up: an hour for an image, half of one for a one-off that works.
+    seen = {}
+
+    def run(call):
+        seen[call.what] = call.limit
+
+    for name in calls.CALLS:
+        fields = set(calls.FIELD.findall(" ".join(calls.CALLS[name])))
+        calls.result(run, name, name, **{field: GIVEN[field] for field in fields})
+    assert {name: limit for name, limit in seen.items() if limit != 60} == {
+        "pull": 3600,
+        "migrate": 1800,
+        "collectstatic": 1800,
+    }
+
+
+def test_the_host_commands_holder_takes_none_of_the_updaters_calls():
+    # Each tool's holder accepts its own flow's calls: of these, only the
+    # removal of a one-off is the host command's too.
+    host = SyncHost()
+    host.plant_dir(paths.STATE_DIR, mode=0o700)
+    fields = {"release": "sync-v1.2.3", "version": "1.2.3", "sync_image": IMAGE}
+    host.plant(paths.STATE, json.dumps(fields).encode() + b"\n")
+    accepted = {n for n in calls.CALLS if command.flow_holds(filled(n), host.durable())}
+    assert accepted == {"remove"}
+
+
+def test_the_calls_outside_the_table_are_written_as_the_table_has_them():
+    # ``oneoff``'s own builders, which the hooks run held too.
+    made = []
+
+    def run(call):
+        made.append(call.argv)
+        raise oneoff.OneOffError("seen")
+
+    for ask in (
+        lambda: oneoff.remove(run, GIVEN["name"]),
+        lambda: oneoff.listing(run),
+        lambda: oneoff.image_exists(run, IMAGE),
+    ):
+        with pytest.raises(oneoff.OneOffError, match="seen"):
+            ask()
+    assert made[0] == filled("remove") and made[1] == filled("one-offs")
+    assert made[2] == calls.argv("image exists", pinned=IMAGE)
+
+
+def test_what_each_call_asks_the_image_is_the_specs_contract():
+    # Long-lived: a later updater asks these of this release, as the
+    # deployment spec's table has them.
+    asked = {}
+    for name in calls.CALLS:
+        fields = {"reason": "[REASON]"} if name == "maintenance on" else {}
+        if calls.CONTAINER in calls.CALLS[name] or "<image>" in calls.CALLS[name]:
+            words = calls.inside(name, **fields)
+            entry = () if calls.CONTAINER in calls.CALLS[name] else ("parishkit-sync",)
+            asked[name] = " ".join((*entry, *words))
+    health = "python3 -m parishkit.sync.healthcheck"
+    assert asked == {
+        "maintenance on": "parishkit-sync maintenance on [REASON]",
+        "maintenance off": "parishkit-sync maintenance off",
+        "maintenance off stopped": "parishkit-sync maintenance off",
+        "health": f"{health} --json",
+        "idle": f"{health} --idle",
+        "migrate": "parishkit-sync migrate",
+        "collectstatic": "parishkit-sync collectstatic --noinput",
+        "host event": "parishkit-sync host-event",
+    }
+    spec = (ROOT / SPEC).read_text()
+    section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]
+    commands = re.findall(r"^\| `((?:parishkit-sync|python3) [^`]+)` \|", section, re.M)
+    assert sorted(commands) == sorted(set(asked.values()))
+
+
+def test_no_call_needs_a_terminal_or_an_answer():
+    # A held call has neither a terminal nor an input, so one that asks a
+    # question works only where nothing is to be asked: collectstatic on its
+    # first day. Only the event's one-off reads, from the file bash opens.
+    for name, arguments in calls.CALLS.items():
+        assert not {"--tty", "-t", "-it", "-i"} & set(arguments)
+        assert ("--interactive" in arguments) is (oneoff.READ in arguments), name
+    assert calls.CALLS["collectstatic"][-1] == "--noinput"
+
+
+def test_the_images_smoke_test_takes_its_commands_from_the_table():
+    # It cannot then pass on words the hooks do not use. What fills a volume
+    # runs twice, as it does at an update.
+    assert "calls.inside(sys.argv[1], **fields)" in SMOKE
+    lines = [line.strip() for line in SMOKE.splitlines()]
+    for twice in ("one_off migrate >/dev/null", "one_off collectstatic >/dev/null"):
+        assert lines.count(twice) == 2
+    for once in (
+        '"maintenance on" reason="Smoke test"',
+        'answers \'{"format": 1, "maintenance": false, "changed": true}\' '
+        '"maintenance off"',
+        'answers "" idle',
+        "asked health",
+        'got=$(one_off host-event --interactive <"$WORK/event.json")',
+    ):
+        assert lines.count(once) == 1, once
+
+
+def test_one_offs_mount_what_the_smoke_test_mounts():
+    (body,) = re.findall(r"^SYNC_MOUNTS=\((.*?)^\)", SMOKE, re.M | re.S)
+    smoke = [word.split(":", 1)[1] for word in shlex.split(body) if word != "-v"]
+    for name in ("migrate", "collectstatic", "host event", "maintenance off stopped"):
+        argv = filled(name)
+        mounted = [argv[at + 1] for at, word in enumerate(argv) if word == "--volume"]
+        assert [mount.split(":", 1)[1] for mount in mounted] == smoke
+        assert not [mount for mount in mounted if str(paths.KEYRING) in mount]
+        assert argv[argv.index("--network") + 1] == "none"
+    # And what the contract tells a later updater's author.
+    spec = (ROOT / SPEC).read_text()
+    section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]
+    text = " ".join(section.split())
+    for volume, place in (
+        (f"`{oneoff.DATA_VOLUME}`", paths.IMAGE_DATA),
+        (f"`{oneoff.STATIC_VOLUME}`", paths.IMAGE_STATIC),
+        ("`sync.yaml`", paths.IMAGE_SYNC_YAML),
+    ):
+        assert re.search(rf"{re.escape(volume)},? at `{re.escape(str(place))}`", text)
+    assert f"{calls.LIMITS['migrate']:,.0f} s |" in text
+    assert f"| {oneoff.CALL_LIMIT:.0f} s: it waits" in text
+
+
+def test_the_statuses_are_the_images():
+    # Read, not imported: the image's code and the host's share nothing.
+    source = ROOT / "src/parishkit/sync"
+    health = (source / "healthcheck.py").read_text()
+    assert f"NO_ANSWER, USAGE, NOT_YET = 1, 2, {calls.NOT_YET}\n" in health
+    flag = (source / "maintenance_flag.py").read_text()
+    assert f"DONE, FAILED, USAGE, UNKNOWN = 0, 1, 2, {calls.UNKNOWN}\n" in flag
+
+
+# The one-offs (R-OTH-1, R-PROC-10).
+
+
+@pytest.fixture
+def host():
+    made = SyncHost()
+    made.podman.images.add(IMAGE)
+    return made
+
+
+def migrated(host):
+    """A migrate in a run's first one-off."""
+    return calls.OneOffs(RUN_ID).result(host.run, "migrate", "a step", image=IMAGE)
+
+
+def test_a_clean_one_off_is_named_by_the_run_and_needs_no_removal(host):
+    # One object for the run: two hooks, each with a run of its own, give no
+    # name twice.
+    one_offs = calls.OneOffs(RUN_ID)
+    for name in ("migrate", "collectstatic"):
+        ended = one_offs.result(
+            lambda call: host.run(call), name, "a step", image=IMAGE
+        )
+        assert ended.ended.status == 0
+    assert [made[0] for made in host.podman.started] == [
+        f"parishkit-sync-run-1-{RUN_ID}",
+        f"parishkit-sync-run-2-{RUN_ID}",
+    ]
+    assert [argv[0] for argv in host.podman.calls] == ["run", "run"]
+    assert host.calls[0].limit == 1800
+
+
+@pytest.mark.parametrize("outcome", [Outcome(1), Outcome(137, leaves=True)])
+def test_a_one_off_that_did_not_end_cleanly_is_removed_by_its_name(host, outcome):
+    host.podman.outcomes.append(outcome)
+    ended = migrated(host)
+    assert ended.ended.status == outcome.status
+    assert host.podman.calls[-1] == ("rm", "--force", GIVEN["name"])
+    assert host.podman.containers == {}
+
+
+def test_a_one_off_whose_call_raised_is_removed_and_the_error_kept(host):
+    host.podman.outcomes.append(Outcome(raises=OSError("no output file"), leaves=True))
+    with pytest.raises(OSError, match="no output file"):
+        migrated(host)
+    assert host.podman.containers == {}
+
+
+@pytest.mark.parametrize("error", [Interrupted(15), Unfinished("a step")])
+def test_after_a_signal_nothing_more_is_started(host, error):
+    host.podman.outcomes.append(Outcome(raises=error, leaves=True))
+    with pytest.raises(type(error)):
+        migrated(host)
+    assert [argv[0] for argv in host.podman.calls] == ["run"]
+
+
+def test_a_container_that_has_the_name_is_left_as_it_is(host):
+    host.podman.containers[GIVEN["name"]] = Container("another's")
+    with pytest.raises(HookFailed, match="It is left as it is"):
+        migrated(host)
+    assert GIVEN["name"] in host.podman.containers
+
+
+def test_a_removal_that_fails_names_the_one_off_and_the_way_out(host):
+    host.podman.outcomes.append(Outcome(1, leaves=True))
+    host.podman.scripted["rm"] = [Outcome(125)]
+    with pytest.raises(HookFailed, match=f"sudo podman rm --force {GIVEN['name']}"):
+        migrated(host)
+
+
+# bash, which only opens the file a one-off reads.
+
+
+def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
+    argv = filled("host event")
+    assert argv[:5] == (*oneoff.READING, str(paths.EVENT))
+    assert argv[5:7] == (str(paths.PODMAN), "run") and "--interactive" in argv
+    assert state.by_digest(argv[-2])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("/usr/bin/bash", "-c", "true"),
+        ("/usr/bin/bash", "-c", oneoff.READ, "bash", "/x"),
+        (*oneoff.READING, "/x", "/usr/bin/true"),
+        (*oneoff.READING, "/x", "/usr/bin/podman", "run", IMAGE),
+        (*oneoff.READING, "/x", "/tmp/podman", "ps"),
+        ("/bin/bash", *oneoff.READING[1:], "/x", "/usr/bin/podman", "ps"),
+    ],
+)
+def test_bash_may_run_nothing_but_a_podman_call_that_passes(argv):
+    with pytest.raises(oneoff.Unsafe):
+        oneoff.check(Call("x", argv, 5, 1))

@@ -2,11 +2,15 @@
 
 The host-tooling spec's Layout (``oneoff``) and these requirements:
 
-- **Naming** (R-OTH-1): each one-off is ``parishkit-sync-run-PID-RANDOM``,
-  the run's process ID and 64 random bits (a token of ``durable``'s one
-  form), so no other run's one-off, even one a killed run left under the
-  same process ID, has its name. A container that already has the name
-  is refused, never removed or run over; removal is by that exact name.
+- **Naming** (R-OTH-1): each one-off is ``parishkit-sync-run-NUMBER-RANDOM``,
+  a number and 64 random bits (a token of ``durable``'s one form), so no
+  other run's one-off, even one a killed run left under the same number,
+  has its name. A host command gives its process ID and a token of its
+  own. The updater's and the installer's hooks are given no process ID:
+  theirs is the run's own ID, 64 random bits too, after the number of the
+  one-off in the run (``calls.OneOffs``). A container that already has the
+  name is refused, never removed or run over; removal is by that exact
+  name.
 - **Hardening** (R-OTH-2, R-OTH-4, R-OTH-7): ``--rm``, ``--pull=never`` (only
   an image the installer verified and pulled runs), ``--log-driver none``
   (nothing a command prints, a setup code say, reaches the journal),
@@ -60,8 +64,8 @@ from . import paths
 from .state import by_digest
 
 # Every one-off's name starts so (the installer and the end-to-end test
-# look for it), then the run's process ID and 16 lowercase hexadecimal
-# characters.
+# look for it), then the run's process ID, or the one-off's number in it,
+# and 16 lowercase hexadecimal characters.
 PREFIX = "parishkit-sync-run-"
 NAME = re.compile(r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}")
 
@@ -124,6 +128,13 @@ CALL_LIMIT = 60.0
 GRACE = 10.0
 
 
+# A call has no input, so bash opens the file a one-off reads and then
+# becomes Podman: ``bash -c READ bash FILE podman run ...``. ``check`` reads
+# the Podman call inside it, and lets bash run nothing else.
+READ = 'exec "${@:2}" <"$1"'
+READING = (str(paths.BASH), "-c", READ, "bash")
+
+
 class Unsafe(ValueError):
     """A Podman call the run-time check refuses, before anything starts."""
 
@@ -133,9 +144,10 @@ class OneOffError(Exception):
     (R-REF-10): the run refuses, saying what Podman said."""
 
 
-def name(pid, token):
-    """Return this run's one-off name for its process ID and a token."""
-    made = f"{PREFIX}{pid}-{token}"
+def name(number, token):
+    """Return a one-off's name: the run's process ID, or the one-off's number
+    in the run, and a token."""
+    made = f"{PREFIX}{number}-{token}"
     if not NAME.fullmatch(made):
         raise ValueError(f"not a one-off's name: {made!r}")
     return made
@@ -151,13 +163,14 @@ def check(call):
     it must have (R-OTH-2): each host's ``run`` calls this before it
     starts anything, whatever the flow built.
 
-    Podman is recognised by its program's name, wherever it is installed;
-    its command must come first (no global option before it), and a
-    ``run`` or ``create`` must start with ``REQUIRED``'s flags, in order;
-    the options after them are read by arity (``options``), and none may
-    be one of ``GUARDED``. A call run through a held descriptor must be
-    of one of Sync's held programs (``paths.LAYOUT.held_programs``), as
-    the supervisor Sync's tools build holds it to too.
+    Podman is recognised by its program's name, wherever it is installed,
+    also where bash opens a file for it (``READ``); its command must come
+    first (no global option before it), and a ``run`` or ``create`` must
+    start with ``REQUIRED``'s flags, in order; the options after them are
+    read by arity (``options``), and none may be one of ``GUARDED``. A call
+    run through a held descriptor must be of one of Sync's held programs
+    (``paths.LAYOUT.held_programs``), as the supervisor Sync's tools build
+    holds it to too.
     """
     # A call run through a held descriptor runs that file, so its argv[0]
     # cannot say whether it is Podman: only a program the supervisor allows
@@ -168,7 +181,12 @@ def check(call):
         raise Unsafe(
             f"{call.what}: only {', '.join(held)} may run through a held descriptor"
         )
-    argv = program(call)
+    argv = tuple(program(call))
+    if posixpath.basename(argv[0]) == "bash":
+        # Only as READ has it, and only to become Podman.
+        argv = argv[len(READING) + 1 :] if argv[: len(READING)] == READING else ()
+        if argv[:1] != (str(paths.PODMAN),):
+            raise Unsafe(f"{call.what}: bash may only open the file Podman reads")
     if posixpath.basename(argv[0]) != "podman":
         return
     rest = tuple(argv[1:])
