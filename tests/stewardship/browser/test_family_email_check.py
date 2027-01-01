@@ -18,7 +18,7 @@ from .test_family_response import (
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
-WRONG = "Enter valid email addresses separated by commas."
+WRONG = "Write it like name@example.org. Separate two with a comma."
 
 
 def test_the_form_takes_what_the_server_takes(page, component_origin):
@@ -35,6 +35,8 @@ def test_the_form_takes_what_the_server_takes(page, component_origin):
         email.blur()
         expect(email).to_have_attribute("aria-invalid", "true")
         expect(error).to_have_text(WRONG)
+        # Its example is words only, never a link (#4481).
+        expect(error.locator("a")).to_have_count(0)
 
 
 def test_an_address_is_checked_and_sent_without_what_nobody_sees(

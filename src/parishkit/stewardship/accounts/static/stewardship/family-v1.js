@@ -1086,7 +1086,7 @@
       messages.year = FULL_YEAR;
     } else messages.plain = choose ? "Choose " + one + "." : PLAIN_TEXT;
     if (definition.name === "email") {
-      messages.addresses = "Enter valid email addresses separated by commas.";
+      messages.addresses = "Write it like name@example.org. Separate two with a comma.";
       messages.fewer = "Enter fewer email addresses within the displayed length limit.";
     }
     if (definition.kind === "phone") {
@@ -2830,7 +2830,7 @@
     partMessages.city.missing = "Enter a city or locality.";
     partMessages.country.missing = "Choose a country.";
     partMessages.region.state = "Choose a state from the list.";
-    partMessages.postal_code.zip = "Enter a five-digit ZIP code or ZIP+4.";
+    partMessages.postal_code.zip = "Enter a ZIP code like 40202 or 40202-1234.";
     const usCodes = new Set(form.household.us_regions);
     const plainRegion = (text) => text.trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
     const usNames = new Map(form.household.us_region_choices.map(([code, title]) =>
@@ -4036,7 +4036,7 @@
       // mean that the server accepted it, which ends the session.
       const inDoubt = uncertainSubmission;
       let limit = timeLimit("a Submit", ANSWER_MS, 10000, () => { uncertainSubmission = true; });
-      const submittedThankYou = form.content.thank_you;
+      const thankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
@@ -4054,11 +4054,11 @@
         if (["validation", "review_required", "reload_required"].includes(result.error)) uncertainSubmission = inDoubt;
         if (!result.accepted) submissionAttempted = uncertainSubmission;
         if (result.accepted) {
-          accepted = true;
-          uncertainSubmission = false;
+          accepted = true; uncertainSubmission = false;
           document.dispatchEvent(new Event("stewardship:family-finished"));
-          finished = true; clear(); cancel.hidden = true;
-          say("");
+          finished = true; clear(); cancel.hidden = true; say("");
+          // Saved, so "This browser is too old" would only cast doubt (#4485).
+          document.getElementById("browser-unsupported")?.remove();
           // Testing shows exactly what Production shows; the Testing banner
           // at the top of the page is the only difference (#289).
           frame("welcome");
@@ -4074,12 +4074,10 @@
           // must not reach the catch below, which would call the submission
           // uncertain and skip the parish's text. The page goes without them.
           try { drawLeftOut(result.notes); } catch {}
-          if (submittedThankYou) {
-            // Drawn as on the form's own pages: a link opens a new tab, so
-            // following it doesn't lose this page (#4048). Guarded as the
-            // lines above are.
-            try { parishText(submittedThankYou, root); } catch {}
-          }
+          // Drawn as on the form's own pages: a link opens a new tab, so
+          // following it doesn't lose this page (#4048). Guarded as the
+          // lines above are.
+          try { if (thankYou) parishText(thankYou, root); } catch {}
           // In a session Open form started, Staff's ways on: the directory,
           // for the next Family, and the Admin portal (#3114, #4046). The
           // server sends them only to such a session, so a Family's page

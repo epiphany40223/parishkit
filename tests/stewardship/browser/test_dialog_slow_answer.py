@@ -363,7 +363,7 @@ def test_a_change_sent_again_has_a_minute_of_its_own(page, component_origin):
     eventually(page, "document.querySelector('dialog[open] [aria-busy]') !== null")
     refusal = {
         "errors": [{"code": "invalid", "field_id": "value_postal_code"}],
-        "refusal": {"message": "Enter a five-digit ZIP code or ZIP+4.", "fix": ""},
+        "refusal": {"message": "Enter a ZIP code like 40202 or 40202-1234.", "fix": ""},
     }
     held[0].fulfill(
         status=400, content_type="application/json", body=json.dumps(refusal)

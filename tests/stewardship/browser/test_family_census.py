@@ -169,7 +169,7 @@ def test_household_blur_has_visible_linked_error_and_country_change_clears_it(
     show(page, page.locator("#family-home_address-postal_code")).focus()
     show(page, page.locator("#family-home_address-country")).focus()
     error = page.locator("#family-home_address-postal_code-constraint")
-    expect(error).to_have_text("Enter a five-digit ZIP code or ZIP+4.")
+    expect(error).to_have_text("Enter a ZIP code like 40202 or 40202-1234.")
     expect(error).to_be_visible()
     expect(page.locator("#family-home_address-postal_code")).to_have_attribute(
         "aria-describedby",
