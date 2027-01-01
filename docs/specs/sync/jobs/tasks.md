@@ -110,25 +110,25 @@ Only a Linux test can show these:
 
 ## Tasks
 
-- [ ] **1** `run_job` for a caller that cancels (`pr/runner-cancel`, Closes #2723)
-  - [ ] **1.1** `pk_cron_runner.run_job` gains keyword arguments, each defaulting to today's behaviour:
+- [x] **1** `run_job` for a caller that cancels (`pr/runner-cancel`, Closes #2723)
+  - [x] **1.1** `pk_cron_runner.run_job` gains keyword arguments, each defaulting to today's behaviour:
     - `on_start(pid)`, called once the job runs;
     - `watch()`, called in `run_job`'s own wait loop about every 0.25 s, and during a stop's grace. It returns `None`, or `Stop(reason, grace)`. Returned again during a grace, it can only shorten it;
     - `stop_grace` and `reap_limit`, in seconds. `JobConfig.timeout` stays the only total timeout; `stop_grace` is its grace;
     - `pass_fds`;
     - `output_limit`, bytes of standard output and error together. With it, output goes to pipes that the wait loop reads as data arrives, a grace included, instead of temporary files. Once the group is empty or not finished (1.3), what is there is read without waiting and the pipes are closed, whoever still holds the other end;
-    - `stop_leftovers`, which stops members still running after the leader has ended, before it is reaped;
+    - `stop_leftovers`, which stops members still running after the leader has ended, before it is reaped. A group that looks empty gets KILL too, since a member can hide from `/proc` by forking;
     - `on_stop(record)`, called before the first signal of every stop, the time limit's included (then instead of `on_timeout`), with the reason, the limit, the elapsed time and the group. One that raises never changes the outcome, as with `on_timeout`.
 
-    Every stop uses `stop_grace`, unless `watch` returned its own. `JobResult` gains `stopped`: `"timeout"`, `"output"`, `watch`'s reason, or `None`. Stopping leftovers leaves it `None`, since the job ended by itself: its exit status stands and `problems` names them. Only the calling thread signals, so a cancel cannot race the reap (PS-R-009, PS-R-013). An exception from `watch` or `on_start` stops the group first, as any other does now.
+    Every stop uses `stop_grace`, unless `watch` returned its own. `JobResult` gains `stopped`: `"timeout"`, `"output"`, `watch`'s reason, or `None`. Stopping leftovers leaves it `None`, since the job ended by itself: its exit status stands and `problems` names them. Only the calling thread signals, so a cancel cannot race the reap (PS-R-009, PS-R-013). An exception from `watch` or `on_start` stops the group first, as any other does now, and carries `job_finished`. A job that wrote more than `output_limit` is never `ok`, also when it ended by itself first.
     _Files: `src/parishkit/pk_cron_runner.py`. Spec: spec.md#who-signals_
-  - [ ] **1.2** With `watch`, `output_limit` or `stop_leftovers`, the wait does not reap: it polls `waitid(…, WNOWAIT)`. Where that is missing, such a call is refused (`started=False`).
-  - [ ] **1.3** A group is finished only when it is empty. Today `_terminate_process` waits for the leader alone after KILL, so a dead leader with a stuck member counts as finished. Where `/proc` can tell, it waits up to `reap_limit` for the group to empty, and only then reaps. Otherwise `finished` is false, the leader is left unreaped, and the module keeps the `Popen` for the life of the process, so Python never reaps it by itself. This applies to `pk-cron-runner` too, whose result changes only in that case (PS-R-009, PS-R-015).
-  - [ ] **1.4** `parishkit.child_start.default_sigchld()` becomes public, and Sync's `post_worker_init` calls it on the main thread (PS-R-003).
-  - [ ] **1.5** Tests.
-    - With a recording `killpg`, in `tests/test_runner.py` and `tests/test_runner_process_safety.py`: each argument; a cancel as the leader ends (nothing is sent after the reap); a shortened grace; a timeout at the 86,400 s maximum with its own grace; the defaults unchanged; a dead leader with a member that stays, which is not finished and not reaped; and the kept handle, still unreaped after a garbage collection and another `Popen`.
-    - Real processes, in a new container-only file: a member that ignores TERM; one left behind by a clean exit; a full pipe during a stop (V6); output in a tight loop (V10); and a process in a session of its own that holds the output pipe open after the group has gone, which delays nothing.
-  - [ ] **1.6** Spec: the [pk-cron-runner spec](../../pk-cron-runner/spec.md), whose two notes on #2672 this ends.
+  - [x] **1.2** With `watch`, `output_limit` or `stop_leftovers`, the wait does not reap: it polls `waitid(…, WNOWAIT)`. Where that is missing, such a call is refused (`started=False`); with `stop_leftovers`, also where there is no `/proc` to show what is left.
+  - [x] **1.3** A group is finished only when it is empty. Today `_terminate_process` waits for the leader alone after KILL, so a dead leader with a stuck member counts as finished. Where `/proc` can tell, it waits up to `reap_limit` for the group to empty, and only then reaps. Otherwise `finished` is false, the leader is left unreaped, and the module keeps the `Popen` for the life of the process, so Python never reaps it by itself. This applies to `pk-cron-runner` too, whose result changes only in that case (PS-R-009, PS-R-015).
+  - [x] **1.4** `parishkit.child_start.default_sigchld()` becomes public, and Sync's `post_worker_init` calls it on the main thread (PS-R-003).
+  - [x] **1.5** Tests.
+    - With a recording `killpg`, in `tests/test_runner.py` and `tests/test_runner_process_safety.py`: each argument; a cancel as the leader ends (nothing is sent after the reap); a shortened grace; a timeout at the 86,400 s maximum with its own grace; the defaults unchanged; a dead leader with a member that stays, which is not finished and not reaped.
+    - Real processes, in a new container-only file: a member that ignores TERM; one left behind by a clean exit; a full pipe during a stop (V6); output in a tight loop (V10); and a process in a session of its own that holds the output pipe open after the group has gone, which delays nothing; and the kept handle, still unreaped after a garbage collection and another `Popen`.
+  - [x] **1.6** Spec: the [pk-cron-runner spec](../../pk-cron-runner/spec.md), whose two notes on #2672 this ends.
 
 - [ ] **2** Tables, schedules, graph and queue (`pr/sync-jobs-storage`, Refs #2214)
   - [ ] **2.1** `jobs/models.py` and its migration:

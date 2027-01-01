@@ -9,6 +9,7 @@ file, so ``parishkit.sync.cli.SyncApplication`` sets ``bind`` when it loads
 this module.
 """
 
+from parishkit import child_start
 from parishkit.sync import scheduler
 
 workers = 1
@@ -34,10 +35,15 @@ def post_worker_init(worker):
     """Start the scheduler, re-encrypt credentials still on an older master
     key (after a rotation) and start log retention, in the background, once
     the single worker has loaded the app. Re-encryption and retention each
-    take a database lease, so a second worker could not run them twice."""
+    take a database lease, so a second worker could not run them twice.
+
+    This runs on the worker's main thread, the only one that can put an
+    ignored ``SIGCHLD`` back to its default, without which the scheduler's
+    threads could start no job (PS-R-003)."""
     from parishkit.sync.logbook import retention
     from parishkit.sync.secrets import reencrypt
 
+    child_start.default_sigchld()
     scheduler.start()
     reencrypt.start()
     retention.start()

@@ -200,17 +200,21 @@ def test_gunicorn_ignores_forwarded_scheme_from_loopback(boot, monkeypatch):
 
 
 def test_worker_init_starts_the_scheduler(boot, monkeypatch):
-    """The post_worker_init hook is the scheduler seam's single call site."""
+    """The post_worker_init hook is the scheduler seam's single call site. It
+    first puts SIGCHLD at its default, which the scheduler's threads, off the
+    main thread, could not (PS-R-003)."""
+    from parishkit import child_start
     from parishkit.sync.logbook import retention
     from parishkit.sync.secrets import reencrypt
 
     calls = []
-    monkeypatch.setattr(scheduler, "start", lambda: calls.append(True))
+    monkeypatch.setattr(child_start, "default_sigchld", lambda: calls.append("reset"))
+    monkeypatch.setattr(scheduler, "start", lambda: calls.append("start"))
     # Their own tests cover them; here they would start real threads.
     monkeypatch.setattr(reencrypt, "start", lambda: None)
     monkeypatch.setattr(retention, "start", lambda: None)
     server.SyncApplication().cfg.post_worker_init(object())
-    assert calls == [True]
+    assert calls == ["reset", "start"]
 
 
 def test_parse_applies_path_overrides(tmp_path):

@@ -436,11 +436,11 @@ def test_each_listed_file_starts_with_the_guard_and_is_marked_whole(gate_class, 
 
 def test_the_manifest_names_this_runs_listed_files(gate_class):
     """``--collection-manifest`` names the listed files this product's run
-    owns (Stewardship's here: not Sync's smoke tests), for CI's check that
-    it collected them."""
+    owns (Stewardship's and the shared ones here: not Sync's smoke tests),
+    for CI's check that it collected them."""
     required = gate_class("linux", {VARIABLE: "1"}).required(ROOT)
     assert required == sorted(
-        f"tests/{name}" for name in gate_class.FILES if name.startswith("stewardship/")
+        f"tests/{name}" for name in gate_class.FILES if not name.startswith("sync/")
     )
 
 
