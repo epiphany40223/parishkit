@@ -244,7 +244,7 @@ transaction, or an outer read), which it joins and leaves to its owner.
   date).
   **Audit records are kept two years** (730 days) by default, longer than
   logs (they are small), and only their age removes them. Administrators
-  change all three on the Settings page; they are stored in
+  change all three on Settings' Logs page; they are stored in
   `CoreSettings` (`log_max_age_days`, `log_size_cap_bytes`,
   `audit_max_age_days`).
 - The size cap applies to the **whole database file**, not just the log

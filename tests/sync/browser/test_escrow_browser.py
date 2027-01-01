@@ -81,7 +81,7 @@ def test_confirming_happens_in_place(page, app):
     way to a success notice that takes focus; the region keeps its height,
     so the page heading below does not move; the next page has no notice
     and the key is recorded."""
-    visit(page, app.url("/settings/"))
+    visit(page, app.url("/settings/parish/"))
     page.evaluate(MARK)
     posts = record(page, "POST", "/escrow/confirm/")
     heading = top_of(page, ".page-header h1")
@@ -95,11 +95,11 @@ def test_confirming_happens_in_place(page, app):
     expect(page.locator(".escrow-notice")).to_have_count(0)
     assert top_of(page, ".page-header h1") == heading
     assert page.evaluate(MARKED) == "kept"
-    assert page.url == app.url("/settings/")
+    assert page.url == app.url("/settings/parish/")
     assert len(posts) == 1
     assert posts[0].headers.get("x-parishkit-region") == "escrow-region"
     assert secrets.unescrowed() == []
-    visit(page, app.url("/settings/"))
+    visit(page, app.url("/settings/parish/"))
     expect(page.locator("#escrow-region")).to_have_count(0)
 
 

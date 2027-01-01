@@ -17,12 +17,14 @@ from django.utils.http import url_has_allowed_host_and_scheme
 @dataclass(frozen=True)
 class Entry:
     """One navigation item: its URL name, its label and its sprite icon,
-    and the URL's arguments (a module page's module name)."""
+    the URL's arguments (a module page's module name), and the URL name it
+    ``opens`` when that is not its own (Settings' first section)."""
 
     name: str
     title: str
     icon: str
     args: tuple = ()
+    opens: str = ""
 
     @property
     def key(self) -> str:
@@ -33,7 +35,7 @@ class Entry:
     @property
     def url(self) -> str:
         """The entry's address."""
-        return reverse(f"sync:{self.name}", args=self.args)
+        return reverse(f"sync:{self.opens or self.name}", args=self.args)
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,7 @@ NAV = (
         "Administration",
         (
             Entry("credentials", "Credentials", "key"),
-            Entry("settings", "Settings", "settings"),
+            Entry("settings", "Settings", "settings", opens="settings-administrators"),
             Entry("about", "About", "info"),
         ),
     ),

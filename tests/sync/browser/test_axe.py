@@ -26,7 +26,11 @@ PAGES = [
     ("logs", "/logs/", True, 200),
     ("audit", "/audit/", True, 200),
     ("credentials", "/credentials/", True, 200),
-    ("settings", "/settings/", True, 200),
+    # Settings' sections; Sign-in and the states are in test_settings_browser.
+    ("settings", "/settings/administrators/", True, 200),
+    ("settings-parish", "/settings/parish/", True, 200),
+    ("settings-logs", "/settings/logs/", True, 200),
+    ("settings-later", "/settings/later/", True, 200),
     ("about", "/about/", True, 200),
     ("fixture", "/fixture/", True, 200),
     ("sign-in", "/sign-in/", False, 200),

@@ -14,6 +14,7 @@ import parishkit.sync.core as core
 import parishkit.ui as ui
 from parishkit.sync import csp
 from parishkit.sync.core import shell
+from parishkit.sync.core.settings_sections import SECTIONS
 
 # Resolved from the package, so the checks hold from any working directory.
 CORE = Path(core.__file__).parent
@@ -152,10 +153,17 @@ def test_no_page_has_inline_script_or_style(responses):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("name", [name for name, _ in shell.PAGES])
-def test_every_navigation_page_is_inline_free(signed_in, name):
-    """Each page of the shell, rendered, has nothing a strict CSP blocks."""
-    response = signed_in.get(f"/{name}/" if name != "dashboard" else "/")
+@pytest.mark.parametrize(
+    "url",
+    [
+        *(entry.url for group in shell.NAV for entry in group.entries),
+        *(section.url for section in SECTIONS[1:]),
+    ],
+)
+def test_every_navigation_page_is_inline_free(signed_in, url):
+    """Each page of the shell, rendered, has nothing a strict CSP blocks;
+    Settings' other sections are reached from its first."""
+    response = signed_in.get(url)
     assert response.status_code == 200
     assert inline_parts(response.content.decode()) == []
 

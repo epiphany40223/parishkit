@@ -1,16 +1,21 @@
 /*
- * The Settings page (core spec "Settings"): sections of configuration
- * forms (prototype config-form.html) and the administrators table
- * (prototype table.html), built from the family components in
- * parishkit.css. Token colours only; every class is prefixed "settings-".
+ * The Settings pages (#2517; core spec "Settings"): one page, and one
+ * address, per section, reached from the section links under the page
+ * heading. Each section is a configuration form (prototype
+ * config-form.html) or the administrators table (prototype table.html),
+ * built from the family components in parishkit.css. Token colours only;
+ * every class is prefixed "settings-".
  */
 
 /* hidden beats each class's display (UI-R-014's hidden fields). */
 .settings [hidden] { display: none !important; }
 
-/* Sections read as one column at the configuration form's width. */
+/* The section links: the family's tabs, on one line that scrolls sideways
+   on a narrow screen rather than wrapping. */
+.settings-nav { margin-bottom: var(--s6); scrollbar-width: thin; }
+
+/* A section reads as one column at the configuration form's width. */
 .settings { max-width: 46rem; }
-.settings-section + .settings-section { margin-top: var(--s10); padding-top: var(--s6); border-top: 1px solid var(--border); }
 .settings-section > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
 .settings-intro { margin-bottom: var(--s4); }
 
@@ -21,6 +26,13 @@
 .settings-inline { display: flex; gap: var(--s2); }
 .settings-inline .input { flex: 1; min-width: 0; }
 .settings-inline .btn { flex: none; min-width: 5.5rem; }
+
+/* The secret's two help wordings share one place, so the help keeps its
+   height whichever shows (UI-R-011). The one with the hidden attribute is
+   not read either; here it keeps its room, beating the rule above. */
+.settings-secret-help { display: grid; }
+.settings-secret-help > span { grid-area: 1 / 1; }
+.settings-secret-help > [hidden] { display: block !important; visibility: hidden; }
 
 .settings-warning { margin-bottom: var(--s4); }
 
@@ -45,7 +57,9 @@
 .settings-dialog-status { min-height: 3em; margin: var(--s3) 0 0; }
 @media (width < 40rem) { .settings-dialog-status { min-height: 6em; } }
 
-.settings-later { margin: var(--s2) 0 0; padding-inline-start: 1.1rem; }
+/* Coming later: the settings later versions bring, each with its issue. */
+.settings-later { margin: 0; padding-inline-start: 1.1rem; }
+.settings-later li + li { margin-top: var(--s2); }
 
 /* The error summary's list sits close under its title. */
 .settings .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
@@ -56,6 +70,12 @@
 .settings .error-summary li.is-cleared { visibility: hidden; }
 
 @media (width < 40rem) {
+  .settings-nav { margin-bottom: var(--s5); }
+  /* With large text, the choices and a button's words wrap rather than
+     make the page scroll sideways (320 px at 200%), and the button's
+     padding stops growing with them. */
+  .settings-kind .segmented { flex-wrap: wrap; }
+  .settings-actions .btn { white-space: normal; padding-inline: min(var(--s4), 5vw); }
   /* A notice's action goes under its text in the family layer (#2643). */
   .settings-inline .btn { min-width: 0; }
 }

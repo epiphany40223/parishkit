@@ -46,9 +46,9 @@ STATES = {
     # No action: the error summary's list.
     "module-refused": (modules.MODULE, modules.show_refused, False),
     # A link action with an icon, in .settings.
-    "settings-out-of-date": ("/settings/", settings_page.show_stale, True),
+    "settings-out-of-date": (settings_page.PARISH, settings_page.show_stale, True),
     # No action.
-    "settings-refused": ("/settings/", settings_page.show_refused, False),
+    "settings-refused": (settings_page.SIGN_IN, settings_page.show_refused, False),
 }
 
 

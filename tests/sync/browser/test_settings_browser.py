@@ -1,6 +1,6 @@
-"""The Settings page in a browser, and its states under axe.
+"""The Settings pages in a browser, and their states under axe.
 
-Core spec "Settings"; Sync UI spec, "The in-place helper", "Configuration
+Core spec "Settings"; Sync UI spec, "Settings", "The in-place helper", "Configuration
 form", "Collection table" and "Common states"; UI-R-004, UI-R-010,
 UI-R-013, UI-R-014, UI-R-015, UI-R-032, UI-A-002.
 """
@@ -24,6 +24,13 @@ from .conftest import (
 
 pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 
+# Each section's page (#2517).
+ADMINS = "/settings/administrators/"
+SIGN_IN = "/settings/sign-in/"
+PARISH = "/settings/parish/"
+LOGS = "/settings/logs/"
+LATER = "/settings/later/"
+URLS = [ADMINS, SIGN_IN, PARISH, LOGS, LATER]
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 OTHER = "other@example.org"
@@ -92,9 +99,168 @@ def hold_posts(page, part):
 
 @pytest.fixture
 def settings_page(page, app):
-    """The Settings page, signed in, with a Google sign-in app configured."""
+    """A signed-in page, with a Google sign-in app configured."""
     app.configure_provider()
     return page
+
+
+# ---- The section links (#2517) ----------------------------------------------
+
+NAV = "nav[aria-label='Settings sections']"
+# The links' row: where its box and current link are, whether it is on one
+# line, and the room its end fade may cover.
+ROW = """(row) => {
+  const box = (node) => {
+    const {left, right, top} = node.getBoundingClientRect();
+    return {left, right, top};
+  };
+  const links = [...row.querySelectorAll("a")];
+  return {row: box(row), current: box(row.querySelector("[aria-current=page]")),
+    tops: [...new Set(links.map((link) => Math.round(box(link).top)))],
+    fade: parseFloat(getComputedStyle(row).scrollPaddingInlineEnd),
+    left: row.scrollLeft, more: row.hasAttribute("data-more"),
+    scrolls: row.scrollWidth > row.clientWidth, page: window.scrollY};
+}"""
+# Resolves after tabs.js has read a row whose size just changed: its size
+# observer runs in a frame, and reads the row in the next one.
+AFTER_A_FRAME = """() => new Promise((done) => requestAnimationFrame(() =>
+  requestAnimationFrame(() => requestAnimationFrame(() => done()))))"""
+
+
+# Text at 200% (set by script: the page's policy allows no inline style).
+LARGE_TEXT = "document.documentElement.style.fontSize = '200%'"
+
+
+@pytest.mark.parametrize("url", URLS)
+def test_the_current_section_link_is_in_view_on_a_phone(settings_page, app, url):
+    """UI conventions, "Section navigation": at 320 px the links stay on
+    one line that scrolls sideways inside itself, the current link shows
+    whole (clear of the end's fade), and the page neither scrolls sideways
+    nor moves down."""
+    page = settings_page
+    page.set_viewport_size({"width": 320, "height": 700})
+    visit(page, app.url(url))
+    nav = page.locator(NAV)
+    if url != LATER:
+        expect(nav).to_have_attribute("data-more", "")
+    page.evaluate(AFTER_A_FRAME)
+    seen = nav.evaluate(ROW)
+    assert seen["scrolls"] and len(seen["tops"]) == 1, seen
+    assert seen["more"] == (url != LATER), seen
+    room = seen["fade"] if seen["more"] else 0
+    # WebKit scrolls by whole pixels, so the link can stop up to one short.
+    assert seen["current"]["left"] >= seen["row"]["left"] - 1, seen
+    assert seen["current"]["right"] <= seen["row"]["right"] - room + 1, seen
+    assert seen["page"] == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_a_links_row_scrolled_by_hand_stays(settings_page, app):
+    """The row moves only as the page opens or its width changes: scrolled
+    back to its start on the last section it stays there, also when only
+    the window's height changes."""
+    page = settings_page
+    page.set_viewport_size({"width": 320, "height": 700})
+    visit(page, app.url(LATER))
+    nav = page.locator(NAV)
+    page.evaluate(AFTER_A_FRAME)
+    assert nav.evaluate(ROW)["left"] > 0
+    nav.evaluate("(row) => { row.scrollLeft = 0; }")
+    expect(nav).to_have_attribute("data-more", "")
+    page.set_viewport_size({"width": 320, "height": 600})
+    page.evaluate(AFTER_A_FRAME)
+    assert nav.evaluate(ROW)["left"] == 0
+    page.set_viewport_size({"width": 330, "height": 600})
+    expect(nav).not_to_have_attribute("data-more", "")
+    seen = nav.evaluate(ROW)
+    assert seen["current"]["right"] <= seen["row"]["right"] + 1, seen
+
+
+def test_a_link_too_wide_for_the_row_keeps_its_start_in_view(settings_page, app):
+    """At 320 px and 200% text a long section name ("Mail and
+    notifications") cannot clear the fade at both ends: its start shows,
+    and stays there however often the row's size changes."""
+    page = settings_page
+    page.set_viewport_size({"width": 320, "height": 700})
+    visit(page, app.url(LATER))
+    page.evaluate(LARGE_TEXT)
+    nav = page.locator(NAV)
+    nav.evaluate("""(row) => {
+      const link = row.querySelector("[aria-current=page]");
+      link.textContent = "Mail and notifications";
+      // Not the last one, or the row's own end would hold it in place.
+      row.append(row.firstElementChild);
+    }""")
+    for width in (321, 322, 323, 324):
+        page.set_viewport_size({"width": width, "height": 700})
+        page.evaluate(AFTER_A_FRAME)
+        seen = nav.evaluate(ROW)
+        row, link = seen["row"], seen["current"]
+        room = row["right"] - row["left"] - 2 * seen["fade"]
+        assert link["right"] - link["left"] > room, seen
+        assert link["left"] == pytest.approx(row["left"], abs=1), seen
+
+
+@pytest.mark.parametrize("url", URLS)
+def test_large_text_on_a_phone_scrolls_no_page_sideways(settings_page, app, url):
+    """UI-A-001 (WCAG's Resize Text): at 320 px and 200% text each section
+    still fits; what is wider than the screen is named in the failure."""
+    page = settings_page
+    other(bound=True)
+    page.set_viewport_size({"width": 320, "height": 900})
+    visit(page, app.url(url))
+    page.evaluate(LARGE_TEXT)
+    page.evaluate(AFTER_A_FRAME)
+    wide = page.evaluate("""() => {
+      if (document.documentElement.scrollWidth <= window.innerWidth) return [];
+      return [document.documentElement.scrollWidth,
+        ...[...document.querySelectorAll("body *")]
+          .filter((el) => el.getBoundingClientRect().right > window.innerWidth)
+          .map((el) => `${el.tagName}#${el.id}.${el.getAttribute("class")} ` +
+            el.getBoundingClientRect().right)];
+    }""")
+    assert not wide, "\n".join(map(str, wide))
+
+
+def test_the_section_links_fit_a_laptop_and_open_each_page(settings_page, app):
+    """Each link opens its section's page, with its own heading and the
+    sidebar's Settings entry still marked; the row fits, with no fade."""
+    page = settings_page
+    page.set_viewport_size({"width": 1280, "height": 800})
+    visit(page, app.url("/settings/"))
+    assert page.url == app.url(ADMINS)
+    nav = page.locator(NAV)
+    entry = page.locator("#sidebar a", has_text="Settings")
+    for name, url, heading in (
+        ("Sign-in", SIGN_IN, "Sign-in provider"),
+        ("Parish", PARISH, "Time zone"),
+        ("Logs", LOGS, "Log limits"),
+        ("Coming later", LATER, "Coming later"),
+        ("Administrators", ADMINS, "Administrators"),
+    ):
+        nav.get_by_role("link", name=name).click()
+        expect(page).to_have_url(app.url(url))
+        expect(page.locator(".settings h2").first).to_have_text(heading)
+        expect(nav.locator("[aria-current=page]")).to_have_text(name)
+        kind = "page" if url == ADMINS else "true"
+        expect(entry).to_have_attribute("aria-current", kind)
+        page.evaluate(AFTER_A_FRAME)
+        seen = nav.evaluate(ROW)
+        assert not seen["scrolls"] and not seen["more"], seen
+
+
+def test_moving_to_another_section_with_changes_asks_first(settings_page, app):
+    """Sync UI spec "Settings": a section link leaves the page, so unsaved
+    changes ask first, and staying keeps them."""
+    page = settings_page
+    visit(page, app.url(PARISH))
+    page.locator("#s-tz").select_option("America/Denver")
+    with page.expect_event("dialog") as asked:
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.locator(NAV).get_by_role("link", name="Logs").click(no_wait_after=True)
+    assert asked.value.type == "beforeunload"
+    expect(page.locator("#s-tz")).to_have_value("America/Denver")
+    assert page.url == app.url(PARISH)
 
 
 # ---- Saving in place --------------------------------------------------------
@@ -104,7 +270,7 @@ def test_save_is_unavailable_until_something_changes(settings_page, app):
     """Sync UI spec "Configuration form": Save says "No changes to save"
     until the section changes, and again once it is changed back."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(PARISH))
     save = page.locator("#timezone-save")
     expect(save).to_have_attribute("aria-disabled", "true")
     expect(page.locator("#timezone-status")).to_have_text("No changes to save.")
@@ -123,7 +289,7 @@ def test_a_clicked_save_refused_keeps_the_changes_and_says_so_once(settings_page
     is still unsaved (Save available, leaving asks first), no field shows
     an error, and the outcome is on the status line once."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(PARISH))
     page.locator("#s-tz").select_option("America/Denver")
     page.route(
         "**/settings/**",
@@ -159,9 +325,9 @@ def test_a_section_saves_in_place(settings_page, app):
     """UI-R-010: one request, the section swapped, the outcome on its line,
     focus back on Save, no reload."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(PARISH))
     page.evaluate(MARK)
-    posts = record(page, "POST", "/settings/timezone/")
+    posts = record(page, "POST", PARISH)
     page.locator("#s-tz").select_option("America/Denver")
     page.locator("#timezone-save").click()
     expect(page.locator("#timezone-status")).to_contain_text(
@@ -170,7 +336,7 @@ def test_a_section_saves_in_place(settings_page, app):
     expect(page.locator("#timezone-save")).to_be_focused()
     expect(page.locator("#timezone-save")).to_have_attribute("aria-disabled", "true")
     assert page.evaluate(MARKED) == "kept"
-    assert page.url == app.url("/settings/")
+    assert page.url == app.url(PARISH)
     assert len(posts) == 1
     assert posts[0].headers.get("x-parishkit-region") == "timezone-region"
     assert CoreSettings.load().timezone == "America/Denver"
@@ -180,7 +346,7 @@ def test_a_stale_save_is_refused_out_of_date(settings_page, app):
     """UI-R-004: someone else saved first; nothing is saved, the summary
     takes focus, the edit stays and Save waits for a reload."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(PARISH))
     settings = CoreSettings.load()
     settings.timezone = "America/Chicago"
     settings.save()
@@ -201,7 +367,7 @@ def test_a_refused_save_focuses_the_summary_and_marks_the_field(settings_page, a
     """UI-R-015: the summary takes focus and links to the field; editing
     the field clears its mark."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     page.locator("#s-client-id").fill("")
     page.locator("#provider-save").click()
     summary = page.locator("#provider-region .error-summary")
@@ -241,7 +407,7 @@ def test_a_refused_field_is_marked_without_colour_alone(settings_page, app, sche
     there too when it does."""
     page = settings_page
     page.emulate_media(color_scheme=scheme)
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     field = page.locator("#s-client-id")
     before = field.evaluate(FIELD_LOOK)
     assert before["shadow"] == "none"
@@ -284,7 +450,7 @@ def test_the_provider_says_before_saving_who_is_signed_out(settings_page, app):
     """A new client ID warns that everyone is signed out; a new secret alone
     does not. Microsoft's tenant field shows only for Microsoft (UI-R-014)."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     status = page.locator("#provider-status")
     page.locator("#s-secret").fill("new-secret")
     expect(status).to_have_text("Saving keeps everyone signed in.")
@@ -301,12 +467,46 @@ def test_the_provider_says_before_saving_who_is_signed_out(settings_page, app):
     )
 
 
+@pytest.mark.parametrize("width", [1280, 320])
+def test_the_secrets_help_follows_the_app_and_moves_nothing(settings_page, app, width):
+    """Core spec "Settings": a saved secret belongs to one app, so once the
+    client ID or provider differs the secret's help asks for the new app's,
+    and goes back with the edit. UI-R-011: a new client ID moves no field.
+    The wording hidden is not part of the field's description."""
+    page = settings_page
+    page.set_viewport_size({"width": width, "height": 900})
+    visit(page, app.url(SIGN_IN))
+    secret = page.locator("#s-secret")
+    client = page.locator("#s-client-id")
+    saved = (
+        "A client secret is saved; it is never shown. Enter a new one only to "
+        "replace it."
+    )
+    new = "Paste the new app's client secret. It is never shown once saved."
+    expect(secret).to_have_accessible_description(saved)
+    expect(secret).to_have_attribute("placeholder", "Saved")
+    tops = """() => ["s-secret", "provider-save"].map((id) =>
+      document.getElementById(id).getBoundingClientRect().top + window.scrollY)"""
+    before = page.evaluate(tops)
+    client.fill("another-client")
+    expect(secret).to_have_accessible_description(new)
+    expect(secret).to_have_attribute("placeholder", "")
+    assert page.evaluate(tops) == pytest.approx(before, abs=0.5)
+    client.fill("client-id")
+    expect(secret).to_have_accessible_description(saved)
+    page.locator("label").filter(has_text="Microsoft Entra").click()
+    expect(secret).to_have_accessible_description(
+        "Paste the new app's secret: its Value, not its Secret ID. It is never "
+        "shown once saved."
+    )
+
+
 def test_the_provider_hint_goes_with_nothing_to_save(settings_page, app):
     """An edit undone leaves nothing to save: Save says why, and the hint
     about saving goes too, so it never comes back with nothing to save
     (review r8, settings LOW)."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     status = page.locator("#provider-status")
     client = page.locator("#s-client-id")
     saved = client.input_value()
@@ -326,7 +526,7 @@ def test_remove_asks_first_and_cancel_returns_to_the_row(settings_page, app):
     sent and focus back on the row's button."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     posts = record(page, "POST", "/settings/administrators/")
     page.locator(f"#remove-{entry.pk}").click()
     dialog = page.locator(f"#remove-dialog-{entry.pk}")
@@ -357,7 +557,7 @@ def test_cancel_and_escape_put_focus_on_the_rows_button(
     then has nowhere to go: the rule finds the new one by its key)."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#remove-{entry.pk}").focus()
     page.keyboard.press("Enter")
     dialog = page.locator(f"#remove-dialog-{entry.pk}")
@@ -389,7 +589,7 @@ def test_focus_a_script_puts_elsewhere_survives_the_close(settings_page, app, wh
     every close, fails it (review r9 L1)."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#remove-{entry.pk}").click()
     expect(page.locator(f"#remove-dialog-{entry.pk}")).to_be_visible()
     if when == "answered":
@@ -418,7 +618,7 @@ def test_a_refused_row_action_keeps_focus_on_its_summary(settings_page, app):
     r8, worker 1; review r9 L1)."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#remove-{entry.pk}").click()
     AllowlistEntry.objects.create(address="third@example.org")  # out of date
     page.locator(f"#remove-confirm-{entry.pk}").click()
@@ -435,7 +635,7 @@ def test_remove_confirmed_saves_in_place(settings_page, app):
     the outcome shows under the list and focus lands on the table."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.evaluate(MARK)
     page.locator(f"#remove-{entry.pk}").click()
     page.locator(f"#remove-confirm-{entry.pk}").click()
@@ -454,7 +654,7 @@ def test_unlink_account_asks_first_then_unlinks(settings_page, app):
     the next sign-in, and focus stays on the row."""
     page = settings_page
     entry = other(bound=True)
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#unlink-{entry.pk}").click()
     dialog = page.locator(f"#unlink-dialog-{entry.pk}")
     expect(dialog.get_by_role("heading")).to_have_text(
@@ -475,7 +675,7 @@ def test_remove_on_the_last_administrator_is_unavailable_with_its_reason(
     """UI-R-013: visible, focusable, unavailable, its reason as its
     description; pressing it opens nothing and sends nothing."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     entry = AllowlistEntry.objects.get()
     button = page.locator(f"#remove-{entry.pk}")
     expect(button).to_be_visible()
@@ -496,7 +696,7 @@ def test_a_row_action_keeps_the_address_typed_in_add(settings_page, app):
     leaving still asks first)."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator("#s-admin-address").fill("typed@example.org")
     page.locator(f"#remove-{entry.pk}").click()
     page.locator(f"#remove-confirm-{entry.pk}").click()
@@ -517,7 +717,7 @@ def test_a_restored_provider_choice_shows_its_own_fields(settings_page, app):
     Firefox does); on showing the page again its fields are the ones shown
     and sent (UI-R-014), and Save follows."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     page.evaluate("document.getElementById('s-kind-entra').checked = true")
     page.evaluate(
         "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
@@ -535,13 +735,70 @@ def test_a_restored_provider_choice_shows_its_own_fields(settings_page, app):
     )
 
 
+# Each section's (page, field, new value, Save).
+REFILLED = {
+    "administrators": (ADMINS, "s-admin-address", "a@b.org", "add-admin"),
+    "sign-in": (SIGN_IN, "s-client-id", "another", "provider-save"),
+    "parish": (PARISH, "s-tz", "America/Denver", "timezone-save"),
+    "logs": (LOGS, "s-log-age", "77", "logs-save"),
+}
+
+
+@pytest.mark.parametrize("section", list(REFILLED))
+def test_save_follows_fields_refilled_as_the_page_shows(settings_page, app, section):
+    """A browser may refill a field on Back after the script first ran,
+    without an event, also on a page not kept in the back/forward cache:
+    Save follows once the page shows (UI-R-013)."""
+    page = settings_page
+    url, field, value, save = REFILLED[section]
+    visit(page, app.url(url))
+    button = page.locator(f"#{save}")
+    expect(button).to_have_attribute("aria-disabled", "true")
+    page.evaluate(
+        """([id, value]) => {
+          document.getElementById(id).value = value;
+          window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: false}));
+        }""",
+        [field, value],
+    )
+    expect(button).not_to_have_attribute("aria-disabled", "true")
+
+
+@pytest.mark.parametrize("section", ["parish", "logs"])
+def test_coming_back_to_an_unsaved_change_can_save_it(settings_page, app, section):
+    """Left through the browser's prompt and come back to, a section shows
+    the change (Chromium refills it) and Save is available; where a browser
+    shows the saved value instead, Save has nothing to save."""
+    page = settings_page
+    url, field, value, save = REFILLED[section]
+    visit(page, app.url(url))
+    control = page.locator(f"#{field}")
+    saved = control.input_value()
+    if section == "parish":
+        control.select_option(value)
+    else:
+        control.fill(value)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator(NAV).get_by_role("link", name="Coming later").click()
+    expect(page).to_have_url(app.url(LATER))
+    page.go_back()
+    expect(page).to_have_url(app.url(url))
+    button = page.locator(f"#{save}")
+    if page.context.browser.browser_type.name == "chromium":
+        expect(control).to_have_value(value)
+    if control.input_value() == saved:
+        expect(button).to_have_attribute("aria-disabled", "true")
+    else:
+        expect(button).not_to_have_attribute("aria-disabled", "true")
+
+
 def test_a_section_is_read_only_while_its_save_is_out(settings_page, app):
     """UI-R-010: the answer replaces the section, so nothing in it can be
     edited (or acted on) while the request is out; afterwards the new
     section is editable again, with nothing typed lost."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     held = hold_posts(page, "/settings/administrators/add/")
     field = page.locator("#s-admin-address")
     field.fill("new@example.org")
@@ -584,14 +841,14 @@ def test_overlapping_holds_release_only_together(settings_page, app, first):
     """Requests out together may hold the same field: it stays held until
     the last of them is answered, whichever is answered first, and
     releasing one twice takes nothing from the other (round-6 B1)."""
-    visit(settings_page, app.url("/settings/"))
+    visit(settings_page, app.url(ADMINS))
     assert settings_page.evaluate(OVERLAP, first) == [True, True, True, False]
 
 
 def test_a_field_read_only_before_a_hold_stays_so(settings_page, app):
     """A property set before any hold (the page's own) is never cleared
     by a release."""
-    visit(settings_page, app.url("/settings/"))
+    visit(settings_page, app.url(ADMINS))
     assert settings_page.evaluate(
         """() => {
           const sync = window.ParishKitSync;
@@ -612,8 +869,8 @@ def test_a_held_choice_cannot_change_through_its_label(settings_page, app):
     (a click on an inert radio's label would still check it), so the
     choice sent is the one saved, and the one shown afterwards."""
     page = settings_page
-    visit(page, app.url("/settings/"))
-    held = hold_posts(page, "/settings/provider/")
+    visit(page, app.url(SIGN_IN))
+    held = hold_posts(page, SIGN_IN)
     page.locator("#s-client-id").fill("changed-client-id")
     page.locator("#s-secret").fill("changed-client-secret")
     page.locator("#provider-save").click()
@@ -636,8 +893,8 @@ def test_a_section_refused_without_a_swap_is_editable_again(
     """A save refused without replacing the section (an update started
     while it was out) gives every control back, and the edit stays."""
     page = settings_page
-    visit(page, app.url("/settings/"))
-    held = hold_posts(page, "/settings/timezone/")
+    visit(page, app.url(PARISH))
+    held = hold_posts(page, PARISH)
     select = page.locator("#s-tz")
     select.select_option("America/Denver")
     page.locator("#timezone-save").click()
@@ -657,7 +914,7 @@ def test_a_second_press_while_removing_sends_nothing_and_keeps_the_outcome(
     refused: one request goes, and the outcome stays under the list."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     held = hold_posts(page, f"/settings/administrators/{entry.pk}/remove/")
     page.locator(f"#remove-{entry.pk}").click()
     confirm = page.locator(f"#remove-confirm-{entry.pk}")
@@ -682,7 +939,7 @@ def test_a_second_press_while_removing_sends_nothing_and_keeps_the_outcome(
 def test_add_administrator_in_place(settings_page, app):
     """Add is unavailable until an address is typed, then adds in place."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     add = page.locator("#add-admin")
     expect(add).to_have_attribute("aria-disabled", "true")
     page.locator("#s-admin-address").fill("New@Example.org")
@@ -701,7 +958,7 @@ def test_a_dialog_refused_by_an_update_stays_open(
     the dialog's line, the dialog stays, and Cancel works again."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#remove-{entry.pk}").click()
     flag(settings, tmp_path)
     page.locator(f"#remove-confirm-{entry.pk}").click()
@@ -727,7 +984,7 @@ def test_cancel_after_a_dialog_closed_twice_mid_request_returns_to_the_row(
     the row's button (UI-R-032; one focus owner, sync.js's, by key)."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     held = hold_posts(page, "/settings/administrators/")
     page.locator(f"#remove-{entry.pk}").click()
     page.locator(f"#remove-confirm-{entry.pk}").click()
@@ -762,15 +1019,22 @@ def test_every_change_is_locked_during_an_update_and_recovers(
 ):
     """While an update installs, each Settings control is unavailable with
     the update's reason; when it ends they recover in place, Save back to
-    "No changes to save"."""
+    "No changes to save". Every section's page is open, each in its tab,
+    so they all wait for one update."""
     page = settings_page
     entry = other()
     flag(settings, tmp_path)
-    visit(page, app.url("/settings/"))
+    saves = []
+    for url, name in ((SIGN_IN, "provider"), (PARISH, "timezone"), (LOGS, "logs")):
+        tab = page.context.new_page()
+        visit(tab, app.url(url))
+        save, line = tab.locator(f"#{name}-save"), tab.locator(f"#{name}-status")
+        expect(save).to_have_attribute("aria-disabled", "true")
+        expect(line).to_have_text(MAINTENANCE)
+        saves.append((save, line))
+    visit(page, app.url(ADMINS))
     me = AllowlistEntry.objects.get(address="admin@example.org")
     controls = {
-        "#provider-save": "#provider-status",
-        "#timezone-save": "#timezone-status",
         "#add-admin": "#add-status",
         f"#remove-{entry.pk}": "#admins-line",
         f"#unlink-{me.pk}": "#admins-line",
@@ -790,12 +1054,9 @@ def test_every_change_is_locked_during_an_update_and_recovers(
         "aria-disabled", "true"
     )
     expect(page.locator("#admins-line")).to_have_text("")
-    for button, line in (
-        ("#provider-save", "#provider-status"),
-        ("#timezone-save", "#timezone-status"),
-    ):
-        expect(page.locator(button)).to_have_attribute("aria-disabled", "true")
-        expect(page.locator(line)).to_have_text("No changes to save.")
+    for save, line in saves:
+        expect(line).to_have_text("No changes to save.", timeout=20000)
+        expect(save).to_have_attribute("aria-disabled", "true")
 
 
 # ---- axe (UI-A-002) ---------------------------------------------------------
@@ -828,12 +1089,14 @@ def show_dialog(page):
     expect(page.locator(f"#remove-dialog-{entry.pk}")).to_be_visible()
 
 
+# Each state's page and what shows it. Every other section's page as it
+# opens is in test_axe.py.
 STATES = {
-    "plain": None,
-    "refused": show_refused,
-    "out-of-date": show_stale,
-    "remove-dialog": show_dialog,
-    "maintenance": None,
+    "sign-in": (SIGN_IN, None),
+    "refused": (SIGN_IN, show_refused),
+    "out-of-date": (PARISH, show_stale),
+    "remove-dialog": (ADMINS, show_dialog),
+    "maintenance": (ADMINS, None),
 }
 
 
@@ -856,9 +1119,10 @@ def test_settings_states_have_no_axe_violations(
     app.sign_in(context)
     page = context.new_page()
     try:
-        visit(page, app.url("/settings/"))
-        if STATES[state]:
-            STATES[state](page)
+        url, show = STATES[state]
+        visit(page, app.url(url))
+        if show:
+            show(page)
         # No page scrolls sideways (only the table, inside its frame).
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
@@ -878,8 +1142,8 @@ def save_holding_the_focused_choice(page, app):
     section's hold (settings.js, through sync.js's hold) makes the choice
     inert, so the hold took focus. Returns once the browser has dropped
     focus to the body."""
-    visit(page, app.url("/settings/"))
-    held = hold_posts(page, "/settings/timezone")
+    visit(page, app.url(PARISH))
+    held = hold_posts(page, PARISH)
     choice = page.locator("#s-tz")
     choice.select_option("America/Denver")
     choice.focus()
@@ -935,12 +1199,12 @@ def test_a_provider_save_out_when_the_page_comes_back_says_so_once(settings_page
     focus stays on it and nothing moves; the person's next edit is their
     next step, and the hint shows again."""
     page = settings_page
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(SIGN_IN))
     page.locator("#s-client-id").fill("another-client")
     status = page.locator("#provider-status")
     expect(status).to_have_text(HINT)
     held = hold_posts(page, "/settings/")
-    still = ["#provider-save", "#s-client-id", "#timezone-save"]
+    still = ["#provider-save", "#s-client-id", "#s-secret"]
     before = where(page, still)
     page.locator("#provider-save").click()
     expect(status).to_have_text("Saving…")
@@ -963,7 +1227,7 @@ def test_a_dialog_request_out_when_the_page_comes_back_says_so_once(settings_pag
     again, focus stays on the confirm button and nothing moves."""
     page = settings_page
     entry = other()
-    visit(page, app.url("/settings/"))
+    visit(page, app.url(ADMINS))
     page.locator(f"#remove-{entry.pk}").click()
     held = hold_posts(page, "/settings/")
     confirm = page.locator(f"#remove-confirm-{entry.pk}")

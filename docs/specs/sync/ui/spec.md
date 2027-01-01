@@ -781,13 +781,13 @@ what each section holds and how it saves is in the
 - **One page per section**, each with its own address:
   `/settings/administrators/`, `/settings/sign-in/`, `/settings/parish/`,
   `/settings/logs/` and `/settings/later/`, all under the one "Settings"
-  heading. Each page's Save posts to its own address, so the sign-in
-  provider and time zone saves move there from `/settings/provider/` and
-  `/settings/timezone/`, and `/settings/logs/`, today a save that answers
-  only POST, becomes the Logs page itself. Administrators' add, remove
-  and reset (Unlink account) addresses stay under
+  heading. Each page's Save posts to its own address. Administrators'
+  add, remove and reset (Unlink account) addresses are under
   `/settings/administrators/`. `/settings/` itself goes to the first
-  section. A row of
+  section. The sign-in provider and time zone saves' earlier addresses,
+  `/settings/provider/` and `/settings/timezone/`, still save, for a page
+  left open across the update that moved them, and opening one goes to
+  its section's page. A row of
   [section links](../../ui-conventions/spec.md#family-components) under
   the heading reaches each section and marks the current one. The
   sidebar's Settings entry opens the first
@@ -824,8 +824,10 @@ what each section holds and how it saves is in the
   - how many module runs can happen at once
     ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)).
 
-  The page is built from one list in the code. Each entry names the
-  setting it promises, by key, and its issue, and each section declares
+  The page is built from one list in the code
+  (`core/settings_sections/later.py`; the sections are registered beside
+  it). Each entry names the
+  settings it promises, by key, and its issue, and each section declares
   the setting keys it holds; a setting can join an existing section, as
   the parish name and logo join Parish. A test fails while an entry's key
   is declared by any registered section, so the change that adds a

@@ -112,8 +112,8 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   is small). The connection sets `journal_size_limit` (64 MB).
   A checkpoint (see above) runs after each pass, and whenever the WAL
   passes 64 MB.
-- **Retention limits** are stored in `CoreSettings` and changed on the
-  Settings page:
+- **Retention limits** are stored in `CoreSettings` and changed on
+  Settings' Logs page:
   - logs: 90 days;
   - the size cap: 1 GB, with a floor of 100 MB;
   - audit records: 730 days (two years, as the prototype says).

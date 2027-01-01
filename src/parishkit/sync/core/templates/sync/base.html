@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }} · ParishKit Sync</title>
+<title>{% block head_title %}{{ title }}{% endblock %} · ParishKit Sync</title>
 {% comment %}
 Sync's shell (docs/specs/sync/ui/spec.md, "Sync's layer"; UI-R-001, UI-R-002,
 UI-S-001). theme.js is a same-origin file, not inline script: it marks the
@@ -61,14 +61,17 @@ re-checks the barrier through its own passive read (state_url).{% endcomment %}
     nav-groups.js puts a button in its heading and remembers collapsed groups
     in this browser under pk-nav-collapsed:sync, keyed by the group's id. It
     loads without defer right after the navigation, so remembered groups are
-    set before the page below is parsed, never jumping after it shows.{% endcomment %}
+    set before the page below is parsed, never jumping after it shows. A page
+    that belongs under an entry but is not the one it opens (Settings' other
+    sections) sets current_as to "true", so only one address is ever marked
+    as the current page.{% endcomment %}
     <nav class="nav" aria-label="Main" data-nav-collapse="sync">
       {% for group in nav_groups %}
       <div class="nav-group"{% if group.heading %} data-nav-group="{{ group.heading|slugify }}"{% endif %}>
         {% if group.heading %}<h2 class="nav-heading">{{ group.heading }}</h2>{% endif %}
         <ul>
           {% for entry in group.entries %}
-          <li><a href="{{ entry.url }}"{% if entry.key == current %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
+          <li><a href="{{ entry.url }}"{% if entry.key == current %} aria-current="{{ current_as|default:'page' }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ entry.icon }}"/></svg>{{ entry.title }}</a></li>
           {% endfor %}
         </ul>
       </div>

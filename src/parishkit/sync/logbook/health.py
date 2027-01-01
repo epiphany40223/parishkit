@@ -57,13 +57,13 @@ def text(code: str, values: dict) -> str:
             f"Data other than logs (settings, credentials, audit records and "
             f"module data) takes up {size['non_log']}, more than a quarter of "
             f"the {size['cap']} log size cap, so little room is left for logs. "
-            "Raise the size cap on the Settings page."
+            "Raise the size cap in Settings, under Logs."
         )
     if code == OVER_CAP:
         return (
             f"Sync's database is {size['size']}, still over its {size['cap']} "
-            "size cap after log retention ran. Raise the size cap on the "
-            "Settings page."
+            "size cap after log retention ran. Raise the size cap in Settings, "
+            "under Logs."
         )
     return (
         f"The disk that holds Sync's data has only {size['free']} free, less "

@@ -7,7 +7,14 @@ from parishkit.sync.logbook import pages as logbook_pages
 from parishkit.sync.logbook import views as logbook
 from parishkit.sync.setup import views as setup
 
-from . import credential_actions, credentials_page, escrow, settings_page, views
+from . import (
+    credential_actions,
+    credentials_page,
+    escrow,
+    settings_page,
+    settings_sections,
+    views,
+)
 
 app_name = "sync"
 
@@ -77,10 +84,25 @@ urlpatterns = [
     ),
     # The Modules page and the generated module pages (#2216).
     path("modules/", include("parishkit.sync.modules.urls")),
-    path("settings/", settings_page.settings_page, name="settings"),
-    path("settings/provider/", settings_page.provider, name="settings-provider"),
-    path("settings/timezone/", settings_page.timezone, name="settings-timezone"),
-    path("settings/logs/", settings_page.logs, name="settings-logs"),
+    path("settings/", settings_page.first_section, name="settings"),
+    # Each section's page, which its Save posts to (core/settings_sections).
+    *(
+        path(
+            f"settings/{section.slug}/",
+            settings_page.section_page,
+            {"section": section},
+            name=f"settings-{section.slug}",
+        )
+        for section in settings_sections.SECTIONS
+    ),
+    # Where the provider and the time zone saved before #2517.
+    *(
+        path(f"settings/{old}/", settings_page.moved, {"section": section.SECTION})
+        for old, section in (
+            ("provider", settings_sections.sign_in),
+            ("timezone", settings_sections.parish),
+        )
+    ),
     path(
         "settings/administrators/add/",
         settings_page.add_administrator,

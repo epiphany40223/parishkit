@@ -459,7 +459,8 @@ def test_secrets_with_no_module_kind_are_listed_read_only(page):
     store.put("sync.internal", "internal-secret-value-123")
     body = text(page.get("/credentials/"))
     idp = stored_row(body, "Sign-in client secret")
-    assert 'Used for sign-in; change it in <a href="/settings/">Settings</a>' in idp
+    link = '<a href="/settings/sign-in/">Settings</a>'
+    assert f"Used for sign-in; change it in {link}" in idp
     assert "<td>Secret</td>" in idp and "Not tracked" in idp
     assert credentials.fingerprint(IDP_SECRET) in idp
     other = stored_row(body, "sync.internal")

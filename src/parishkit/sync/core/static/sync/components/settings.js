@@ -1,8 +1,9 @@
 /*
- * The Settings page's behaviour (core spec "Settings"; Sync UI spec,
- * "Configuration form" and "Collection table"). Each section saves in place
- * through sync.js's helper (UI-R-010); this script adds what the page needs
- * beyond it:
+ * The Settings pages' behaviour (core spec "Settings"; Sync UI spec,
+ * "Settings", "Configuration form" and "Collection table"). One script for
+ * every section's page (#2517): each part runs where its controls are. A
+ * section saves in place through sync.js's helper (UI-R-010); this script
+ * adds what the pages need beyond it:
  *
  * - Save is unavailable with "No changes to save" until its section has
  *   changes, and Add administrator until an address is typed (UI-R-013);
@@ -10,6 +11,8 @@
  *   out;
  * - only the chosen provider's fields show, and a hidden field is not sent
  *   (UI-R-014);
+ * - the client secret's help asks for a new one once the fields name
+ *   another app than the saved one, whose secret would not fit;
  * - Show/Hide on the client secret, which masks again on submit and on
  *   leaving the page (UI-R-017), and Copy for the redirect address;
  * - a field's mark clears when it is edited (UI-R-015);
@@ -38,7 +41,7 @@
   var sync = null;
   var BUSY = /(^|\s)busy(\s|$)/;
 
-  /** Wires the page, when it is the Settings page and sync.js is there. */
+  /** Wires the page, when it is a Settings page and sync.js is there. */
   function init() {
     sync = window.ParishKitSync;
     if (!sync || !document.querySelector(".settings")) {
@@ -49,11 +52,10 @@
     document.addEventListener("change", onEdit);
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
-    window.addEventListener("pageshow", function (event) {
-      if (event.persisted) {
-        restore();
-      }
-    });
+    // Every time the page shows, not only from the back/forward cache: on
+    // Back to a page loaded anew, Chromium refills the fields after this
+    // script first ran, without an event, and always before pageshow.
+    window.addEventListener("pageshow", restore);
     window.addEventListener("pagehide", maskSecrets);
     window.addEventListener("beforeunload", function (event) {
       var forms = document.querySelectorAll("form[data-settings-form]");
@@ -76,6 +78,7 @@
     document.querySelectorAll("form[data-settings-form]").forEach(function (form) {
       if (form.querySelector("[data-provider-choice]")) {
         applyProvider(form);
+        applySecretHelp(form);
       }
     });
     keepDraft();
@@ -192,6 +195,9 @@
     if (field.hasAttribute("data-provider-choice")) {
       applyProvider(form);
     }
+    if (form.hasAttribute("data-saved-kind")) {
+      applySecretHelp(form);
+    }
     clearMark(field);
     if (field.id === "s-admin-address") {
       keepDraft();
@@ -232,6 +238,23 @@
     var redirect = form.querySelector("[data-redirect-" + kind + "]");
     if (redirect) {
       redirect.value = redirect.getAttribute("data-redirect-" + kind);
+    }
+  }
+
+  /**
+   * A saved secret belongs to one app: while the fields name another than
+   * the saved one (the change that signs everyone out), the secret's help
+   * asks for the new app's, as the server will. With no secret saved there
+   * is one wording, and nothing to choose.
+   */
+  function applySecretHelp(form) {
+    var other = signsOut(form);
+    var helps = form.querySelectorAll("[data-secret-help]");
+    helps.forEach(function (words) {
+      words.hidden = (words.getAttribute("data-secret-help") === "new") !== other;
+    });
+    if (helps.length) {
+      form.querySelector("[name=client_secret]").placeholder = other ? "" : "Saved";
     }
   }
 

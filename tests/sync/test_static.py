@@ -123,9 +123,9 @@ def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     """The shared app also holds files for products that choose them: two
     sheets (#2607), the toggletip (#2610, until #2601), the Help panel
     (#2616), drag to reorder (#2995), the pinned row actions (#3277,
-    until its work resumes) and the tab row's end-fade mark (#3423; Sync's
-    two-tab rows fit). Sync takes
-    ``fallback-light.css`` for the browser floor (#2691), by ``@import``
+    until its work resumes) and the tab row's script (#3423). Only Settings'
+    section links load ``tabs.js`` (#2517; Sync's two-tab rows fit). Sync
+    takes ``fallback-light.css`` for the browser floor (#2691), by ``@import``
     straight after the family layer, so it comes after ``parishkit.css`` and
     before the shared shell and Sync's accent as on Stewardship's pages; no
     other file of Sync's names it. Sync keeps the default density and has no
@@ -152,9 +152,11 @@ def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     }
     # Found, so a renamed file fails here instead of passing unseen.
     assert all(finders.find(f"parishkit/{name}") for name in naming)
-    assert naming == {
-        name: [sync_css] if name == "fallback-light.css" else [] for name in OPTIONAL
+    chosen = {
+        "fallback-light.css": [sync_css],
+        "tabs.js": [SYNC / "core" / "templates" / "sync" / "settings.html"],
     }
+    assert naming == {name: chosen.get(name, []) for name in OPTIONAL}
     for name in ("data-density", "data-tip-toggle", "tip-note", "data-help-"):
         assert [path for path in loaded if name in path.read_text()] == [], name
 
