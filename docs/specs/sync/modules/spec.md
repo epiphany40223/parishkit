@@ -269,6 +269,23 @@ renderer instead.
   offers no Undo. A change of a value's kind alone (a stored `0` where an
   On/Off belongs, now Off) is a change: it saves a revision, and History
   shows it.
+- **Changes name the variant**: "Sources › Source 1 (Ministry) ›
+  Ministries", and "Delivery (Email) › Address" for a union that isn't in a
+  list.
+  - A change of type is listed first, then each field dropped with the old
+    variant, then each the new one holds. Fields that are empty or at their
+    default are left out.
+  - A stored type that is no longer a choice has no variant, but its fields
+    are still named, by their names in words, when they change or are
+    dropped ("Source 1 (Retired) › Name"). So is a key the schema doesn't
+    know, anywhere in the config: a form doesn't show it, so a save drops
+    it.
+  - Items have no identity of their own, so a comparison pairs equal items
+    first, then items of the same type, in order. Removing one item is one
+    change, not a change of every item after it. An item is numbered by its
+    place in the newer revision, or in the older one when it was removed.
+  - A revert across a change of type puts back the whole variant and is
+    checked as a whole, like any revert.
 - **Reverting a record** from its own page restores only that record, as a
   new revision. Every other record stays as it is. Only that record's
   collection is checked in the old revision, so nothing else in it can

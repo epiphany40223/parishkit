@@ -675,15 +675,25 @@ def toward_valid(tree, changed: dict, error: Invalid, stored_errors) -> dict:
 
 
 def summarize(changes: list[schema.Change]) -> str:
-    """A revision's one-line summary from its changes."""
+    """A revision's one-line summary from its changes. Dropped fields (gone
+    with their variant when a union's type changed, or unknown to the
+    schema) are named, not counted
+    ("Changed Sources › Source 1 (Workgroup) › Type; dropped Ministries")."""
     if not changes:
         return "No changes"
-    first = changes[0]
+    made = [change for change in changes if change.action != "dropped"]
+    if not made:
+        others = dict.fromkeys(change.path[-1] for change in changes[1:])
+        return ", ".join([f"Dropped {changes[0].where}", *others])
+    first = made[0]
     words = {"added": "Added", "removed": "Removed"}.get(first.action, "Changed")
     text = f"{words} {first.where}"
-    if len(changes) > 1:
-        more = len(changes) - 1
+    if len(made) > 1:
+        more = len(made) - 1
         text += f", and {more} more change{'s' if more > 1 else ''}"
+    dropped = [change.path[-1] for change in changes if change.action == "dropped"]
+    if dropped:
+        text += f"; dropped {', '.join(dict.fromkeys(dropped))}"
     return text
 
 

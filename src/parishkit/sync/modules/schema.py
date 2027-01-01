@@ -29,6 +29,7 @@ form or an upgrade never vanishes silently). The records of a collection
 
 import copy
 import enum
+import itertools
 import json
 import re
 import types
@@ -38,6 +39,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from difflib import SequenceMatcher
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -461,6 +463,11 @@ def union(annotation, path, discriminator) -> dict:
                 f"{where(path)}: {model.__name__} needs a type field "
                 "that is a Literal of one value"
             )
+        if str(values[0]) in map(str, variants):
+            # The Type select sends a type as text.
+            raise SchemaError(
+                f"{where(path)}: two variants have the type {values[0]!r}"
+            )
         variants[values[0]] = group(model, path[-1], path)
         # The type field is the picker, not a field of the variant's own.
         variants[values[0]].children = tuple(
@@ -664,7 +671,8 @@ def titled(path: str, tree: Node, document=None) -> str:
     Given the ``document`` the path is in, a collection's record is named
     as the table and History name it ("Rules › lectors@example.org ›
     Group address", ``label``), never by its position, which the table
-    (sorted, filtered and paged) never shows. Only the schema's own titles
+    (sorted, filtered and paged) never shows, and a union in a list by its
+    variant too ("Source 1 (Ministry)"). Only the schema's own titles
     are used otherwise. A name the schema does not know (an unexpected key,
     which could be anything a document held) is never repeated: it reads
     "an unexpected field", and the path ends there.
@@ -681,9 +689,12 @@ def titled(path: str, tree: Node, document=None) -> str:
             if current.kind == "collection" and isinstance(item, dict):
                 words.append(label(item, current))
             else:
-                words.append(f"{current.item.title} {index + 1}")
+                words.append(item_title(item, current, index))
             value, current = item, current.item
             continue
+        if current is not None and current.kind == "union":
+            # The stored variant's own field: another may share its name.
+            current = variant_of(current, value) or current
         child = known_child(current, step)
         if child is None:
             words.append(UNEXPECTED)
@@ -922,10 +933,11 @@ class Change:
     """One difference between two documents.
 
     ``path`` is the titled path ("Rules", "Lectors", "Sources", "Source 1
-    (Ministry)", "Name"); ``action`` is ``changed``, ``added`` or
-    ``removed``; ``old`` and ``new`` are display text (``None`` for an added
-    or removed item's missing side). ``record`` is the id of the collection
-    record the change is in, if any.
+    (Ministry)", "Name"); ``action`` is ``changed``, ``added``,
+    ``removed`` or ``dropped`` (a field that went with its variant when the
+    type changed, or a key the schema doesn't know); ``old`` and ``new``
+    are display text (``None`` for a side the item or field isn't on).
+    ``record`` is the id of the collection record the change is in, if any.
     """
 
     path: tuple[str, ...]
@@ -1060,6 +1072,31 @@ def walk_group(old, new, node, path, record, changes) -> None:
             record,
             changes,
         )
+    walk_strays(old, new, node, path, record, changes)
+
+
+def walk_strays(old, new, node, path, record, changes) -> None:
+    """Compare the keys a group holds that its model doesn't know (config
+    that fails today's checks). A form reads only the fields it knows, so
+    a save drops them, which must not go unsaid."""
+    if node.model is None:
+        return  # unknown_variant's stand-in, whose children are every key
+    known = node.model.model_fields
+    sides = [
+        {name: value for name, value in side.items() if name not in known}
+        for side in (old, new)
+    ]
+    for child in stand_ins(*sides):
+        if all(child.name in side for side in sides) and same(
+            old[child.name], new[child.name]
+        ):
+            continue
+        texts = (
+            display(side[child.name], child) if child.name in side else None
+            for side in sides
+        )
+        action = "changed" if child.name in new else "dropped"
+        changes.append(Change(path + (child.title,), action, *texts, record))
 
 
 def walk(old, new, node, path, record, changes) -> None:
@@ -1096,34 +1133,133 @@ def item_title(value, node: Node, index: int) -> str:
 
 
 def walk_items(old, new, node, path, record, changes) -> None:
-    """Compare a list of groups or union variants position by position."""
-    for index in range(max(len(old), len(new))):
-        before = old[index] if index < len(old) else None
-        after = new[index] if index < len(new) else None
-        title = item_title(after if after is not None else before, node, index)
+    """Compare a list of groups or union variants, items paired by what
+    they hold (``paired``). Each is named by its place in the new list, or
+    in the old one when it was removed."""
+    for before, after in paired(old, new):
+        index = before if after is None else after
+        title = item_title((old if after is None else new)[index], node, index)
         if before is None:
             changes.append(Change(path + (title,), "added", None, title, record))
         elif after is None:
             changes.append(Change(path + (title,), "removed", title, None, record))
         else:
-            walk(before, after, node.item, path + (title,), record, changes)
+            base = f"{node.item.title or 'Item'} {index + 1}"
+            walk(old[before], new[after], node.item, path + (base,), record, changes)
+
+
+def paired(old: list, new: list) -> list[tuple[int | None, int | None]]:
+    """Which item of ``old`` became which of ``new``, by index (``None``:
+    added, or removed). Removing one item mustn't read as a change of every
+    item after it, so equal items pair first; between them, items of the
+    same type, in order; then whatever is left, in order."""
+    whole = [[json.dumps(item, sort_keys=True) for item in side] for side in (old, new)]
+    kinds = [[repr(item.get("type")) for item in side] for side in (old, new)]
+    found: list[tuple[int | None, int | None]] = []
+    for _, old_from, old_to, new_from, new_to in opcodes(*whole):
+        # An equal run is one run of equal types too, so it pairs in order.
+        for _, a, b, c, d in opcodes(
+            kinds[0][old_from:old_to], kinds[1][new_from:new_to]
+        ):
+            gone = range(old_from + a, old_from + b)
+            come = range(new_from + c, new_from + d)
+            found += itertools.zip_longest(gone, come)
+    return found
+
+
+def opcodes(old: list[str], new: list[str]):
+    """How ``old`` becomes ``new``: runs kept, replaced, removed or added."""
+    return SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
 
 
 def walk_variant(old, new, node, path, record, changes) -> None:
-    """Compare a union value: a new type is one change; else its fields."""
+    """Compare a union value, its variant named in the path ("Source 1
+    (Ministry)"). The same type: its fields. A new type: that change, then
+    each field the old variant held, which went with it (``dropped``), and
+    each the new one holds, leaving out those empty or at their default. A
+    type that is none of the variants still has its stored fields named
+    (``unknown_variant``)."""
     # fits() made both an object (or nothing) with a single-value type.
-    old_type = (old or {}).get("type")
-    new_type = (new or {}).get("type")
-    if old_type != new_type:
-        names = [
-            node.variants[t].title if t in node.variants else ""
-            for t in (old_type, new_type)
-        ]
-        changes.append(Change(path + ("Type",), "changed", names[0], names[1], record))
+    old, new = old or {}, new or {}
+    if same(old.get("type"), new.get("type")):
+        variant = variant_of(node, new) or unknown_variant(old, new)
+        walk_group(old, new, variant, named(path, variant), record, changes)
         return
-    variant = node.variants.get(new_type)
+    before = variant_of(node, old) or unknown_variant(old)
+    after = variant_of(node, new) or unknown_variant(new)
+    changes.append(
+        Change(
+            named(path, after) + ("Type",),
+            "changed",
+            type_title(old, node),
+            type_title(new, node),
+            record,
+        )
+    )
+    for variant, value, action in ((before, old, "dropped"), (after, new, "changed")):
+        held: list[Change] = []
+        here = named(path, variant)
+        walk_group(defaults_of(variant), value, variant, here, record, held)
+        for change in held:
+            if change.new:
+                sides = (
+                    (change.new, None) if action == "dropped" else (None, change.new)
+                )
+                changes.append(Change(change.path, action, *sides, record))
+
+
+def defaults_of(group_node: Node) -> dict:
+    """A group's fields as a new one starts: a group that must be given
+    (no default of its own) starts from its fields' defaults."""
+    return {
+        child.name: defaults_of(child)
+        if child.kind == "group" and child.default is None and not child.nullable
+        else child.default
+        for child in group_node.children
+    }
+
+
+def unknown_variant(*values: dict) -> Node:
+    """A stand-in for the variant of a stored union whose type is none of
+    its schema's (config that fails today's checks), made from the fields
+    the values hold, so they can be named and shown."""
+    kind = next((each["type"] for each in values if each.get("type") is not None), None)
+    title = "" if kind is None else choice_label(kind)
+    children = tuple(child for child in stand_ins(*values) if child.name != "type")
+    return Node(name="", path=(), kind="group", title=title, children=children)
+
+
+def stand_ins(*values: dict) -> list[Node]:
+    """Stand-ins for the fields of values no schema describes, by what they
+    hold. Their titles are their names in words, as a field without a title
+    gets; only pages that show config's contents use them."""
+    children = []
+    for name in dict.fromkeys(name for each in values for name in each):
+        held = [each[name] for each in values if each.get(name) is not None]
+        text = Node(name=name, path=(name,), kind="text", title=humanize(name))
+        if held and all(isinstance(each, bool) for each in held):
+            text.kind = "bool"
+        elif held and all(isinstance(each, list) for each in held):
+            text.kind, text.item = "list", Node(name, (name,), "text", "Item")
+        children.append(text)
+    return children
+
+
+def named(path: tuple, variant: Node) -> tuple:
+    """A union's titled path with its variant: "Source 1 (Ministry)"."""
+    if not variant.title or not path:
+        return path
+    return path[:-1] + (f"{path[-1]} ({variant.title})",)
+
+
+def type_title(value, node: Node) -> str:
+    """A union value's type as people read it: its variant's title, a type
+    that is none of them as the form says it, or "" for none."""
+    kind = value.get("type") if isinstance(value, dict) else None
+    variant = variant_of(node, value)
     if variant is not None:
-        walk_group(old, new, variant, path, record, changes)
+        return variant.title
+    return "" if kind is None else not_a_choice(kind)
 
 
 def walk_collection(old, new, node, path, changes) -> None:

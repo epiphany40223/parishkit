@@ -32,6 +32,7 @@ def test_every_field_kind_is_read(tree):
         "notes": "text",
         "keywords": "list",
         "options": "group",
+        "delivery": "union",
         "rules": "collection",
     }
     name = tree.child("display_name")
@@ -360,13 +361,144 @@ def test_diff_sees_a_record_changed_only_in_kind(tree):
     assert schema.diff(old, new, tree) == []
 
 
+def delivery_changes(tree, old, new):
+    """The differences between two values of the module's own union."""
+    return [
+        (change.where, change.action, change.old, change.new)
+        for change in schema.diff({"delivery": old}, {"delivery": new}, tree)
+    ]
+
+
+def test_diff_names_what_an_unknown_type_held(tree):
+    """A stored type that is no longer a variant (config failing today's
+    checks): its fields are named when a new type drops them, and a change
+    inside it is a change too, whatever it holds."""
+    odd = {"type": "fax", "phone_number": "555", "urgent": True, "to": ["a", "b"]}
+    assert delivery_changes(tree, odd, {"type": "folder", "address": "reports"}) == [
+        (
+            "Delivery (Folder) › Type",
+            "changed",
+            "Fax (not a valid choice)",
+            "Folder",
+        ),
+        ("Delivery (Fax) › Phone number", "dropped", "555", None),
+        ("Delivery (Fax) › Urgent", "dropped", "On", None),
+        ("Delivery (Fax) › To", "dropped", "a, b", None),
+    ]
+    changed = {"type": "fax", "phone_number": "556", "to": ["a", "b"]}
+    assert delivery_changes(tree, odd, changed) == [
+        ("Delivery (Fax) › Phone number", "changed", "555", "556"),
+        ("Delivery (Fax) › Urgent", "changed", "On", ""),
+    ]
+    assert delivery_changes(tree, {"note": "a"}, {"note": {"b": 1}}) == [
+        (
+            "Delivery › Note",
+            "changed",
+            "a",
+            "can't be shown (stored as a group of fields)",
+        )
+    ]
+
+
+def test_diff_tells_types_apart_by_kind(tree):
+    """A stored type of 0 that becomes false is another type, as anywhere
+    else (``same``), though Python calls them equal."""
+    assert delivery_changes(tree, {"type": 0}, {"type": False}) == [
+        ("Delivery (False) › Type", "changed", "0 (not a valid choice)")
+        + ("False (not a valid choice)",)
+    ]
+
+
+def test_keys_the_schema_does_not_know_are_named(tree):
+    """In the settings, a record, a group and a union's variant: dropped,
+    changed or brought back (a revert), even when empty. The summary names
+    what only went."""
+    from parishkit.sync.modules import storage
+
+    old = document() | {"old_top": [1, 2]}
+    rule = old["rules"][0]
+    rule |= {"old_rule": None, "handling": {"old_group": {"a": 1}}}
+    rule["sources"] = [{"type": "ministry", "old_note": "keep me"}]
+    new = document()
+    new["rules"][0] |= {"handling": {}, "sources": [{"type": "ministry"}]}
+    name = schema.label(new["rules"][0], tree.child("rules"))
+    changes = schema.diff(old, new, tree)
+    assert {(c.where, c.action, c.old, c.new) for c in changes} == {
+        ("Old top", "dropped", "1, 2", None),
+        (f"Rules › {name} › Old rule", "dropped", "", None),
+        (f"Rules › {name} › Handling › Old group", "dropped")
+        + ("can't be shown (stored as a group of fields)", None),
+        (f"Rules › {name} › Sources › Source 1 (Ministry) › Old note", "dropped")
+        + ("keep me", None),
+    }
+    summary = storage.summarize(changes)
+    assert summary.startswith(f"Dropped Rules › {name} › ")
+    for title in ("Old group", "Old note", "Old rule", "Old top"):
+        assert title in summary
+    back = schema.diff({}, {"old_top": "a"}, tree)
+    assert [(c.where, c.action, c.old, c.new) for c in back] == [
+        ("Old top", "changed", None, "a")
+    ]
+    assert storage.summarize(back) == "Changed Old top"
+    edited = schema.diff({"old_top": 0}, {"old_top": False}, tree)
+    assert [c.action for c in edited] == ["changed"]
+    assert schema.diff({"old_top": 0, "retries": 1}, {"old_top": 0}, tree)[1:] == []
+
+
+def test_diff_leaves_out_defaults_in_a_variants_required_group():
+    """A group a variant must be given has no default of its own: its
+    fields still at theirs were never set, so a new type drops nothing."""
+
+    class Hours(ConfigModel):
+        """A group with defaults inside."""
+
+        start: int = 9
+        end: int = 17
+
+    class Open(ConfigModel):
+        """A variant that must be given its hours."""
+
+        type: Literal["open"] = "open"
+        hours: Hours
+
+    class Closed(ConfigModel):
+        """A variant with nothing."""
+
+        type: Literal["closed"] = "closed"
+
+    class Config(ConfigModel):
+        """The union."""
+
+        door: Annotated[Open | Closed, Field(discriminator="type")]
+
+    tree = schema.read(Config)
+    old = {"door": {"type": "open", "hours": {"start": 9, "end": 20}}}
+    changes = schema.diff(old, {"door": {"type": "closed"}}, tree)
+    assert [(c.where, c.action, c.old) for c in changes] == [
+        ("Door (Closed) › Type", "changed", "Open"),
+        ("Door (Open) › Hours › End", "dropped", "20"),
+    ]
+
+
+def test_titles_follow_the_stored_variant(tree):
+    """Two variants with a field of one name: a path in a given document
+    has the title of the one stored there."""
+    for stored, title in (("by-email", "Address"), ("folder", "Folder name")):
+        document = {"delivery": {"type": stored}}
+        assert (
+            schema.titled("delivery.address", tree, document) == f"Delivery › {title}"
+        )
+
+
 def test_diff_names_sources_by_position_and_variant(tree):
-    """A union item's title carries its variant; a new type is one change."""
+    """A union item's title carries its variant. A new type is a change,
+    followed by what the old variant held, dropped with it, and what the
+    new one holds (not a field at its default: Leaders only)."""
     old = document()
     new = document()
     new["rules"][1]["sources"] = [
         {"type": "workgroup", "workgroup": "w1", "leaders_only": False},
-        {"type": "ministry", "ministries": ["11"]},
+        {"type": "workgroup", "workgroup": "w2", "leaders_only": False},
     ]
     changes = schema.diff(old, new, tree)
     assert [(c.where, c.action, c.old, c.new) for c in changes] == [
@@ -377,9 +509,21 @@ def test_diff_names_sources_by_position_and_variant(tree):
             "Workgroup",
         ),
         (
-            "Rules › ushers › Sources › Source 2 (Ministry)",
+            "Rules › ushers › Sources › Source 1 (Ministry) › Ministries",
+            "dropped",
+            "10",
+            None,
+        ),
+        (
+            "Rules › ushers › Sources › Source 1 (Workgroup) › Workgroup",
+            "changed",
+            None,
+            "w1",
+        ),
+        (
+            "Rules › ushers › Sources › Source 2 (Workgroup)",
             "added",
             None,
-            "Source 2 (Ministry)",
+            "Source 2 (Workgroup)",
         ),
     ]
