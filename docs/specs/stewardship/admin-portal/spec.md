@@ -7653,6 +7653,10 @@ typing, an input method, a paste, a placeholder, Enter or Shift+Enter.
   change its name, and the wavy line shows while that name does not exist.
 - Words with no paragraph of their own in older HTML, such as a quote's, are
   a line like any other. They get a paragraph with the first change.
+- A letter, Enter, Backspace or Delete pressed while a button or another
+  control has the focus never changes the text, as after the review closes:
+  WebKit may keep the caret in the text and would write there
+  ([#4499](https://github.com/epiphany40223/parishkit/issues/4499)).
 
 **Undo and Redo** cover typing, every tool, a placeholder, an image, a
 link, a button and a paste, in order, up to 100 changes; typing without a pause
