@@ -294,6 +294,20 @@ def fake_module(settings):
 
 
 @pytest.fixture
+def planned(settings, db):
+    """Install the planned modules, in a New York parish: the job runner's
+    tests use their jobs (``planned_jobs``)."""
+    from parishkit.sync.core.models import CoreSettings
+
+    from .fake_module.planned import PATHS
+
+    settings.SYNC_MODULES = PATHS
+    CoreSettings.objects.update_or_create(
+        pk=1, defaults={"timezone": "America/New_York"}
+    )
+
+
+@pytest.fixture
 def maintenance_flag(settings, tmp_path):
     """The barrier's flag file (absent until a test creates it)."""
     settings.SYNC_MAINTENANCE_FILE = tmp_path / "maintenance"
