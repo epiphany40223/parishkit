@@ -6,7 +6,7 @@ the shared fake host with Sync's check and Sync's fake programs
 (``synchost``); the shared fake itself is tested in
 ``test_fakehost.py``. Here: that Sync's fake answers everything the
 real host does and nothing more but its harness's, checks each call as
-Sync's tools do, keeps what Podman and dpkg keep across a reboot, and
+Sync's tools do, keeps what Podman keeps across a reboot, and
 that each of its fake programs answers as the real one does.
 """
 
@@ -81,33 +81,10 @@ def test_podmans_images_and_containers_outlast_a_reboot_none_running():
     assert host.podman.containers[left].running
 
 
-def test_dpkgs_packages_outlast_a_reboot():
-    host = SyncHost()
-    host.plant_dir("/srv")
-    host.apt.installed["curl"] = "half-configured"
-    for after in host.reboots():
-        assert after.apt.installed == host.apt.installed
-        assert after.apt.installed is not host.apt.installed
-        assert after.programs[str(paths.APT_GET)] is after.apt
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ("/usr/bin/apt-get", "update"),
-        ("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=600", "upgrade"),
-        ("/usr/bin/dpkg-query", "-W", "curl"),
-    ],
-)
-def test_the_fake_apt_fails_what_it_does_not_model(argv):
-    with pytest.raises(AssertionError, match="the fake apt does not model"):
-        SyncHost().run(Call("x", argv, 5, 1))
-
-
 # The fake cosign: the release workflow's three checks, and nothing else.
 
 IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "a" * 64
-WHO = release.identity("1.2.3")
+WHO = release.SIGNED_BY.identity("1.2.3")
 
 
 # cosign's HOME as the installer makes it: (kind, mode, uid, gid).
@@ -127,7 +104,7 @@ def cosigned(home=HOME, **settings):
         plant = host.plant_dir if kind == "dir" else host.plant
         plant(paths.COSIGN_HOME, mode=mode, uid=uid, gid=gid)
     fd = host.durable().open_read(paths.COSIGN)
-    calls = release.verify_calls(IMAGE, WHO, fd)
+    calls = cosign.verify_calls(release.PINNED, release.SIGNED_BY, IMAGE, WHO, fd)
     return host, [dataclasses.replace(call, **settings) for call in calls]
 
 
@@ -137,7 +114,7 @@ def test_the_fake_cosign_answers_each_check_signed_or_not_and_keeps_a_cache():
     host.cosign.signed[IMAGE] = {
         (fakecosign.SIGNATURE, WHO, issuer),
         (cosign.PROVENANCE, WHO, issuer),
-        (cosign.SBOM, release.identity("1.2.4"), issuer),
+        (cosign.SBOM, release.SIGNED_BY.identity("1.2.4"), issuer),
     }
     results = [host.run(call) for call in calls]
     assert [result.ended.status for result in results] == [0, 0, 1]

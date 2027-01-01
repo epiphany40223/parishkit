@@ -23,7 +23,7 @@ HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = {
     f"{HARNESS_NAME}.{name}": HARNESS
-    for name in words("fakeapt fakegetent fakepodman fakesystemctl synchost")
+    for name in words("fakegetent fakepodman fakesystemctl synchost")
 }
 
 # What each of Sync's modules may use, as exact names, by its short name.
@@ -54,23 +54,8 @@ TABLE = {
             "import:parishkit.hosttools.entry"
         )
     ),
-    # The installer's entry point: it builds the real machine, and reads
-    # the environment for its holder mode, through entry; it reads its
-    # own arguments and path (made absolute against the working
-    # directory, for its trust check). shlex quotes
-    # the refused file's path in the refusal's commands, and a recorded
-    # backup's in the ways out; --rollback's path is read for its form.
-    "installer": set(
-        words(
-            "import:posixpath import:sys "
-            "posixpath.abspath sys.argv import:shlex shlex.quote "
-            "posixpath.normpath import:parishkit.hosttools.entry"
-        )
-    ),
-    # The packages Sync needs: pure logic over the run's calls it is given.
-    "packages": set(),
-    # release.json: pure logic over the run and durable store it is given.
-    "release": set(words("contextlib.suppress import:contextlib")),
+    # What Sync's tools know of its releases: pure logic.
+    "release": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -86,8 +71,8 @@ HARNESS_TABLE = {
     "synchost": set(
         words(
             "hosttools.fakehost.FakeHost hosttools.fakehost.HARNESS_ONLY "
-            "relative1:fakepodman.Container relative1:fakeapt.FakeApt "
-            "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
+            "relative1:fakepodman.Container relative1:fakepodman.FakePodman "
+            "relative1:fakegetent.FakeGetent "
             "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign"
         )
     ),
@@ -101,7 +86,6 @@ HARNESS_TABLE = {
     "fakesystemctl": set(
         words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
     ),
-    "fakeapt": set(words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")),
 }
 
 # Both, by full dotted name. A module missing here fails, and so does a
@@ -119,9 +103,7 @@ OWNERS = {
     # Each tool's entry point builds the real machine, and reads the
     # environment for its holder mode (R-PROC-21), through the shared
     # entry.
-    "importing the entry point": {
-        f"{PACKAGE_NAME}.{n}" for n in ("command", "installer")
-    },
+    "importing the entry point": {f"{PACKAGE_NAME}.command"},
 }
 
 SOURCES = structure.modules(

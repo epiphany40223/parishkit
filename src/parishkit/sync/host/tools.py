@@ -15,14 +15,13 @@ SHARED = "parishkit.hosttools"
 # The shared package's modules Sync's tools carry; every other name in a
 # tool's list is this package's.
 FROM_SHARED = frozenset(
-    {"cosign", "download", "durable", "entry", "flow", "host", "jsondata"}
-    | {"layout", "locks", "output", "records", "supervise", "syscalls"}
-    | {"workdir"}
+    {"durable", "entry", "flow", "host", "jsondata", "layout", "locks"}
+    | {"output", "records", "supervise", "syscalls"}
 )
 
 
 # What each tool's runtime checks say of the systems it is for: Sync's
-# tools support Ubuntu 24.04 alone (the installer's preflight.SYSTEM).
+# tools support Ubuntu 24.04 alone.
 PLATFORM = platforms.runtime_words((platforms.UBUNTU_2404,))
 
 
@@ -32,13 +31,9 @@ def named(*names):
     return tuple(f"{SHARED if name in FROM_SHARED else HOST}.{name}" for name in names)
 
 
-# Each tool's pull request adds it here (the end-to-end test in 8.1). The
-# host command is built into Sync's image (deploy/sync/Dockerfile) and
-# installed from it; the installer is a release asset (9.1). Neither
-# needs ``ssl``: the installer downloads with curl (R-OTH-8), so B-27's
-# check for it, made for an HTTPS client of its own, is gone. Its
-# successor is 7.2b's apt step, which installs curl and ca-certificates
-# before any download: a host without them gets them, not a refusal.
+# Each tool's pull request adds it here (the updater in 13.1, the
+# installer in 14.3). The host command is built into Sync's image
+# (deploy/sync/Dockerfile) and installed from it.
 TOOLS: dict[str, build.Tool] = {
     "parishkit-sync": build.Tool(
         "parishkit-sync",
@@ -48,17 +43,6 @@ TOOLS: dict[str, build.Tool] = {
             *("records", "state", "supervise", "syscalls"),
         ),
         f"{HOST}.command",
-        platform=PLATFORM,
-    ),
-    "parishkit-sync-install": build.Tool(
-        "parishkit-sync-install",
-        named(
-            *("backup", "cosign", "download", "durable", "entry", "flow"),
-            *("host", "installer", "jsondata", "layout", "locks", "oneoff"),
-            *("output", "packages", "paths", "preflight", "records"),
-            *("release", "state", "supervise", "syscalls", "workdir"),
-        ),
-        f"{HOST}.installer",
         platform=PLATFORM,
     ),
 }

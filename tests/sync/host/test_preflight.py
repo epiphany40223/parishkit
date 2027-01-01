@@ -1,15 +1,16 @@
-"""The installer's checks of the host itself (tier L, tasks 7.1c, 7.1d).
+"""The kept checks of the host itself (tier L; the installer's, 14.1).
 
-``preflight`` through the installer's run against the fake host, every
-refusal through the "nothing was changed" harness (``refused``,
-test_installer_state.py, R-REF-12): the system, checked after the trust
-check and before the install log (B-17); the installer's own
-directories, walked as far as they exist, before any state file is read
-(B-18); systemd's jobs, waited for and then refused (R-PROC-20, B-15);
-the account and the subordinate IDs (R-REF-14); ports 80 and 443, by
-the kernel's tables of sockets and Caddy's unit (B-19, B-15); getent's
-and systemctl's answers read as R-REF-10 says; and the order of them
-all.
+``preflight``'s checks against the fake host, called as the hooks of
+task 14.1 will call them. ``checks`` runs each in the order the spec
+gives them, and every refusal goes through ``refused``, which fails
+unless the checks only looked, and said so (R-REF-12): the
+installer's own directories, walked as far as they exist (B-18);
+systemd's jobs, waited for and then refused (R-PROC-20, B-15); the
+account and the subordinate IDs (R-REF-14); ports 80 and 443, by the
+kernel's tables of sockets and Caddy's unit (B-19, B-15); the portal's
+name (B-12, B-20); getent's and systemctl's answers read as R-REF-10
+says; and the order of them all. The disk check's own tests are
+test_preflight_disk.py's.
 """
 
 import errno
@@ -19,183 +20,140 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
-from hosttools.fakecurl import scripted
 from hosttools.test_supervise import START, Fake, Process
 
-from parishkit.hosttools.supervise import Call, Supervisor, Unwatched
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host import paths, preflight
-from parishkit.sync.host.release import url
+from parishkit.hosttools.supervise import Interrupted, Supervisor, Unfinished
+from parishkit.sync.host import oneoff, paths, preflight, state
 
+from . import words
 from .fakepodman import Outcome
 from .synchost import SyncHost
-from .test_installer import (
-    COSIGN_URL,
-    FAKE_COSIGN,
-    RELEASE,
-    ZIPAPP,
-    installer_run,
-    log_of,
-    published,
-    ubuntu,
+from .test_command import FIELDS, IMAGE, installed
+
+NAME = "sync.example.org"
+# The lookups the checks may run, each by its exact program and
+# arguments, unheld: systemd's jobs (R-PROC-20); the account's four
+# entries and the listings of every account and group (R-REF-14);
+# whether Sync's Caddy is active, only when a port is taken; whether
+# Podman has an image ``state.json`` names; and the name's own.
+JOBS = (str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager")
+ENTRIES = tuple(
+    (str(paths.GETENT), database, key)
+    for database in ("passwd", "group")
+    for key in ("10001", "parishkit-sync")
 )
-from .test_installer_state import (
-    FETCH,
-    HELD_NOTE,
-    HOST_LOOKS,
-    IS_ACTIVE,
-    JOBS,
-    RESOLVES,
-    SHOW,
-    UNIT,
-    acquired,
-    host_with,
-    passes,
-    refused,
+LISTINGS = tuple((str(paths.GETENT), base) for base in ("passwd", "group"))
+HOST_LOOKS = (JOBS, *ENTRIES, *LISTINGS)
+IS_ACTIVE = (
+    str(paths.SYSTEMCTL),
+    *("is-active", "--quiet", "parishkit-sync-caddy.service"),
+)
+CADDY_IMAGE = "docker.io/library/caddy:2.8.4@sha256:" + "c" * 64
+IMAGE_LOOKS = tuple(("image", "exists", image) for image in (IMAGE, CADDY_IMAGE))
+RESOLVES = (str(paths.GETENT), "ahosts", NAME)
+ALLOWED = {*HOST_LOOKS, IS_ACTIVE, RESOLVES}
+ALLOWED |= {(str(paths.PODMAN), *look) for look in IMAGE_LOOKS}
+# The filesystem's primitives that only look.
+LOOKING = frozenset(
+    words(
+        "fs_open_dir fs_fstat fs_close fs_open_read_at fs_open_read fs_read "
+        "fs_pread fs_lstat fs_list fs_list_dir fs_stat_at fs_statvfs"
+    )
 )
 
-REQUIRED = "This installer installs Sync only on Ubuntu 24.04, on x86_64."
-UNKNOWN = "a system that could not be identified"
-NEITHER = (
-    f"{UNKNOWN} (neither /etc/os-release nor /usr/lib/os-release is a regular file)"
-)
-LARGE = b"x" * (preflight.OS_RELEASE_LIMIT + 1)
 
-# The system (B-17), after the trust check and before the log.
+def release(version):
+    """``state.json``'s fields for the release ``version``."""
+    return {**FIELDS, "release": f"sync-v{version}", "version": version}
 
 
-def release(name, version):
-    """An os-release file's bytes for the system ``name`` ``version``."""
-    return f'NAME="x"\nID={name}\nVERSION_ID="{version}"\n'.encode()
-
-
-@pytest.mark.parametrize(
-    ("content", "machine", "found"),
-    [
-        (release("debian", "12"), "x86_64", "debian 12 on x86_64"),
-        (release("ubuntu", "22.04"), "aarch64", "ubuntu 22.04 on aarch64"),
-        (release("ubuntu", "24.04"), "riscv64", "ubuntu 24.04 on riscv64"),
-        (release("ubuntu", "24.04"), "arm64", "ubuntu 24.04 on arm64"),
-        # Until an arm64 image ships (#2958).
-        (release("ubuntu", "24.04"), "aarch64", "ubuntu 24.04 on aarch64"),
-        (b"VERSION_ID=24.04\n", "x86_64", "an unnamed system 24.04 on x86_64"),
-        (b"ID=ubuntu\n", "x86_64", "ubuntu (no version) on x86_64"),
-        (b"ID=ubuntu\nVERSION_ID=24.04\nID=mint\n", "x86_64", "mint 24.04 on"),
-        (b"ID=u\x1bbuntu\nVERSION_ID=24.04\n", "x86_64", "u\\x1bbuntu 24.04 on"),
-        (None, "x86_64", f"{NEITHER} on x86_64"),
-        (LARGE, "x86_64", f"{UNKNOWN} (/usr/lib/os-release holds more than 65536"),
-    ],
-)
-def test_another_system_or_machine_is_refused_before_the_log(content, machine, found):
-    host = host_with(log_dir=False, held=True)
-    host.architecture = machine
-    if content is None:
-        host.durable().remove(paths.OS_RELEASE_FALLBACK)
+def host_with(fields=FIELDS, record=None, podman=True):
+    """A fake host with Sync installed: ``fields`` as its ``state.json``
+    (None for none), ``record`` as its unfinished change, and Podman
+    installed or not. Its fixtures' name resolves."""
+    host = installed()
+    for directory in ("/etc", "/usr/local/lib"):
+        host.plant_dir(directory)
+    store = host.durable()
+    if fields is None:
+        store.remove(paths.STATE)
     else:
-        ubuntu(host, content)
-    out = refused(host, held=False, logs=False)
-    assert out.startswith(f"{REQUIRED} This host is {found}")
-    assert out.endswith(". Nothing was changed.\n")
-    # No log and no log directory (B-17); the harness holds it to no
-    # lock file either.
-    assert host.stat(paths.LOG_DIR) is None
+        state.write_state(store, fields)
+    if record is not None:
+        state.write_record(store, record)
+    if podman:
+        host.plant(paths.PODMAN, mode=0o755)
+    host.getent.names = {NAME: ["203.0.113.7"]}
+    return host
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"ID=ubuntu\nVERSION_ID=24.04\n",
-        b"# ID=debian\n ID='ubuntu'\nVERSION_ID=\"24.04\"\nnot a line\n",
-    ],
-)
-def test_ubuntu_24_04_on_x86_64_passes(content):
-    assert preflight.MACHINES == ("x86_64",)
-    host = host_with()
-    host.architecture = "x86_64"
-    ubuntu(host, content)
-    passes(host)
+def supervised(fake=None):
+    """A supervisor over ``fake``'s clock, ready to wait."""
+    supervisor = Supervisor(fake or Fake(), None, held=())
+    supervisor.prepare()
+    return supervisor
 
 
-def test_etc_os_release_is_the_one_read_when_it_is_a_regular_file():
-    # os-release(5): /usr/lib's is the fallback only (B-17).
-    host = host_with()
-    host.plant(paths.OS_RELEASE, release("debian", "12"))
-    assert "This host is debian 12 on" in refused(host, logs=False)
-    host.plant(paths.OS_RELEASE, release("ubuntu", "24.04"))
-    host.plant(paths.OS_RELEASE_FALLBACK, release("debian", "12"))
-    passes(host)
+def checks(host, said, backup=None, supervisor=None):
+    """Run every check on ``host`` in order for the release 1.2.3, with
+    what each says added to ``said``; ``backup`` is the size of a
+    rollback's backup."""
+    store = host.durable()
+    preflight.trusted_paths(store, *paths.OWN_DIRS)
+    fields, record = state.installed_state(store), state.read_record(store)
+    preflight.wait_for_jobs(host.run, supervisor or supervised(), said.append)
+    preflight.account(host.run)
+    preflight.subordinate(store)
+    preflight.ports(host.run, host.sockets)
+    preflight.disk(
+        store,
+        read=host.swaps,
+        exists=lambda image: oneoff.image_exists(host.run, image),
+        say=said.append,
+        podman=state.present(store, paths.PODMAN),
+        installed=fields,
+        record=record,
+        target="sync-v1.2.3",
+        backup=backup,
+    )
+    preflight.resolves(host.run, NAME)
 
 
-@pytest.mark.parametrize(
-    "found", ["nothing", "a FIFO", "a directory", "socket", "device"]
-)
-def test_the_fallback_is_read_when_etc_has_no_regular_file(found):
-    host = host_with()
-    host.durable().remove(paths.OS_RELEASE)
-    if found == "a FIFO":
-        host.plant_fifo(paths.OS_RELEASE)
-    elif found == "a directory":
-        host.plant_dir(paths.OS_RELEASE)
-    elif found != "nothing":
-        # Its open would fail (ENXIO, ENODEV): it is looked at, not opened.
-        host.plant_fifo(paths.OS_RELEASE, kind=found)
-    passes(host)
+def looked(host, run):
+    """``run()``'s result, once it is held to having only looked: no
+    program but the allowed lookups, unheld; no filesystem primitive
+    that changes anything; every file as it was; nothing left open."""
+    before, operations, calls = host.snapshot(), len(host.operations), len(host.calls)
+    result = run()
+    for call in host.calls[calls:]:
+        assert not call.locks and tuple(call.argv) in ALLOWED, call.argv
+    used = {operation[0] for operation in host.operations[operations:]}
+    assert used <= LOOKING, sorted(used - LOOKING)
+    assert host.snapshot() == before and not host._handles
+    return result
 
 
-def test_a_regular_etc_os_release_that_cannot_be_read_whole_is_never_passed_over():
-    # B-17: the fallback, though it says Ubuntu, is not read instead.
-    host = host_with()
-    host.plant(paths.OS_RELEASE, LARGE)
-    out = refused(host, logs=False)
-    assert f"{UNKNOWN} (/etc/os-release holds more than 65536 bytes) on" in out
-    host.plant(paths.OS_RELEASE, release("ubuntu", "24.04"))
-    for error, why in (
-        (OSError(errno.EIO, "Input/output error"), "Input/output error"),
-        (OSError(errno.EACCES, "Permission"), "Permission"),
-        # Never the error's own text, nor "None" (``output.reason``).
-        (OSError("\x1b[2Jtext of its own"), "no reason given"),
-    ):
-        # The look, the open, then the read: each failing in turn.
-        for at in range(3):
-            host.failures = {len(host.operations) + at: error}
-            with pytest.raises(
-                preflight.Refused, match=f"/etc/os-release cannot be read: {why}"
-            ):
-                preflight.supported(host.durable(), "x86_64")
+def refused(host, **settings):
+    """What ``checks`` said on ``host``, line by line, its refusal last,
+    which must say that nothing was changed."""
+    said = []
+
+    def run():
+        """The checks, which must refuse."""
+        with pytest.raises(preflight.Refused) as refusal:
+            checks(host, said, **settings)
+        return str(refusal.value)
+
+    said.append(looked(host, run))
+    assert "Nothing was changed." in said[-1]
+    return "".join(f"{line}\n" for line in said)
 
 
-def test_nothing_comes_between_usage_the_trust_check_and_the_system():
-    # Q1 of 2026-12-09: usage, then B-1's trust check, then the system.
-    host = host_with()
-    ubuntu(host, release("debian", "12"))
-    before = len(host.operations)
-    assert installer_run(host, "--frob")[0] == tool.USAGE_STATUS
-    assert len(host.operations) == before
-    host._lookup(ZIPAPP).mode = 0o666
-    status, out, _ = installer_run(host)
-    assert status == 1 and out.startswith("The installer refuses to run from")
-    read = [op for op in host.operations[before:] if op[0] == "fs_open_read"]
-    assert read == []
-
-
-@pytest.mark.parametrize("did", ["ran a program", "opened the log", "went on"])
-def test_the_harness_fails_a_refusal_before_the_log_that_did_more_than_look(
-    monkeypatch, did
-):
-    host = host_with()
-
-    def supported(store, machine):
-        """A check of the system that does what ``did`` names."""
-        if did == "ran a program":
-            host.run(Call("x", JOBS, 5, 1))
-        elif did == "opened the log":
-            store.open_log(paths.INSTALL_LOG, "Sync", "install log").close()
-        if did != "went on":
-            raise preflight.Refused("Nothing was changed.")
-
-    monkeypatch.setattr(preflight, "supported", supported)
-    with pytest.raises(AssertionError):
-        refused(host, logs=False)
+def passes(host, **settings):
+    """What ``checks`` said on ``host``, line by line, which must pass."""
+    said = []
+    looked(host, lambda: checks(host, said, **settings))
+    return "".join(f"{line}\n" for line in said)
 
 
 # The installer's own directories (B-18), before any state file is read.
@@ -233,79 +191,44 @@ def test_the_own_directories_are_the_five_the_installer_writes_into():
     assert tuple(WAY) == paths.OWN_DIRS
 
 
-# /etc itself can only be another's or writable here: os-release is read
-# through it first, so as a link or a file it is the system's refusal.
-CASES = [
-    (path, on_the_way, how)
-    for path in WAY
-    for on_the_way in (False, True)
-    for how in SPOILS
-    if not (on_the_way and path == paths.CONFIG_DIR and how.startswith("a "))
-]
-
-
-@pytest.mark.parametrize(("path", "on_the_way", "how"), CASES)
+@pytest.mark.parametrize("how", SPOILS)
+@pytest.mark.parametrize("on_the_way", [False, True])
+@pytest.mark.parametrize("path", WAY)
 def test_an_own_directory_others_can_change_is_refused_before_any_state_is_read(
     path, on_the_way, how
 ):
-    # B-18, and N-3 of 7.1b's review: also while held. The state
-    # directory's refusal names no ways out, which would be read from
-    # the directory in question (R-REF-13's one exception); the others'
-    # do, the state directory having passed.
-    host = host_with(held=True)
-    host.plant(UNIT)
+    # B-18. What is read in them decides the whole run, so no state file
+    # is read, and no program is run, on the way to any refusal.
+    host = host_with()
     component = WAY[path] if on_the_way else path
-    states = path == paths.STATE_DIR
-    before = len(host.operations)
     spoil(host, component, how)
-    out = refused(host, held=not states)
-    assert out.startswith(
+    before = len(host.operations)
+    assert refused(host) == (
         f"{path}, a directory the installer keeps Sync's files in, is not one "
-        f"only root can change: {component} {SPOILS[how]}. "
+        f"only root can change: {component} {SPOILS[how]}. Every directory "
+        "on the way to it must be root's and writable by no one else, with no "
+        "link on the way. Nothing was changed. Put that right, then run the "
+        "installer again.\n"
     )
-    said = "Put that right, then run the installer again."
-    assert out.endswith(f"{said}\n") if states else f"{said} {HELD_NOTE}" in out
-    assert host.calls == []
-    # Under the locks: the run took both (the harness's own look at
-    # whether they are free again opens the other two).
-    names = [op[0] for op in host.operations[before:]]
-    assert names.count("fs_open_lock") == 4
-    # Nothing of Sync's state was looked at or read, nor its units.
-    looked = [
-        op
-        for op in host.operations[before:]
-        if isinstance(op[1], PurePosixPath)
-        and (op[1].is_relative_to(paths.STATE_DIR) or op[0] == "fs_list")
-    ]
-    assert looked == [] or not states
+    names = {op[0] for op in host.operations[before:]}
+    assert host.calls == [] and not names & {"fs_open_read", "fs_read", "fs_pread"}
 
 
 def first_install():
-    """A fake Ubuntu host with nothing of Sync's: none of the installer's
-    own directories but what the system ships (/etc, /usr/local and its
+    """A fake host with nothing of Sync's: none of the installer's own
+    directories but what the system ships (/etc, /usr/local and its
     lib, /var/lib)."""
     host = SyncHost()
-    ubuntu(host)
     for directory in ("/run", "/var/lib", "/usr/local/lib", "/etc"):
         host.plant_dir(directory)
-    host.plant_dir("/var/log", mode=0o775, gid=4)
-    host.plant_dir("/root", mode=0o700)
-    host.plant(ZIPAPP, b"PK zipapp", mode=0o644)
-    host.getent.names = {"sync.example.org": ["203.0.113.7"]}
-    host.curl.defaults[url(RELEASE)] = scripted(body=published())
-    host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
+    host.getent.names = {NAME: ["203.0.113.7"]}
     return host
 
 
 def test_directories_a_first_install_has_not_made_yet_pass():
     host = first_install()
-    host.answers = ["yes"]
-    out = acquired(host, "--host", "sync.example.org", cosign=FAKE_COSIGN)
-    assert f"; and installed cosign v3.1.6 at {paths.COSIGN}." in out
-    # None of them made but cosign's (7.2d2), root's 0755.
-    others = [path for path in paths.OWN_DIRS if path != paths.LIB_DIR]
-    assert all(host.stat(path) is None for path in others)
-    assert host.stat(paths.LIB_DIR) == ("dir", 0o755, 0, 0)
+    passes(host)
+    assert all(host.stat(path) is None for path in paths.OWN_DIRS)
     # But not below a directory that fails: the walk stops there.
     spoil(host, "/usr/local/lib", "another's")
     assert refused(host).startswith(f"{paths.LIB_DIR}, a directory")
@@ -334,35 +257,31 @@ OTHERS = [
 def test_other_units_jobs_are_not_waited_for():
     host = host_with()
     host.systemctl.jobs = list(OTHERS)
-    host.answers = ["yes"]
-    supervisor = Supervisor(Fake(), None, held=())
-    out = acquired(host, supervisor=supervisor)
-    assert out == f"{tool.NOT_YET}\n" and supervisor.syscalls.clock == START
-    # Once, and once more after the confirmation (7.1e2b).
-    assert host.systemctl.calls == [JOBS[1:], JOBS[1:]]
+    supervisor = supervised()
+    assert passes(host, supervisor=supervisor) == ""
+    assert supervisor.syscalls.clock == START
+    assert host.systemctl.calls == [JOBS[1:]]
 
 
-def test_a_job_for_syncs_units_is_waited_for_and_the_run_goes_on_when_it_ends():
+def test_a_job_for_syncs_units_is_waited_for_and_passes_when_it_ends():
     host = host_with()
     host.systemctl.jobs = [*OTHERS, START_JOB, STOP_JOB]
     host.systemctl.finish_after = 3
-    host.answers = ["yes"]
-    supervisor = Supervisor(Fake(), None, held=())
-    out = acquired(host, supervisor=supervisor)
+    supervisor = supervised()
+    out = passes(host, supervisor=supervisor)
     waiting = (
         f"Waiting up to 60 s for systemd to finish its jobs for Sync's units: {NAMED}."
     )
     # Said once, though asked three times, two seconds apart.
-    assert out == f"{waiting}\n{tool.NOT_YET}\n" and waiting in log_of(host)
-    assert len(host.systemctl.calls) == 5
+    assert out == f"{waiting}\n"
+    assert len(host.systemctl.calls) == 4
     assert supervisor.syscalls.clock == START + 3 * preflight.JOBS_POLL
 
 
-@pytest.mark.parametrize("held", [False, True])
-def test_a_job_that_does_not_end_is_refused_at_the_limit_naming_it(held):
-    host = host_with(held=held)
+def test_a_job_that_does_not_end_is_refused_at_the_limit_naming_it():
+    host = host_with()
     host.systemctl.jobs = [START_JOB, STOP_JOB]
-    supervisor = Supervisor(Fake(), None, held=())
+    supervisor = supervised()
     out = refused(host, supervisor=supervisor).splitlines()
     assert out[0].startswith("Waiting up to 60 s for systemd") and len(out) == 2
     # What, the limit and the time spent.
@@ -380,7 +299,7 @@ def test_the_wait_ends_at_its_limit_whatever_the_poll(monkeypatch):
     monkeypatch.setattr(preflight, "JOBS_POLL", 7.0)
     host = host_with()
     host.systemctl.jobs = [START_JOB]
-    supervisor = Supervisor(Fake(), None, held=())
+    supervisor = supervised()
     assert "after 58 s (the limit is 60 s" in refused(host, supervisor=supervisor)
     assert supervisor.syscalls.clock == START + LAST
     assert len(host.systemctl.calls) == 9
@@ -417,7 +336,7 @@ def test_slow_lookups_are_held_to_the_waits_limit_too(seconds, limits):
     # graces of its stop, and with none left no lookup is started.
     host = host_with()
     host.systemctl.jobs = [START_JOB]
-    supervisor = Supervisor(Fake(), None, held=())
+    supervisor = supervised()
     given = slow(host, supervisor, seconds)
     out = refused(host, supervisor=supervisor)
     assert "after 58 s (the limit is 60 s, stopping a lookup included): pa" in out
@@ -430,7 +349,7 @@ def test_a_lookup_that_will_not_stop_ends_within_the_waits_limit(on_kill, total)
     # limit, a grace after TERM, and one more after KILL.
     host = host_with()
     fake = Fake()
-    supervisor = Supervisor(fake, None, held=())
+    supervisor = supervised(fake)
 
     def during(call):
         """Run the call as a program that ignores TERM (and KILL)."""
@@ -439,25 +358,14 @@ def test_a_lookup_that_will_not_stop_ends_within_the_waits_limit(on_kill, total)
         host.systemctl.scripted["list-jobs"] = [Outcome(timed_out=ended.timed_out)]
 
     host.systemctl.during = during
-    out = refused(host, supervisor=supervisor)
+    if on_kill:
+        out = refused(host, supervisor=supervisor)
+        assert "it did not finish within its limit). Nothing was changed." in out
+    else:
+        # One that KILL does not end is the run's to say, not the check's.
+        with pytest.raises(Unfinished):
+            checks(host, [], supervisor=supervisor)
     assert fake.clock == START + total <= START + preflight.JOBS_WAIT
-    assert (
-        "it did not finish within its limit). Nothing was changed." in out
-    ) == on_kill
-    # N-3: one KILL does not end is left, and the run had only looked.
-    assert out.endswith(f"left as they are\n{tool.ONLY_LOOKED}\n") != on_kill
-
-
-def test_a_lookup_that_could_not_be_watched_says_nothing_was_changed():
-    host = host_with()
-    host.getent.scripted["groups"] = [Outcome(raises=Unwatched("listing"))]
-    assert refused(host) == f"{tool.ONLY_LOOKED}\n"
-    # Only while the run has only looked: once a change may have been
-    # made, nothing of the portal's was changed (7.2-Q11).
-    host.getent.scripted["groups"] = [Outcome(raises=Unwatched("listing"))]
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tool.Installer, "looking", False)
-        assert installer_run(host)[:2] == (1, f"{tool.PORTAL}\n")
 
 
 @pytest.mark.parametrize(("jobs", "seconds"), [([], 61.0), ([START_JOB], 40.0)])
@@ -466,7 +374,7 @@ def test_an_answer_that_comes_after_the_deadline_is_no_answer(jobs, seconds):
     host = host_with()
     host.systemctl.jobs = jobs
     host.systemctl.finish_after = 1
-    supervisor = Supervisor(Fake(), None, held=())
+    supervisor = supervised()
     slow(host, supervisor, seconds, late=True)
     out = refused(host, supervisor=supervisor).splitlines()[-1]
     assert out == (
@@ -479,10 +387,9 @@ def test_an_answer_that_comes_after_the_deadline_is_no_answer(jobs, seconds):
 
 def test_no_jobs_at_the_deadline_itself_passes():
     host = host_with()
-    supervisor = Supervisor(Fake(), None, held=())
+    supervisor = supervised()
     slow(host, supervisor, preflight.JOBS_WAIT, late=True)
-    host.answers = ["yes"]
-    assert acquired(host, supervisor=supervisor) == f"{tool.NOT_YET}\n"
+    assert passes(host, supervisor=supervisor) == ""
 
 
 def test_systemctls_own_words_for_no_jobs_are_no_jobs():
@@ -490,18 +397,7 @@ def test_systemctls_own_words_for_no_jobs_are_no_jobs():
     host = host_with()
     host.systemctl.scripted["list-jobs"] = [Outcome(0, b"No jobs running.\n")]
     passes(host)
-    assert len(host.systemctl.calls) == 2
-
-
-def test_a_host_without_systemd_is_refused_before_its_jobs_are_asked_for():
-    host = host_with()
-    host.durable().remove(paths.SYSTEMCTL)
-    out = refused(host)
-    assert out == (
-        "systemd is required: Sync runs as systemd units, and /usr/bin/systemctl "
-        "is not on this host. Nothing was changed.\n"
-    )
-    assert host.podman.calls and len(host.calls) == 1
+    assert len(host.systemctl.calls) == 1
 
 
 def test_a_wait_for_systemds_jobs_ends_at_once_on_an_interrupt():
@@ -509,9 +405,8 @@ def test_a_wait_for_systemds_jobs_ends_at_once_on_an_interrupt():
     host.systemctl.jobs = [START_JOB]
     fake = Fake()
     fake.signals_at.append((START + 3, signal.SIGTERM))
-    status, out, _ = installer_run(host, supervisor=Supervisor(fake, None, held=()))
-    assert status == 128 + signal.SIGTERM
-    assert f"Stopped by signal {signal.SIGTERM.value}; cleaning up." in out
+    with pytest.raises(Interrupted):
+        checks(host, [], supervisor=supervised(fake))
     assert fake.clock < START + 4
 
 
@@ -549,13 +444,7 @@ def test_the_account_and_group_already_syncs_pass():
     host.getent.accounts = {"root": (0, 0), "parishkit-sync": (10001, 10001)}
     host.getent.groups = {"parishkit-sync": 10001, "www-data": 33}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [
-        *HOST_LOOKS,
-        RESOLVES,
-        JOBS,
-        SHOW,
-        FETCH,
-    ]
+    assert [call.argv for call in host.calls] == [*HOST_LOOKS, RESOLVES]
 
 
 @pytest.mark.parametrize(
@@ -598,11 +487,8 @@ def test_the_account_and_group_already_syncs_pass():
         ),
     ],
 )
-@pytest.mark.parametrize("held", [False, True])
-def test_an_account_or_group_that_clashes_with_10001_is_refused(
-    accounts, groups, said, held
-):
-    host = host_with(held=held)
+def test_an_account_or_group_that_clashes_with_10001_is_refused(accounts, groups, said):
+    host = host_with()
     host.getent.accounts, host.getent.groups = accounts, groups
     assert refused(host).startswith(said)
 
@@ -1000,13 +886,7 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
     host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     passes(host)
-    assert [call.argv for call in host.calls[1:]] == [
-        *HOST_LOOKS,
-        RESOLVES,
-        JOBS,
-        SHOW,
-        FETCH,
-    ]
+    assert [call.argv for call in host.calls] == [*HOST_LOOKS, RESOLVES]
 
 
 TAKEN = [
@@ -1026,16 +906,15 @@ def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     host.systemctl.active = {"parishkit-sync-caddy.service"}
     passes(host)
-    asked = host.calls[len(HOST_LOOKS) + 1 :]
-    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES, JOBS, SHOW, FETCH]
+    asked = host.calls[len(HOST_LOOKS) :]
+    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES]
     assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
     assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
 
 
 @pytest.mark.parametrize(("tcp", "tcp6", "named"), TAKEN)
-@pytest.mark.parametrize("held", [False, True])
-def test_a_port_something_else_listens_on_is_refused_naming_it(tcp, tcp6, named, held):
-    host = host_with(held=held)
+def test_a_port_something_else_listens_on_is_refused_naming_it(tcp, tcp6, named):
+    host = host_with()
     host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
     # Another unit's being active is not Caddy's.
     host.systemctl.active = {"parishkit-sync.service", "caddy.service"}
@@ -1143,23 +1022,111 @@ def test_a_table_of_exactly_the_limit_is_read_and_a_missing_ipv6_hides_no_ipv4()
     assert "Something other than Sync listens on port 443 (" in refused(host)
 
 
+# The portal's name (B-12, B-20, R-REF-10).
+
+UNKNOWN = (
+    "sync.example.org does not resolve from this host (getent ahosts ended "
+    "with status 2, which it gives for a name that does not exist and for a "
+    "resolver that failed alike). Nothing was changed. Check the name for a "
+    "typo, point its DNS record at this machine, or check this machine's DNS "
+    "settings (an entry for the name in /etc/hosts also passes this check); then "
+    "run the installer again."
+)
+UNTOLD = (
+    "Could not tell whether sync.example.org resolves from this host "
+    "(getent ahosts: {}). Nothing was changed."
+)
+EMPTY = "its answer is empty or does not end with a line's end"
+LINE_2 = "line 2 of its answer is not an address's"
+GOOD = b"203.0.113.8     STREAM evil\x1b[2J\n"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "said"),
+    [
+        (None, UNKNOWN),
+        (Outcome(2, b"evil\x1b[2J\n"), UNKNOWN),
+        (Outcome(2, GOOD), UNKNOWN),
+        (Outcome(1, GOOD), UNTOLD.format("getent exited with status 1")),
+        (Outcome(3, b"evil\n"), UNTOLD.format("getent exited with status 3")),
+        (Outcome(-9), UNTOLD.format("getent exited with status -9")),
+        (
+            Outcome(timed_out=True, output=GOOD),
+            UNTOLD.format("it did not finish within its limit"),
+        ),
+        (
+            Outcome(overflowed=True),
+            UNTOLD.format("it wrote more output than its limit, so it was stopped"),
+        ),
+        (Outcome(0), UNTOLD.format(EMPTY)),
+        (Outcome(0, b"\n"), UNTOLD.format("line 1 of its answer is not an address's")),
+        (Outcome(0, GOOD[:-1]), UNTOLD.format(EMPTY)),
+        (Outcome(0, GOOD + b"203.0.113.8"), UNTOLD.format(EMPTY)),
+        *(
+            (Outcome(0, GOOD + line), UNTOLD.format(LINE_2))
+            for line in (
+                b"\n",
+                b"203.0.113.8\n",
+                b"203.0.113.8 TCP\n",
+                b"203.0.113.8 STREAMS\n",
+                b"203.0.113.8\tSTREAM\n",
+                b" 203.0.113.8 STREAM\n",
+                b"203.0.113.8 STREAM evil 2\n",
+                b"203.0.113.256 STREAM\n",
+                b"evil STREAM\n",
+                b"2001:db8::g DGRAM\n",
+                b"203.0.113.8%2 RAW\n",
+                b"fe80::1% STREAM\n",
+                b"fe80::1%eth0%2 STREAM\n",
+                b"203.0.113.8/32 STREAM\n",
+                b"sync.example.org has address 203.0.113.8\n",
+            )
+        ),
+    ],
+)
+def test_a_name_that_does_not_resolve_or_cannot_be_told_refuses(outcome, said):
+    host = host_with()
+    if outcome is None:
+        host.getent.names = {}
+    else:
+        host.getent.scripted["ahosts"] = [outcome]
+    out = refused(host)
+    assert out == f"{said}\n"
+    # Nothing getent wrote is said: its words are the resolver's.
+    assert "evil" not in out and "203.0.113" not in out
+    assert host.calls[-1].argv == RESOLVES
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Any well-formed address passes, and none is judged (B-20):
+        # the host's own name by /etc/hosts, a link-local address with
+        # its scope, the unspecified one; with or without a name.
+        b"127.0.1.1       STREAM sync.example.org\n127.0.1.1       DGRAM  \n",
+        b"::1             RAW    \n",
+        b"fe80::1%2       STREAM x\n0.0.0.0 DGRAM\n",
+        b"fe80::1%eth0 STREAM sync.example.org\n",
+        b"2001:DB8::7 STREAM\n::ffff:203.0.113.8 RAW \n",
+    ],
+)
+def test_any_well_formed_address_resolves_whatever_it_is(answer):
+    host = host_with()
+    host.getent.scripted["ahosts"] = [Outcome(0, answer)]
+    passes(host)
+    assert host.calls[-1].argv == RESOLVES
+
+
 # The order (the spec's The installer), and the limits.
 
 
 def test_the_checks_come_in_their_order():
-    # The state's refusal before any of the host's lookups; then the
-    # jobs before the account.
-    host = host_with(None)
-    host.plant(UNIT)
-    host.systemctl.scripted["list-jobs"] = [Outcome(1)]
-    host.getent.accounts = {"alice": (10001, 100)}
-    assert "is missing, but this host holds" in refused(host)
-    assert host.systemctl.calls == [] and host.getent.calls == []
+    # The jobs before the account.
     host = host_with()
     host.systemctl.scripted["list-jobs"] = [Outcome(1)]
     host.getent.accounts = {"alice": (10001, 100)}
     assert "systemd has a job" in refused(host)
-    assert host.podman.calls and host.getent.calls == []
+    assert host.getent.calls == []
     # And the account before the subordinate IDs, and those before the
     # ports.
     host.plant(paths.SUBUID, b"alice:10001:1\n", mode=0o644)
@@ -1175,5 +1142,5 @@ def test_every_limit_of_the_hosts_lookups_is_finite():
     passes(host)
     limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
     limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 26 and all(math.isfinite(v) and v > 0 for v in limits)
+    assert len(limits) == 18 and all(math.isfinite(v) and v > 0 for v in limits)
     assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0

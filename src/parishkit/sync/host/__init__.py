@@ -1,4 +1,4 @@
-"""Sync's host tooling: the installer, the host command and their tests.
+"""Sync's host tooling: the host command, and what the installer will use.
 
 Everything here runs on the host as root under the host's own
 ``/usr/bin/python3 -IS``, so it imports only the standard library and this

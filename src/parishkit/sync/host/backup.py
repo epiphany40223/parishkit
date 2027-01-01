@@ -91,15 +91,16 @@ The host-tooling spec's Backup and restore (decided by the PM on
   removed.
 - **The keys**: after a backup, the key IDs are listed from the keyring's
   file names, never a key's contents (R-OTH-10).
-- **The restore** (R-OTH-12): only the installer restores (7.6). It stages
-  its rollback copy at ``paths.RESTORE_COPY``, in ``paths.RESTORING``
+- **The restore** (R-OTH-12), which the host command never makes. It stages
+  a rollback copy at ``paths.RESTORE_COPY``, in ``paths.RESTORING``
   (root's, group the image's, 0750; the copy 0440 the same way, so the
   image's user may read it but neither write nor change it, R-OTH-10),
   after checking SQLite's header, and runs ``restore_call``'s one-off
   (no network, the data volume, ``sync.yaml`` read-only, the staged copy
   read-only, no keyring), whose Sync ``restore`` checks the file is Sync's
   before it copies anything. The host command's hold mode never accepts
-  that call; the installer's (7.1) will.
+  that call. No tool restores yet: the updater's rollback
+  (13.4) and the recovery tool (14.5) will.
 
 Pure logic over ``durable`` and a ``run`` it is given, as ``oneoff``, so
 all of it is tested against the fake host.
@@ -179,7 +180,7 @@ SHARED = 0o077
 # The example of a dedicated backup directory that refusals suggest.
 EXAMPLE = paths.BACKUP_EXAMPLE
 # The command that makes it, as every refusal that suggests it gives it
-# (``HOW``, and the installer's for ``--rollback``'s backup, B-22).
+# (``HOW``).
 MAKE_EXAMPLE = f"sudo install -d -m 0700 {EXAMPLE}"
 
 # The largest copy root makes, in bytes (2 GiB, as the refusal says): the

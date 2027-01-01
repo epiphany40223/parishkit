@@ -1,18 +1,16 @@
-"""The installer's checks of the host against a real Ubuntu 24.04 (tier P,
-task 7.1c).
+"""The kept checks of the host against a real Ubuntu 24.04 (tier P;
+the installer's, 14.1).
 
 What the fakes of tier L only assume, on the machine the tier P job's
 container is (Ubuntu 24.04, as the hosts the installer supports):
-``Host.machine`` against ``uname -m``; os-release read through the real
-adapter, where ``/etc/os-release`` is a link and the fallback is the
-file read (B-17); and the real getent's statuses, 0 for an entry and 2
+``Host.machine`` against ``uname -m``; the real getent's statuses, 0 for an entry and 2
 for none, and its listings of every account and group, through the
 real host's ``run`` (R-REF-10, B-16); and the subordinate IDs, the
 stock files' and a range over 10001 in a file of the test's own
 (R-REF-14); and ``getent ahosts`` (task 7.1e1), for ``localhost`` and
 for a name the container, which has no network, cannot resolve.
 systemctl needs a running systemd, which a container has
-not: its answers are task 8.1's to prove. Nothing here changes the
+not: its answers are task 15.6's to prove. Nothing here changes the
 container but that file, in a scratch directory removed afterwards.
 """
 
@@ -41,33 +39,9 @@ def test_the_machine_is_what_uname_names(machine, output):
     uname = Call("uname", ("/usr/bin/uname", "-m"), 10, 1, output=output.fileno())
     assert (supervisor.run(uname).status, reports) == (0, [])
     assert Host(oneoff.check).machine() == read(output).strip()
-    # CI's tier P job runs on x86_64, the machine the installer supports;
-    # a container on an arm64 developer machine is aarch64, which it
-    # refuses until an arm64 image ships (#2958): the node below proves
-    # whichever this is.
-    assert Host(oneoff.check).machine() in (*preflight.MACHINES, "aarch64")
-
-
-def test_ubuntus_os_release_is_read_through_its_fallback_and_supported():
-    # /etc/os-release is a link there, which no read follows (B-17).
-    assert os.path.islink(paths.OS_RELEASE)
-    assert not os.path.islink(paths.OS_RELEASE_FALLBACK)
-    store = Host(oneoff.check).durable()
-    found = preflight.os_release(store)
-    assert (found["ID"], found["VERSION_ID"]) == preflight.SYSTEM
-    # The real machine's reading, end to end: supported on x86_64, and
-    # on aarch64 refused until an arm64 image ships (#2958). Each is
-    # named here, not read from MACHINES, so a MACHINES that took aarch64
-    # again fails this node on an aarch64 host.
-    machine = Host(oneoff.check).machine()
-    if machine == "x86_64":
-        preflight.supported(store, machine)
-        return
-    assert machine == "aarch64"
-    with pytest.raises(
-        preflight.Refused, match="on x86_64. This host is ubuntu 24.04 on aarch64"
-    ):
-        preflight.supported(store, machine)
+    # CI's tier P job runs on x86_64; a container on an arm64 developer
+    # machine is aarch64.
+    assert Host(oneoff.check).machine() in ("x86_64", "aarch64")
 
 
 def test_the_real_getent_gives_0_for_an_entry_and_2_for_none(machine):

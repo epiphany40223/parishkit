@@ -65,8 +65,7 @@ def test_each_kind_of_name_is_declared_only_by_its_owners():
         ("backup", "import:parishkit.hosttools.entry", "importing the entry point"),
         # The shared entry does both for the entry points.
         ("command", "import:parishkit.hosttools.syscalls", "building the real machine"),
-        ("installer", "os.environ", "reading the environment"),
-        ("installer", "ssl.create_default_context", "reaching the network"),
+        ("preflight", "ssl.create_default_context", "reaching the network"),
         ("tools", "os.environ", "reading the environment"),
         ("command", "sys.exit", "exiting"),
     ],
@@ -81,7 +80,6 @@ def test_a_misowned_declaration_of_syncs_fails_on_its_rule(module, name, what):
     [
         ("state", "posixpath.join"),
         ("command", "import:parishkit.hosttools.entry"),
-        ("installer", "import:parishkit.hosttools.entry"),
         ("paths", "path:/"),
         ("tools", "SystemExit"),
     ],

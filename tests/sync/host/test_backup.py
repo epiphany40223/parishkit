@@ -1775,8 +1775,8 @@ def test_the_backup_widenings_pass_oneoff_check():
 
 
 def test_the_restore_is_never_a_call_the_host_command_holds(host):
-    # Only the installer restores (R-OTH-12): its holder mode (7.1) will
-    # accept restore_call; the host command's never does.
+    # The host command never restores (R-OTH-12), so its holder mode
+    # never accepts restore_call.
     fake, store = holding(host)
     assert not tool.flow_holds(backup.restore_call("x", LEFT, IMAGE).argv, store)
 

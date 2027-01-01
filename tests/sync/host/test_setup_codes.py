@@ -9,7 +9,7 @@ codes Sync really issues have that shape, the pattern keeps within a
 word, Sync's outputs scrub them wherever a message goes, and Sync's
 one-off names are the names it spares, whole, and nothing else of their
 length. Each of Sync's own outputs, given these secrets where it is
-made, is tested with its tool (``test_command``, ``test_installer``).
+made, is tested with its tool (``test_command``).
 """
 
 import io

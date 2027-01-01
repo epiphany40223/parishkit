@@ -374,7 +374,7 @@ def removal(one_off):
 def is_removal(argv):
     """Whether ``argv``, Podman's program and arguments, is exactly
     ``removal``'s call for one one-off's name, as each tool's holder mode
-    accepts it (``command.flow_holds``, ``installer.flow_holds``)."""
+    accepts it (``command.flow_holds``)."""
     podman = tuple(argv[1:])
     if podman[:2] != ("rm", "--force") or len(podman) != 3:
         return False

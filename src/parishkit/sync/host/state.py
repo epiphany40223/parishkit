@@ -101,7 +101,7 @@ HELP = "https://github.com/epiphany40223/parishkit/issues/2579"
 # record, the pending list, and the units later tasks pass as ``marks``)
 # only when no unfinished first install's record is there. The bash
 # branch also counted the snapshot's ``.new`` copy, its ``.for`` file and
-# the swap marker, which only an upgrade or rollback makes; task 7.4, which
+# the swap marker, which only an upgrade or rollback makes; task 13.2, which
 # adds their paths, adds them here too.
 NEVER_FIRST = (paths.SNAPSHOT,)
 # The units' pattern (R-OTH-13), defined here once: the name of every
