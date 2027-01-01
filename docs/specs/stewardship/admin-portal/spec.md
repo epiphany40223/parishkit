@@ -7328,9 +7328,13 @@ and one place in the breadcrumb. What a tab holds is `content_tabs`, which also 
 the address of a tab for every link: an editor, its breadcrumb and its review's Apply,
 a change's status page, the wizard, Go live and the schedule pages all lead back to
 the tab that lists the page or email. An editor's Apply also puts the focus on its row.
-Each tab has one status
-line for applied changes; Family form has another beside its list, for moves that
-aren't saved yet.
+Each tab starts with a status line, which says what such an editor applied. On the two
+other tabs it says the tab's own changes too. Family form is long, so its status line
+stays at the top of the window while the tab scrolls to that row, and each of its
+panels has a line of its own under it, for what its Save applied
+([#4493](https://github.com/epiphany40223/parishkit/issues/4493)); its list has another
+for moves that aren't saved yet. Inside the campaign wizard, the line under the stepper
+says what an editor applied.
 
 **Family form** lists the pages a Family opens after
 signing in, in the form's order
@@ -7359,7 +7363,8 @@ state.
 - **Save** waits for a change. It opens the shared
   [review dialog](../ui-conventions/spec.md#review-dialog) with the whole order now
   and after, in words. Apply redraws the lists in place, and the status line under
-  the form says it. Inside the campaign wizard it is reviewed the same way, as an
+  the panel whose Save was pressed says it. Enter in a box or a choice presses its own
+  panel's Save. Inside the campaign wizard it is reviewed the same way, as an
   email's deletion is there, since the step's own button only goes on; an order
   applied alone completes the step, as a saved text does.
 - The list posts the pages it shows, and the server takes each of them once. A

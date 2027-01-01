@@ -141,7 +141,7 @@ def test_a_choose_one_is_added_refused_corrected_and_reviewed(page, component_or
     visible(dialog.get_by_text(f"New on “Family information”: “{HOW}”."))
     visible(dialog.get_by_text(f"{HOW} (required)"))
     dialog.get_by_role("button", name="Save").click()
-    has_text(page.locator("#page-order-outcome"), re.compile("^Your own questions"))
+    has_text(page.locator("#page-questions-outcome"), re.compile("^Your own questions"))
     # The list is drawn anew: this sample's next state has no questions, so the row that
     # was typed is gone, and nothing is left to save.
     visible(panel(page).get_by_text("You have no questions of your own yet."))

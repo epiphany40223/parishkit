@@ -86,7 +86,7 @@ from .admin_editing import (
 from .authentication import runtime
 from .campaign_views import _scope, _state
 from .content_forms import revision_patch, sample_render
-from .content_tabs import catalog_url
+from .content_tabs import catalog_url, outcome_id
 from .content_views import (
     _content_campaign,
     _records,
@@ -531,6 +531,7 @@ def _add_page(request, form, campaign, *, status=200):
             "visual": writing_area(form),
             "post_url": request.path,
             "catalog_url": catalog_url(tab="form"),
+            "outcome_id": outcome_id("form"),
             "errors": summary_errors(form) if status == 400 else [],
         },
         status=status,

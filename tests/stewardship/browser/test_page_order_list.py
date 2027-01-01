@@ -14,6 +14,7 @@ import pytest
 from parishkit.stewardship.campaigns.family_pages import BUILT_IN
 
 from .content_catalog_components import (
+    ASK_NEW_REVIEW,
     BOX_LOCKED,
     BOX_MOVE_REVIEW,
     BOX_MOVED,
@@ -317,7 +318,8 @@ def test_a_page_is_added_in_the_editor(page, component_origin):
     asked.get_by_role("button", name="Add the page").click()
     page.wait_for_url("**" + OWN_FULL)
     has_text(
-        page.locator("#page-order-outcome"), re.compile("^Page “Parish picnic” added")
+        page.locator("#content-outcome-form"),
+        re.compile("^Page “Parish picnic” added"),
     )
     focused(page.locator("#content-page-own_3"))
     # Now there are five, and the reason stands where the count stood.
@@ -702,6 +704,171 @@ def test_the_box_goes_to_another_page_only_while_it_is_on(page, component_origin
     visible(dialog.get_by_text("taken out of the text of “Welcome”"))
     dialog.get_by_role("button", name="Save").click()
     has_text(page.locator("#page-order-outcome"), re.compile("^“Cannot” boxes changed"))
+    assert problems == []
+
+
+# The lines that say what was applied: the tab's own, then one under each panel.
+LINES = """() => [...document.querySelectorAll('#family-pages .review-outcome')]
+  .filter((line) => line.textContent).map((line) => line.id)"""
+# What ui-v1.js keeps for the page that an editor returns to.
+RETURN = """([path, focus, text]) => sessionStorage.setItem('pk-review-outcome',
+  JSON.stringify({path, id: 'content-outcome-form', text, focus,
+                  at: Date.now()}))"""
+
+
+# What can be seen of the line over the tab: whether it covers the panel's width, and
+# the space from it to the shell's top bar, when there is one, and to an element,
+# which may end below the window.
+SEEN = """(node) => {
+  const line = document.getElementById('content-outcome-form');
+  const box = line.getBoundingClientRect();
+  const bar = document.querySelector('.topbar')?.getBoundingClientRect();
+  const panel = document.querySelector('.page-order .panel').getBoundingClientRect();
+  const middle = (box.top + box.bottom) / 2;
+  return {
+    onTop: [box.left + 2, panel.right - 2].every(
+      (x) => document.elementFromPoint(x, middle) === line),
+    bar: box.top - (bar && bar.height ? bar.bottom : 0),
+    gap: node.getBoundingClientRect().top - box.bottom,
+    below: node.getBoundingClientRect().bottom - innerHeight,
+  };
+}"""
+# How far the list and the window move when the line's words go.
+MOVED = """() => {
+  const line = document.getElementById('content-outcome-form');
+  const place = () => [scrollY,
+    document.querySelector('.page-order-rows').getBoundingClientRect().top];
+  const before = place();
+  line.textContent = '';
+  const after = place();
+  return after.map((value, index) => Math.abs(value - before[index]));
+}"""
+
+
+@EVERY
+@pytest.mark.parametrize(
+    ("address", "width"),
+    [
+        (OWN_TWO, 1366),
+        (OWN_FULL, 1366),
+        (OWN_EVERY, 1366),
+        (BOX_LOCKED, 1366),
+        (OWN_FULL, 390),
+    ],
+)
+@pytest.mark.parametrize("slot", ["welcome", "own_2", "thank_you"])
+def test_an_editors_change_is_said_in_view(
+    page, component_origin, address, width, slot
+):
+    """#4493, before and after go-live, in the window of a small laptop and of a phone:
+    after a save of the first, a middle or the last row, the line and the row with focus
+    are both in view, neither over the other, and one line says it."""
+    # From another page: a reload would put back where the page was scrolled to.
+    problems = open_page(page, component_origin, ORDER_LOCKED, width=width)
+    page.set_viewport_size({"width": width, "height": 650})
+    said = "Family welcome changed. Applied at 3:04 PM."
+    page.evaluate(RETURN, [address, f"content-page-{slot}", said])
+    page.goto(component_origin + address)
+    line = page.locator("#content-outcome-form")
+    row = page.locator(f"#content-page-{slot}")
+    has_text(line, said)
+    focused(row)
+    painted(page)
+    in_view(line)
+    assert page.evaluate(LINES) == ["content-outcome-form"]
+    seen = row.evaluate(SEEN)
+    assert seen["onTop"] and seen["bar"] >= 0 and seen["gap"] > 0, seen
+    assert seen["below"] <= 0, seen
+    # A control further up that takes focus stops clear of the line.
+    link = page.locator("#content-page-welcome a")
+    link.focus()
+    painted(page)
+    in_view(link)
+    assert link.evaluate(SEEN)["gap"] > 0
+    # Its place in the page is its own: the words moved nothing.
+    page.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    painted(page)
+    assert max(page.evaluate(MOVED)) < 1
+    assert problems == []
+
+
+@EVERY
+@pytest.mark.parametrize(
+    ("address", "panel"),
+    [
+        (BOX_MOVED, "order"),
+        (BOX_LOCKED, "order"),
+        (BOX_MOVED, "boxes"),
+        (BOX_MOVED, "questions"),
+    ],
+)
+def test_a_change_is_said_under_the_save_that_was_pressed(
+    page, component_origin, address, panel
+):
+    """#4493: the line under that panel, in view, takes focus, and the page doesn't
+    move; an earlier line goes with the redraw."""
+    fixture = {"order": ORDER_REVIEW, "boxes": BOX_OFF_REVIEW}.get(
+        panel, ASK_NEW_REVIEW
+    )
+    answer_reviews(page, component_origin, fixture, address=ORDER_POST)
+    problems = open_page(page, component_origin, address, width=1366)
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.evaluate(RETURN, [address, "content-page-welcome", "Family welcome changed."])
+    page.reload()
+    has_text(page.locator("#content-outcome-form"), "Family welcome changed.")
+    if panel == "order":
+        menu(page, "Our new hall").select_option("1")
+        pressed = save(page)
+    else:
+        pressed = page.locator(f"button[name=save][value={panel}]")
+    if panel == "boxes":
+        box(page, "Cannot attend Mass").uncheck()
+    if panel == "questions":
+        page.get_by_role("button", name="Add a question").click()
+        new = page.locator('[data-question="1"]')
+        new.get_by_label("Question", exact=True).fill("How do you come?")
+        new.get_by_label("Choice 1", exact=True).fill("By car")
+        new.get_by_label("Choice 2", exact=True).fill("On foot")
+    pressed.evaluate("node => node.scrollIntoView({block: 'center'})")
+    painted(page)
+    place = pressed.bounding_box()
+    pressed.click()
+    dialog = page.locator("#page-order-review")
+    visible(dialog)
+    dialog.locator("[data-confirm-accept]").click()
+    hidden(dialog)
+    line = page.locator(f"#page-{panel}-outcome")
+    has_text(line, re.compile(r" changed\. Applied at"))
+    focused(line)
+    painted(page)
+    in_view(line)
+    assert page.evaluate(LINES) == [f"page-{panel}-outcome"]
+    # The sample's next state has no question, so its page is shorter.
+    if panel != "questions":
+        assert same_place(pressed.bounding_box(), place)
+    # No line stands under a panel that has no Save.
+    assert page.locator("#family-pages .review-outcome").count() == (
+        2 if address == BOX_LOCKED else 4
+    )
+    assert problems == []
+
+
+@EVERY
+def test_enter_in_a_panel_presses_its_own_save(page, component_origin):
+    """#4493: not the first Save of the form, which is the list's."""
+    answers = answer_reviews(page, component_origin, BOX_OFF_REVIEW, address=ORDER_POST)
+    problems = open_page(page, component_origin, OWN_TWO, width=1366)
+    give = box(page, "Cannot contribute financially")
+    give.focus()
+    # Nothing to save yet.
+    page.keyboard.press("Enter")
+    page.keyboard.press("Space")
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Save the boxes?")
+    visible(dialog)
+    assert len(answers) == 1 and "save=boxes" in answers[0]
+    dialog.get_by_role("button", name="Cancel").click()
+    focused(page.locator("button[name=save][value=boxes]"))
     assert problems == []
 
 

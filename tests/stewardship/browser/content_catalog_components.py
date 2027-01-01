@@ -445,6 +445,7 @@ def new_page_values(data=None):
         "visual": "",
         "post_url": ORDER_POST,
         "catalog_url": OWN_FULL,
+        "outcome_id": outcome_id("form"),
         "errors": summary_errors(form) if data else [],
     }
 

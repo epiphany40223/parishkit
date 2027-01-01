@@ -81,6 +81,8 @@ def content_tabs(path, parameters):
 
 
 def outcome_id(tab):
-    """The line of ``tab`` that says an applied change: an editor's, and the tab's
-    own. Family form has another one, beside its list, for moves not saved yet."""
-    return "page-order-outcome" if tab == "form" else f"content-outcome-{tab}"
+    """The line at the top of ``tab`` that says what an editor applied (#4493).
+
+    Outside the form and Emails say their own changes there too. Family form is long,
+    so each of its panels has a line of its own (page-order-list.html)."""
+    return f"content-outcome-{tab}"

@@ -2973,8 +2973,10 @@ directly, without the dialog (rule 5).
   [next to the control that caused it](#in-place-controls): where panes
   share one dialog, each pane has its own line, which the pane's forms name
   with `data-review-outcome` in place of the dialog's line, so the page
-  never scrolls to a line elsewhere. Only when that line is no longer in
-  view, since its table was redrawn behind the dialog, does the dialog's
+  never scrolls to a line elsewhere. Where the panes are one form, each with a
+  Save, the Save names its pane's line the same way
+  ([#4493](https://github.com/epiphany40223/parishkit/issues/4493)).
+  Only when that line is no longer in view, since its table was redrawn behind the dialog, does the dialog's
   own line say it.
 - **A two-step review.** When one change is usually followed at once by a
   second that has its own review (Users' import of Ministry leaders, then
