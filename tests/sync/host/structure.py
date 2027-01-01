@@ -101,6 +101,10 @@ TABLE = {
     ),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
+    # The updater's hooks, and its releases: only what the modules above them and the
+    # shared resolution do.
+    "before": set(),
+    "published": set(),
     # Sync's state files, through durable: it only looks at a file's type.
     "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
 }

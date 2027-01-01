@@ -1,0 +1,151 @@
+"""Sync's published releases, as its updater finds, verifies and fetches them: the
+shared engine's ``releases`` (the host-tooling spec, The updater).
+
+The walk over the releases is the shared one (``resolve``). All of this happens while
+Sync runs, and a failure refuses the run.
+"""
+
+from parishkit.hosttools import hooks, releases, resolve
+from parishkit.hosttools.output import shown
+
+from . import hostfiles, paths, release, state
+
+# The engine gives the resolution 300 s in all (``hooks.SHORT``): it stops itself
+# first, so that its own words say why.
+RESOLVE_LIMIT = 240
+
+
+class Releases:
+    """The engine's ``releases``, for one run (``run``, from ``begin``)."""
+
+    def __init__(self):
+        self.downloads = resolve.Downloads(
+            release.SOURCE, release.pin, "updater", release.Refused
+        )
+        self.run = None
+
+    def begin(self, run):
+        """Make the run's working directory, and have its cosign."""
+        self.run = run
+        self.downloads.make(run)
+        return "ready"
+
+    def end(self):
+        """Remove what ``begin`` made."""
+        self.downloads.close(self.run)
+
+    def _resolver(self, version, limit=None):
+        """The shared resolution, for a server that runs ``version``."""
+        return self.downloads.resolver(self.run, version, limit)
+
+    def identify(self, image):
+        """The release that runs. An image does not say which it is, so
+        ``state.json`` names it, and that release's own verified record must name the
+        image. With another image the answer is no release, which the engine refuses,
+        naming both."""
+        tag = self.run.state["release"]
+        found = _found(tag, _version(tag), self.record(tag))
+        if found.image == image:
+            return found
+        return hooks.Release(f"another image ({image})", "", image)
+
+    def named(self, image):
+        """For ``--record-running``, which needs a check that Sync serves: that comes
+        with the updater that changes Sync, and is refused until then."""
+        raise release.Refused(
+            "This updater cannot record a release by what runs. Nothing was changed. "
+            f"Ask for help: {state.HELP}"
+        )
+
+    def resolve(self, tag, running):
+        """The release to install over ``running``: ``tag``, or for None the newest
+        that fits; ``running`` itself when none is newer, or none is newer than one
+        that failed here. A timer's run walks only the releases that the update policy
+        lets through by their age. ``hooks.NoneEligible`` when the newer releases were
+        read and verified, but none may be installed."""
+        timing = self.run.timing
+        if not self.run.now and timing is None:
+            raise release.Refused(
+                "There is no update policy for a timer's run: give it --now"
+            )
+        if tag == running.tag:
+            return running
+        resolver = self._resolver(running.version, RESOLVE_LIMIT)
+        newer = self._candidates(resolver.newer(), tag, running)
+        if timing is not None:
+            newer = timing.aged(self.run, resolver.listed, newer, running.tag)
+        if not newer:
+            return running
+        walked = resolver.walk(newer)
+        if walked.chosen is None or tag not in (None, walked.chosen[0]):
+            last, why = walked.waits or walked.passed[-1]
+            raise hooks.NoneEligible(
+                f"{last} cannot be installed over {running.tag}: {why}"
+            )
+        for passed, why in walked.passed:
+            self.run.say(f"Passed over {passed}: {why}.")
+        return _found(*walked.chosen)
+
+    def _candidates(self, newer, tag, running):
+        """Those of ``newer`` (newest first) that the run may walk: up to ``tag``, if a
+        person names one; else those newer than a release marked in ``state.json``
+        (it failed here, or a person went back from it), which only its name tries
+        again. With none left, the log says for what the updater waits."""
+        if tag is not None:
+            tags = [each for each, _ in newer]
+            if tag not in tags:
+                raise release.Refused(
+                    f"{shown(tag)} is no published Sync release newer than "
+                    f"{running.tag}"
+                )
+            return newer[tags.index(tag) :]
+        failed = self.run.state.get("failed", {}).get("release", "")
+        version = releases.version_of(failed, release.PRODUCT)
+        if version is None:
+            return newer
+        last = releases.parts(version)
+        kept = [each for each in newer if releases.parts(each[1]) > last]
+        if not kept and last > releases.parts(running.version):
+            self.run.say(
+                f"{failed} is not installed by itself on this server, and nothing "
+                "newer is published. To try it again once the cause is gone: "
+                f"{state.UPDATE} --now --to {failed}"
+            )
+        return kept
+
+    def fetch(self, target, references, updater=None):
+        """Verify the target's own image, pull it, and take out of it the ``updater``
+        that its record names; where that is. Only a run that hands over fetches:
+        ``before.preflight_refuses`` has refused any other."""
+        if updater is None:
+            raise release.Refused("This updater fetches only a newer updater")
+        self._resolver(target.version).check_image(
+            target.tag, target.version, target.record
+        )
+        run = self.run.held_call
+        hostfiles.pull(run, target, release.ARCHITECTURE, references)
+        return hostfiles.take(
+            run, self.run.store, paths.UPDATE_WORK_DIR, target, updater=updater
+        ).updater
+
+    def record(self, tag):
+        """The verified record of the release ``tag``."""
+        version = _version(tag)
+        return self._resolver(version).verified(tag, version)
+
+    def check_schema(self, release_of, live):
+        """Never: ``before`` reads no schema, and Sync's releases publish none."""
+        raise release.Refused("This updater compares no database")
+
+
+def _version(tag):
+    """The version of Sync's release ``tag``."""
+    version = releases.version_of(tag, release.PRODUCT)
+    if version is None:
+        raise release.Refused(f"{shown(tag)} is no release of Sync's")
+    return version
+
+
+def _found(tag, version, record):
+    """A verified release, as the engine and the hooks use it."""
+    return hooks.Release(tag, version, record.image, record.paired, record)

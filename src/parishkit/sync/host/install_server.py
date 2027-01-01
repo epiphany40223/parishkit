@@ -1,8 +1,6 @@
 """What Sync's installer changes on the server itself, beside Sync's own files:
 parts of its ``setup`` hook (the host-tooling spec, The server itself).
 
-- ``sweep``: what a power cut left of an atomic write (R-DUR-26), before Sync's
-  own first write;
 - ``volume``: a first install's last look for Sync's data, with the Podman that
   this run may have installed. It refuses, and changes nothing;
 - ``account``, ``directories``: what Sync's containers run as, and where its files
@@ -103,25 +101,6 @@ def _ask(context, name, what):
 def first(context):
     """Whether this is a first install: ``state.json`` names no release."""
     return "release" not in context.state
-
-
-def sweep(context):
-    """Remove what a power cut left of Sync's and the shared tools' atomic writes."""
-    store = context.store
-    try:
-        regular, other = state.leftovers(store)
-    except state.Unlisted as error:
-        raise HookFailed(
-            f"Could not look for unfinished files at {error.path}: "
-            f"{reason(error.error)}"
-        ) from None
-    for path in regular:
-        store.remove_leftover(path)
-    for path in other:
-        context.note(
-            f"{shown(str(path))} has the name of an unfinished file of Sync's, but is "
-            "no plain file. It is left as it is."
-        )
 
 
 def volume(context):

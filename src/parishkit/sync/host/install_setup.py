@@ -103,7 +103,7 @@ def setup(context, answers):
     first = install_server.first(context)
     one_offs = calls.OneOffs(context.run_id)
     # What only looks. The sweep comes first: it is before Sync's own first write.
-    install_server.sweep(context)
+    hostfiles.sweep(context)
     install_server.volume(context)
     files = hostfiles.taken(store, work, target, name)
     install_config.key_needed(context)

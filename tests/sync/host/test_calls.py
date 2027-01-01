@@ -163,6 +163,7 @@ def test_each_calls_limit_is_its_own():
         "collectstatic": 1800,
         "wait down": 90,
         "wait healthy": 930,
+        "remove image": 120,
     }
     # The host command says how long a killed run's call may hold the lock, and
     # takes the two from where it can read them.

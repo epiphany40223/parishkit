@@ -27,6 +27,12 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``ps --sync --filter name=REGEX --format {{.Image}}``: the image of each
   container that runs and that the pattern finds, one a line, as its unit
   names it, but without a tag that stands beside a digest;
+- ``ps --all --sync --filter name=REGEX --format {{.State}} {{.Image}}``: of each
+  container that the pattern finds, running or not, its state and its image;
+- ``image ls --format json``: a JSON array of an object for each image, with its
+  ``Names``, a digest's without a tag beside it, and one that has no name;
+- ``image rm IMAGE``: 0 once the image is gone; 1 for one that is not there, 2 for
+  one that a container uses;
 - ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
   minds the container (``minder``), 0 for one that does not run; 125 if it is
   not there;
@@ -104,6 +110,18 @@ class Container:
     running: bool = True
     minder: int = 0
     health: str = "healthy"
+    # What Podman calls the state of one that does not run.
+    ended: str = "exited"
+
+    @property
+    def state(self):
+        """Its state, as Podman lists it."""
+        return "running" if self.running else self.ended
+
+
+def untagged(image):
+    """An image's name as Podman keeps it: a digest's, without a tag beside it."""
+    return re.sub(r":[\w.-]+@", "@", image)
 
 
 @dataclass
@@ -163,6 +181,12 @@ class FakePodman:
             return ended(self._pull(arguments[2]), call)
         if arguments[:2] == ("image", "inspect") and len(arguments) == 3:
             return ended(self._inspect(arguments[2]), call)
+        if arguments == ("image", "ls", "--format", "json"):
+            listed = [{"Names": [untagged(each)]} for each in sorted(self.images)]
+            said = json.dumps([*listed, {"Id": "0" * 64}]).encode()
+            return ended(Outcome(0, said), call)
+        if arguments[:2] == ("image", "rm") and len(arguments) == 3:
+            return ended(self._rmi(untagged(arguments[2])), call)
         if arguments[:2] == ("network", "inspect") and len(arguments) == 3:
             return ended(self._network(arguments[2]), call)
         if command == "create":
@@ -187,22 +211,20 @@ class FakePodman:
     def _ps(self, arguments, call):
         """List every container, or every one that runs, whose name the
         filter's pattern finds."""
-        every = (("ps", "--all", "--filter"), ("--format", "{{.Names}}"))
-        images = (("ps", "--sync", "--filter"), ("--format", "{{.Image}}"))
-        asked = (arguments[:3], arguments[4:])
-        if asked not in (every, images):
+        every = (("ps", "--all"), ("--format", "{{.Names}}"))
+        images = (("ps", "--sync"), ("--format", "{{.Image}}"))
+        states = (("ps", "--all", "--sync"), ("--format", "{{.State}} {{.Image}}"))
+        asked = (arguments[:-4], arguments[-2:])
+        flag, named = arguments[-4:-2] if len(arguments) > 4 else ("", "")
+        kind, _, pattern = named.partition("=")
+        if asked not in (every, images, states) or (flag, kind) != ("--filter", "name"):
             raise AssertionError(f"the fake Podman does not model: podman {arguments}")
-        kind, _, pattern = arguments[3].partition("=")
-        if kind != "name":
-            raise AssertionError(f"the fake Podman does not model: {arguments[3]}")
         found = {name: self.containers[name] for name in sorted(self.containers)}
         found = {name: each for name, each in found.items() if re.search(pattern, name)}
         if asked == images:
-            found = [
-                re.sub(r":[\w.-]+@", "@", each.image)
-                for each in found.values()
-                if each.running
-            ]
+            found = [untagged(each.image) for each in found.values() if each.running]
+        elif asked == states:
+            found = [f"{each.state} {untagged(each.image)}" for each in found.values()]
         said = "".join(f"{each}\n" for each in found)
         return ended(Outcome(0, said.encode()), call)
 
@@ -258,6 +280,16 @@ class FakePodman:
         machine, labels = self.registry[image]
         said = {"Architecture": machine, "Config": {"Labels": labels}}
         return Outcome(0, json.dumps([said]).encode() + b"\n")
+
+    def _rmi(self, image):
+        """Remove an image that no container uses."""
+        there = {each for each in self.images if untagged(each) == image}
+        if not there:
+            return Outcome(ABSENT, f"Error: {image}: image not known\n".encode())
+        if image in {untagged(each.image) for each in self.containers.values()}:
+            return Outcome(2, b"Error: image used by 0123: image is in use by a co")
+        self.images -= there
+        return Outcome(0, f"Untagged: {image}\n".encode())
 
     def _network(self, name):
         """A network, as Podman describes it."""

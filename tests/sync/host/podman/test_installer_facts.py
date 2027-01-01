@@ -22,6 +22,9 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
   filled in, and ends with 1 for an unknown key or a container without an image;
 - ``podman pull --quiet`` ends with 0, and with 125 for a digest the registry
   does not know; ``podman image exists`` with 0 and 1;
+- ``podman image ls --format json`` has each image's names, a digest's without a tag
+  beside it; ``podman ps`` names a container's image in the same way; and ``podman
+  image rm`` ends with 2 while a container uses the image, then 0, then 1;
 - ``podman rm --force`` of a container that is not there ends with 0 or 1;
 - ``podman network inspect`` prints a JSON array of the one network, with its
   one IPv4 subnet in ``subnets``, and fails for one that is not there.
@@ -30,9 +33,9 @@ Each call is run as the installer will run it: by absolute path, in its
 base environment, with standard output and error read apart. What it
 starts: Podman (which pulls the pinned image only if ``test_helpers``
 has not already), the generator and the bash that becomes it. What it
-removes: the one container it creates, never started, and the one network,
-each by exact name. It sends no signal (the
-conftest's harness refuses every one).
+removes: the containers it creates, never started, and the one network,
+each by exact name, and the pinned image, which it pulls again. It sends no
+signal (the conftest's harness refuses every one).
 """
 
 from ..tiers import require
@@ -237,6 +240,36 @@ def test_pull_and_image_exists_end_as_the_fakes_do(image):
     status, _, errors = call(PODMAN, *argv, unknown, seconds=PULL_SECONDS)
     assert status == 125, errors
     assert call(PODMAN, "image", "exists", unknown)[0] == 1
+
+
+def test_a_container_keeps_its_image_from_being_removed(image):
+    # What the updater reads and does (``before``).
+    untagged = re.sub(r":[\w.-]+@", "@", image)
+    name = f"pk-podman-image-fact-{os.getpid()}-{time.time_ns()}"
+    status, output, errors = call(PODMAN, "image", "ls", "--format", "json")
+    assert status == 0, errors
+    names = [one.get("Names") or () for one in json.loads(output)]
+    assert untagged in {each for some in names for each in some}, output
+    status, _, errors = call(PODMAN, "create", "--name", name, image)
+    try:
+        assert status == 0, errors
+        only = ("--filter", f"name=^{name}$", "--format", "{{.State}} {{.Image}}")
+        listed = call(PODMAN, "ps", "--all", "--sync", *only)
+        refused = call(PODMAN, "image", "rm", untagged)
+    finally:
+        failure = removed(name)
+    assert not failure, failure
+    assert listed[:2] == (0, f"created {untagged}\n"), listed
+    assert refused[0] == 2, refused
+    assert call(PODMAN, "image", "exists", image)[0] == 0
+    try:
+        assert call(PODMAN, "image", "rm", untagged)[0] == 0
+        assert call(PODMAN, "image", "exists", image)[0] == 1
+        assert call(PODMAN, "image", "rm", untagged)[0] == 1
+    finally:
+        # Other tests use it too.
+        again = call(PODMAN, "pull", "--quiet", image, seconds=PULL_SECONDS)
+    assert again[0] == 0, again
 
 
 def test_removing_a_container_that_is_not_there_is_no_failure():

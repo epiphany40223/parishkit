@@ -12,7 +12,9 @@ active, and answers the calls the installer makes so far, as systemd
   the real one would restart;
 - ``show --property=LoadState,ActiveState,UnitFileState UNIT`` and ``--no-block
   disable --now UNIT`` of a unit that is not Sync's, by ``others``, each unit's
-  three values; one that is not there is "not-found", with status 0.
+  three values; one that is not there is "not-found", with status 0;
+- ``show --property=ActiveState SERVICE`` of a service of Sync's: "active",
+  "activating" for one that waits to be restarted (``looping``), or "inactive".
 
 Bash's part (``through_bash``): systemctl's ``start`` and ``stop`` of several
 services, which services are not active, and each of the waits
@@ -87,6 +89,11 @@ class FakeSystemctl:
             return ended(Outcome(0), call)
         if arguments[:2] == ("--no-block", "restart") and len(arguments) == 3:
             return ended(self._restart(arguments[2]), call)
+        if arguments[:2] == ("show", "--property=ActiveState"):
+            (service,) = arguments[2:]
+            up = "activating" if service in self.looping else "inactive"
+            up = "active" if service in self.active else up
+            return ended(Outcome(0, f"ActiveState={up}\n".encode()), call)
         if arguments[:1] == ("show",) and len(arguments) == 3:
             unit = self.others.get(arguments[2], ("not-found", "inactive", ""))
             names = arguments[1].removeprefix("--property=").split(",")

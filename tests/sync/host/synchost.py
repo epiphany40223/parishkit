@@ -59,7 +59,9 @@ class SyncHost(FakeHost):
             there=lambda path: self.stat(path) is not None,
             podman=self.podman,
         )
-        self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
+        self.cosign = FakeCosign(
+            self.stat, self.place, self.place_dir, self.executed, self.read
+        )
         self.listens, self.virtual, self.odd = [], "none", {}
         self.programs.update(
             {
