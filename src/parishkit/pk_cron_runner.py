@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from parishkit.child_start import start_child
-from parishkit.cli import (
-    add_common_arguments,
+from parishkit.cli_arguments import add_common_arguments
+from parishkit.cli_options import (
     default_config_dir,
     default_run_dir,
     resolve_common_options,
