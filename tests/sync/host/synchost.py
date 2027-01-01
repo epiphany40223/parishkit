@@ -75,7 +75,7 @@ class SyncHost(FakeHost):
         self.server = FakeServer(self)
         for program in (paths.GROUPADD, paths.USERADD, paths.FALLOCATE):
             self.programs[str(program)] = self.server
-        for program in (paths.MKSWAP, paths.SWAPON):
+        for program in (paths.MKSWAP, paths.SWAPON, paths.LSATTR):
             self.programs[str(program)] = self.server
 
     def _ss(self, argv, call):

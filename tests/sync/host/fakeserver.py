@@ -1,5 +1,5 @@
 """The fake programs that change the server itself: what ``SyncHost.run`` answers
-groupadd, useradd, fallocate, mkswap and swapon with.
+groupadd, useradd, fallocate, mkswap, swapon and lsattr with.
 
 The host-tooling spec's Testing (The host boundary). They take the calls that the
 installer makes and no others, and do to the fake host what shadow's and
@@ -15,7 +15,8 @@ util-linux's do to a real one:
   with the mode of the day.
 
 ``refuses`` has the programs that say, as on a filesystem that cannot hold a
-swapfile, "Invalid argument". ``scripted`` makes the next call of one, by its name,
+swapfile, "Invalid argument". lsattr only looks: ``marked`` has a path's mark of
+``chattr``. ``scripted`` makes the next call of one, by its name,
 answer an ``Outcome`` of the test's. Part of the fake host's harness, held to the
 structural rules.
 """
@@ -38,6 +39,7 @@ class FakeServer:
     host: object
     refuses: set = field(default_factory=set)
     scripted: dict = field(default_factory=dict)
+    marked: dict = field(default_factory=dict)
 
     def __call__(self, argv, call):
         """Answer one call, which must be one of the installer's."""
@@ -55,6 +57,7 @@ class FakeServer:
             "fallocate": self.fallocate,
             "mkswap": self.mkswap,
             "swapon": self.swapon,
+            "lsattr": self.lsattr,
         }
         return ended(answers[program](argv[-1]), call)
 
@@ -97,6 +100,19 @@ class FakeServer:
             return Outcome(255, b"swapon: read swap header failed\n")
         self.in_use(path)
         return Outcome(0)
+
+    def lsattr(self, path):
+        """The marks of the file and its directory; one that is not there is an
+        error, after the other's line."""
+        said, status = "", 0
+        for each in (PurePosixPath(path).parent, path):
+            if self.host.stat(each) is None:
+                said += f"lsattr: No such file or directory while trying to stat {each}"
+                status = 1
+            else:
+                mark = self.marked.get(str(each), "-")
+                said += f"----{mark}---------e------- {each}\n"
+        return Outcome(status, said.encode())
 
     def in_use(self, *names):
         """Make ``names`` what the kernel's table of swap in use has."""

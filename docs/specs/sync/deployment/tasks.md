@@ -1144,8 +1144,9 @@ contract](spec.md#the-images-commands-for-the-host)). In the engine:
 - **`quiesce`'s limit is 900 s:** the drain's 600 s, a minute for the
   scheduler to see the barrier, 35 s to stop a step that overran it, up to
   45 s for each container to stop (Podman's 30 s, then the unit), and a
-  margin. Jobs task 6.1 adds the 30 s, `PodmanArgs=--stop-timeout=30`, to the
-  quadlet. Whichever of 13.2 and jobs task 7 comes second adds a test that
+  margin. The 30 s, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the
+  pull request of the job runner that also gives gunicorn its
+  `graceful_timeout = 20`. Whichever of 13.2 and jobs task 7 comes second adds a test that
   computes the limit from the jobs' constants.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
   (`TimeoutStartSec=infinity`), and the update window is asked for the last
@@ -1175,7 +1176,7 @@ today's values, in seconds:
 | Part | Made of | Limit |
 |---|---|---|
 | A short call | 60, and 10 to stop it | 70 |
-| The pair stopped | 45 each (`TimeoutStopSec`), one after the other. Podman kills a container before that, after 10 | 90 |
+| The pair stopped | 45 each (`TimeoutStopSec`), one after the other. Podman kills a container before that: Caddy's after 10, its default; Sync's after 30 (`--stop-timeout`, with the job runner; 10 until then), which leaves its unit 15 | 90 |
 | The pair started and healthy | Sync's start job, 300 (`TimeoutStartSec`), then Caddy's, 300, since its unit starts after Sync's. Then the slower health verdict: Sync's start period, 120, and three checks, each a 60 interval and its 10 | 930 |
 | Host files | about 10 short calls: the image's files copied out, the dry run, the reload. And 170 to stop the units that go | 870 |
 | A one-off for the database or `collectstatic` | 1,800, and 10 to stop it | 1,810 |
@@ -1570,7 +1571,9 @@ also use; it merges outside the nightly release cutoff.
     modes of what it makes under its `HOME`;
   - the real `groupadd`, `useradd` and `swapon`; a boot with the swapfile on, and
     one with the line in `/etc/fstab` while the file is missing and while it is no
-    swap; and `multipathd` off, with what `/dev/disk/by-id` shows (14.2a);
+    swap; an `/etc/fstab` that `chattr +i` locked, and what `lsattr -d` prints; and
+    `multipathd` off, with what `/dev/disk/by-id` and `/etc/multipath/wwids`
+    show (14.2a);
   - that no running service was restarted, and no package removed;
   - `backup DIR`, a repair, a reboot after the install, and a power cut
     during one.
@@ -1722,7 +1725,8 @@ updater still refuses, so a host that took it over stays as it was.
 
 #### Before the first module
 
-The jobs spec's tasks 6.1 (the stop timeout in the quadlet) and 7 (the drain).
+The jobs spec's task 7 (the drain). The stop timeout in the quadlet comes before,
+with the job runner.
 15.4 then gains a step that outlasts the drain and a stuck one, and the repair
 drains too.
 

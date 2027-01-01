@@ -169,6 +169,8 @@ SWAPFILE = PurePosixPath("/swapfile.parishkit-sync")
 # its disks by what they are, which say whether one has more than one path.
 FSTAB = PurePosixPath("/etc/fstab")
 DISK_IDS = PurePosixPath("/dev/disk/by-id")
+# The disks that multipathd was ever told are its own, in use now or not.
+MULTIPATH_IDS = PurePosixPath("/etc/multipath/wwids")
 # The programs that change the server (``install_server``), and the home and the
 # shell of Sync's account: a path that Debian's policy has never there, and a
 # program that refuses a login.
@@ -177,6 +179,7 @@ USERADD = PurePosixPath("/usr/sbin/useradd")
 FALLOCATE = PurePosixPath("/usr/bin/fallocate")
 MKSWAP = PurePosixPath("/usr/sbin/mkswap")
 SWAPON = PurePosixPath("/usr/sbin/swapon")
+LSATTR = PurePosixPath("/usr/bin/lsattr")
 NO_HOME = PurePosixPath("/nonexistent")
 NO_LOGIN = PurePosixPath("/usr/sbin/nologin")
 

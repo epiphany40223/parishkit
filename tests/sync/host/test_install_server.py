@@ -134,7 +134,7 @@ def test_data_that_only_podman_knows_refuses_a_first_install(host):
         install_server.volume(Hook(host))
     assert refused.value.reason == (
         "Podman has the volume parishkit-sync-data already, so this host holds Sync's "
-        f"data, but {paths.STATE} is missing, which says which release that data is"
+        f"data. But {paths.STATE}, which says which release that data is, is missing"
     )
     assert refused.value.advice.startswith("Remove nothing. Put back the copy")
     assert refused.value.advice.endswith(state.HELP)
@@ -284,8 +284,8 @@ def test_a_server_without_swap_gets_a_swapfile_and_one_line(host):
     assert hook.notes == [
         "Made a swapfile of 1 GB, /swapfile.parishkit-sync, and turned it on."
     ]
-    assert made(host) == ["fallocate", "mkswap", "swapon"]
-    assert host.calls[0].argv[1:3] == ("--length", str(1024**3))
+    assert made(host) == ["lsattr", "fallocate", "mkswap", "swapon"]
+    assert host.calls[1].argv[1:3] == ("--length", str(1024**3))
     # On the disk, all of it.
     (only,) = host.reboots()
     assert boot(only)
@@ -358,12 +358,30 @@ def test_a_filesystem_that_holds_no_swapfile_is_a_warning_and_leaves_nothing(
     )
 
 
+def test_a_full_disk_is_called_that(host):
+    said = b"fallocate: fallocate failed: No space left on device\n"
+    host.server.scripted["fallocate"] = [Outcome(1, said)]
+    hook = Hook(host)
+    install_server.swap(hook)
+    (warned,) = hook.notes
+    assert "at /swapfile.parishkit-sync, since its disk is full: fallocate" in warned
+    assert warned.endswith("Free more than 1 GB, then run the installer again.")
+    assert host.stat(paths.SWAPFILE) is None and host.read(paths.FSTAB) == FSTAB
+
+
 @pytest.mark.parametrize("program", ["fallocate", "mkswap", "swapon"])
-def test_a_program_that_does_not_end_fails_and_the_next_run_ends_the_work(
-    host, program
+@pytest.mark.parametrize(
+    ("ended", "why"),
+    [
+        (Outcome(-15, timed_out=True), "it did not finish within its limit"),
+        (Outcome(-9), "failed: [a-z]+ was ended by signal 9"),
+    ],
+)
+def test_a_program_that_did_not_end_by_itself_fails_and_the_next_run_ends_the_work(
+    host, program, ended, why
 ):
-    host.server.scripted[program] = [Outcome(-15, timed_out=True)]
-    with pytest.raises(HookFailed, match="it did not finish within its limit"):
+    host.server.scripted[program] = [ended]
+    with pytest.raises(HookFailed, match=why):
         install_server.swap(Hook(host))
     assert host.read(paths.FSTAB) == FSTAB
     install_server.swap(Hook(host))
@@ -440,6 +458,94 @@ def test_an_fstab_that_is_not_to_be_written_refuses_before_any_change(how, why, 
     with pytest.raises(HookFailed, match=f"is not one to add a line to: {why}. It is"):
         install_server.swap(Hook(host))
     assert host.snapshot() == before and host.calls == []
+
+
+@pytest.mark.parametrize("path", ["/etc", "/etc/fstab"])
+@pytest.mark.parametrize("mark", ["i", "a"])
+def test_an_fstab_that_chattr_locked_refuses_before_any_change(host, path, mark):
+    host.server.marked[path] = mark
+    before = host.snapshot()
+    with pytest.raises(HookFailed) as refused:
+        install_server.swap(Hook(host))
+    assert refused.value.reason == (
+        f"The swapfile's line cannot be added to /etc/fstab: {path} is marked as not "
+        f"to be changed (----{mark}---------e-------)"
+    )
+    assert f"Look with `lsattr -d {path}`" in refused.value.advice
+    assert f"`sudo chattr -ia {path}`" in refused.value.advice
+    assert host.snapshot() == before and made(host) == ["lsattr"]
+    # Nothing is to be added where the line is there.
+    host.grow(paths.FSTAB, LINE)
+    install_server.swap(Hook(host))
+
+
+def test_marks_that_forbid_nothing_and_no_answer_let_the_line_be_added(host):
+    host.server.marked["/etc/fstab"] = "A"
+    host.server.scripted["lsattr"] = [
+        Outcome(1, b"lsattr: Operation not supported While reading flags on /etc/fstab")
+    ]
+    install_server.swap(Hook(host))
+    finished(host)
+    other = server()
+    other.server.marked["/etc/fstab"] = "A"
+    install_server.swap(Hook(other))
+    finished(other)
+
+
+def test_a_server_without_lsattr_gets_its_line(host):
+    def missing(path):
+        """What starting a program that is not there gives."""
+        raise FileNotFoundError(2, "No such file or directory")
+
+    host.server.lsattr = missing
+    install_server.swap(Hook(host))
+    finished(host)
+
+
+@pytest.mark.parametrize("half", ["write_beside", "put_in_place"])
+def test_an_fstab_that_cannot_be_written_fails_by_its_name(host, half):
+    hook = Hook(host)
+    real = getattr(hook.store, half)
+
+    def refused(*given, **named):
+        """What a file that is not to be changed answers."""
+        if paths.FSTAB not in given:
+            return real(*given, **named)
+        if half == "put_in_place":
+            host.fs_unlink(given[0])  # As the store does.
+        raise PermissionError(1, "Operation not permitted")
+
+    setattr(hook.store, half, refused)
+    with pytest.raises(HookFailed) as failed:
+        install_server.swap(hook)
+    assert failed.value.reason == (
+        "The swapfile's line cannot be added to /etc/fstab: Operation not permitted"
+    )
+    assert "`lsattr -d /etc/fstab`" in failed.value.advice
+    assert host.read(paths.FSTAB) == FSTAB and host.names("/etc") == ["fstab"]
+    install_server.swap(Hook(host))
+    finished(host)
+
+
+@pytest.mark.parametrize("change", [{"mode": 0o600}, {"gid": 4}])
+def test_an_fstab_whose_mode_or_group_changed_meanwhile_is_left(host, change):
+    hook = Hook(host)
+    write_beside = hook.store.write_beside
+
+    def changed(path, *given, **named):
+        """The new file written, and the old one changed by somebody."""
+        temp = write_beside(path, *given, **named)
+        if path == paths.FSTAB:
+            for name, value in change.items():
+                setattr(host._lookup(path), name, value)
+        return temp
+
+    hook.store.write_beside = changed
+    with pytest.raises(HookFailed, match="was changed by somebody while"):
+        install_server.swap(hook)
+    kept = {"mode": 0o644, "gid": 0} | change
+    assert host.stat(paths.FSTAB) == ("file", kept["mode"], 0, kept["gid"])
+    assert host.read(paths.FSTAB) == FSTAB
 
 
 @pytest.mark.parametrize("how", ["the new file", "its mode", "the old file"])
@@ -519,8 +625,12 @@ def test_swap_cut_at_any_step_leaves_a_server_that_boots_and_the_next_run_ends_i
             install_server.sweep(hook)
             install_server.swap(hook)
             finished(found)
-            assert found.names("/etc") == ["fstab"]
-            assert boot(found)
+            # The power goes right after: what that run found is on the disk too,
+            # also a line that a killed run had put there and not flushed.
+            for last in found.reboots():
+                assert boot(last)
+                finished(last)
+                assert last.names("/etc") == ["fstab"]
     if how == "power cut":
         # The line comes last, so this run never leaves it without a whole file. One
         # that was there without its file has it missing or half made meanwhile.
@@ -552,10 +662,51 @@ def test_multipathd_is_turned_off_its_socket_first(host, disks):
     assert set(host.systemctl.others.values()) == {off}
     asked = [call.argv[-1] for call in host.calls if "disable" in call.argv]
     assert asked == ["multipathd.socket", "multipathd.service"]
-    assert hook.notes == ["Turned multipathd off: no disk of this server uses it."]
+    assert hook.notes == [
+        "Turned multipathd off: no disk of this server uses it. To turn it on again: "
+        "sudo systemctl enable --now multipathd.socket multipathd.service"
+    ]
     hook = Hook(host)
     install_server.multipathd(hook)
     assert hook.notes == [] and len(host.calls) == 6
+
+
+@pytest.mark.parametrize(
+    "state", [("loaded", "active", "disabled"), ("loaded", "inactive", "enabled")]
+)
+def test_a_unit_that_runs_or_that_a_boot_would_start_is_turned_off(host, state):
+    multipathd(host, service=state, socket=("not-found", "active", "enabled"))
+    hook = Hook(host)
+    install_server.multipathd(hook)
+    # One that systemd has not loaded has nothing to turn off, whatever else it says.
+    asked = [call.argv[-1] for call in host.calls if "disable" in call.argv]
+    assert asked == ["multipathd.service"]
+    assert hook.notes[0].endswith("enable --now multipathd.service")
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (b"# Multipath wwids, Version : 1.0\n\n  # NOTE: generated\n", ""),
+        (b"", ""),
+        (b"# Version : 1.0\n/3600000000000000000e00000000010001/\n", "names a disk"),
+        (b"x" * (256 * 1024 + 1), "cannot be read (it is too large)"),
+        (None, "cannot be read ("),
+    ],
+)
+def test_multipathd_stays_where_it_ever_had_a_disk(host, text, why):
+    # None of them is active: the storage is out of reach just now.
+    multipathd(host)
+    if text is None:
+        host.plant_link(paths.MULTIPATH_IDS, "/elsewhere")
+    else:
+        host.plant(paths.MULTIPATH_IDS, text)
+    hook = Hook(host)
+    install_server.multipathd(hook)
+    (said,) = hook.notes
+    assert said.startswith("multipathd is left on:" if why else "Turned multipathd off")
+    assert why in said and ("/etc/multipath/wwids" in said) == bool(why)
+    assert (host.systemctl.others["multipathd.service"] == ON) == bool(why)
 
 
 @pytest.mark.parametrize(
@@ -624,4 +775,4 @@ def test_what_a_first_install_changes_here_takes_at_most_so_long(host):
     ):
         part(hook)
     finished(host)
-    assert sum(call.limit + call.grace for call in host.calls) == 972
+    assert sum(call.limit + call.grace for call in host.calls) == 1042

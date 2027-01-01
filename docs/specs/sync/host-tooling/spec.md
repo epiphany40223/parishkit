@@ -1883,8 +1883,10 @@ is safe to repeat, and none is undone when a run fails. In this order:
 6. **`multipathd`**, on a first install only: its socket and then its service are
    turned off, since a server with one disk has no use for it. It stays on, and the
    run says so, if a link in `/dev/disk/by-id` shows a disk with more than one path,
-   or if that directory cannot be read. Its failures stop nothing. A repair leaves
-   it as somebody set it.
+   or if `/etc/multipath/wwids` names one: its storage may be out of reach just now,
+   and a later boot would need `multipathd`. It also stays on if either cannot be
+   read. Turning it off prints the command that turns it on again. Its failures stop
+   nothing. A repair leaves it as somebody set it.
 
 The module's calls are a table of their own, each call whole. The installer joins it
 to [the hooks' calls](#the-hooks-calls); the updater, which needs none of them, does
@@ -1898,7 +1900,8 @@ name, and `/etc/fstab`. Then the file is made empty with its mode, filled by
 `fallocate`, prepared by `mkswap`, flushed, and turned on by `swapon`. A file that is
 there but not in use is made again from the start, whatever is in it. The line in
 `/etc/fstab` comes last. If a run was cut just before it, the next one finds the file
-in use and adds the line alone.
+in use and adds the line alone. If the line is there, `/etc` is flushed again: a run
+killed just after the rename may not have done it.
 
 **Which filesystems.** `fallocate` reserves real blocks on ext4, which Ubuntu Server
 uses unless told otherwise, and on XFS, and the kernel takes such a file as swap.
@@ -1906,8 +1909,10 @@ These two are covered. It does not work on btrfs (a file there is copied on writ
 unless it was made otherwise, and `swapon` refuses it), ZFS, overlayfs or NFS. There
 one of the three programs fails: the run warns, in that program's words, removes the
 file, adds no line, and goes on. Sync runs without swap, with less room for its
-memory. A program that does not end within its limit says nothing of the filesystem,
-so that fails the run, and the next one starts the file again.
+memory. A full disk gets the same warning, which says that the disk is full and what
+to free. A program that does not end within its limit, or that a signal ends, says
+nothing of the filesystem, so that fails the run, and the next one starts the file
+again.
 
 **`/etc/fstab`** is the one file here that can keep a server from starting, so:
 
@@ -1921,6 +1926,13 @@ so that fails the run, and the next one starts the file again.
   name, is not root's, is writable by anybody else, or is over 256 KiB. `/etc`
   itself is every server's own: it is refused only for what lets another account
   change it, not for a mode that Sync would not have chosen.
+- It is refused also if `lsattr` shows that `chattr` marked it or `/etc` as not to be
+  changed (`i` or `a`), before the swapfile is made, with the command that ends
+  that. Where `lsattr` gives no answer, a write or a rename that the server does not
+  allow fails with the same advice.
+- **An ACL or another extended attribute is lost**, since the new file is another
+  file and the shared store does not see those. Ubuntu gives `/etc/fstab` none. An
+  ACL that lets a group read it must be set again.
 - The new file is written beside the old one and flushed, then read back: its bytes,
   owner, mode and group. The old one is read again too, and must be as it was. Only
   then does the one take the other's place, atomically.
