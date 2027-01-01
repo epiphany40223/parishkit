@@ -10,7 +10,7 @@ from parishkit.hosttools import names
 from parishkit.hosttools.install_steps import REPAIR
 from parishkit.hosttools.questions import Checked, Question, Wrong
 
-from . import paths, preflight
+from . import oneoff, paths, preflight
 
 # The question's id, in the answers files.
 NAME = "public_name"
@@ -42,10 +42,7 @@ def _name(given, look, kept):
     only warned about."""
     name = given.lower()
     if not given.isascii() or not names.public(name):
-        raise Wrong(
-            f"it is not a public DNS name ({names.RULE}): give the name alone, such "
-            "as sync.example.org, with no https:// and no slash"
-        )
+        raise Wrong(_not_public(given))
     try:
         found = preflight.resolves(look, name)
     except preflight.Refused as refused:
@@ -58,11 +55,49 @@ def _name(given, look, kept):
             "go on, but nobody reaches the portal until its DNS works",
         )
     more = ", and more" if len(found) > MOST_SHOWN else ""
-    return Checked(
-        name,
-        f"{name}, at {', '.join(found[:MOST_SHOWN])}{more} (check that this is the "
-        "public address of this server. Behind a router or a provider's NAT it may "
-        "differ from the address that the server itself has: that is no fault)",
+    text = f"{name}, at {', '.join(found[:MOST_SHOWN])}{more}"
+    itself, private, others = preflight.reach(found)
+    if others:
+        text += (
+            " (check that this is the public address of this server. Behind a router "
+            "or a provider's NAT it may differ from the address that the server itself "
+            "has: that is no fault)"
+        )
+    if itself:
+        text += (
+            f". Warning: {oneoff.few(itself)} is this server itself, so that answer "
+            "came from its own settings and shows nothing about the public DNS. Check "
+            "there that the name has this server's public address"
+        )
+    if private:
+        text += (
+            f". Warning: {oneoff.few(private)} is a private address, which visitors "
+            "from outside cannot use unless something forwards to it"
+        )
+    return Checked(name, text)
+
+
+def _not_public(given):
+    """Why ``given`` is refused as a public name, with the form to give where a
+    name like it has one."""
+    name = given.lower()
+    if given.isascii() and names.public(name.removesuffix(".")):
+        return f"it ends with a dot: give it without, as {name.removesuffix('.')}"
+    if not given.isascii():
+        why = (
+            "it has letters that are not plain a to z: give the form of the name that "
+            "the DNS has, whose parts with such letters start with xn--"
+        )
+        try:
+            form = given.removesuffix(".").encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return why
+        # Python's rule is the older one, which writes these letters as others.
+        sure = "xn--" in form and not set(given) & set("\u00df\u03c2\u200c\u200d")
+        return f"{why} (here {form})" if sure and names.public(form) else why
+    return (
+        f"it is not a public DNS name ({names.RULE}): give the name alone, such "
+        "as sync.example.org, with no https:// and no slash"
     )
 
 

@@ -938,7 +938,7 @@ yet; each row names the task that uses it.
 | `installer`: `check_one_offs`, `done`, `changed` | Kept, or replaced | The one-off check is `host_checks`, `preflight` and `quiesce`. The words about what was changed are `Steps.note`. |
 | `preflight`: `assignments`, `os_release`, `supported`, `systemd` | Replaced | `platforms.os_release`, `platforms.distribution`, `platforms.systemd`, through `platforms.findings`. Closes [#3559](https://github.com/epiphany40223/parishkit/issues/3559). |
 | `preflight`: `trusted_paths` | Kept: `host_checks` (14.1) | The shared run proves its own file and the state directory (`questions.load`), not Sync's four other directories. |
-| `preflight`: `account`, `listing`, `subordinate`, `ports` | Kept: `host_checks` (14.1) | Nothing shared looks at these. `ports` now asks `ss` and systemd, not the kernel's tables. |
+| `preflight`: `account`, `listing`, `subordinate`, `ports` | Kept: `host_checks` (14.1) | Nothing shared looks at these. `ports` now asks `ss` and Podman, not the kernel's tables. |
 | `preflight`: `jobs`, `wait_for_jobs`, `jobs_again` | Dropped (14.1) | `units` (12.3) waits for systemd's jobs itself, for `host_checks` too. |
 | `preflight`: `resolves` | Kept: `questions` (14.1) | It is the check of the DNS name's question. |
 | `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks` (14.1), `setup` (14.2) | The swapfile is Sync's. |
@@ -1428,6 +1428,10 @@ also use; it merges outside the nightly release cutoff.
     installation makes neither. The spec keeps them, for 13.1, 13.2 and 14.5.
     `preflight.database_size` stays, for 13.1.
   - **The memory figures are proposed**, until 15.6 measures them.
+  - **A one-off that migrates or restores is never to be removed unasked.** The
+    host command said to remove any at once; both tools now say the same, from
+    `oneoff.left`. A command added later that changes the whole database in one go
+    belongs in `oneoff.WHOLE`.
   - **No tool carries the hooks yet**: `INSTALL` is 14.3's.
 - [ ] 14.2 **Fetching and setting up** (about 1,400; needs 12.2, 12.3, 14.1;
   `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused when
@@ -1439,11 +1443,14 @@ also use; it merges outside the nightly release cutoff.
   work, if the network is there. It also compares the first of `sync.yaml`'s
   `allowed_hosts` with the saved answer, also before it stops anything: if they
   differ and the name was not changed in this run, somebody edited the file by
-  hand, and it refuses, naming both, rather than undo that change unasked. It
-  returns no fields for
-  `state.json` (an empty object), so neither `host` nor `verified_by`: the name
-  is in `sync.yaml`, the shared tools verify a release in one way only, and
-  nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
+  hand, and it refuses, naming both, rather than undo that change unasked. **On a
+  new server it asks Podman for the data volume again**, before it makes anything:
+  `host_checks` could not if Podman was not installed yet, and Podman may keep its
+  volumes elsewhere (B-5). **It never overwrites a keyring that is there:** without
+  its keys the credentials in a database or a backup cannot be read. It returns no
+  fields for `state.json` (an empty object), so neither `host` nor
+  `verified_by`: the name is in `sync.yaml`, the shared tools verify a release in
+  one way only, and nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
   23, 26, R-REF-14, R-OTH-6, 10, 14, 18. Tier L.
 - [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
   `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
@@ -1524,8 +1531,8 @@ also use; it merges outside the nightly release cutoff.
   - what `getent`, `dpkg-query`, `apt-get`, `ss -Hltnp`,
     `systemd-detect-virt --container`, `/proc/swaps` and `/proc/meminfo` print,
     against the fakes;
-  - that the process of Caddy's service (`MainPID`) holds ports 80 and 443, and
-    that a repair on that server does not call it a stranger;
+  - that the process which Podman says minds Caddy's container (`ConmonPid`) holds
+    ports 80 and 443, and that a repair on that server does not call it a stranger;
   - how much memory Sync and the system use, idle, at a start, in an update's
     `migrate` and during a sync, with and without the swapfile; so that the limits
     of 400 and 900 MiB (14.1) are measured, or changed;

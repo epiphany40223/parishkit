@@ -131,7 +131,13 @@ class Refused(Exception):
 
 class OwnWays(Refused):
     """``state.json`` or the record itself refused, lost or damaged: the
-    message names every way out, so the installer adds none (R-REF-13)."""
+    message names every way out, so the installer adds none (R-REF-13).
+    ``why`` and ``advice`` are its two parts, for a hook's refusal, in which the
+    installer says between them that nothing was changed."""
+
+    def __init__(self, why, advice):
+        super().__init__(f"{why}. Nothing was changed. {advice}")
+        self.why, self.advice = why, advice
 
 
 class Unlisted(Exception):
@@ -201,9 +207,9 @@ def read_state(store):
     except ValueError as error:
         raise OwnWays(
             f"{paths.STATE} cannot be used: {error}. It says which release "
-            "Sync's database is, so nothing was changed. Put back the copy "
-            "of it you keep with your backups (root's, mode 0600), then run "
-            "this again."
+            "Sync's database is",
+            "Put back the copy of it you keep with your backups (root's, mode "
+            "0600), then run this again.",
         ) from None
 
 
@@ -237,8 +243,8 @@ def began(store):
     except questions.Refused as refused:
         raise OwnWays(
             f"{_reason(refused)}, and {paths.STATE} is missing, so nothing on this "
-            "host says whether Sync's installation finished. Nothing was changed. "
-            f"Stop here and ask for help: {HELP}"
+            "host says whether Sync's installation finished",
+            f"Stop here and ask for help: {HELP}",
         ) from None
     return saved is not None and BEGAN in saved
 
@@ -257,8 +263,7 @@ def installed_state(store, marks=(), found=()):
     except FileNotFoundError:
         pass
     if found := lost(store, marks, found):
-        why, advice = found
-        raise OwnWays(f"{why}. Nothing was changed. {advice}")
+        raise OwnWays(*found)
     return None
 
 
@@ -393,10 +398,10 @@ def read_record(store):
         raise OwnWays(
             f"{paths.CHANGING} cannot be used: {error}. It records a change "
             "of release that did not finish, so Sync's database may be the newer "
-            f"release's already, though {paths.STATE} names the older. Nothing was "
-            "changed. Do not move or remove that file: without it the older release "
-            f"could be started on the newer database. Stop here and ask for help: "
-            f"{HELP}. Have ready: {COLLECT}"
+            f"release's already, though {paths.STATE} names the older",
+            "Do not move or remove that file: without it the older release "
+            "could be started on the newer database. Stop here and ask for help: "
+            f"{HELP}. Have ready: {COLLECT}",
         ) from None
 
 

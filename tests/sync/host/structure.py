@@ -64,7 +64,7 @@ TABLE = {
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
         words(
-            "import:ipaddress ipaddress.ip_address "
+            "import:ipaddress ipaddress.ip_address ipaddress.ip_network "
             "import:stat stat.S_ISCHR stat.S_ISREG"
         )
     ),

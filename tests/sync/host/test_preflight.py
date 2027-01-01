@@ -6,7 +6,7 @@ their order. ``checks`` runs most of them, and every refusal goes through
 ``refused``, which fails unless the checks only looked (R-REF-12) and gives it as
 the installer says it: the installer's own directories, walked as far as they
 exist (B-18); the account and the subordinate IDs (R-REF-14); ports 80 and 443,
-by what listens and Caddy's own process (B-19, B-15); the portal's
+by what listens and the minder of Caddy's container (B-19, B-15); the portal's
 name (B-12, B-20); and the programs' answers read as R-REF-10
 says. Then the machine's own, each by itself. The disk check's own tests are
 test_preflight_disk.py's.
@@ -22,7 +22,7 @@ from parishkit.hosttools import install, statefiles
 from parishkit.sync.host import oneoff, paths, preflight, state
 
 from . import words
-from .fakepodman import Outcome
+from .fakepodman import Container, Outcome
 from .synchost import SyncHost
 from .test_command import FIELDS, IMAGE, installed
 
@@ -30,7 +30,7 @@ NAME = "sync.example.org"
 # The lookups the checks may run, each by its exact program and
 # arguments, unheld: the account's four
 # entries and the listings of every account and group (R-REF-14); what listens;
-# which process is Sync's Caddy, only when a port is taken; whether
+# which process minds Sync's Caddy, only when a port is taken; whether
 # Podman has an image ``state.json`` names; and the name's own.
 ENTRIES = tuple(
     (str(paths.GETENT), database, key)
@@ -39,14 +39,15 @@ ENTRIES = tuple(
 )
 LISTINGS = tuple((str(paths.GETENT), base) for base in ("passwd", "group"))
 HOST_LOOKS = (*ENTRIES, *LISTINGS, ("/usr/bin/ss", "-Hltnp"))
-MAIN_PID = (
-    "/usr/bin/systemctl",
-    *("show", "--property=MainPID", "--value", "parishkit-sync-caddy.service"),
+CADDY = "parishkit-sync-caddy"
+MINDER = (
+    "/usr/bin/podman",
+    *("container", "inspect", "--format", "{{.State.ConmonPid}}", CADDY),
 )
 CADDY_IMAGE = "docker.io/library/caddy:2.8.4@sha256:" + "c" * 64
 IMAGE_LOOKS = tuple(("image", "exists", image) for image in (IMAGE, CADDY_IMAGE))
 RESOLVES = (str(paths.GETENT), "ahosts", NAME)
-ALLOWED = {*HOST_LOOKS, MAIN_PID, RESOLVES}
+ALLOWED = {*HOST_LOOKS, MINDER, RESOLVES}
 ALLOWED |= {(str(paths.PODMAN), *look) for look in IMAGE_LOOKS}
 # The filesystem's primitives that only look.
 LOOKING = frozenset(
@@ -84,7 +85,7 @@ def checks(host, again=False):
     fields = state.installed_state(store)
     preflight.account(host.run)
     preflight.subordinate(store)
-    preflight.ports(host.run)
+    preflight.ports(host.run, caddy=fields is not None)
     preflight.disk(
         store,
         read=host.swaps,
@@ -320,7 +321,7 @@ def test_a_keyed_group_of_syncs_with_members_no_listing_shows_is_refused(before)
     members = Outcome(0, b"parishkit-sync:x:10001:alice,b\x1bob\n")
     host.getent.scripted["group"] = [Outcome(2)] * before + [members]
     assert refused(host).startswith(
-        "The group parishkit-sync has members (alice,b\\x1bob), who could read "
+        "The group parishkit-sync has members (alice, b\\x1bob), who could read "
         "what Sync's own account alone may. Nothing was changed. Remove them"
     )
     assert host.getent.calls[-1] == ("group", ("10001", "parishkit-sync")[before])
@@ -337,7 +338,7 @@ OWN = b"parishkit-sync:x:10001:\n"
         (b"o\x1bps:x:10001:\n", "lists: o\\x1bps (gid 10001, members: none)."),
         (
             OWN[:-1] + b"eve,bob\n",
-            "lists: parishkit-sync (gid 10001, members: eve,bob).",
+            "lists: parishkit-sync (gid 10001, members: eve, bob).",
         ),
         (OWN * 2, "none), parishkit-sync (gid 10001, members: none)."),
         (
@@ -367,6 +368,29 @@ def test_a_second_group_the_host_itself_lists_with_10001_is_refused():
     host = host_with()
     host.getent.groups = {"parishkit-sync": 10001, "ops": 10001}
     assert "parishkit-sync (gid 10001, members: none), ops (gid" in refused(host)
+
+
+def test_many_accounts_or_members_are_counted_and_the_advice_is_kept():
+    # ``as_said`` holds each refusal to what the installer shows of one. The names
+    # are as long as Ubuntu allows.
+    def long(kind, number):
+        return f"{kind}{number:0>31}"
+
+    host = host_with()
+    host.getent.accounts = {long("u", n): (n, 10001) for n in range(40)}
+    named = ", ".join(f"{long('u', n)} (uid {n}, gid 10001)" for n in range(3))
+    assert f"lists: {named} and 37 more. Nothing was changed. Free" in refused(host)
+    members = ",".join(long("m", n) for n in range(40))
+    shown = ", ".join(long("m", n) for n in range(3)) + " and 37 more"
+    line = f"parishkit-sync:x:10001:{members}\n".encode()
+    host = host_with()
+    host.getent.scripted["group"] = [Outcome(0, line)]
+    assert f"has members ({shown}), who" in refused(host)
+    host = host_with()
+    others = "".join(f"{long('g', n)}:x:10001:{members}\n" for n in range(40))
+    host.getent.scripted["groups"] = [Outcome(0, others.encode())]
+    out = refused(host)
+    assert out.count(shown) == 3 and ") and 37 more. Nothing was changed. Remove" in out
 
 
 LISTS = [("enumerate", "passwd", "account"), ("groups", "group", "group")]
@@ -544,13 +568,13 @@ def test_a_subordinate_file_is_read_only_in_a_directory_only_root_can_change():
 @pytest.mark.parametrize(
     ("outcome", "said"),
     [
-        (Outcome(1, b"Unknown database"), "getent exited with status 1: Unknown"),
-        (Outcome(3), "getent exited with status 3"),
-        (Outcome(1, b"alice:x:10001:5:::\n"), "getent exited with status 1: alice"),
-        (Outcome(timed_out=True), "it did not finish within its limit"),
+        (Outcome(1, b"alice: Unknown"), "getent exited with status 1)"),
+        (Outcome(3), "getent exited with status 3)"),
+        (Outcome(1, b"alice:x:10001:5:::\n"), "getent exited with status 1)"),
+        (Outcome(timed_out=True), "it did not finish within its limit)"),
         (Outcome(overflowed=True), "it wrote more output than its limit"),
-        (Outcome(0, b"alice:x\n"), "getent exited with status 0: alice:x"),
-        (Outcome(0), "getent exited with status 0"),
+        (Outcome(0, b"alice:x\n"), "its answer has 2 fields, not "),
+        (Outcome(0), "its answer has 1 fields, not "),
     ],
 )
 def test_a_lookup_of_the_account_that_gives_no_answer_refuses(database, outcome, said):
@@ -558,8 +582,10 @@ def test_a_lookup_of_the_account_that_gives_no_answer_refuses(database, outcome,
     host = host_with()
     host.getent.scripted[database] = [outcome]
     out = refused(host)
-    assert out.startswith(f"Could not look up {database} 10001 ({said}")
+    assert out.startswith(f"Could not look up {database} 10001 (getent: {said}")
     assert out.endswith("). Nothing was changed.\n")
+    # It may be another account's entry.
+    assert "alice" not in out
 
 
 ALICE = b"alice:x:10001:5:::\n"
@@ -593,7 +619,9 @@ def test_an_answer_that_is_not_exactly_one_entry_of_the_key_refuses(database, en
     # its place, and nothing after the one line.
     host = host_with()
     host.getent.scripted[database] = [Outcome(0, entry)]
-    assert refused(host).startswith(f"Could not look up {database} 10001 (getent ")
+    out = refused(host)
+    assert out.startswith(f"Could not look up {database} 10001 (getent: its answer ")
+    assert "alice" not in out and "staff" not in out
 
 
 @pytest.mark.parametrize("database", ["passwd", "group"])
@@ -610,13 +638,13 @@ def test_a_name_getent_gives_is_shown_escaped():
     assert "belongs to the account al\\x1bice, and" in refused(host)
 
 
-# Ports 80 and 443 (B-19, B-15), by ss and the process of Caddy's unit.
+# Ports 80 and 443 (B-19, B-15), by ss and the minder of Caddy's container.
 
 CONMON = ("conmon", 4711)
 NGINX = [("nginx", 7), ("nginx", 8)]
 
 
-def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked():
+def test_ports_nothing_listens_on_pass_and_podman_is_not_asked():
     # Other ports, one that ends the same, and an address with 80 in it.
     host = host_with()
     others = ("0.0.0.0:22", "127.0.0.1:8080", "[::]:1443", "[2001:db8::80]:53")
@@ -626,14 +654,23 @@ def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked():
 
 
 def test_the_ports_that_syncs_caddy_holds_pass():
-    # An unfinished install or a repair. systemd is asked once, bounded.
+    # An unfinished install or a repair. Podman is asked once. Nothing is asked of
+    # systemd, which may have given the service up with the container still there.
     host = host_with()
-    host.systemctl.main = {"parishkit-sync-caddy.service": 4711}
+    host.podman.containers[CADDY] = Container("x", minder=4711)
     host.listens = [("0.0.0.0:80", [CONMON]), ("0.0.0.0:443", [("x", 9), CONMON])]
     passes(host)
     asked = host.calls[len(HOST_LOOKS) :]
-    assert [call.argv for call in asked] == [MAIN_PID, RESOLVES]
-    assert (asked[0].limit, asked[0].grace) == (15.0, 2.0)
+    assert [call.argv for call in asked] == [MINDER, RESOLVES]
+    assert host.systemctl.active == set() and host.systemctl.calls == []
+    # Another program with the number that Podman says is none of Podman's.
+    host.listens = [("0.0.0.0:80", [("nginx", 4711)])]
+    assert "port 80 (nginx)" in refused(host)
+    # On a new server it cannot be Sync's, so Podman is not asked.
+    host.listens = [("0.0.0.0:80", [CONMON])]
+    found = refusal_of(lambda: preflight.ports(host.run, caddy=False))
+    assert found.reason.startswith("Something other than Sync listens on port 80 (con")
+    assert found.advice == STOP_IT and host.calls[-1].argv[0] == "/usr/bin/ss"
 
 
 STOP_IT = (
@@ -666,10 +703,9 @@ SSH = (
             "port 80 (nginx)",
             STOP_IT,
         ),
-        # Another application's container, by a program of the same name; and the
-        # same while Caddy does not run.
+        # Another application's container, by a program of the same name.
         (4711, [("0.0.0.0:80", [("conmon", 47)])], "port 80 (conmon)", STOP_IT),
-        (0, [("0.0.0.0:80", [("conmon", 0)])], "port 80 (conmon)", STOP_IT),
+        (0, [("*:80", [(n, 5) for n in "abcd"])], "port 80 (a, b, c and 1 more)", ""),
         (0, [("0.0.0.0:443", [("sshd", 1)])], "port 443 (sshd)", SSH),
         (0, [("[::]:80", [("nginx", 9), ("systemd", 1)])], None, SSH),
     ],
@@ -678,7 +714,9 @@ def test_a_port_that_something_else_holds_is_refused_naming_it(
     caddy, listens, named, advice
 ):
     host = host_with()
-    host.systemctl.main = {"parishkit-sync-caddy.service": caddy, "b.service": 47}
+    host.podman.containers["b"] = Container("x", minder=47)
+    if caddy:
+        host.podman.containers[CADDY] = Container("x", minder=caddy)
     host.listens = listens
     if named is None:
         named = "port 80 (nginx, systemd)"
@@ -692,25 +730,60 @@ def test_a_port_that_something_else_holds_is_refused_naming_it(
 
 
 @pytest.mark.parametrize(
-    ("outcome", "said"),
+    "outcome",
     [
-        (Outcome(1), "systemctl exited with status 1"),
-        (Outcome(1, b"4711\n"), "systemctl exited with status 1: 4711"),
-        (Outcome(0, b"conmon\n"), "systemctl exited with status 0: conmon"),
-        (Outcome(0), "systemctl exited with status 0"),
-        (Outcome(timed_out=True, output=b"4711\n"), "it did not finish within its"),
+        None,
+        Outcome(1, b"4711\n"),
+        Outcome(0, b"conmon\n"),
+        Outcome(0, b"0\n"),
+        Outcome(0),
+        Outcome(timed_out=True, output=b"4711\n"),
     ],
 )
-def test_an_answer_about_caddy_that_cannot_be_read_refuses(outcome, said):
+@pytest.mark.parametrize(
+    ("also", "then"), [([], STOP_IT), ([("*:443", [("sshd", 1)])], SSH)]
+)
+def test_when_podman_does_not_surely_say_the_text_tells_how_to_see_if_it_is_caddy(
+    outcome, also, then
+):
     host = host_with()
-    host.listens = [("*:443", [CONMON])]
-    host.systemctl.scripted["show"] = [outcome]
-    out = refused(host)
-    assert out.startswith(
-        "Something listens on port 443, and systemd could not be asked whether "
-        f"it is Sync's own Caddy ({said}"
+    host.listens = [("*:80", [CONMON]), *also]
+    if outcome is not None:
+        host.podman.containers[CADDY] = Container("x", minder=4711)
+        host.podman.scripted["container"] = [outcome]
+    more = " and port 443 (sshd)" if also else ""
+    assert refused(host) == (
+        "Something that may be Sync's own Caddy, or not, listens on port 80 (conmon)"
+        f"{more}, and the portal needs ports 80 and 443 for itself. Nothing was "
+        f"changed. If sudo podman ps shows {CADDY}, that container was left behind, "
+        f"and holds no data: sudo podman rm --force {CADDY}. Then run the installer "
+        f"again. If it does not show it: {then}\n"
     )
-    assert out.endswith("). Nothing was changed.\n")
+
+
+@pytest.mark.parametrize(
+    ("program", "package", "check"),
+    [
+        (paths.SS, "iproute2", preflight.listening),
+        (paths.GETENT, "libc-bin", preflight.account),
+        (paths.GETENT, "libc-bin", lambda look: preflight.listing(look, "group")),
+        (paths.GETENT, "libc-bin", lambda look: preflight.resolves(look, NAME)),
+        (paths.DETECT_VIRT, "systemd", preflight.container),
+    ],
+)
+def test_a_program_that_is_not_there_is_refused_naming_its_package(
+    program, package, check
+):
+    def look(call):
+        """A start of a program that is not there, as the system ends it."""
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory", call.argv[0])
+
+    found = refusal_of(check, look)
+    assert found.reason.startswith(f"{program} is not there, and the installer needs")
+    assert found.advice == (
+        f"Install its package again: sudo apt-get install --reinstall {package}. Then "
+        "run the installer again."
+    )
 
 
 SOCKET = b'LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:(("secret",pid=7,fd=6))\n'
@@ -776,7 +849,8 @@ def test_a_server_that_is_a_container_is_refused():
     found = refusal_of(preflight.container, host.run)
     assert found.reason.startswith("This server is a container itself (lxc), where ")
     assert found.advice == "Use a virtual or a real server."
-    for odd in (Outcome(1, b"kvm\n"), Outcome(1), Outcome(timed_out=True)):
+    odds = [Outcome(1, b"kvm\n"), Outcome(1), Outcome(timed_out=True)]
+    for odd in (*odds, Outcome(0, b"none\n"), Outcome(0)):
         host.odd["/usr/bin/systemd-detect-virt"] = odd
         found = refusal_of(preflight.container, host.run)
         assert found.reason.startswith("Could not tell whether this server is a conta")
@@ -924,6 +998,15 @@ def test_any_well_formed_address_resolves_whatever_it_is(answer, addresses):
     host.getent.scripted["ahosts"] = [Outcome(0, answer)]
     assert passes(host) == addresses
     assert host.calls[-1].argv == RESOLVES
+
+
+def test_addresses_are_told_apart_by_what_they_show():
+    itself = ["127.0.1.1", "::1", "0.0.0.0", "::"]
+    private = ["10.0.0.5", "172.31.0.1", "192.168.1.1", "100.64.0.1", "169.254.1.1"]
+    private += ["fd00::1", "fe80::1"]
+    others = ["203.0.113.7", "172.32.0.1", "100.128.0.1", "2001:db8::7"]
+    found = preflight.reach([*others, *itself, *private])
+    assert found == (itself, private, others)
 
 
 def test_every_lookup_is_short_and_bounded():

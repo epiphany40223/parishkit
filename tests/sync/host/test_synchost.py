@@ -227,10 +227,12 @@ def test_the_fake_getent_answers_by_name_or_number_and_2_for_no_entry():
 
 def test_the_fakes_answer_what_listens_who_is_caddy_and_whether_in_a_container():
     host = SyncHost()
-    shown = ("show", "--property=MainPID", "--value")
-    host.systemctl.main = {"a.service": 77}
-    assert call(host, paths.SYSTEMCTL, *shown, "a.service") == (0, b"77\n")
-    assert call(host, paths.SYSTEMCTL, *shown, "b.service") == (0, b"0\n")
+    minder = ("container", "inspect", "--format", "{{.State.ConmonPid}}")
+    host.podman.containers = {"a": Container("x", minder=77)}
+    assert call(host, paths.PODMAN, *minder, "a") == (0, b"77\n")
+    host.podman.containers["a"].running = False
+    assert call(host, paths.PODMAN, *minder, "a") == (0, b"0\n")
+    assert call(host, paths.PODMAN, *minder, "b")[0] == 125
     assert call(host, paths.SS, "-Hltnp") == (0, b"")
     host.listens = [("0.0.0.0:80", [("nginx", 7), ("nginx", 8)]), ("[::]:22", [])]
     assert call(host, paths.SS, "-Hltnp") == (
@@ -244,7 +246,7 @@ def test_the_fakes_answer_what_listens_who_is_caddy_and_whether_in_a_container()
     assert call(host, paths.DETECT_VIRT, "--container") == (0, b"lxc\n")
     for program, *unmodelled in (
         (paths.SYSTEMCTL, "list-jobs"),
-        (paths.SYSTEMCTL, *shown),
+        (paths.PODMAN, *minder),
         (paths.SS, "-ltn"),
         (paths.DETECT_VIRT,),
     ):

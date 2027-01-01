@@ -368,9 +368,11 @@ class Job(flow.Run):
         installed = state.installed_state(self.store)
         if installed is None:
             raise Refusal(NOT_INSTALLED)
-        left = oneoff.listing(self.plain_run)
-        if left:
-            raise Refusal(leftovers(left))
+        # Only one host command runs at a time, and a killed one's held call
+        # keeps the locks until it ends, so any found now is a leftover.
+        if found := oneoff.listing(self.plain_run):
+            why, advice = oneoff.left(found)
+            raise Refusal(f"{why}, so nothing was run. {advice}")
         one_off = oneoff.name(self.host.pid(), self.host.token())
         if oneoff.exists(self.plain_run, one_off):
             raise Refusal(
@@ -516,16 +518,3 @@ def options(command):
     if command in PROMPTING:
         found = ("--interactive", "--tty", *found)
     return found
-
-
-def leftovers(names):
-    """The refusal while one-offs exist (R-LCK-16): only one host command
-    runs at a time, and a killed one's held call keeps the locks until it
-    ends, so any found now is a leftover; each is named with its removal."""
-    listed = ", ".join(output.shown(name) for name in names)
-    removals = "; ".join(f"sudo podman rm --force {output.shown(n)}" for n in names)
-    return (
-        f"A one-off container that a host command killed outright left behind "
-        f"is still there ({listed}); it may still be running that command, "
-        f"so nothing was run. Remove it, then run this again: {removals}"
-    )

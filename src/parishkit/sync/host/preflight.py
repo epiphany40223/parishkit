@@ -76,25 +76,39 @@ SUBORDINATE_LIMIT = 1024 * 1024
 LAST_ID = 2**32 - 1
 LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 
-# The ports Sync's Caddy listens on, and its unit, whose container is the
-# only thing that may hold them already (B-19, B-15).
+# The Ubuntu package of each program here that every stock server has.
+PACKAGES = {
+    paths.GETENT: "libc-bin",
+    paths.SS: "iproute2",
+    paths.DETECT_VIRT: "systemd",
+}
+
+# The ports Sync's Caddy listens on, and its container, the only thing that may
+# hold them already (B-19, B-15). What holds them is the container's minder,
+# Podman's conmon (Podman 4.9.3's ``bindPorts``), so no other program can.
 PORTS = ("80", "443")
-CADDY = f"{state.UNIT_PREFIX}-caddy.service"
+CADDY = f"{state.UNIT_PREFIX}-caddy"
+MINDER = "conmon"
 # What listens on TCP, each line a socket's: LISTEN, two counts, its own
 # address and port, the other end's, and the programs that hold it, each
 # ``("NAME",pid=N,fd=N)``; none for one that the kernel holds itself.
 LISTENING = ("-Hltnp",)
 PROGRAM = re.compile(r'\("([^"]*)",pid=([0-9]+),')
-# The process systemd calls the service's own, 0 with none. For a container's
-# it is conmon, Podman's minder of it, which also holds the container's ports
-# (Podman 4.9.3's ``bindPorts``), so that no other program can take them.
-MAIN_PID = ("show", "--property=MainPID", "--value", CADDY)
 # What a server needs of memory, by its kernel's own count, which is a little
 # less than what it is sold with; and what it should have. *Proposed, not
 # measured*: 15.6's test install measures it.
 MEMORY, ADVISED_MEMORY = 400 * 1024 * 1024, 900 * 1024 * 1024
 MEMORY_LIMIT = 64 * 1024
 MEMORY_TOTAL = re.compile(r"^MemTotal: +([0-9]{1,15}) kB$", re.MULTILINE)
+# Private IPv4 and IPv6 (RFC 1918, 4193), a provider's NAT (RFC 6598) and
+# link-local: addresses that nobody reaches from the internet.
+PRIVATE = tuple(
+    ipaddress.ip_network(each)
+    for each in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+    + ("169.254.0.0/16", "fc00::0/7", "fe80::0/10")
+)
+# The most characters of an account's name in a list: more than Ubuntu's most.
+NAME_LIMIT = 40
 # The kernel's table of the swap in use (proc_swaps(5)): the most of
 # it that is read (a line is some 60 bytes); what parts the words of a
 # line, spaces or tabs alone; its heading; and a line of it: a name
@@ -160,9 +174,23 @@ def trusted_paths(store, *directories):
             ) from None
 
 
-def _lookup(what, program, *arguments):
-    """A bounded lookup by ``program``."""
-    return Call(what, (str(program), *arguments), LOOK_LIMIT, LOOK_GRACE)
+def _ask(look, what, program, *arguments):
+    """The result of a bounded lookup by ``program``; ``Refused``, naming its
+    package, if it is not there."""
+    call = Call(what, (str(program), *arguments), LOOK_LIMIT, LOOK_GRACE)
+    try:
+        return look(call)
+    except FileNotFoundError:
+        raise Refused(
+            f"{program} is not there, and the installer needs it for {what}",
+            "Install its package again: sudo apt-get install --reinstall "
+            f"{PACKAGES[program]}. Then run the installer again.",
+        ) from None
+
+
+def _names(texts):
+    """A few names, each bounded, for a message."""
+    return oneoff.few([shown(each, NAME_LIMIT) for each in texts])
 
 
 def _text(result):
@@ -193,16 +221,16 @@ def container(look):
     and Sync's own containers may not work there. ``systemd-detect-virt`` ends
     with 0 and the container's kind, or with another status and "none"."""
     what = "asking whether this server is a container"
-    result = look(_lookup(what, paths.DETECT_VIRT, "--container"))
+    result = _ask(look, what, paths.DETECT_VIRT, "--container")
     status, said = program_answer(result, "systemd-detect-virt")
     word = _text(result).strip()
-    if status == 0:
+    if status == 0 and word not in ("", "none"):
         raise Refused(
             f"This server is a container itself ({shown(word)}), where Sync's own "
             "containers and its swapfile may not work",
             "Use a virtual or a real server.",
         )
-    if status is None or word != "none":
+    if status in (None, 0) or word != "none":
         raise Refused(f"Could not tell whether this server is a container ({said})")
 
 
@@ -250,21 +278,27 @@ def entry(look, database, key):
     answer that is not exactly one entry of the database's form: its
     count of fields (``FIELDS``), its IDs decimal, the key asked for at
     its place (a key of digits is the ID, any other the name), and
-    nothing after it. Anything else proves nothing either way.
+    nothing after it. Anything else proves nothing either way, and is never
+    said: it may be another account's entry.
     """
-    result = look(_lookup(f"looking up {database} {key}", paths.GETENT, database, key))
-    status, said = program_answer(result, "getent")
+    what = f"looking up {database} {key}"
+    result = _ask(look, what, paths.GETENT, database, key)
+    status = program_answer(result, "getent")[0]
     if status == NO_ENTRY:
         return None
     line, _, more = _text(result).partition("\n")
     fields = line.split(":")
-    if (
-        status != 0
-        or more
-        or _wrong(database, fields)
-        or key != fields[2 if key.isdecimal() else 0]
-    ):
-        raise Refused(f"Could not look up {database} {key} ({said})")
+    if status != 0:
+        # How it ended alone, without what it wrote.
+        wrong = program_answer(Result(result.ended, None), "getent")[1]
+    elif more:
+        wrong = "its answer has more than one line"
+    elif wrong := _wrong(database, fields):
+        wrong = f"its answer {wrong}"
+    elif key != fields[2 if key.isdecimal() else 0]:
+        wrong = "its answer is another entry"
+    if wrong:
+        raise Refused(f"Could not look up {database} {key} (getent: {wrong})")
     return fields
 
 
@@ -302,7 +336,7 @@ def listing(look, database):
     names the host's accounts.
     """
     kind = KINDS[database]
-    result = look(_lookup(f"listing the {kind}s", paths.GETENT, database))
+    result = _ask(look, f"listing the {kind}s", paths.GETENT, database)
     status, _ = program_answer(result, "getent")
     entries = [line.split(":") for line in _text(result).splitlines()]
     if status is None:
@@ -370,16 +404,17 @@ def account(look):
                     "again.",
                 )
             if database == "group" and found[3]:
+                members = _names(found[3].split(","))
                 raise Refused(
-                    f"The group {name} has members ({shown(found[3])}), who "
+                    f"The group {name} has members ({members}), who "
                     "could read what Sync's own account alone may.",
                     "Remove them from the group, then run the installer again.",
                 )
     holders = [fields for fields in listing(look, "passwd") if number in fields[2:4]]
     others = [fields for fields in holders if fields[0] != name]
     if others or len(holders) > 1:
-        listed = ", ".join(
-            f"{shown(fields[0])} (uid {shown(fields[2])}, gid {shown(fields[3])})"
+        listed = oneoff.few(
+            f"{_names(fields[:1])} (uid {fields[2]}, gid {fields[3]})"
             for fields in others or holders
         )
         raise Refused(
@@ -389,8 +424,9 @@ def account(look):
         )
     groups = [g for g in listing(look, "group") if number == g[2] or name == g[0]]
     if groups[1:] or [g for g in groups if [g[0], *g[2:]] != [name, number, ""]]:
-        listed = ", ".join(
-            f"{shown(g[0])} (gid {g[2]}, members: {shown(g[3]) or 'none'})"
+        listed = oneoff.few(
+            f"{_names(g[:1])} (gid {g[2]}, members: "
+            f"{_names(g[3].split(',')) or 'none'})"
             for g in groups
         )
         raise Refused(
@@ -490,7 +526,7 @@ def listening(look):
     the programs that hold it, each its name and process ID, as texts. Nothing is
     passed over: a line of another form could be a listener this cannot see, so
     it refuses (``Refused``), naming its number and never its text."""
-    result = look(_lookup("listing what listens on TCP", paths.SS, *LISTENING))
+    result = _ask(look, "listing what listens on TCP", paths.SS, *LISTENING)
     status, _ = program_answer(result, "ss")
     wrong, found = "", []
     for at, line in enumerate(_text(result).splitlines(), 1):
@@ -509,36 +545,31 @@ def listening(look):
     return found
 
 
-def ports(look):
+def ports(look, caddy):
     """Refuse (``Refused``) if anything but Sync's own Caddy listens on
     port 80 or 443 (B-19, B-15), which the portal needs, on any address.
+    ``caddy`` is whether Sync's own may be there.
 
-    Each socket is judged by itself: Caddy's are those that the process
-    systemd has for its service holds (``MAIN_PID``), which is asked only when
-    a port is taken. So a container of another application, whose ports a
+    Each socket is judged by itself: Caddy's are those that the minder of its
+    container holds, whom Podman is asked for (``oneoff.minder``) only when a
+    port is taken. So a container of another application, whose ports a
     program of the same name holds, is a stranger, and so is a program that
-    has one of the ports on another address while Caddy has both."""
+    has one of the ports on another address while Caddy has both. Podman is
+    asked, not systemd, since the container may outlive its service. Where it
+    does not surely say, the refusal tells how to see whether it is Caddy."""
     found = listening(look)
     if not found:
         return
-    what = "asking which process is Sync's Caddy"
-    result = look(_lookup(what, paths.SYSTEMCTL, *MAIN_PID))
-    status, said = program_answer(result, "systemctl")
-    caddy = _text(result).strip()
-    if status != 0 or not re.fullmatch("[0-9]{1,10}", caddy):
-        raise Refused(
-            f"Something listens on port {found[0][0]}, and systemd could not be "
-            f"asked whether it is Sync's own Caddy ({said})"
-        )
+    minder = oneoff.minder(look, CADDY) if caddy else None
     strangers = {}
     for port, programs in found:
-        if caddy == "0" or caddy not in [pid for _, pid in programs]:
-            names = [shown(name) for name, _ in programs] or ["an unnamed program"]
+        if (MINDER, minder) not in programs:
+            names = [name for name, _ in programs] or ["an unnamed program"]
             strangers.setdefault(port, set()).update(names)
     if not strangers:
         return
     named = " and ".join(
-        f"port {port} ({', '.join(sorted(strangers[port]))})"
+        f"port {port} ({_names(sorted(strangers[port]))})"
         for port in sorted(strangers, key=PORTS.index)
     )
     names = set().union(*strangers.values())
@@ -556,9 +587,16 @@ def ports(look):
             "--now nginx), then run the installer again. Otherwise use another "
             "server."
         )
+    what = "Something other than Sync"
+    if caddy and minder is None and MINDER in names:
+        what = "Something that may be Sync's own Caddy, or not,"
+        advice = (
+            f"If sudo podman ps shows {CADDY}, that container was left behind, and "
+            f"holds no data: sudo podman rm --force {CADDY}. Then run the installer "
+            f"again. If it does not show it: {advice}"
+        )
     raise Refused(
-        f"Something other than Sync listens on {named}, and the portal needs ports "
-        "80 and 443 for itself.",
+        f"{what} listens on {named}, and the portal needs ports 80 and 443 for itself.",
         advice,
     )
 
@@ -582,11 +620,11 @@ def resolves(look, name):
     Any well-formed address passes, a loopback one too, and none is
     compared with this host's (B-20: cloud images map the host's own
     name to ``127.0.1.1``, and a host behind NAT has no public address
-    of its own). So this catches a typo and a name without a record;
-    that the name reaches this host is proved by the HTTPS check (14.3)
-    and from outside (15.6).
+    of its own); ``reach`` tells them apart. So this catches a typo and a
+    name without a record; that the name reaches this host is proved by the
+    HTTPS check (14.3) and from outside (15.6).
     """
-    result = look(_lookup(f"resolving {name}", paths.GETENT, "ahosts", name))
+    result = _ask(look, f"resolving {name}", paths.GETENT, "ahosts", name)
     status, _ = program_answer(result, "getent")
     if status == NO_ENTRY:
         raise Refused(
@@ -609,6 +647,22 @@ def resolves(look, name):
             f"ahosts: {why})"
         )
     return list(dict.fromkeys(found))
+
+
+def reach(addresses):
+    """``resolves``' addresses by what they show: those of the server itself
+    (loopback, or none at all), which its own settings gave; the private ones
+    (``PRIVATE``); and the others, which may be public."""
+    itself, private, others = [], [], []
+    for text in addresses:
+        address = ipaddress.ip_address(text)
+        if address.is_loopback or address.is_unspecified:
+            itself.append(text)
+        elif any(address in network for network in PRIVATE):
+            private.append(text)
+        else:
+            others.append(text)
+    return itself, private, others
 
 
 def _not_addresses(text, addresses):

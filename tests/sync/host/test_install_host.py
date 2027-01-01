@@ -12,12 +12,21 @@ import pytest
 from parishkit.hosttools import hooks, install
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
-from parishkit.sync.host import calls, install_host, oneoff, paths, preflight, state
+from parishkit.sync.host import (
+    backup,
+    calls,
+    command,
+    install_host,
+    oneoff,
+    paths,
+    preflight,
+    state,
+)
 
 from .fakepodman import Container, Outcome
 from .synchost import SyncHost
 from .test_command import FIELDS, IMAGE, LEFT
-from .test_preflight import HOST_LOOKS, MAIN_PID, as_said, looked
+from .test_preflight import HOST_LOOKS, MINDER, as_said, looked
 from .test_preflight_disk import HEADING, VOLUME
 from .test_state import ANSWERS, dumped
 from .test_state import UNFINISHED as BEGUN
@@ -32,7 +41,7 @@ HAS_IMAGE = (PODMAN, "image", "exists", IMAGE)
 VIRTUAL = ("/usr/bin/systemd-detect-virt", "--container")
 RUNNING = (PODMAN, *("ps", "--sync", "--filter", "name=^parishkit-sync$"))
 RUNNING += ("--format", "{{.Image}}")
-ALLOWED = {*HOST_LOOKS, MAIN_PID, LIST, VERSION, HAS_VOLUME, HAS_IMAGE, VIRTUAL}
+ALLOWED = {*HOST_LOOKS, MINDER, LIST, VERSION, HAS_VOLUME, HAS_IMAGE, VIRTUAL}
 ALLOWED |= {RUNNING}
 CADDYS = 4711
 HELD = [(f"0.0.0.0:{port}", [("conmon", CADDYS)]) for port in (80, 443)]
@@ -57,7 +66,8 @@ def server(kind):
     if kind == NEW:
         return machine(SyncHost())
     host = machine(installed())
-    host.systemctl.main, host.listens = {FRONT: CADDYS}, list(HELD)
+    host.podman.containers[FRONT.removesuffix(".service")].minder = CADDYS
+    host.listens = list(HELD)
     host.podman.images.add(IMAGE)
     if kind == UNFINISHED:
         host.durable().remove(paths.STATE)
@@ -108,8 +118,8 @@ def test_each_kind_of_run_asks_what_it_needs_and_finds_nothing(kind):
     asked = {
         NEW: [HAS_VOLUME, LIST, *HOST_LOOKS, VERSION, VIRTUAL],
         # Sync's own Caddy holds both ports, and is no stranger.
-        UNFINISHED: [LIST, idle, *HOST_LOOKS, MAIN_PID, VERSION],
-        REPAIR: [LIST, idle, *HOST_LOOKS, MAIN_PID],
+        UNFINISHED: [LIST, idle, *HOST_LOOKS, MINDER, VERSION],
+        REPAIR: [LIST, idle, *HOST_LOOKS, MINDER],
     }[kind]
     assert [tuple(call.argv) for call in host.calls] == asked
 
@@ -135,7 +145,7 @@ def test_all_the_lookups_together_fit_the_hooks_time(kind):
     host.plant("/proc/swaps", HEADING + b"/x file 8 0 -2\n", mode=0o444)
     install_host.host_checks(given, kind)
     spent = sum(call.limit + 2 * call.grace for call in host.calls)
-    assert spent == {NEW: 228, UNFINISHED: 270, REPAIR: 289}[kind]
+    assert spent == {NEW: 209, UNFINISHED: 270, REPAIR: 289}[kind]
     assert spent < hooks.SHORT
     short = [call for call in host.calls if call.argv != waits(host)]
     assert {(call.limit, call.grace) for call in short} == {(15.0, 2.0)}
@@ -230,6 +240,40 @@ def test_what_a_first_install_makes_itself_is_no_lost_installation():
     assert found(host, UNFINISHED) == []
 
 
+@pytest.mark.parametrize(
+    ("changed", "why"),
+    [
+        ({"sync_image": None}, "sync_image is missing"),
+        ({"sync_image": "ghcr.io/x/y:latest"}, "sync_image is not valid"),
+        ({"caddy_image": "caddy:2"}, "caddy_image is not valid"),
+        ({"version": "9.9.9"}, "release does not match version"),
+    ],
+)
+def test_a_repair_holds_state_json_to_syncs_own_rules_before_all_else(changed, why):
+    # The shared installer knows none of them. Nothing else would say it while Sync
+    # is down, and the disk check would fail on it.
+    host = server(REPAIR)
+    fields = {k: v for k, v in {**FIELDS, **changed}.items() if v is not None}
+    host.plant(paths.STATE, dumped(fields))
+    host.listens = []
+    host.podman.containers.clear()
+    want = (
+        f"{paths.STATE} cannot be used: {why}. It says which release Sync's database "
+        "is. Nothing was changed. Put back the copy of it you keep with your backups "
+        "(root's, mode 0600), then run this again."
+    )
+    assert found(host, REPAIR) == [want]
+    breakage(host)
+    assert found(host, REPAIR) == [want] and host.calls == []
+
+
+def test_answers_that_cannot_be_used_are_a_reason_and_no_crash():
+    host = server(UNFINISHED)
+    host.plant(paths.FILES.answers, b"{")
+    (said,) = found(host, UNFINISHED)
+    assert said.endswith(f" changed. Stop here and ask for help: {state.HELP}")
+
+
 @KINDS
 def test_a_directory_that_another_can_change_is_refused_before_all_else(kind):
     host = server(kind)
@@ -250,19 +294,44 @@ def test_a_one_off_that_is_left_is_waited_for_before_it_is_removed(kind):
     assert said == (
         "A container that one of Sync's tools started for one task is still there, and "
         f"may still be at work: {LEFT}. Nothing was changed. Wait some minutes, then "
-        f"look again: {look}. Once that lists none, run the installer again. If one "
-        "stays, see its COMMAND. With the word migrate it may be changing the "
-        "database: leave it and ask for help, since removing it cuts that off "
-        f"({state.HELP}). Without it, remove the container: sudo podman rm --force "
-        "and its name. Then run the installer again."
+        f"look again: {look}. Once that lists none, run this again. If one "
+        "stays, see its COMMAND. With the word migrate or restore it may be changing "
+        "the database: leave it and ask for help, since removing it cuts that off "
+        f"({state.HELP}). With neither, remove the container: sudo podman rm --force "
+        "and its name. Then run this again."
     )
-    # The word is in the command of the one-off that migrates, and of no other.
-    assert "migrate" in calls.CALLS["migrate"]
-    others = [words for name, words in calls.CALLS.items() if name != "migrate"]
-    assert not any("migrate" in " ".join(words) for words in others)
     host.podman.containers |= {f"{LEFT[:-1]}{n}": Container(IMAGE) for n in "abc"}
     (said,) = found(host, kind)
     assert f"{LEFT[:-1]}a, {LEFT[:-1]}b and 2 more. Nothing" in said
+
+
+def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatch):
+    # Every one-off that a tool of Sync's starts, by what it does, with what Podman
+    # lists as its COMMAND: all after the image.
+    commands = {
+        f"the host's {name}": command.command_call("x", LEFT, IMAGE, name, ()).argv
+        for name in command.RUNS
+    }
+    monkeypatch.setattr(backup, "work_problem", lambda *_: None)
+    work = f"/srv/{backup.work_name(LEFT)}"
+    backs_up = backup.backup_call("x", LEFT, IMAGE, work, None)
+    commands["the host's backup"] = backs_up.argv
+    commands["restore"] = backup.restore_call("x", LEFT, IMAGE).argv
+    commands |= {
+        name: [IMAGE if word == "<image>" else word for word in words]
+        for name, words in calls.CALLS.items()
+        if "run" in words
+    }
+    assert len(commands) == len(command.COMMANDS) + 1 + 5
+    whole = {
+        name: [word for word in oneoff.WHOLE if word in " ".join(argv).split(IMAGE)[1]]
+        for name, argv in commands.items()
+    }
+    assert {name: words for name, words in whole.items() if words} == {
+        "the host's migrate": ["migrate"],
+        "migrate": ["migrate"],
+        "restore": ["restore"],
+    }
 
 
 def test_podmans_failure_to_list_them_is_the_reason():
@@ -291,10 +360,13 @@ def test_a_job_of_systemds_that_does_not_end_is_refused(kind):
 
 def test_units_that_cannot_be_listed_or_are_too_many_are_refused():
     host = server(REPAIR)
-    for number in range(40):
-        host.plant(paths.QUADLET_DIR / f"parishkit-sync-x{number}.container")
+    there = len(state.installed_units(host.durable()))
+    for number in range(there, 32):
+        host.plant(paths.QUADLET_DIR / f"parishkit-sync-x{number}.volume")
+    assert found(host, REPAIR) == []
+    host.plant(paths.QUADLET_DIR / "parishkit-sync-x32.volume")
     (said,) = found(host, REPAIR)
-    assert said.startswith(f"{paths.QUADLET_DIR} has 4")
+    assert said.startswith(f"{paths.QUADLET_DIR} has 33 units")
     assert said.endswith("more than this installer takes. Nothing was changed.")
     host = server(REPAIR)
     error = OSError(5, "Input/output error")

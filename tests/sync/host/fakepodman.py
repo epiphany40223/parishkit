@@ -27,6 +27,9 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``ps --sync --filter name=REGEX --format {{.Image}}``: the image of each
   container that runs and that the pattern finds, one a line, as its unit
   names it;
+- ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
+  minds the container (``minder``), 0 for one that does not run; 125 if it is
+  not there;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
   container", for a name that is not there;
 - ``run`` with the options the tools use: 125 if the name is taken (in
@@ -88,10 +91,11 @@ SWITCHES = frozenset({"--rm", "--pull=never", "--read-only", "--interactive", "-
 
 @dataclass
 class Container:
-    """A container: its image, and whether it still runs."""
+    """A container: its image, whether it still runs, and its conmon."""
 
     image: str
     running: bool = True
+    minder: int = 0
 
 
 @dataclass
@@ -132,6 +136,9 @@ class FakePodman:
         if arguments[:2] == ("container", "exists") and len(arguments) == 3:
             found = arguments[2] in self.containers
             return ended(Outcome(0 if found else ABSENT), call)
+        minder = ("container", "inspect", "--format", "{{.State.ConmonPid}}")
+        if arguments[:4] == minder and len(arguments) == 5:
+            return ended(self._minder(arguments[4]), call)
         if arguments[:2] == ("volume", "exists") and len(arguments) == 3:
             found = arguments[2] in self.volumes
             return ended(Outcome(0 if found else ABSENT), call)
@@ -178,6 +185,15 @@ class FakePodman:
             found = [each.image for each in found.values() if each.running]
         said = "".join(f"{each}\n" for each in found)
         return ended(Outcome(0, said.encode()), call)
+
+    def _minder(self, name):
+        """The process of the conmon that minds a container."""
+        if name not in self.containers:
+            said = f'[]\nError: no such container "{name}"\n'
+            return Outcome(FAILED, said.encode())
+        container = self.containers[name]
+        pid = container.minder if container.running else 0
+        return Outcome(0, f"{pid}\n".encode())
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""

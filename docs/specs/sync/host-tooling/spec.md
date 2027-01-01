@@ -1252,7 +1252,7 @@ install, a repair or an update that has not finished (`state.unfinished`,
 R-REF-11), `state.json` as the installer
 reads it (R-REF-1, R-REF-2; with no installation it refuses), any one-off
 (`podman ps --all` filtered on the one-offs' prefix, R-LCK-12, R-LCK-16:
-any found is a leftover, named with its removal, and never removed), and
+any found is a leftover, told of as the installer tells it, and never removed), and
 then its own name, `parishkit-sync-run-PID-TOKEN` with a 16-hexadecimal
 token (`podman container exists`, R-OTH-1). The lookups are not held;
 the one-off and its removal are (R-LCK-8). Podman's "absent" answers are
@@ -1434,7 +1434,10 @@ enough, with what to do; the installer adds that nothing
 was changed (R-REF-12). What it runs is a lookup, unheld and bounded. The
 tests hold every run of the hooks to this (`looked`, in
 `tests/sync/host/test_preflight.py`): no program run but the lookups
-below, no file written, no descriptor left open.
+below, no file written, no descriptor left open. If `ss`, `getent` or
+`systemd-detect-virt` is not there, the refusal names its package. A refusal
+names at most a few accounts, members or programs, and counts the others, since
+the installer cuts each at 1,000 characters, the advice last.
 
 **`host_checks`** makes them in this order. *New* is a server that an installer
 never began on, *unfinished* one where a first install was cut short, and
@@ -1443,7 +1446,7 @@ never began on, *unfinished* one where a first install was cut short, and
 | Check | New | Unfinished | Repair |
 |---|---|---|---|
 | 1. Its own directories | yes | yes | yes |
-| 2. A lost installation | yes | what a first install never makes | no |
+| 2. A lost installation | yes | what a first install never makes | `state.json` by Sync's own rules |
 | 3. One-off containers left | yes | yes | yes |
 | 4. systemd's jobs | no | yes | yes |
 | `/dev/null`; the account and subordinate IDs; the ports | yes | yes | yes |
@@ -1488,12 +1491,15 @@ new one must be added at the sign-in provider first.
   before it reads `state.json`.
 - **A lost installation** (R-REF-2; `state.lost`): see Sync's own marks, below.
   The advice is only to put `state.json` back from a backup, or to ask for help:
-  never to stop or remove anything.
+  never to stop or remove anything. On a repair, `state.json` is held to the rules
+  of Sync's own tools (`state.installed_state`, R-REF-1), which the shared installer
+  does not know: with an image missing or not by its digest, it is refused here.
 - **One-off containers left** (R-LCK-12; `oneoff.listing`). One whose client was
   killed may still do its work, and write the database. So the advice is to wait
   some minutes and look again. Only one that stays is removed, and not if its
-  command says `migrate`: to cut that off may leave the database half changed, so
-  the administrator is sent for help.
+  command says `migrate` or `restore`: to cut that off may leave the database half
+  changed, so the administrator is sent for help. The host command says the same,
+  from the same function (`oneoff.left`).
 - **systemd's jobs** (R-PROC-20): the hooks' own wait
   ([Holding, stopping and starting Sync](#holding-stopping-and-starting-sync)),
   for the service of every unit of Sync's that is installed, at most 60 s. A run
@@ -1553,9 +1559,13 @@ new one must be added at the sign-in provider first.
   HTTP/1.1 and HTTP/2. Any line that is not a listening socket's could be a
   listener that cannot be seen, and refuses, naming the line's number, never
   its text. On an unfinished install and a repair, Sync's own Caddy may hold
-  both. So only when a port is taken is systemd asked for the process of its
-  service (`systemctl show --property=MainPID`). That is `conmon`, Podman's minder
-  of the container, which holds the ports that the container publishes. Each
+  both. So only when a port is taken is Podman asked which process minds the
+  container `parishkit-sync-caddy` (`podman container inspect`, its `ConmonPid`).
+  That is a `conmon`, and it holds the ports that the container publishes. systemd
+  is not asked: once it has given the service up, it names no process, though the
+  container may still be there and hold both ports. Where Podman does not surely
+  say, and a `conmon` holds a port, the refusal tells how to see whether it is
+  Caddy's (`sudo podman ps`) and how to remove that container. Each
   socket is judged by itself: one that this process does not hold is another
   program's, also while Caddy holds the other port, or the same one on another
   address. (Podman 4.9 holds a port on IPv4 alone, so a web server on IPv6 can run
@@ -1722,7 +1732,14 @@ new one must be added at the sign-in provider first.
   resolver's words. The summary shows them, and asks the administrator to check
   that this is the server's public address. Behind a router or a provider's NAT it
   may differ from the address that the server itself has, which is no fault, and
-  the summary says that too.
+  the summary says that too. Two kinds pass with a warning (`preflight.reach`). For
+  a loopback address, which cloud images give the server's own name: the answer
+  came from the server itself, and shows nothing about the public DNS. For a
+  private one: visitors from outside cannot use it unless something forwards to it.
+
+  A name with a dot at its end, or with letters that are not ASCII's, is refused
+  with the form to give: without the dot, or its `xn--` form. That form is left out
+  for the few letters that Python's older rule (IDNA 2003) writes otherwise.
 
   On a repair with the name that Sync has already, a lookup that refuses is only a
   warning in the summary: a fault of the DNS must not keep anybody from repairing
@@ -1798,8 +1815,9 @@ read on a second real filesystem too;
 `/var/lib/containers/storage`, its `volumes` and a volume's directory
 are root's and writable by no one else, with `_data` the image's
 user's; and that Podman's first lookup may make its own storage, which is no
-mark of Sync's. The Podman tests prove on their runner that the process of a
-container's service holds its published port, and what `{{.Image}}` gives.
+mark of Sync's. The Podman tests prove on their runner that the process which
+Podman says minds a container holds its published port, with its service and
+without, and what `{{.Image}}` gives.
 
 Tier P proves, in its Ubuntu 24.04 container, `getent`'s two statuses and
 both listings, the stock `/etc/subuid` and `/etc/subgid`, and that the real
@@ -2504,7 +2522,8 @@ makes unnecessary, kept so its number is not reused.
   disposable-machine sentinel.
 - **R-LCK-16** *(New)* One host command runs at a time: a second refuses at
   once, naming the first; a host command refuses while any one-off
-  exists, saying it is a leftover and how to remove it.
+  exists, saying to wait for it, and how to remove one that stays and neither
+  migrates nor restores the database.
 
 ### Process and signal safety
 

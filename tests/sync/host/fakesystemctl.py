@@ -5,9 +5,6 @@ jobs, each ``(number, unit, type, state)``, and the units that are
 active, and answers the calls the installer makes so far, as systemd
 255's systemctl does:
 
-- ``show --property=MainPID --value SERVICE``: status 0 and the service's own
-  process, from ``main``; 0 for one that does not run or that systemd does not
-  know;
 - ``daemon-reload``: no output and status 0, counted in ``reloads``; the
   quadlet generator then makes the services of the units that are installed.
 - ``--no-block restart SERVICE`` of Sync's network, which makes the network if
@@ -45,7 +42,6 @@ from parishkit.sync.host import oneoff, paths
 # The subnet of a network that Podman makes here.
 NEW_SUBNET = "10.89.9.0/24"
 CONDITION = "ConditionPathExists=!"
-MAIN_PID = ("show", "--property=MainPID", "--value")
 
 
 @dataclass
@@ -54,7 +50,6 @@ class FakeSystemctl:
 
     jobs: list = field(default_factory=list)
     active: set = field(default_factory=set)
-    main: dict = field(default_factory=dict)  # Each service's own process.
     reloads: int = 0
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
@@ -82,9 +77,6 @@ class FakeSystemctl:
         command = arguments[0] if arguments else ""
         if self.scripted.get(command):
             return ended(self.scripted[command].pop(0), call)
-        if arguments[:3] == MAIN_PID and len(arguments) == 4:
-            pid = self.main.get(arguments[3], 0)
-            return ended(Outcome(0, f"{pid}\n".encode()), call)
         if arguments == ("daemon-reload",):
             self.reloads += 1
             self.loaded = self.generate()

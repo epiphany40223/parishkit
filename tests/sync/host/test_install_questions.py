@@ -63,11 +63,46 @@ def test_a_name_that_resolves_is_shown_with_its_addresses(host, kind):
     found = checked(host, kind, "Sync.Example.ORG")
     assert (found.value, found.hide) == (NAME, ())
     assert found.shown == f"{NAME}, at 203.0.113.7, 2001:db8::7 {CHECK}"
-    host.getent.names[NAME] = [f"203.0.113.{n}" for n in range(1, 7)]
+    four = "203.0.113.1, 203.0.113.2, 203.0.113.3, 203.0.113.4"
+    for count, more in ((4, ""), (5, ", and more")):
+        host.getent.names[NAME] = [f"203.0.113.{n}" for n in range(1, count + 1)]
+        found = checked(host, kind, NAME)
+        assert found.shown == f"{NAME}, at {four}{more} {CHECK}"
+
+
+ITSELF = (
+    ". Warning: {} is this server itself, so that answer came from its own settings "
+    "and shows nothing about the public DNS. Check there that the name has this "
+    "server's public address"
+)
+PRIVATE = (
+    ". Warning: {} is a private address, which visitors from outside cannot use unless "
+    "something forwards to it"
+)
+
+
+@KINDS
+@pytest.mark.parametrize(
+    ("addresses", "said"),
+    [
+        # Cloud images map the server's own name so.
+        (["127.0.1.1"], ITSELF.format("127.0.1.1")),
+        (["::1", "127.0.0.1"], ITSELF.format("::1, 127.0.0.1")),
+        (["10.0.0.5"], PRIVATE.format("10.0.0.5")),
+        (["fd00::5", "203.0.113.7"], f" {CHECK}{PRIVATE.format('fd00::5')}"),
+        (
+            ["127.0.1.1", "192.168.1.5"],
+            ITSELF.format("127.0.1.1") + PRIVATE.format("192.168.1.5"),
+        ),
+    ],
+)
+def test_an_address_that_no_visitor_reaches_passes_with_a_warning(
+    host, kind, addresses, said
+):
+    host.getent.names[NAME] = addresses
     found = checked(host, kind, NAME)
-    assert ", at 203.0.113.1, 203.0.113.2, 203.0.113.3, 203.0.113.4, and more (" in (
-        found.shown
-    )
+    assert found.value == NAME
+    assert found.shown == f"{NAME}, at {', '.join(addresses)}{said}"
 
 
 @pytest.mark.parametrize(
@@ -79,9 +114,7 @@ def test_a_name_that_resolves_is_shown_with_its_addresses(host, kind):
         "localhost",
         "203.0.113.7",
         "sync..example.org",
-        # Letters that only look like ASCII's, or become them in lower case.
-        "syn\u0441.example.org",
-        "\u212aync.example.org",
+        "sync.example.org..",
         "",
     ],
 )
@@ -89,6 +122,42 @@ def test_what_is_no_public_name_is_refused_before_it_is_looked_up(host, given):
     with pytest.raises(Wrong, match="^it is not a public DNS name .*give the name alo"):
         checked(host, REPAIR, given)
     assert host.calls == []
+
+
+LETTERS = (
+    "it has letters that are not plain a to z: give the form of the name that the DNS "
+    "has, whose parts with such letters start with xn--"
+)
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (
+            "Sync.Example.org.",
+            "it ends with a dot: give it without, as sync.example.org",
+        ),
+        (
+            "B\u00fccher.example.org",
+            f"{LETTERS} (here xn--bcher-kva.example.org)",
+        ),
+        ("b\u00fccher.example.org.", f"{LETTERS} (here xn--bcher-kva.example.org)"),
+        # Letters that only look like ASCII's, or become them in lower case.
+        ("syn\u0441.example.org", f"{LETTERS} (here xn--syn-6ed.example.org)"),
+        ("\u212aync.example.org", LETTERS),
+        # Python's rule writes these in another way than the DNS has them.
+        ("b\u00fccherstra\u00dfe.example.org", LETTERS),
+        # No form to give: too long, and no public name.
+        ("\u00fc" * 70 + ".example.org", LETTERS),
+        ("b\u00fccher", LETTERS),
+    ],
+)
+def test_a_name_with_a_dot_at_its_end_or_other_letters_is_told_its_form(
+    host, given, said
+):
+    with pytest.raises(Wrong) as wrong:
+        checked(host, NEW, given)
+    assert str(wrong.value) == said and host.calls == []
 
 
 @pytest.mark.parametrize(

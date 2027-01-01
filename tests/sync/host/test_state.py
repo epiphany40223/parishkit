@@ -415,7 +415,7 @@ def test_a_refusal_is_the_same_words_every_time_and_repeats_nothing_read():
     assert secretish not in message
     assert message == (
         f"{paths.STATE} cannot be used: release is not valid. It says which "
-        "release Sync's database is, so nothing was changed. Put back the "
+        "release Sync's database is. Nothing was changed. Put back the "
         "copy of it you keep with your backups (root's, mode 0600), then "
         "run this again."
     )

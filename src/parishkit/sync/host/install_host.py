@@ -5,7 +5,8 @@
 
 **A lost installation comes first.** On a server with no ``state.json``, Sync may
 be there all the same. What the other checks advise (free port 80, remove that
-account) would then take it down, so this refusal is said alone (R-REF-2). So is
+account) would then take it down, so this refusal is said alone (R-REF-2), as that
+of a ``state.json`` which Sync's tools cannot use is on a repair. So is
 each of the first four: a directory that another account can change, a one-off
 that may still write, and a job of systemd's that is not done. Each of those
 makes what comes after it unsure. All the others are said together.
@@ -20,11 +21,6 @@ from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import said, status
 
 from . import calls, oneoff, paths, preflight, release, state, units
-
-# What a one-off may be doing, as ``podman ps`` shows its command, that must not
-# be cut off unasked; and how an administrator looks.
-MIGRATE = "migrate"
-SEE = f"sudo podman ps --all --no-trunc --filter name=^{oneoff.PREFIX}"
 
 
 def running_release(context):
@@ -72,7 +68,7 @@ def host_checks(context, kind):
 
     alone = (
         lambda: preflight.trusted_paths(store, *paths.OWN_DIRS),
-        lambda: kind == REPAIR or lost_installation(store, look, kind, has_podman),
+        lambda: installation(store, look, kind, has_podman),
         lambda: has_podman and one_offs(look),
         lambda: kind == NEW or jobs(context),
     )
@@ -80,7 +76,7 @@ def host_checks(context, kind):
         lambda: preflight.null(store),
         lambda: preflight.account(look),
         lambda: preflight.subordinate(store),
-        lambda: preflight.ports(look),
+        lambda: preflight.ports(look, caddy=kind != NEW and has_podman),
         lambda: kind != REPAIR and has_podman and preflight.podman(store, look),
         lambda: kind == NEW and preflight.container(look),
         lambda: kind == NEW and preflight.memory(memory, context.note),
@@ -105,6 +101,8 @@ def refusal(check):
         check()
     except HookFailed as refused:
         return refused
+    except state.OwnWays as refused:
+        return preflight.Refused(refused.why, refused.advice)
     except oneoff.OneOffError as error:  # Podman gave no clear answer.
         return preflight.Refused(str(error))
     return None
@@ -123,11 +121,16 @@ def table(store, path):
     return read
 
 
-def lost_installation(store, look, kind, has_podman):
+def installation(store, look, kind, has_podman):
     """Refuse a server that holds an installation whose ``state.json`` is gone
-    (``state.lost``). Podman is asked for the data volume only if nothing else
-    shows one: it may keep its volumes elsewhere (B-5)."""
+    (``state.lost``), or, on a repair, is not one that Sync's own tools can use: the
+    shared installer does not hold it to their rules (``state.read_state``).
+    Podman is asked for the data volume only if nothing else shows an
+    installation: it may keep its volumes elsewhere (B-5)."""
     marks = (*state.installed_units(store), preflight.VOLUME)
+    if kind == REPAIR:
+        state.installed_state(store, marks)
+        return
     found = state.lost(store, marks)
     asks = found is None and kind == NEW and has_podman
     if asks and oneoff.volume_exists(look, oneoff.DATA_VOLUME):
@@ -137,21 +140,9 @@ def lost_installation(store, look, kind, has_podman):
 
 
 def one_offs(look):
-    """Refuse while a one-off container of Sync's is there (R-LCK-12): one whose
-    client was killed may still do its work, and write the database."""
-    left = oneoff.listing(look)
-    if not left:
-        return
-    more = f" and {len(left) - 2} more" if len(left) > 2 else ""
-    raise preflight.Refused(
-        "A container that one of Sync's tools started for one task is still there, and "
-        f"may still be at work: {', '.join(map(shown, left[:2]))}{more}",
-        f"Wait some minutes, then look again: {SEE}. Once that lists none, run the "
-        f"installer again. If one stays, see its COMMAND. With the word {MIGRATE} it "
-        "may be changing the database: leave it and ask for help, since removing it "
-        f"cuts that off ({state.HELP}). Without it, remove the container: sudo podman "
-        "rm --force and its name. Then run the installer again.",
-    )
+    """Refuse while a one-off container of Sync's is there (R-LCK-12)."""
+    if found := oneoff.listing(look):
+        raise preflight.Refused(*oneoff.left(found))
 
 
 def jobs(context):
