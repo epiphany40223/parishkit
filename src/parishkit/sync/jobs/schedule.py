@@ -25,7 +25,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_NAMES = (
@@ -47,6 +47,24 @@ DAY = timedelta(days=1)
 
 class BadSchedule(ValueError):
     """Text in none of the forms; the message says which there are."""
+
+
+class UnknownZone(LookupError):
+    """A saved time zone this server doesn't know; the message says what to
+    do about it."""
+
+
+def zone(name: str) -> ZoneInfo:
+    """The parish's saved time zone, or ``UnknownZone``. Nothing ever uses
+    another one in its place: the times would be wrong."""
+    try:
+        return ZoneInfo(name)
+    # An OSError is a name the system can't open, such as one that is too long.
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise UnknownZone(
+            f"Sync doesn't know the saved time zone {name!r}. Choose the "
+            "parish's time zone again in Settings."
+        ) from None
 
 
 @dataclass(frozen=True)

@@ -29,7 +29,7 @@ import logging
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 
@@ -38,7 +38,7 @@ from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import storage
 from parishkit.sync.modules.storage import Refused
 
-from . import catalog, graph
+from . import catalog, graph, schedule
 from .catalog import Entry
 from .graph import JobKey
 from .models import ACTIVE, ENDS, JobClock, Kind, PreviewDocument, Run, State, Step
@@ -136,16 +136,14 @@ def parish_zone() -> ZoneInfo | None:
     global _reported_zone
     name = CoreSettings.load().zone
     try:
-        zone = ZoneInfo(name)
-    # An OSError is a name the system can't open, such as one that is too long.
-    except (ZoneInfoNotFoundError, ValueError, OSError):
+        zone = schedule.zone(name)
+    except schedule.UnknownZone as unknown:
         if name != _reported_zone:
             _reported_zone = name
             alert(
                 logging.ERROR,
                 "No scheduled job can run",
-                f"Sync doesn't know the saved time zone {name!r}. Choose the "
-                "parish's time zone again in Settings.",
+                str(unknown),
             )
         return None
     _reported_zone = None

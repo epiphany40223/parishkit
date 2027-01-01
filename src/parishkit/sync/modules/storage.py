@@ -41,7 +41,8 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from django.db import DatabaseError, transaction
-from django.db.models import JSONField, Value
+from django.db.models import JSONField, Sum, TextField, Value
+from django.db.models.functions import Cast, Length
 from pydantic import ValidationError
 
 from parishkit.sync import audit, maintenance
@@ -194,8 +195,10 @@ class UpgradeFailed(Exception):
 # ---- Reading -----------------------------------------------------------------
 
 
-def current(name: str):
-    """Module ``name``'s newest revision and its config as the typed model.
+def current(name: str, number: int | None = None):
+    """Module ``name``'s newest revision and its config as the typed model,
+    or revision ``number`` for a job's step, which reads the one that was
+    newest as it started, whatever was saved since (#2214).
 
     A module with no revision yet starts from its model's defaults, saved
     as revision 1 by the system. Refused when the stored config has not
@@ -212,7 +215,7 @@ def current(name: str):
     """
     manifest = registry.get(name)
     tree = registry.tree(name)
-    revision = newest(name)
+    revision = newest(name) if number is None else revision_of(name, number)
     check_upgraded(manifest, revision)
     if (problem := structurally_sound(manifest, revision.document)) is not None:
         raise Damaged(
@@ -1523,6 +1526,25 @@ class StateStore:
         StateEntry.objects.update_or_create(
             module=name, key=key, defaults={"value": stored}
         )
+
+    def delete(self, name: str, key: str) -> None:
+        """Forget ``key`` for module ``name``, if it was set."""
+        registry.get(name)
+        StateEntry.objects.filter(module=name, key=key).delete()
+
+    def keys(self, name: str) -> list[str]:
+        """Module ``name``'s keys, in order."""
+        registry.get(name)
+        found = StateEntry.objects.filter(module=name).order_by("key")
+        return list(found.values_list("key", flat=True))
+
+    def size(self, name: str, without: Iterable[str] = ()) -> int:
+        """What module ``name``'s keys and values take, in characters, but for
+        those of the keys ``without``. Django writes JSON as ASCII, so a
+        value's characters are its bytes."""
+        value = Length(Cast("value", TextField()))
+        found = StateEntry.objects.filter(module=name).exclude(key__in=list(without))
+        return found.aggregate(size=Sum(Length("key") + value))["size"] or 0
 
 
 state = StateStore()
