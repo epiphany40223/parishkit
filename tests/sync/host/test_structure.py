@@ -173,7 +173,7 @@ WRITE_EXEMPT = {
     # and the new bootstrap file in the working directory, on ``/run``.
     "parishkit.sync.host.hostfiles": {
         "store.write(file.path, file.data, mode=file.mode)",
-        "store.write(fixed, data, mode=TEXT_MODE)",
+        "store.write(fixed, changed.encode(), mode=TEXT_MODE)",
     },
 }
 

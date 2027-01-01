@@ -256,6 +256,7 @@ structural tests enforce.
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
 | `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the sweep and the volume's look before them ([The server itself](#the-server-itself)) |
+| `install_config` | `setup`'s keyring with its first key, and the portal's name in `sync.yaml` ([The keyring and the settings](#the-keyring-and-the-settings)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
@@ -986,19 +987,24 @@ install.
     There are two only while a change is being made, or after one was cut
     short: the content from before it, and the new;
   - `subnets`, a list of networks: the subnet that Sync wrote into `sync.yaml`'s
-    `trusted_proxies`, with the one before it in the same way.
+    `trusted_proxies`, with the one before it in the same way;
+  - `hosts`, a list of names: the one that Sync wrote as the portal's into
+    `sync.yaml`'s `allowed_hosts`, with the one before it in the same way ([The
+    keyring and the settings](#the-keyring-and-the-settings)). Missing means none:
+    the files are recorded first.
 
   After a rollback an older release's updater reads what a newer one wrote. So
-  both fields are always there and keep their meaning. A reader ignores a field
-  that it does not know, and writes it back as it found it. A path that it does
-  not know as a host file's (`hostfiles` knows the units' pattern in
-  `/etc/containers/systemd/`, the Caddyfile and the host command) it leaves on
-  the host and in the record. A missing record is an empty one: a first install.
-  A damaged one, which is read but is not in this form, never fails a run: it
-  counts as empty, the run says so, and it is written again for what is then
-  installed. One that the system cannot read (`EIO`, `EACCES`) is not damaged:
-  the run refuses before it changes anything, and the next tries again, since a
-  passing fault would otherwise leave a dropped unit for good.
+  the first two fields are always there, and all three keep their meaning. A
+  reader ignores a field that it does not know, and writes it back as it found
+  it. A path that it does not know as a host file's (`hostfiles` knows the
+  units' pattern in `/etc/containers/systemd/`, the Caddyfile and the host
+  command) it leaves on the host and in the record. A missing record is an
+  empty one: a first install. A damaged one, which is read but is not in this
+  form, never fails a run: it counts as empty, the run says so, and it is
+  written again for what is then installed. One that the system cannot read
+  (`EIO`, `EACCES`) is not damaged: the run refuses before it changes
+  anything, and the next tries again, since a passing fault would otherwise
+  leave a dropped unit for good.
 
 A writer reads back what it would write as the readers do, so nothing is
 written that a later run would refuse.
@@ -1071,8 +1077,10 @@ good. `restart` is cleared by whoever starts Sync.
   directory such as `parishkit-sync.container.d` is left alone too.
 
 **`sync.yaml`** is no host file: `setup` makes it, and from then on its content
-is the administrator's. Each run changes one value in it, before Sync starts: the
-subnet of Podman's network in `trusted_proxies` (R-OTH-18).
+is the administrator's, but for the portal's name, which only the installer changes
+([The keyring and the settings](#the-keyring-and-the-settings)). Each run changes one
+value in it, before Sync starts: the subnet of Podman's network in `trusted_proxies`
+(R-OTH-18).
 
 - **The network** must have one IPv4 subnet and no other, and since Sync believes
   whoever is in it about a visitor's address, a private one (in `10.0.0.0/8`,
@@ -1292,8 +1300,10 @@ cleanup has run.
 ## The hooks' calls
 
 Every call that Sync's installer and updater hooks hold is in one table,
-`calls.CALLS`, each with its whole argument list. A value that varies has a
-form of its own (`calls.FIELDS`): a one-off's name, Sync's image by digest,
+`calls.CALLS`, each with its whole argument list. (The installer's `setup` has two
+small tables more, `install_server.CALLS` and `install_config.CALLS`, which the
+updater's holder does not take.) A value that varies has a form of its own
+(`calls.FIELDS`): a one-off's name, Sync's image by digest,
 either image of a release by digest (Sync's or Caddy's, each from its one
 repository), and the reason for maintenance, in printable ASCII and not
 starting with a hyphen. A call is given exactly the values it has. The
@@ -1956,6 +1966,67 @@ simulated boot and a next run follow. Its boot is a model: that systemd does thi
 Ubuntu 24.04 is for 15.6. Tier P makes a small swapfile with the real `fallocate`
 and `mkswap`, in its container, and never turns one on.
 
+### The keyring and the settings
+
+The two parts of `setup` in Sync's own directory, `/etc/parishkit-sync`
+(`install_config`). Each has a look that changes nothing, which a run that is to
+stop Sync makes first, so that what it refuses stops nothing. The work comes behind
+the hold, and looks again.
+
+**No key is ever read**, so none can be shown or logged. A key file is looked at by
+its name, kind, owner, mode and size. `create-key`'s own output, which has the key's
+fingerprint, is not passed on.
+
+**No key is ever replaced or removed.** Without them the credentials in a database
+or a backup cannot be read. So:
+
+| What is at `/etc/parishkit-sync/keys` | A first install | A repair |
+|---|---|---|
+| A key, as it must be | left | left |
+| A keyring or a key with another owner or mode, or a key that is cut short | refused, with the command that puts an owner or mode right | the same |
+| Nothing, or an empty directory | the first key is made, unless Podman has Sync's data volume: then refused | refused |
+| A directory with other files and no key | refused, naming them | refused |
+| A link, or no directory | refused | refused |
+
+A new key would hide that the old ones are lost. The data volume is made only after
+the keyring, so on a first install a volume without a key means the same loss. The
+refusal says to put the keys back from the parish password manager.
+
+**The first key** comes from the image's own `create-key`, in a one-off with no
+network, as the image's user. It has one mount: a new directory of that user's,
+`/etc/parishkit-sync/.keys.new`, at the keyring's name. What is in it must then be
+one key and nothing else, as it must be. It is flushed, and the whole directory takes
+the keyring's name, over nothing or an empty directory only (R-DUR-23). Until then
+nothing can have used that key. So a failure removes the directory, and what a power
+cut or a kill left of it is removed by its exact name at the next try, which makes
+another. The call is in a table of the installer's own (`install_config.CALLS`): the
+updater cannot make a key.
+
+**The portal's name** is the first of `sync.yaml`'s `allowed_hosts`. The installer
+makes that file with the name, an empty `trusted_proxies`, and `keyring_host_dir`, so
+that the portal's setup shows the command for the key's path on the host. From then
+on:
+
+- **Which name is Sync's** is what `hosts` in `host-files.json` says, as `subnets`
+  does of the proxies. That one is replaced by the run's answer, and an empty list is
+  filled. Every other name and every other value stays, byte for byte.
+- **A first name that is neither Sync's nor the answer** was written by hand. The run
+  refuses, naming both, and says how either becomes the right one.
+- **The form, the check and the last look** are as for `trusted_proxies`: one line,
+  Sync's own image reads the old and the new file before the change, and a save made
+  meanwhile refuses.
+- **The writes:** `hosts` with the old name and the new, `pending`, the file, `hosts`
+  with the new alone. After a cut between any two, the name in the file is one that
+  the record has, so the next run puts its own answer there, whichever name it is
+  given. Where the file is right already, its directory is flushed before the record
+  forgets the old name, as a killed run may not have done it.
+- **A file that is missing on a repair** is made again, with a warning that other
+  settings in it are lost.
+
+The record must be good by then, as for `trusted_proxies`, so `hostfiles.install`
+comes first. Whether the sign-in provider knows a new name is not checked: the
+summary says to add it there first.
+
 ## Backup and restore
 
 `backup DIR` (the host command's own flow, module `backup`) writes an
@@ -2572,8 +2643,8 @@ makes unnecessary, kept so its number is not reused.
   `/usr/local/lib/parishkit-sync`, made by `durable` and filled by curl
   (R-DUR-26 sweeps it); the keyring's is a directory,
   which `create-key` fills in a container, so R-DUR-26's sweep of files
-  does not reach it and task 7.3 says how a power cut's leftover one is
-  removed.
+  does not reach it: a power cut's leftover one is removed by its exact name
+  ([The keyring and the settings](#the-keyring-and-the-settings)).
 - **R-DUR-24** *Retired:* the end-to-end test keeps no record of what it
   made; its machine is thrown away (see [End-to-end](#end-to-end)).
 - **R-DUR-25** *(New)* The reboot invariant: at every point of every flow,

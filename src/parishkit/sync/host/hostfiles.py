@@ -501,6 +501,9 @@ def _problem(fields):
         return "files is not valid"
     if not isinstance(subnets, list) or not all(map(_network, subnets)):
         return "subnets is not valid"
+    hosts = fields.get("hosts", [])  # ``install_config`` writes it after the others.
+    if not isinstance(hosts, list) or not all(isinstance(each, str) for each in hosts):
+        return "hosts is not valid"
     return None
 
 
@@ -562,6 +565,22 @@ def write_record(store, **fields):
     new = {**there, **fields}
     if damage or new != there or not records.present(store, paths.HOST_FILES):
         store.write(paths.HOST_FILES, records.dumped(new, _problem))
+    else:  # What a killed run wrote may not be on the disk, and a file is next.
+        store.flush(str(paths.HOST_FILES), [paths.HOST_FILES.parent])
+
+
+def sure_record(store):
+    """The record's fields, for a change of ``sync.yaml``: one that is damaged or
+    missing is refused, since to write it here would make it a good one that names
+    no file. ``install`` writes it first."""
+    record, damage = read_record(store)
+    if damage or not records.present(store, paths.HOST_FILES):
+        raise HookFailed(
+            f"{paths.HOST_FILES}, the record of the files that Sync installed, "
+            f"cannot be used: {damage or 'it is not there'}",
+            advice="Run this again: installing the files writes the record again.",
+        )
+    return record
 
 
 # Installing them.
@@ -804,14 +823,7 @@ def trusted_proxies(store, run, one_offs, work, image, note):
     new = subnet(run)
     path = paths.SYNC_YAML
     text = read_yaml(store)
-    record, damage = read_record(store)
-    if damage or not records.present(store, paths.HOST_FILES):
-        raise HookFailed(
-            f"{paths.HOST_FILES}, the record of the files that Sync installed, "
-            f"cannot be used: {damage or 'it is not there'}",
-            advice="Run this again: installing the files writes the record again.",
-        )
-    recorded = record["subnets"]
+    recorded = sure_record(store)["subnets"]
     changed, entries = edited(text, recorded, new)
     others, mine = [net for net in entries if net != new], [new]
     if new not in entries:
@@ -831,32 +843,53 @@ def trusted_proxies(store, run, one_offs, work, image, note):
         )
     meta = _found(store, path)[1]
     if changed == text and meta == (TEXT_MODE, 0, 0):
+        # A killed run may have put it there and not flushed it: a power cut would
+        # bring back what the record then no longer names.
+        store.flush(str(path), [path.parent])
         write_record(store, subnets=mine)
         return False
-    data = changed.encode()
     if changed != text:
-        fixed = work / calls.YAML
-        store.write(fixed, data, mode=TEXT_MODE)
-        what = f"reading {path} with Sync's own rules"
-        was = read_bootstrap(run, one_offs, image, path, what)
-        now = read_bootstrap(run, one_offs, image, fixed, what)
-        if now.pop("trusted_proxies", None) != entries:
-            raise HookFailed(f"{path}, as changed, would not trust {new}")
-        was.pop("trusted_proxies", None)
-        if now != was:
-            raise HookFailed(
-                f"Changing trusted_proxies in {path} would change another setting",
-                advice=f'Write that setting on one line of its own: "trusted_proxies: '
-                f'[{new}]". {THEN}',
-            )
+        prove_yaml(
+            *(store, run, one_offs, work, image),
+            *(text, changed, "trusted_proxies", entries),
+        )
     write_record(store, subnets=[*dict.fromkeys([*recorded, *mine])])
+    replace_yaml(store, text, changed)
+    write_record(store, subnets=mine)
+    return True
+
+
+def prove_yaml(store, run, one_offs, work, image, text, changed, key, wanted):
+    """Have Sync's own ``image`` read ``sync.yaml`` as it is, if it is there
+    (``text``), and as ``changed``: then ``key`` must be ``wanted``, and every other
+    value the same in both."""
+    path, fixed = paths.SYNC_YAML, work / calls.YAML
+    store.write(fixed, changed.encode(), mode=TEXT_MODE)
+    what = f"reading {path} with Sync's own rules"
+    was = read_bootstrap(run, one_offs, image, path, what) if text is not None else None
+    now = read_bootstrap(run, one_offs, image, fixed, what)
+    if now.pop(key, None) != wanted:
+        raise HookFailed(f"{path}, as changed, would not give Sync the right {key}")
+    if was is None:
+        return
+    was.pop(key, None)
+    if now != was:
+        raise HookFailed(
+            f"Changing {key} in {path} would change another setting",
+            advice=f'Write that setting on one line of its own: "{key}: '
+            f'[{", ".join(wanted)}]". {THEN}',
+        )
+
+
+def replace_yaml(store, text, changed):
+    """Put ``changed`` in ``sync.yaml``'s place, for which Sync must start again. It
+    must still have ``text`` (None for no file), or somebody saved it meanwhile."""
+    path = paths.SYNC_YAML
     state.record_pending(store, {*state.read_pending(store), "restart"})
-    if read_yaml(store) != text:
+    if (read_yaml(store) if records.present(store, path) else None) != text:
         raise HookFailed(
             f"{path} was changed by somebody while this run was changing it, so it "
             "was left as it is now",
             advice="When nobody is changing it any more, run this again.",
         )
-    store.write(paths.SYNC_YAML, data, mode=TEXT_MODE)
-    write_record(store, subnets=mine)
-    return True
+    store.write(paths.SYNC_YAML, changed.encode(), mode=TEXT_MODE)

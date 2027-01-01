@@ -1071,7 +1071,7 @@ out.
 | R-DUR-14 | Shared: `engine.Update.gate` and `finish`; a first install's mark, `Steps.save` and `record` |
 | R-DUR-15 | Changed: shared, after the health check (`finish`, `Steps.record`) |
 | R-DUR-18, 19 | 12.2 |
-| R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2 |
+| R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2b |
 | R-DUR-25 | 13.4, as restated in the requirement |
 | R-DUR-26 | 11.1, called by `setup` (14.2a) and `prune` (13.1) |
 | R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for the recovery tool |
@@ -1344,11 +1344,11 @@ also use; it merges outside the nightly release cutoff.
     they are stopped, a run that fails goes back to a release that has them, so
     what starts Sync again starts every container unit that is installed, not
     the pair by name.
-  - **13.3 and 14.2:** the portal's name, for `take`, is the first of
-    `allowed_hosts`, which `read_bootstrap` gives. `setup` writes the first
-    `sync.yaml` with `trusted_proxies: []`; `trusted_proxies` then fills it in
-    and records it. `install` must have run before it in the same run: it
-    refuses without a good record.
+  - **13.3:** the portal's name, for `take`, is the first of `allowed_hosts`,
+    which `read_bootstrap` gives; for the installer it is the run's answer.
+    `setup` writes the first `sync.yaml` with `trusted_proxies: []`;
+    `trusted_proxies` then fills it in and records it. `install` must have run
+    before it in the same run: it refuses without a good record.
   - **A new unit's name** goes into `paths.UNITS` and never leaves it, for the
     sweep (R-DUR-26).
 - [x] 12.3 **The hold, starting and stopping, and the waits** (about 1,200;
@@ -1446,20 +1446,23 @@ also use; it merges outside the nightly release cutoff.
   - A repair makes the swapfile again if no swap is in use, and its summary says
     so. It does not touch `multipathd`, which also stays on where a disk uses it.
   - No tool carries these parts yet: 14.2c puts them into `setup`.
-- [ ] 14.2b **The keyring and the settings** (about 900; needs 14.2a;
-  `Refs #2225`). The keyring, from `create-key` into a directory beside it with a
-  fixed name, moved into place whole. **It never overwrites one that is there:**
-  without its keys the credentials in a database or a backup cannot be read. On a
-  repair, one that is gone or empty refuses, and so does one with the wrong owner
-  or mode, with the exact command to run. `sync.yaml`: the first of its
-  `allowed_hosts` is compared with the saved answer before anything stops. If they
-  differ and this run did not change the name, somebody edited the file by hand,
-  and it refuses, naming both. `host-files.json` records the names that Sync itself
-  wrote (`hosts`), the old and the new before the write and the new alone after, as
-  it does the subnets: so a cut between that record and `sync.yaml`, either way
-  round, ends in the right name on the next run. Tests cut both. A new name that
-  Google does not have yet is the summary's to say, and `setup` does no more about
-  it. R-DUR-16, 18, 23, R-OTH-10. Tier L.
+- [x] 14.2b **The keyring and the settings** (about 900; needs 14.2a;
+  `Refs #2225`). `install_config` (new): the keyring with its first key, and the
+  portal's name in `sync.yaml`. The host-tooling spec's [The keyring and the
+  settings](../host-tooling/spec.md#the-keyring-and-the-settings) has the rules.
+  R-DUR-23, R-OTH-10. Tier L. What 14.2c needs to know:
+  - **Ask first:** `key_needed` and `name_differs` only look. Call them before
+    anything stops. `name_differs` also says whether Sync must be stopped for the
+    name.
+  - **The order behind the hold:** `keyring`, `hostfiles.install`, `portal_name`.
+    The last refuses without a good record of the host files. `first_start` then
+    has `hostfiles.trusted_proxies` fill in the subnet.
+  - **The data volume must not exist before the keyring does:** on a first install
+    a volume without a key is refused as a loss.
+  - **`holds`** of the installer's module joins `calls`, `install_server` and
+    `install_config`.
+  - A new name that Google does not have yet is the summary's to say. `setup` does
+    no more about it.
 - [ ] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
   `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused before any
   pull when the release's record names another image than `state.json` (#2959).

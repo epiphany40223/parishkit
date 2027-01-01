@@ -1014,7 +1014,7 @@ def test_a_mode_that_sync_could_not_read_is_put_right(reading):
         (YAML.format(OURS) + "later_key: 1\n", "Sync cannot read"),
         (YAML.format(OURS) + "bind: twice\n", "Sync cannot read"),
         # The line is another value's text, and no setting at all.
-        (f'bind: "a\ntrusted_proxies: [{OURS}]\n "\n', "would not trust"),
+        (f'bind: "a\ntrusted_proxies: [{OURS}]\n "\n', "would not give Sync the right"),
         (f"trusted_proxies: [{OURS}]", "cut short"),
     ],
 )
@@ -1067,6 +1067,30 @@ def test_a_network_that_is_not_there_is_refused(reading):
     reading.podman.networks.clear()
     with pytest.raises(HookFailed, match="reading the network parishkit-sync failed"):
         trust(reading, YAML.format(OURS))
+
+
+def test_a_subnet_that_was_not_flushed_is_flushed_before_the_record_forgets(reading):
+    # The first run ends between the file's rename and its flush. The next finds the
+    # subnet there, and then the power goes.
+    reading.podman.answers["bootstrap"] = lambda *_: Outcome(
+        0, json.dumps({"bootstrap": {"trusted_proxies": [NOW]}}).encode()
+    )
+    flush = reading.fs_flush
+
+    def fails(path):
+        """The directory's flush, once the new file is there."""
+        if path == paths.CONFIG_DIR and NOW.encode() in reading.read(paths.SYNC_YAML):
+            raise OSError(errno.EIO, "Input/output error")
+        return flush(path)
+
+    reading.fs_flush = fails
+    with pytest.raises(NotFlushed):
+        trust(reading, YAML.format(OURS))
+    reading.fs_flush = flush
+    assert not trust(reading)
+    for found in reading.reboots():
+        assert found.read(paths.SYNC_YAML).decode() == YAML.format(NOW)
+        assert recorded(found)["subnets"] == [NOW]
 
 
 @pytest.mark.parametrize("how", ["power cut", "kill"])

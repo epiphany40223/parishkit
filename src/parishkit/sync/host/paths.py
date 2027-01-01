@@ -142,6 +142,8 @@ HOSTS = PurePosixPath("/etc/hosts")
 CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
 SYNC_YAML = CONFIG_DIR / "sync.yaml"
 KEYRING = CONFIG_DIR / "keys"
+# Where the first key is made, before the whole directory takes the keyring's name.
+NEW_KEYRING = CONFIG_DIR / ".keys.new"
 CADDYFILE = CONFIG_DIR / "Caddyfile"
 # Where Sync's units are installed (quadlet's directory), and where
 # Podman keeps its images and, below, its named volumes, each a

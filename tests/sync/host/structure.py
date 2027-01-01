@@ -77,6 +77,13 @@ TABLE = {
     # What the installer changes on the server itself: pure logic over durable and
     # the run it is given; it reads a mode.
     "install_server": set(words("import:stat stat.S_IMODE")),
+    # Sync's keyring and the portal's name: the same, and never a key's content.
+    "install_config": set(
+        words(
+            "contextlib.contextmanager contextlib.suppress import:contextlib "
+            "import:stat stat.S_IMODE stat.S_ISDIR stat.S_ISREG"
+        )
+    ),
     # The images and host files: pure logic over durable and the run it is
     # given; hashlib and ipaddress read what it is given too.
     "hostfiles": set(
