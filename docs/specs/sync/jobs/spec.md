@@ -33,34 +33,21 @@ drain limit passed).
     done whenever it runs. Of the planned modules only the
     [ParishSoft download](../parishsoft-download/spec.md) produces anything,
     and its updates to the current names are such work.
-- *Proposed ([Q1](tasks.md#open-questions)):* a schedule is one of four plain
-  forms: every so many minutes, every so many hours, daily at a time, or
-  weekly on a day at a time, in the parish's time zone. They are written
-  `every 30m` (1 to 59), `every 4h` (1 to 23), `daily 07:00` and
-  `weekly mon 06:00`.
+- **A schedule is one of four plain forms**
+  ([decided](tasks.md#decided-questions), Q1): every so many minutes, every so
+  many hours, daily at a time, or weekly on a day at a time, in the parish's
+  time zone. They are written `every 30m` (1 to 59), `every 4h` (1 to 23),
+  `daily 07:00` and `weekly mon 06:00`.
   - An interval is counted from the start of the parish's day, in real
     minutes. So jobs with different intervals fall due together and share
     their producers, and a clock change neither repeats nor drops a turn.
     The day's last turn is shorter when the interval doesn't divide the day.
   - A time the clocks skip is due at the next minute that exists. One they
     repeat is due once, the first time.
-- *Proposed ([Q2](tasks.md#open-questions)):* a job whose time passed while
-  Sync was down runs once when it is back, however many times it missed.
-  - A job that is new, was turned on, or was given another schedule missed
-    nothing: it counts from that moment.
-  - When the parish's time zone changes, the next time is counted from the
-    job's last turn. No day is lost, but the day of the change can have two
-    runs.
-  - When the server's clock is put back by up to an hour, no time runs
-    twice: a job waits until the clock passes its last turn again. When it is
-    put back further, it was wrong before: the job counts from now, so a time
-    that it has already run for can run again.
-  - When the server doesn't know the saved time zone (an update's zone data
-    can drop a name), no job is due, rather than run at the wrong time. One
-    alert says to choose the zone again. Then each job that missed a time
-    runs once. Run now works throughout.
+- What becomes of a time that passed while Sync was down, or during an update,
+  is under [Missed times](#missed-times).
 - On each tick the scheduler collects the jobs that are due, then adds the
-  producer jobs whose datasets they consume.
+  producer jobs whose datasets they consume, in one run.
 - A job never overlaps itself; a due job whose previous run is still active
   is skipped and logged. A previous run that still waits to start is active
   too, or a busy server's queue would grow without end. This rule covers
@@ -84,6 +71,99 @@ drain limit passed).
 - **A run's outcome** is the worst end among its steps: failed, timed out,
   stalled, interrupted, cancelled, then succeeded. It is skipped only when
   every step was.
+
+### Missed times
+
+Decided by the Administrator on 2027-01-01 ([Q2](tasks.md#decided-questions)): a
+job that missed a time catches up only if its next regular time is a long way
+off, and once at most, however many times it missed. *Proposed* are the 2 hours
+and the 5 minutes, that an interrupted run counts as missed while Run now and
+Previews don't, all about a catch-up that is cut off, and what the history
+shows.
+
+**When Sync is back, a job that missed a time runs once if its next regular
+time is more than 2 hours away. Otherwise it waits for that time.** At exactly
+2 hours it waits.
+
+- **Missed** is a time that the scheduler sees more than 5 minutes late, for
+  whatever reason: Sync was down, an update was under way, the server slept, or
+  its saved time zone was unknown. A time seen within 5 minutes is on time and
+  simply runs, as every tick comes a little late.
+- **Back** is the first tick on which the scheduler may start new runs, so
+  after an update when the maintenance barrier is down. The 2 hours count from
+  that moment to the next time of the job's schedule, in real time, also over
+  a clock change.
+- **Each job at most once**, however many of its times passed. The set of
+  missed jobs matters, not the number of times.
+- **Missed jobs run together:** those that run now, and any that are due just
+  then, are one run. They share their producers as jobs on any tick do.
+- **Producers follow.** A producer has no schedule, so it misses nothing. It
+  runs because a job that runs now needs its data.
+- **An interrupted job counts as missed, whatever interrupted it:** an update's
+  drain, a shutdown, a power cut or a crash of Sync. It is treated by the same
+  rule. In the run that was cut off these are the jobs that were due and whose
+  own step ended as `interrupted`, whether it had started or not. It counts only
+  once it is recorded as ended, after a crash by the
+  [next start](#after-a-restart). These don't count:
+  - a step that was [stuck](#never-twice-at-once), also once a restart has
+    ended it: an alert has told a person to look at it;
+  - a run that a person cancelled, also if Sync ended before the run did;
+  - Run now and Previews: the person sees what became of them, and can ask
+    again.
+- **A catch-up that was cut off is not caught up again.** A job that runs
+  because it missed a time has its step marked as a catch-up. If the run is cut
+  off, by whatever, while that step or one of a producer it needs is running, the
+  catch-up is used up: the job waits for its next regular time, however far
+  away. So a job that crashes Sync does it at most once more for each of its
+  regular times, and never in a loop.
+  - **A job whose turn had not come keeps its catch-up.** Otherwise one that
+    always comes after a job that crashes would never run. This holds also when
+    a producer that it needs had already succeeded, as nearly every job needs
+    the same download.
+  - If no step was running just then, the catch-ups of all the run's jobs are
+    used up. So no cut leaves everything as it was, and there can't be a loop.
+  - The mark is on the job's step and not on the whole run, as a run can also
+    hold a job that was simply due then. That one still has its catch-up.
+  - The mark is in the database, written in the transaction that makes the run
+    and settles the times that the job missed. After a restart both are there,
+    or neither. That transaction is flushed to the disk before the run starts
+    (`synchronous=FULL`). A power cut can undo Sync's usual commits, and a job
+    that brought the whole server down could then be caught up again and again.
+  - A catch-up that waits in the queue when Sync ends stays there with its mark.
+    It hasn't begun, so nothing cut it off.
+  - A regular time that the job misses afterwards counts by itself.
+- **A job with a step that still waits in the queue missed nothing.** A run
+  that had not started when the update or the shutdown came stays queued, and
+  runs when Sync is back. It stands for the times that passed meanwhile, so the
+  job isn't queued a second time.
+- **A time that is let go** shows in the run history: one run for each return,
+  with one `skipped` step for each job that waits. Its reason names the last
+  time it missed and the next one: "It was due at 7:00 AM, while Sync wasn't
+  running. It runs next at 8:00 AM." Of an interrupted one it says "It was
+  interrupted." in place of the first sentence, and of a catch-up "Its catch-up
+  run was interrupted." These skips raise no alert and don't count toward the
+  three in a row ([Datasets](#datasets)).
+- **What follows from it:** an interval of up to 2 hours never catches up. A
+  longer one can, also when the day ends before the interval does, as the next
+  day's first time is then its next. A daily or weekly job waits only if its
+  time is at most 2 hours away, or if its catch-up is used up.
+- A job that is new, was turned on, or was given another schedule missed
+  nothing, also if it was interrupted: it counts from that moment.
+- When the parish's time zone changes, the next time is counted from the
+  job's last turn, and a time that is in the past by then counts as missed. The
+  day of the change can have two runs.
+- When the server's clock is put back by up to an hour, no time runs twice: a
+  job waits until the clock passes its last turn again. When it is put back
+  further, it was wrong before: the job counts from now, so a time that it has
+  already run for can run again.
+- When the server doesn't know the saved time zone (an update's zone data can
+  drop a name), no job is due, rather than run at the wrong time. One alert
+  says to choose the zone again. Run now works throughout.
+
+**A job can thus run again after it was interrupted, and it may have sent its
+mail the first time.** So a job that sends mail or makes another change that
+can't be repeated notes it in `ctx.state` as it does it, and looks there
+first ([Module API](#module-api)).
 
 ## Datasets
 
@@ -222,9 +302,8 @@ drain limit passed).
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue.
-- *Proposed ([Q3](tasks.md#open-questions)):* its results, which name people,
-  are kept for 24 hours or until the next Preview of the same record (or of
-  the same module's own settings).
+- Its results, which name people, are kept for 24 hours or until the next
+  Preview of the same record (or of the same module's own settings).
 
 ### Module API
 
@@ -447,7 +526,7 @@ not sent by number, so they cannot reach a wrong process.
 
 | Event | Running steps | Limit |
 |---|---|---|
-| A person cancels; a timeout, a stall or the drain limit passes | TERM to the group, a grace, then KILL to what is left, then reaped. Nothing else is affected. | 30 s grace, 5 s to end after KILL |
+| A person cancels; a timeout, a stall or the [drain limit](#during-an-update) passes | TERM to the group, a grace, then KILL to what is left, then reaped. Nothing else is affected. | 30 s grace, 5 s to end after KILL |
 | The container is stopped (an update, `systemctl stop`, a reboot) | gunicorn passes the stop to its worker. The scheduler starts nothing more and stops all steps at the same time, as above, and records each as `interrupted`. A grace already running is cut to the shorter one. | 5 s grace, 5 s after KILL; the last records by 14 s; gunicorn's `graceful_timeout` 20 s; Podman's stop timeout 30 s |
 | The web worker crashes or is killed | The kernel kills each step's process at once, and the rest with the container. | gunicorn notices within 1 s |
 | The web worker hangs | gunicorn aborts it, kills it a second later, and the container ends as above. | gunicorn's `timeout`, 30 s |
@@ -511,7 +590,8 @@ left. It sends **no signal**: those processes are gone.
 - A run that had not started any step stays queued. A queued Preview does
   not: it is `interrupted` and its document deleted.
 - All leftover dataset directories are deleted.
-- An interrupted job is not rerun at once. It runs when it is next due.
+- Whether an interrupted job runs again now or at its next time is under
+  [Missed times](#missed-times), and the notification says it for each.
 
 ### Never twice at once
 
@@ -596,16 +676,58 @@ worker faults prove common in production.
 - Every stop is logged with what was stopped, the limit and the elapsed time
   (PS-R-014), before the first signal: queued for the log table, which never
   waits, and written to standard error.
-- **During an update** (see [Updater](../deployment/spec.md#updater)) the
-  scheduler starts nothing while the maintenance barrier is up. Steps in
-  flight may finish for up to the **drain limit**, counted from when the
-  scheduler first sees the barrier; it then stops the rest as `interrupted`.
-  *Proposed ([Q4](tasks.md#open-questions)):* the limit is 10 minutes.
-  `/health` reports how many steps are running (`steps_running`), so the
-  updater can wait for none. A stuck step is not counted there, since no wait
-  ends it, but on its own (`steps_stuck`). The updater itself signals no step.
+- **An update** lets what has begun finish first: see
+  [During an update](#during-an-update).
 - The stop comes from `pk_cron_runner.run_job`, through its arguments for
   [a caller that supervises its job](../../pk-cron-runner/spec.md#a-caller-that-supervises-its-job).
+
+### During an update
+
+Decided by the Administrator on 2027-01-01 ([Q4](tasks.md#decided-questions)).
+Everything in Sync pauses during an [update](../deployment/spec.md#updater),
+but what has begun is finished first. This **drain** is the normal way for an
+update to meet a running job: the updater raises the maintenance barrier at
+once, and goes on when nothing runs, before anything else can start.
+
+- **No new run starts** while the barrier is up, and no time is counted as due.
+- **A run that has started finishes all its steps**, also those that have not
+  begun. Half a sync is worse than a longer wait, and the run's datasets would
+  be gone after the restart.
+- **Runs that wait in the queue stay queued** and don't hold up the update.
+  They start afterwards, in their order. None runs twice for it: a job whose
+  step waits [missed nothing](#missed-times).
+- **The drain limit** is how long an update waits for the runs under way: a
+  setting, 1 hour by default. *Proposed:* from 10 minutes to 2 hours, as the
+  updater holds the server's lock all that time, and the update can come after
+  its window by as much. The setting is read when the scheduler first sees the
+  barrier, and holds for that drain.
+- **At the limit** each step that still runs is stopped as `interrupted`, and
+  the later steps of its run end so too. Whether they run again is under
+  [Missed times](#missed-times). Each is recorded so only once it has really
+  ended.
+- **A step that is [stuck](#never-twice-at-once)** would keep the container
+  from ending. One that is stuck before the update puts the update off. One
+  that gets stuck during the drain ends the update as abandoned.
+- **The portal keeps serving**, and its pages say why nothing new starts.
+  Every other change is refused, but **Cancel works for a run that has started**,
+  and the page says that it lets the update go on sooner.
+- **When the barrier goes down** without a restart, as when an update is
+  abandoned, the drain is over: a step that wasn't being stopped goes on, and
+  the scheduler takes up its work as after any update.
+
+The updater asks `/health` every few seconds:
+
+- **`steps_running`** is the number of steps that run, without stuck ones. It
+  counts a step from before the last look at the barrier that lets it start,
+  until its end is **recorded**. Behind the barrier it is at least 1 while a
+  run that has started may still start a step, so it is never 0 for a moment
+  between two steps of a run. At 0 nothing runs, and nothing will start.
+- **`steps_stuck`** is the number of stuck steps, which no wait ends.
+- **`drain_limit`** is the limit in seconds: that of this drain once
+  the scheduler has seen the barrier, and the setting until then. The updater
+  waits for so long, and a margin for the last stop (35 s) and its record.
+
+The updater itself signals no step.
 
 ## Visibility
 
