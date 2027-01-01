@@ -15,7 +15,7 @@ answer swaps this whole region, the field included: the server shows the
 draft again rather than erase it. Unlink account is offered only on a linked address: an
 unlinked one has nothing to unlink. Every form carries the list's version
 (UI-R-004).
-{% endcomment %}{% with form=forms.admins %}
+{% endcomment %}
 {% include "sync/settings_notices.html" with what="the administrators" reload=False %}
 <div class="table-wrap" id="admins-table" role="region" aria-labelledby="admins-h" tabindex="0">
 <table class="table settings-admins">
@@ -87,4 +87,3 @@ last administrator's reason, or an update's.{% endcomment %}
     <p class="status-line" id="add-status" data-line-parts><span class="status-words"><span id="add-status-outcome" data-line-part="outcome" role="status"></span><span id="add-status-reason" data-line-part="reason">{% if not address %}Enter an email address to add.{% endif %}</span></span></p>
   </div>
 </form>
-{% endwith %}

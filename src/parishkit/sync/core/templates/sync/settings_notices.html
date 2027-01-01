@@ -2,8 +2,8 @@
 The notices at the top of a Settings section's form, after an action:
 
 * out of date (UI-R-004): nothing was saved; ``what`` names the section's
-  data, and ``reload`` says the edits wait for a reload (the provider and
-  the time zone) rather than being shown against the current data;
+  data, and ``reload`` says the edits wait for a reload (every section
+  with a Save) rather than being shown against the current data;
 * refused (UI-R-015): each error, linked to its field; a refusal that is
   about no one field is listed without a link;
 * signed out: the change ended the person's own session.
@@ -14,7 +14,7 @@ applies is rendered, so the helper never focuses an empty one.
 <div class="notice notice-danger error-summary" tabindex="-1">
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body"><p class="notice-title">This page is out of date</p><p>Nothing was saved: someone changed {{ what }} after you opened this page. {% if reload %}Your edits are still below. Reload the page, then make your change again.{% else %}The list below is current now; check it, then try again.{% endif %}</p></div>
-  {% if reload %}<a class="notice-action" href="{% url 'sync:settings' %}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-external"/></svg></a>{% endif %}
+  {% if reload %}<a class="notice-action" href="{{ section.url }}" target="_blank" rel="noopener">See the current settings (opens a new tab)<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-external"/></svg></a>{% endif %}
 </div>
 {% elif form.summary or form.general %}
 <div class="notice notice-danger error-summary" tabindex="-1">

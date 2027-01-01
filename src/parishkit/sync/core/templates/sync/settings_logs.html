@@ -3,7 +3,7 @@ The Logs section's region (logging spec, Retention): how long logs and
 audit records are kept, and the size cap, typed in megabytes. The model's
 validators are the one rule (core.changes.set_retention, UI-R-015); each
 field says what happens when its limit is reached (UI-R-005).
-{% endcomment %}{% with form=forms.logs %}
+{% endcomment %}
 <form method="post" action="{% url 'sync:settings-logs' %}" novalidate data-inplace data-inplace-region="logs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
@@ -18,4 +18,3 @@ field says what happens when its limit is reached (UI-R-005).
   {% endfor %}
   {% include "sync/settings_save.html" with id="logs" label="Save log limits" %}
 </form>
-{% endwith %}

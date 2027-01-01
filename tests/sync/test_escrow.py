@@ -179,7 +179,7 @@ def leaked(directory, *texts) -> list:
 # --- the notice on every signed-in page ---------------------------------------
 
 
-@pytest.mark.parametrize("url", ["/", "/settings/", "/credentials/", "/no-such/"])
+@pytest.mark.parametrize("url", ["/", "/settings/logs/", "/credentials/", "/no-such/"])
 def test_signed_in_pages_show_the_notice_with_the_facts(signed_in, url):
     """UI-R-022: a warning notice (icon, title, words) above the content of
     every signed-in page, a not-found page included, with the key's file,
@@ -401,7 +401,7 @@ def test_the_notice_never_renders_the_key(signed_in, sync_keyring):
     page = signed_in.get("/")
     answers = [
         page,
-        signed_in.get("/settings/"),
+        signed_in.get("/settings/administrators/"),
         confirm(signed_in, page, ticked=False),
         confirm(signed_in, page, ticked=False, headers={}),
         confirm(signed_in, keys=["stale/key"]),

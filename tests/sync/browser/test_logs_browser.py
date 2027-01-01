@@ -765,7 +765,7 @@ def test_an_export_that_fails_says_why(page, app):
 def test_the_settings_logs_section_saves_and_refuses_in_place(page, app):
     """UI-R-010, UI-R-015: a refused value is marked at its field in place;
     a good one saves, with the outcome on Save's line."""
-    visit(page, app.url("/settings/"))
+    visit(page, app.url("/settings/logs/"))
     page.evaluate(MARK)
     cap = page.locator("#s-log-cap")
     cap.fill("50")
@@ -827,7 +827,7 @@ STATES = {
     "logs-export-ready": ("/logs/", export_ready),
     "logs-empty": ("/logs/?level=error", None),
     "audit": ("/audit/", expand_first_row),
-    "settings-logs-refused": ("/settings/", refuse_settings),
+    "settings-logs-refused": ("/settings/logs/", refuse_settings),
 }
 
 

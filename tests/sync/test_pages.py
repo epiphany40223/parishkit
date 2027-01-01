@@ -4,7 +4,7 @@ import pytest
 from django.db import DatabaseError
 from django.urls import reverse
 
-from parishkit.sync.core import views
+from parishkit.sync.core import shell, views
 
 PAGE_URLS = ["/", *(f"/{name}/" for name, _ in views.PAGES if name != "dashboard")]
 
@@ -88,9 +88,11 @@ def test_sign_in_page_is_public(client):
 @pytest.mark.parametrize("url", PAGE_URLS)
 def test_pages_render_for_a_signed_in_reader(signed_in, url):
     """A signed-in reader sees the placeholder with the navigation."""
-    response = signed_in.get(url)
+    # /settings/ itself goes to its first section.
+    response = signed_in.get(url, follow=url == "/settings/")
     assert response.status_code == 200
     body = response.content.decode()
     assert 'aria-current="page"' in body
-    for name, _title in views.PAGES:
-        assert f'href="{reverse("sync:" + name)}"' in body
+    for group in shell.NAV:
+        for entry in group.entries:
+            assert f'href="{entry.url}"' in body

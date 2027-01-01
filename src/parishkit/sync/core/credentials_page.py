@@ -370,7 +370,7 @@ def context(request, **outcome) -> dict:
         "reopened": any(row["reopen"] for row in rows),
         "stored_rows": stored_rows(stored, bound, slots.uses(), deleting),
         "deleting": deleting or {},
-        "settings_url": reverse("sync:settings"),
+        "settings_url": reverse("sync:settings-sign-in"),
         # A region answer also carries the table beside it that the action
         # changed, which sync.js swaps in too (data-inplace-also): a
         # binding changes the Stored table's slot lines, a Delete the slots.

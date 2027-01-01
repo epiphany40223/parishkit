@@ -112,7 +112,7 @@ def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(signed_in)
         ("/logs/", "Logs"),
         ("/audit/", "Audit"),
         ("/credentials/", "Credentials"),
-        ("/settings/", "Settings"),
+        ("/settings/administrators/", "Settings"),
         ("/about/", "About"),
     ]
     assert [href for _, href, current, _, _ in links if current == "page"] == ["/logs/"]

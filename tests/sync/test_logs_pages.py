@@ -242,7 +242,7 @@ def test_the_retention_lines(signed_in):
         "Logs older than 90 days are deleted, or sooner if Sync&#x27;s data "
         "reaches 1 GB." in page
     )
-    assert '<a href="/settings/#logs-h">Change this in Settings</a>' in page
+    assert '<a href="/settings/logs/">Change this in Settings</a>' in page
     assert ">Everything kept (90 days)</option>" in page
     page = html(signed_in.get("/audit/"))
     assert (

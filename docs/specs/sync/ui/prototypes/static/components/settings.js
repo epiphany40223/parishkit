@@ -25,18 +25,6 @@
     if (!choices.length || !redirect) {
       return;
     }
-    /**
-     * Fills the secret's help: its words, then where it can be revealed,
-     * with the Credentials page as a link (UI-R-002).
-     */
-    function setSecretHelp(words) {
-      secretHelp.textContent = words + " Sync stores it encrypted. It is shown again only through Reveal on the ";
-      var link = document.createElement("a");
-      link.href = "credentials.html";
-      link.textContent = "Credentials page";
-      secretHelp.appendChild(link);
-      secretHelp.appendChild(document.createTextNode("."));
-    }
     // The saved app is what the server rendered (defaultValue): a field
     // the browser restored after an edit must still count as a change.
     var saved = {
@@ -56,8 +44,11 @@
     function syncSecret(chosen) {
       var same = sameApp(chosen);
       // Only Microsoft Entra lists a secret's Value beside its Secret ID.
-      setSecretHelp(same ? "A client secret is saved; enter a new one only to replace it." :
-        chosen === "entra" ? "Paste the new secret's Value, not its Secret ID." : "Paste the new client secret.");
+      // The sign-in secret is never revealed (credential-store spec).
+      secretHelp.textContent = same ?
+        "A client secret is saved; it is never shown. Enter a new one only to replace it." :
+        (chosen === "entra" ? "Paste the new app's secret: its Value, not its Secret ID." : "Paste the new app's client secret.") +
+        " It is never shown once saved.";
       secret.placeholder = same ? "Saved" : "";
     }
     /** Applies the checked choice to every provider-specific element. */
