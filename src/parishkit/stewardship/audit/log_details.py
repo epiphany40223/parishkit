@@ -405,12 +405,25 @@ def _late(context):
             else _("%(remaining)d still to send and %(done)d done")
             % {"remaining": remaining, "done": done}
         ]
+        # Preparing and sending are judged apart (#4492), and a reminder's
+        # preparing is due well before the reminder itself.
+        preparing = context.get("task_type") == "family_mail_prepare"
         stall = _int(context, "stall_seconds")
         if stall is not None:
-            facts.append(_("nothing finished for %(time)s") % {"time": duration(stall)})
+            words = (
+                _("nothing prepared for %(time)s")
+                if preparing
+                else _("nothing finished for %(time)s")
+            )
+            facts.append(words % {"time": duration(stall)})
         elapsed = _int(context, "elapsed_seconds")
         if elapsed is not None:
-            facts.append(_("%(time)s after it fell due") % {"time": duration(elapsed)})
+            words = (
+                _("%(time)s after preparing was due")
+                if preparing
+                else _("%(time)s after it fell due")
+            )
+            facts.append(words % {"time": duration(elapsed)})
         text = (
             _("A bulk Family send fell behind: %(facts)s")
             % {"facts": ", ".join(str(fact) for fact in facts)}

@@ -65,6 +65,10 @@ def test_a_stalled_bulk_send_says_how_far_it_got():
     assert "nothing finished for 11 min" in text
     assert "17 min after it fell due (the limit is 10 min)" in text
     assert "2 other tasks were also late." in text
+    # Emails may still go out meanwhile, and a reminder is not due yet (#4492).
+    text = explain("due_work", context | {"task_type": "family_mail_prepare"})
+    assert "nothing prepared for 11 min, 17 min after preparing was due" in text
+    assert "finished" not in text and "fell due" not in text
 
 
 def test_a_late_campaign_boundary_says_how_late():

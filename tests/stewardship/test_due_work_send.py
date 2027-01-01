@@ -18,6 +18,7 @@ from parishkit.stewardship.jobs import due_work_health
 from parishkit.stewardship.jobs.due_work_health import (
     DELIVERY_TASK_TYPE,
     MAX_GAP,
+    PREPARATION_TASK_TYPE,
     SEND_BOUND,
     SEND_STALL,
     DueWorkScan,
@@ -65,13 +66,16 @@ def send(monkeypatch):
     state = SimpleNamespace(
         active=True,
         evidence=evidence(remaining=700, done=300, progress=timedelta(seconds=3)),
+        preparing=None,
         reads=0,
     )
 
     def read(*key):
-        """Count the evidence reads, which must happen once per sweep."""
-        assert key == SEND
+        """Count the evidence reads, one per sweep for each kind of work."""
+        assert key[:-1] == SEND
         state.reads += 1
+        if key[-1] == PREPARATION_TASK_TYPE and state.preparing is not None:
+            return state.preparing
         return state.evidence
 
     monkeypatch.setattr(
@@ -90,11 +94,81 @@ def sweep(scan, rows, *, page=100):
         scan._judge()
 
 
-def test_delivery_task_type_is_the_dispatch_task_type():
-    """The scan's literal is the Family delivery task's real type."""
-    from parishkit.stewardship.jobs.family_mail_dispatch import TASK_TYPE
+def test_the_send_task_types_are_the_real_ones():
+    """The scan's literals are the Family delivery and preparation tasks' types."""
+    from parishkit.stewardship.jobs import family_mail_dispatch, family_mail_tasks
 
-    assert DELIVERY_TASK_TYPE == TASK_TYPE
+    assert DELIVERY_TASK_TYPE == family_mail_dispatch.TASK_TYPE
+    assert PREPARATION_TASK_TYPE == family_mail_tasks.TASK_TYPE
+
+
+def test_an_invitation_still_being_prepared_is_judged_by_its_send(send):
+    """Its preparation takes 20 minutes: late only once the send stalls (#4492)."""
+
+    def swept():
+        """One sweep over 800 waiting preparations and one delivery."""
+        scan = DueWorkScan()
+        rows = [
+            task(timedelta(minutes=20), task_type=PREPARATION_TASK_TYPE)
+            for _ in range(800)
+        ]
+        sweep(scan, [*rows, task(timedelta(minutes=2))])
+        return scan
+
+    # Preparing and sending are each read once.
+    assert not swept().late and send.reads == 2
+    send.evidence = evidence(
+        remaining=800, done=3, progress=SEND_STALL + timedelta(seconds=1)
+    )
+    details = swept().details()
+    assert details["task_type"] == PREPARATION_TASK_TYPE
+    assert (details["remaining_count"], details["limit_seconds"]) == (800, 600)
+    # The last few, or another kind of task beside them: 90 seconds each.
+    send.active = False
+    scan = swept()
+    assert scan.late and scan.details()["task_type"] == PREPARATION_TASK_TYPE
+    assert scan.details()["limit_seconds"] == 90
+
+
+@pytest.mark.parametrize("still", [PREPARATION_TASK_TYPE, DELIVERY_TASK_TYPE])
+def test_half_a_send_standing_still_is_late_while_the_other_goes_on(send, still):
+    """A dead worker shows while emails go out, a dead sender while they are
+    prepared, whichever kind has waited longer (#4492)."""
+    moving = evidence(remaining=700, done=300, progress=timedelta(seconds=3))
+    stopped = evidence(
+        remaining=700, done=300, progress=SEND_STALL + timedelta(seconds=1)
+    )
+    preparing = still == PREPARATION_TASK_TYPE
+    send.preparing = stopped if preparing else moving
+    send.evidence = moving if preparing else stopped
+    for waits in ((20, 30), (30, 20)):
+        scan = DueWorkScan()
+        rows = [
+            task(timedelta(minutes=minutes), task_type=kind)
+            for minutes, kind in zip(
+                waits, (PREPARATION_TASK_TYPE, DELIVERY_TASK_TYPE), strict=True
+            )
+        ]
+        sweep(scan, rows)
+        assert scan.late and scan.details()["task_type"] == still
+        assert scan.details()["stall_seconds"] == 601
+    # A provider back-off shorter than SEND_STALL is not a standstill.
+    send.evidence = send.preparing = evidence(
+        remaining=700, done=300, progress=SEND_STALL - timedelta(seconds=1)
+    )
+    scan = DueWorkScan()
+    sweep(scan, rows)
+    assert not scan.late
+
+
+def test_the_first_minutes_of_a_send_are_not_late(send):
+    """Until its first progress, each kind counts from when its work was due."""
+    send.evidence = evidence(remaining=1000, done=0, progress=None)
+    for lag, late in ((SEND_STALL, False), (SEND_STALL + timedelta(seconds=1), True)):
+        for kind in (PREPARATION_TASK_TYPE, DELIVERY_TASK_TYPE):
+            scan = DueWorkScan()
+            sweep(scan, [task(lag, task_type=kind)])
+            assert scan.late is late
 
 
 def test_a_progressing_bulk_send_of_a_thousand_raises_nothing(send):
@@ -172,10 +246,11 @@ def test_without_a_send_in_progress_delivery_tasks_keep_the_per_task_rule(send):
 def test_other_task_types_and_messages_keep_the_per_task_rule(send, monkeypatch):
     """Only waiting Family send deliveries are set aside; the rest are unchanged."""
     for row in (
-        task(timedelta(seconds=91), task_type="family_mail_prepare"),
+        task(timedelta(seconds=91), task_type="report_facts"),
         task(timedelta(seconds=91), task_type="operational_collect"),
         # A delivery whose worker lease expired is a recovery, not a backlog.
         task(timedelta(seconds=91), state="running"),
+        task(timedelta(seconds=91), task_type=PREPARATION_TASK_TYPE, state="abandoned"),
     ):
         scan = DueWorkScan()
         scan.admitted(task(MAX_GAP, task_type=row.task_type), NOW)
