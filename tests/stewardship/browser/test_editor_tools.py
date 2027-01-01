@@ -17,8 +17,23 @@ import pytest
 from parishkit.stewardship.accounts.content_defaults import EMAILS, PAGES
 from parishkit.stewardship.web.content import sanitize_html
 
-from .editor_tool_helpers import BUTTON, EMAIL, PATH, editor_html, open_editor
-from .waits import available, greyed, has_attribute, has_count, hidden, visible
+from .editor_tool_helpers import (
+    BUTTON,
+    EMAIL,
+    PATH,
+    editor_html,
+    open_editor,
+    serve_preview,
+)
+from .waits import (
+    available,
+    greyed,
+    has_attribute,
+    has_count,
+    hidden,
+    recorded,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -511,6 +526,97 @@ def test_the_toolbar_is_one_tab_stop_with_arrow_keys(page, component_origin):
     # Back in the text, its words still chosen; the text is the next stop.
     assert page.evaluate(focused) == "content-editor-pane"
     assert editor.selected() == "Two"
+
+
+def test_a_key_on_another_control_is_not_the_text_s(page, component_origin):
+    """Once a button was pressed with the pointer, WebKit keeps the caret in
+    the text as a tool, an entry of the Placeholder list or the next Tab stop
+    takes the focus, and sends the text what is typed there (#4499). Back in
+    the text, by a tool, by a click or by Shift+Tab, the first letter counts."""
+    from playwright.sync_api import expect
+
+    editor = open_editor(page, component_origin, LINES)
+    bold = editor.tool("Bold")
+
+    def ignored(control):
+        for key in ("z", "Backspace", "Delete"):
+            page.keyboard.press(key)
+            expect(control).to_be_focused()
+            assert editor.source() == LINES, key
+        assert editor.pane.inner_text().split() == ["One", "Two", "Three"]
+
+    # The pointer press without which WebKit drops the caret with the focus.
+    editor.press("Bold")
+    editor.press("Bold")
+    editor.caret("Two")
+    bold.focus()
+    ignored(bold)
+    # Chosen words are as safe as a caret, and the tool still has its place.
+    editor.select("Two")
+    bold.focus()
+    ignored(bold)
+    page.keyboard.press("Enter")
+    assert editor.stored() == "<p>One</p><p><strong>Two</strong></p><p>Three</p>"
+    editor.type("Too")
+    assert editor.stored() == "<p>One</p><p><strong>Too</strong></p><p>Three</p>"
+    # Every letter may be a change of its own on a slow machine; an Undo more
+    # than there are does nothing.
+    for _ in range(4):
+        editor.keys("z")
+    assert editor.source() == LINES
+    # No entry begins with z, so the letter moves nothing.
+    editor.caret("Two")
+    editor.tool("Placeholder").focus()
+    page.keyboard.press("Enter")
+    ignored(page.get_by_role("menuitem").first)
+    page.keyboard.press("Escape")
+    ignored(editor.tool("Placeholder"))
+    # Tab on from the text, and back.
+    editor.caret("Two")
+    page.keyboard.press("Tab")
+    ignored(page.locator("summary:focus"))
+    page.keyboard.press("Shift+Tab")
+    expect(editor.pane).to_be_focused()
+    editor.type("q")
+    assert "q" in editor.source()
+    editor.pane.locator("p").last.click()
+    editor.type("x")
+    assert "x" in editor.source()
+    assert editor.failures == []
+
+
+@pytest.mark.parametrize("way", ["greyed button", "text still updating"])
+def test_a_click_that_focuses_the_page_s_frame_stops_no_typing(
+    page, component_origin, way
+):
+    """A click on what can't take the focus gives it to ``<main>``, which
+    holds the text and is no control (#4499). WebKit still types at the caret
+    then, and must go on doing so; the other engines never did."""
+    editor = open_editor(page, component_origin, LINES)
+    if way == "greyed button":
+        editor.caret("Two")
+        preview = page.get_by_role("button", name="Preview changes")
+        assert preview.is_disabled()
+        preview.scroll_into_view_if_needed()
+        box = preview.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    else:
+        held = []
+        page.route("**/admin/content/plain-text", lambda route: held.append(route))
+        page.locator("[data-html-source] > summary").click()
+        page.locator('textarea[name="html"]').fill(LINES + "<p>Four</p>")
+        recorded(page, held, 1)
+        editor.pane.click()
+        serve_preview(held[0])
+        has_attribute(editor.pane, "contenteditable", "true")
+    assert page.evaluate("() => document.activeElement.id") == "main"
+    editor.type("q")
+    if page.context.browser.browser_type.name == "webkit":
+        assert "q" in editor.source()
+    editor.pane.locator("p").last.click()
+    editor.type("x")
+    assert "x" in editor.source()
+    assert editor.failures == []
 
 
 def test_the_placeholder_list_inserts_at_the_caret(page, component_origin):

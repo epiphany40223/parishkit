@@ -2003,6 +2003,17 @@
       return;
     }
     if (composing || !range) return;
+    // WebKit may keep the caret here when a button takes the focus, and then
+    // gives the text a key pressed there (#4499). Only keys: a paste, a cut,
+    // the browser's menus and an input method go on as they did. What holds
+    // the text is no control: a click beside it focuses <main>, and WebKit
+    // types on at the caret.
+    const focus = document.activeElement;
+    if (focus && !focus.contains(pane) && !pane.contains(focus)
+      && /^(insert(Text|Paragraph|LineBreak)$|delete(Content|Word|SoftLine|HardLine))/.test(type)) {
+      event.preventDefault();
+      return;
+    }
     const off = /^insert/.test(type) && event.cancelable && stepOff();
     if (off) range.collapse(false);
     forget(range);

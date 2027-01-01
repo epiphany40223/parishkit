@@ -20,7 +20,15 @@ from .content_review_components import EDITOR, REFUSED, REVIEW, STOPPED, UNCHANG
 from .review_helpers import answer_reviews
 from .test_components import axe_violations
 from .test_in_place import MARK, MARKED
-from .waits import available, eventually, has_attribute, hidden, visible
+from .waits import (
+    available,
+    closes,
+    eventually,
+    focused,
+    has_attribute,
+    hidden,
+    visible,
+)
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -172,6 +180,44 @@ def test_cancel_changes_nothing_and_returns_focus(page, component_origin):
     eventually(page, "document.activeElement.textContent.trim()", "Preview changes")
     assert "Thank you." in page.locator("[data-content-editor]").inner_text()
     assert len(reviews) == 1
+    assert page.evaluate(MARKED) == "kept"
+    assert not failures
+
+
+@pytest.mark.parametrize("way", ["Escape", "Cancel", "browser"])
+def test_keys_after_the_review_closes_leave_the_text_alone(page, component_origin, way):
+    """Focus is back on Preview changes, so a letter, Backspace or Delete is
+    not the text's, though WebKit keeps the caret there and sends them to it
+    (#4499). After a click into the text, typing works at once."""
+    answer_reviews(page, component_origin, REVIEW, address=EDITOR)
+    page.goto(component_origin + EDITOR)
+    failures = watch(page)
+    edit(page)
+    preview = page.get_by_role("button", name="Preview changes")
+    editor = page.locator("[data-content-editor]")
+    source = page.locator('textarea[name="html"]')
+    before = [editor.inner_html(), source.input_value()]
+    preview.click()
+    # By its id: a closed dialog has no role to be found by.
+    dialog = page.locator("dialog#content-review")
+    visible(dialog)
+    closes(
+        dialog,
+        {
+            "Escape": lambda: page.keyboard.press("Escape"),
+            "Cancel": dialog.get_by_role("button", name="Cancel").click,
+            "browser": lambda: dialog.evaluate("node => node.close()"),
+        }[way],
+    )
+    focused(preview)
+    for key in ("z", "Backspace", "Delete"):
+        page.keyboard.press(key)
+        assert [editor.inner_html(), source.input_value()] == before, key
+    focused(preview)
+    editor.click()
+    page.keyboard.press("End")
+    page.keyboard.type(" Soon.")
+    assert "Soon." in editor.inner_text() and "Soon." in source.input_value()
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 
