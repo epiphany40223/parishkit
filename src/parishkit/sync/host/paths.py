@@ -118,10 +118,15 @@ COSIGN = LIB_DIR / "cosign"
 COSIGN_HOME = WORK_DIR / "home"
 UPDATE_COSIGN_HOME = UPDATE_WORK_DIR / "home"
 
-# The installer's lookups before any change (``preflight``, 14.1): accounts
-# and groups, and systemd's jobs.
+# The installer's lookups before any change (``preflight``): accounts
+# and groups; systemd's services; what listens; whether the server is a
+# container; and the kernel's tables of its swap and its memory.
 GETENT = PurePosixPath("/usr/bin/getent")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+SS = PurePosixPath("/usr/bin/ss")
+DETECT_VIRT = PurePosixPath("/usr/bin/systemd-detect-virt")
+SWAPS = PurePosixPath("/proc/swaps")
+MEMORY = PurePosixPath("/proc/meminfo")
 # Podman's generator of systemd services from units, where systemd finds it.
 GENERATOR = PurePosixPath("/usr/lib/systemd/system-generators/podman-system-generator")
 # The ranges of subordinate IDs each account may map into a user

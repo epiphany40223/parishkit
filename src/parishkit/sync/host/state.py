@@ -249,13 +249,29 @@ def installed_state(store, marks=(), found=()):
     None includes a first install that began and never finished
     (``began``), which that installer, run again, goes on with: the units,
     the volume, the hold and the pending list are its own work.
-
     Otherwise a missing ``state.json`` on a host that holds an
-    installation is refused, never taken for a first install (R-REF-2), as
-    the shared installer refuses it (``install.Installer.unrecorded``): one
-    held (the hold is there) says to stop and ask for help (#2579), since no
+    installation is refused (``lost``).
+    """
+    try:
+        return read_state(store)
+    except FileNotFoundError:
+        pass
+    if found := lost(store, marks, found):
+        why, advice = found
+        raise OwnWays(f"{why}. Nothing was changed. {advice}")
+    return None
+
+
+def lost(store, marks=(), found=()):
+    """Why a host with no ``state.json`` is not one for a first install, since
+    it holds an installation, and what to do; None if it holds none (R-REF-2).
+
+    The shared installer refuses what it knows of itself
+    (``install.Installer.unrecorded``). A host
+    held (the hold is there) is told to stop and ask for help (#2579), since no
     file there says for certain which release the database is; any other
-    mark says to put the backed-up copy back. The marks are
+    mark says to put the backed-up copy back. Neither ever says to stop or
+    remove anything: it may be the only copy. The marks are
     ``NEVER_FIRST`` and anything in the rollback directory (the directory
     itself, if it cannot be listed) and, unless a first install began,
     ``NOT_FIRST``, the ``marks`` and the ``found`` of the caller. A
@@ -266,10 +282,6 @@ def installed_state(store, marks=(), found=()):
     lookup of its own (the data volume, as Podman answers for it, B-5):
     each counts as ``marks``' do, as it is given.
     """
-    try:
-        return read_state(store)
-    except FileNotFoundError:
-        pass
     listed = _never_first(store)
     if not began(store):
         listed += [path for path in (*NOT_FIRST, *marks) if present(store, path)]
@@ -277,17 +289,18 @@ def installed_state(store, marks=(), found=()):
     if not listed:
         return None
     if held(store):
-        raise OwnWays(
+        return (
             f"{paths.STATE} is missing while Sync is held stopped "
             f"({paths.HOLD} exists), so nothing on this host says for certain "
-            "which release its database is. Nothing was changed. Stop here "
-            f"and ask for help: {HELP}"
+            "which release its database is",
+            f"Stop here and ask for help: {HELP}",
         )
-    raise OwnWays(
+    return (
         f"{paths.STATE} is missing, but this host holds an installation "
-        f"of Sync ({', '.join(map(str, listed))}), so this is not a first install. "
-        "Nothing was changed. Put back the copy of it you keep with your "
-        "backups (root's, mode 0600), then run this again."
+        f"of Sync ({', '.join(map(str, listed))}), so this is not a first install",
+        "Put back the copy of it you keep with your "
+        "backups (root's, mode 0600), then run this again. With no copy, stop here "
+        f"and ask for help: {HELP}",
     )
 
 

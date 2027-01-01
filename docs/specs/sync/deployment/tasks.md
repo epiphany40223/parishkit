@@ -938,8 +938,8 @@ yet; each row names the task that uses it.
 | `installer`: `check_one_offs`, `done`, `changed` | Kept, or replaced | The one-off check is `host_checks`, `preflight` and `quiesce`. The words about what was changed are `Steps.note`. |
 | `preflight`: `assignments`, `os_release`, `supported`, `systemd` | Replaced | `platforms.os_release`, `platforms.distribution`, `platforms.systemd`, through `platforms.findings`. Closes [#3559](https://github.com/epiphany40223/parishkit/issues/3559). |
 | `preflight`: `trusted_paths` | Kept: `host_checks` (14.1) | The shared run proves its own file and the state directory (`questions.load`), not Sync's four other directories. |
-| `preflight`: `jobs`, `wait_for_jobs`, `account`, `listing`, `subordinate`, `listening`, `ports` | Kept: `host_checks` (14.1) | Nothing shared looks at these. |
-| `preflight`: `jobs_again` | Dropped | `units` (12.3) waits for systemd's jobs itself at each start and stop. |
+| `preflight`: `account`, `listing`, `subordinate`, `ports` | Kept: `host_checks` (14.1) | Nothing shared looks at these. `ports` now asks `ss` and systemd, not the kernel's tables. |
+| `preflight`: `jobs`, `wait_for_jobs`, `jobs_again` | Dropped (14.1) | `units` (12.3) waits for systemd's jobs itself, for `host_checks` too. |
 | `preflight`: `resolves` | Kept: `questions` (14.1) | It is the check of the DNS name's question. |
 | `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks` (14.1), `setup` (14.2) | The swapfile is Sync's. |
 | `preflight`: `disk`, `filesystem`, `images_needed` | Kept for the installer (14.1); replaced in the updater | The shared installer checks no disk space itself. The updater does (`engine.Update.disk`), from the sizes that `disk_needs` gives. |
@@ -952,7 +952,7 @@ yet; each row names the task that uses it.
 | `release`: `compare` (a release published again) | Kept: `fetch` (14.2) | `Steps.fetch` does not compare the record's image with `state.json`'s on a repair (14.2). In an update the running release's record must already name the running image. |
 | `paths` | Kept | It gains the shared files and a second `Layout` (11.1). |
 | `tools` | Kept | It gains the updater, and the new module lists. |
-| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. It never uses `backup`'s restore, which waits for 13.4 and 14.5, nor `oneoff`'s `volume_exists` and `image_exists`, which wait for 14.1. |
+| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. It never uses `backup`'s restore, which waits for 13.4 and 14.5, nor `oneoff`'s `volume_exists` and `image_exists`, which are the installer's (14.1). |
 
 ### What the shared code assumes that does not fit Sync
 
@@ -1251,9 +1251,9 @@ also use; it merges outside the nightly release cutoff.
   **Rules that no Sync test holds until a later task brings one:**
   - 12.3: a job of systemd's that comes after the first wait (R-PROC-20), and
     the ways out while Sync is held (R-REF-13);
-  - 14.1: the units and the volume given as marks of a lost installation
-    (R-REF-2), the installer's look for one-offs (R-LCK-12), and its words,
-    "nothing was changed", when Podman gives no answer (R-REF-10, 12);
+  - 14.1 (done): the units and the volume given as marks of a lost installation
+    (R-REF-2), the installer's look for one-offs (R-LCK-12), and its words
+    when Podman gives no answer (R-REF-10, 12);
   - 14.2: the removal of the leftovers found (R-DUR-26);
   - 14.5: a backup's own checks and an unfinished rollback's record (R-REF-4,
     6), and the one restore that holder mode takes (R-LCK-8).
@@ -1411,14 +1411,24 @@ also use; it merges outside the nightly release cutoff.
   person can replace it if it fails (the newer updater's `--install-self`), so
   15.3 proves it again for real. R-DUR-26. Tiers L, S, and the built-image
   tests.
-- [ ] 14.1 **Checks and questions** (about 1,300; needs 11.1; `Refs #2225`).
+- [x] 14.1 **Checks and questions** (about 1,300; needs 11.1; `Refs #2225`).
   `install_host` (new): `running_release` and `host_checks` (Sync's marks of a
-  lost installation, one-offs, systemd's jobs, its four directories, the
-  account and subordinate IDs, ports, disk and memory, `/dev/null`), moved from
-  `preflight` with the tests that 14.4 kept, and tests for the rest again.
-  `install_questions` (new): the DNS name with its lookup, which a repair may change; and the summary that
+  lost installation, one-offs, systemd's jobs, its own directories, the
+  account and subordinate IDs, ports, disk and memory, `/dev/null`), over
+  `preflight`'s checks. `install_questions` (new): the DNS name with its lookup,
+  which a repair may change; and the summary that
   lists what will change on the host, and that a repair may stop Sync. R-REF-2,
-  10, 14, R-LCK-12, R-PROC-20. Tier L.
+  10, 14, R-LCK-12, R-PROC-20. Tiers L, P, and a Podman test. The host-tooling
+  spec's [The installer](../host-tooling/spec.md#the-installer) has the rules and
+  which kind of run makes which check. What is worth knowing:
+  - **The ports are judged socket by socket**, by the process that holds each.
+    The old check took any listener for Caddy's while Caddy's unit was active, so
+    it missed another program on the other port.
+  - **The snapshot's and a rollback's disk sums are no longer code**, since an
+    installation makes neither. The spec keeps them, for 13.1, 13.2 and 14.5.
+    `preflight.database_size` stays, for 13.1.
+  - **The memory figures are proposed**, until 15.6 measures them.
+  - **No tool carries the hooks yet**: `INSTALL` is 14.3's.
 - [ ] 14.2 **Fetching and setting up** (about 1,400; needs 12.2, 12.3, 14.1;
   `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused when
   the release's record names another image than `state.json` (#2959).
@@ -1426,7 +1436,11 @@ also use; it merges outside the nightly release cutoff.
   directories, the keyring and `create-key`, the swapfile and `fstab`,
   `multipathd`, `sync.yaml` and the host files. On a repair, before it stops
   anything, it asks `hostfiles.edited` whether `trusted_proxies` could do its
-  work, if the network is there. It returns no fields for
+  work, if the network is there. It also compares the first of `sync.yaml`'s
+  `allowed_hosts` with the saved answer, also before it stops anything: if they
+  differ and the name was not changed in this run, somebody edited the file by
+  hand, and it refuses, naming both, rather than undo that change unasked. It
+  returns no fields for
   `state.json` (an empty object), so neither `host` nor `verified_by`: the name
   is in `sync.yaml`, the shared tools verify a release in one way only, and
   nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
@@ -1507,8 +1521,14 @@ also use; it merges outside the nightly release cutoff.
   - a DNS name with only an IPv4 address, and one that does not exist; and,
     if the hosting company has one, a server with IPv6 alone and a name with
     only an IPv4 address, which must be refused;
-  - what `getent`, `dpkg-query`, `apt-get`, `systemctl list-jobs` and
-    `/proc/swaps` print, against the fakes;
+  - what `getent`, `dpkg-query`, `apt-get`, `ss -Hltnp`,
+    `systemd-detect-virt --container`, `/proc/swaps` and `/proc/meminfo` print,
+    against the fakes;
+  - that the process of Caddy's service (`MainPID`) holds ports 80 and 443, and
+    that a repair on that server does not call it a stranger;
+  - how much memory Sync and the system use, idle, at a start, in an update's
+    `migrate` and during a sync, with and without the swapfile; so that the limits
+    of 400 and 900 MiB (14.1) are measured, or changed;
   - Podman's storage directories and modes, and free space on a second
     filesystem;
   - cosign's download, its checks on the real release, its refusal

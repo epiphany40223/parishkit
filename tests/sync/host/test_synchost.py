@@ -225,35 +225,31 @@ def test_the_fake_getent_answers_by_name_or_number_and_2_for_no_entry():
             call(host, paths.GETENT, *unmodelled)
 
 
-def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
+def test_the_fakes_answer_what_listens_who_is_caddy_and_whether_in_a_container():
     host = SyncHost()
-    listing = ("list-jobs", "--no-legend", "--no-pager")
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
-    asked = []
-    host.systemctl.during = asked.append
-    host.systemctl.jobs = [
-        (12, "a.service", "start", "running"),
-        (7, "b.timer", "stop", "waiting"),
-    ]
-    listed = b"    12 a.service start running\n     7 b.timer stop waiting\n"
-    host.systemctl.finish_after = 2
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
-    assert asked == host.calls[1:]
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
-    # is-active --quiet: by its status alone, 3 for any unit not active.
-    host.systemctl.active = {"a.service"}
-    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "a.service") == (0, b"")
-    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "b.service") == (3, b"")
-    for unmodelled in (
-        ("list-jobs",),
-        ("list-jobs", "--no-legend"),
-        ("is-active", "x"),
-        ("is-active", "--quiet"),
-        ("is-active", "--quiet", "a.service", "b.service"),
+    shown = ("show", "--property=MainPID", "--value")
+    host.systemctl.main = {"a.service": 77}
+    assert call(host, paths.SYSTEMCTL, *shown, "a.service") == (0, b"77\n")
+    assert call(host, paths.SYSTEMCTL, *shown, "b.service") == (0, b"0\n")
+    assert call(host, paths.SS, "-Hltnp") == (0, b"")
+    host.listens = [("0.0.0.0:80", [("nginx", 7), ("nginx", 8)]), ("[::]:22", [])]
+    assert call(host, paths.SS, "-Hltnp") == (
+        0,
+        b"LISTEN 0      4096           0.0.0.0:80     0.0.0.0:* "
+        b'users:(("nginx",pid=7,fd=6),("nginx",pid=8,fd=6))\n'
+        b"LISTEN 0      4096              [::]:22        [::]:*\n",
+    )
+    assert call(host, paths.DETECT_VIRT, "--container") == (1, b"none\n")
+    host.virtual = "lxc"
+    assert call(host, paths.DETECT_VIRT, "--container") == (0, b"lxc\n")
+    for program, *unmodelled in (
+        (paths.SYSTEMCTL, "list-jobs"),
+        (paths.SYSTEMCTL, *shown),
+        (paths.SS, "-ltn"),
+        (paths.DETECT_VIRT,),
     ):
         with pytest.raises(AssertionError, match="does not model"):
-            call(host, paths.SYSTEMCTL, *unmodelled)
+            call(host, program, *unmodelled)
 
 
 def test_the_fake_hosts_harness_is_held_to_the_structural_rules():

@@ -1,0 +1,101 @@
+"""Sync's one question to whoever installs it, its check, and the summary of what
+the run will do (the host-tooling spec, The installer).
+
+``questions`` is the shared installer's hook. The answer is the portal's public
+name, which a repair may change. This module writes nothing, and the only program
+it runs is the lookup of that name.
+"""
+
+from parishkit.hosttools import names
+from parishkit.hosttools.install_steps import REPAIR
+from parishkit.hosttools.questions import Checked, Question, Wrong
+
+from . import paths, preflight
+
+# The question's id, in the answers files.
+NAME = "public_name"
+# The most addresses that are shown.
+MOST_SHOWN = 4
+
+
+def questions(context, kind, saved):
+    """The question, and what makes the summary of its answer. ``saved`` is the
+    saved answers' whole file, or None."""
+    found = (saved or {}).get("answers", {}).get(NAME)
+    before = found if isinstance(found, str) else None
+    # A repair of the name that Sync has must not wait for its DNS.
+    kept = before if kind == REPAIR else None
+    question = Question(
+        NAME,
+        "the portal's public name",
+        "The portal's public name, such as sync.example.org",
+        lambda given: _name(given, context.run, kept),
+        default=before,
+    )
+    return (question,), lambda answers: summary(kind, before, answers[NAME])
+
+
+def _name(given, look, kept):
+    """The public name: its form, then whether it resolves from here. Its
+    addresses are shown and never compared with the server's own (B-20). For
+    ``kept``, the name that an installed Sync has already, a lookup that fails is
+    only warned about."""
+    name = given.lower()
+    if not given.isascii() or not names.public(name):
+        raise Wrong(
+            f"it is not a public DNS name ({names.RULE}): give the name alone, such "
+            "as sync.example.org, with no https:// and no slash"
+        )
+    try:
+        found = preflight.resolves(look, name)
+    except preflight.Refused as refused:
+        if name != kept:
+            raise Wrong(str(refused)) from None
+        why = str(refused.reason).rstrip(".")
+        return Checked(
+            name,
+            f"{name}. Warning: {why}. Sync has this name already, so the repair can "
+            "go on, but nobody reaches the portal until its DNS works",
+        )
+    more = ", and more" if len(found) > MOST_SHOWN else ""
+    return Checked(
+        name,
+        f"{name}, at {', '.join(found[:MOST_SHOWN])}{more} (check that this is the "
+        "public address of this server. Behind a router or a provider's NAT it may "
+        "differ from the address that the server itself has: that is no fault)",
+    )
+
+
+def summary(kind, before, answer):
+    """What the run will change on the server, for the confirmation. ``before`` is
+    the name saved so far, and ``answer`` the one to use."""
+    lines = [f"- The portal's public name: {answer.shown}"]
+    if kind == REPAIR:
+        if before is not None and answer.value != before:
+            lines.append(
+                f"- Warning: the name changes from {before}, and that address stops "
+                "working. Add the new one to the settings of your sign-in provider "
+                "(Google or Microsoft) first, or nobody can sign in."
+            )
+        lines += [
+            "- Every file, unit and setting of Sync's that is missing or differs from "
+            "this release's is put back. A change that somebody made to one is lost.",
+            "- Sync may stop for some minutes, and steps that run then are cut off.",
+            "- Sync's data and its keys are kept.",
+        ]
+        return "\n".join(lines)
+    lines += [
+        "- Packages: Podman, and what the installer needs that is not here yet.",
+        "- TCP ports 80 and 443 are opened in this server's firewall, if it has an "
+        "active one.",
+        f"- An account and a group, {paths.ACCOUNT} (number {paths.ACCOUNT_ID}).",
+        f"- Sync's settings and its keys in {paths.CONFIG_DIR}, its records in "
+        f"{paths.STATE_DIR}, and its data in a Podman volume.",
+        f"- A swapfile of 1 GB, {paths.SWAPFILE}, if this server has no swap.",
+        "- The service multipathd is turned off: a server with one disk has no use "
+        "for it, and it takes memory.",
+        f"- Sync's and Caddy's units in {paths.QUADLET_DIR}, which start at each "
+        f"boot, and the command {paths.HOST_COMMAND}.",
+        "- Sync's updater and its timer, which install later releases by themselves.",
+    ]
+    return "\n".join(lines)

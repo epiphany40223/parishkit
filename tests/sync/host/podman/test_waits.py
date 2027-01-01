@@ -9,7 +9,10 @@ The fakes answer as these do; this proves, on the runner's systemd and Podman:
   loop, and through the next start, and that ``reset-failed`` clears it;
 - that restarting a network's service makes again a network that somebody
   removed, and that starting it does not;
-- that the start hold's condition keeps a container's unit from starting.
+- that the start hold's condition keeps a container's unit from starting;
+- what the installer's look at the ports and at the running release reads: a
+  container's published port is held by the process that systemd has for its
+  service, by ``ss``; and Podman gives the image as the unit names it.
 
 Podman 4.9.3's generator reads the units of ``/etc/containers/systemd`` and
 ``/usr/share/containers/systemd`` alone. So each test installs one unit of its
@@ -25,12 +28,14 @@ from ..tiers import require
 require("PARISHKIT_RUN_SYNC_PODMAN_TESTS")
 
 import os  # noqa: E402
+import socket  # noqa: E402
 import time  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import oneoff, paths  # noqa: E402
+from parishkit.hosttools.supervise import Ended, Result  # noqa: E402
+from parishkit.sync.host import calls, oneoff, paths, preflight  # noqa: E402
 
 from .spawn import IMAGE, PODMAN  # noqa: E402
 from .test_installer_facts import call, image  # noqa: E402, F401 (a fixture)
@@ -145,6 +150,54 @@ def test_the_waits_read_a_real_container_from_held_to_healthy_to_down(
     assert (status, output) == (124, f"Waiting for {service}={name}\n"), errors
     done(PODMAN, "rm", "--force", name)
     assert waited("down", service) == (0, "")
+
+
+def look(asked):
+    """Make one of the installer's lookups, and return its result."""
+    status, output, _ = call(*asked.argv)
+    return Result(Ended(status, 0.0), output.encode())
+
+
+def test_a_published_port_is_held_by_the_services_own_process(
+    unit,
+    image,  # noqa: F811 (the fixture)
+    monkeypatch,
+):
+    # The installer asks for 80 and 443; here it is a port of this test's own.
+    port = 18980
+    name, service = unit(
+        "container",
+        f"[Container]\nContainerName=@NAME@\nImage={IMAGE}\nExec=sleep 600\n"
+        f"PublishPort={port}:80\nPodmanArgs=--stop-timeout=1\n",
+    )
+    monkeypatch.setattr(preflight, "PORTS", (str(port),))
+    monkeypatch.setattr(
+        preflight, "MAIN_PID", (*preflight.MAIN_PID[:-1], "no-such.service")
+    )
+    preflight.ports(look)  # Nothing listens yet.
+    done(SYSTEMCTL, "--no-block", "start", service)
+    assert waited("up", service)[0] == 0
+    with pytest.raises(preflight.Refused, match=rf"on port {port} \(conmon\), and"):
+        preflight.ports(look)
+    monkeypatch.setattr(preflight, "MAIN_PID", (*preflight.MAIN_PID[:-1], service))
+    preflight.ports(look)
+    # Podman holds IPv4's alone, so another program can take the port on IPv6.
+    with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as stranger:
+        stranger.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        stranger.bind(("::", port))
+        stranger.listen()
+        with pytest.raises(preflight.Refused) as refused:
+            preflight.ports(look)
+        assert f"on port {port} (" in refused.value.reason
+        assert "conmon" not in refused.value.reason
+    asked = [
+        word.replace(calls.CONTAINER, name) if word.startswith("name=") else word
+        for word in calls.CALLS["running"]
+    ]
+    assert done(*asked) == f"{IMAGE}\n"
+    done(SYSTEMCTL, "--no-block", "stop", service)
+    assert waited("down", service)[0] == 0
+    assert done(*asked) == ""
 
 
 def shown(service):

@@ -1,43 +1,40 @@
 """The installer's checks of the host itself, before any change.
 
-The host-tooling spec's Layout (``preflight``) and The installer. No
-tool carries this module yet: its checks become the hooks Sync gives the
-shared installer (task 14.1), which checks the system itself
-(``parishkit.hosttools.platforms``). Each check only looks, and refuses
-(``Refused``) in its own words, saying nothing was changed (R-REF-12).
+The host-tooling spec's Layout (``preflight``) and The installer. The hooks
+Sync gives the shared installer call them: ``install_host``, which has their
+order, and ``install_questions``. The shared installer checks the system
+itself (``parishkit.hosttools.platforms``). Each check only looks, and
+refuses (``Refused``) with why, and with what to do where "put that right"
+is not enough; the installer adds that nothing was changed (R-REF-12).
 Pure logic: over the ``durable`` store it is given, and ``look``, which
 runs one ``supervise.Call`` unheld and returns its ``supervise.Result``,
-so all of it is tested against the fake host's getent and systemctl.
+so all of it is tested against the fake host's programs.
 
 - **Its own directories** (``trusted_paths``, B-18): each directory the
   installer keeps Sync's files in must be reached from ``/`` through
-  directories only root can change, as far as it exists. This comes
-  before ``state.json`` or the record is read: what is read there
-  decides the whole run.
-- **systemd's jobs** (``wait_for_jobs``, R-PROC-20, B-15): a job queued
-  or running for one of Sync's units (one a killed run's ``systemctl``
-  left) is waited for, bounded, then refused, naming it.
+  directories only root can change, as far as it exists.
+- **/dev/null** (``null``): a device, so that what is sent there is gone.
 - **The account** (``account``, R-REF-14): uid and gid 10001, which
   Sync's containers run as and its keys belong to, must be free or
   ``parishkit-sync``'s, and in no range of subordinate IDs
   (``subordinate``).
-- **Ports 80 and 443** (``ports``, B-19): free, or held while Sync's
-  own Caddy is active; read from the kernel's tables of TCP sockets,
-  which the host gives as they are and ``listening`` reads strictly.
+- **Ports 80 and 443** (``ports``, B-19): free, or held by Sync's own
+  Caddy, each of them.
+- **Podman** (``podman``): one that is there already must be new enough.
+- **The server** (``container``, ``memory``): no container itself, and with
+  enough memory.
 - **Disk** (``disk``, B-21): each filesystem this run writes to must
   have room for what it writes there and a margin: the images
   (``images_needed``), the swapfile (``swap_needed``, by the swap in
-  use, ``swaps``, read as strictly, and what is at the swapfile's
-  name), the snapshot of the database (``database_size``), cosign's
-  download and, for a rollback, the backup's copies and the restore.
+  use, ``swaps``, and what is at the swapfile's name) and cosign's
+  download. ``database_size`` is for the updater's own check (13.1).
 - **The portal's name** (``resolves``, B-12, B-20): it must resolve
   from this host, by ``getent ahosts``. That catches a typo and a
   name with no record; it does not prove the name reaches this host.
 
-getent's and systemctl's answers are read as Podman's are (R-REF-10):
-"absent" only by the documented status (``getent``: 2, no such key;
-``systemctl is-active``: 3, not active); a timeout, any other status
-or output of another form refuses. The
+Every program's answer is read as Podman's are (R-REF-10): "absent" only by
+the documented status (``getent``: 2, no such key); a timeout, any other
+status or output of another form refuses. The
 forms are the fakes' too, and task 15.6 proves them on a real Ubuntu
 24.04 (B-16).
 """
@@ -46,11 +43,17 @@ import ipaddress
 import re
 import stat
 
-from parishkit.hosttools import download, durable
+from parishkit.hosttools import download, durable, platforms
+from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call, Result, program_answer
 
-from . import oneoff, paths, state
+from . import needs, oneoff, paths, state
+
+# The limit of each lookup here, and the grace it is stopped with, in seconds:
+# short, since all of ``host_checks`` has the shared installer's 300 s
+# (``hooks.SHORT``), a wait for systemd's jobs included.
+LOOK_LIMIT, LOOK_GRACE = 15.0, 2.0
 
 # getent's documented status for a key that is not there (R-REF-10), and
 # how many fields an entry of each database has (passwd(5), group(5)).
@@ -73,41 +76,25 @@ SUBORDINATE_LIMIT = 1024 * 1024
 LAST_ID = 2**32 - 1
 LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 
-# A unit of Sync's, by its name: the units' prefix (``state.UNIT``'s,
-# and so the services quadlet makes of them), then ``.`` or ``-``, so
-# not another program's whose name only starts the same.
-SYNCS = re.compile(re.escape(state.UNIT_PREFIX) + "[.-]")
-# systemd's jobs, one a line (JOB UNIT TYPE STATE), with no heading or
-# footer; with no job, nothing at all, or systemctl's own words for it.
-LIST_JOBS = ("list-jobs", "--no-legend", "--no-pager")
-NO_JOBS = "No jobs running."
-# How long a job for Sync's units is waited for, and how often systemd
-# is asked again, in seconds (R-PROC-20; the PM's decision of
-# 2026-12-09), and the grace a lookup that passes its limit is stopped
-# with: short, since the wait's limit holds both of its waits.
-JOBS_WAIT = 60.0
-JOBS_GRACE = 1.0
-JOBS_POLL = 2.0
-
-# The ports Sync's Caddy listens on, and its unit, whose service is the
+# The ports Sync's Caddy listens on, and its unit, whose container is the
 # only thing that may hold them already (B-19, B-15).
-PORTS = (80, 443)
+PORTS = ("80", "443")
 CADDY = f"{state.UNIT_PREFIX}-caddy.service"
-# ``is-active --quiet`` says nothing and answers by its status alone: 0
-# active, 3 not (inactive, failed, or no such unit).
-IS_ACTIVE = ("is-active", "--quiet", CADDY)
-INACTIVE = 3
-# The kernel's tables of TCP sockets, a family each: the most of one
-# that is read (a line a socket, some 150 bytes: about 27,000 sockets),
-# the form of a socket's local address and port in each, of its state,
-# and the state of one that listens (TCP_LISTEN, 10).
-SOCKETS_LIMIT = 4 * 1024 * 1024
-LOCAL = {
-    "tcp": re.compile(r"[0-9A-F]{8}:[0-9A-F]{4}"),
-    "tcp6": re.compile(r"[0-9A-F]{32}:[0-9A-F]{4}"),
-}
-STATE = re.compile(r"[0-9A-F]{2}")
-LISTEN = "0A"
+# What listens on TCP, each line a socket's: LISTEN, two counts, its own
+# address and port, the other end's, and the programs that hold it, each
+# ``("NAME",pid=N,fd=N)``; none for one that the kernel holds itself.
+LISTENING = ("-Hltnp",)
+PROGRAM = re.compile(r'\("([^"]*)",pid=([0-9]+),')
+# The process systemd calls the service's own, 0 with none. For a container's
+# it is conmon, Podman's minder of it, which also holds the container's ports
+# (Podman 4.9.3's ``bindPorts``), so that no other program can take them.
+MAIN_PID = ("show", "--property=MainPID", "--value", CADDY)
+# What a server needs of memory, by its kernel's own count, which is a little
+# less than what it is sold with; and what it should have. *Proposed, not
+# measured*: 15.6's test install measures it.
+MEMORY, ADVISED_MEMORY = 400 * 1024 * 1024, 900 * 1024 * 1024
+MEMORY_LIMIT = 64 * 1024
+MEMORY_TOTAL = re.compile(r"^MemTotal: +([0-9]{1,15}) kB$", re.MULTILINE)
 # The kernel's table of the swap in use (proc_swaps(5)): the most of
 # it that is read (a line is some 60 bytes); what parts the words of a
 # line, spaces or tabs alone; its heading; and a line of it: a name
@@ -135,9 +122,13 @@ VOLUME = paths.VOLUMES_DIR / oneoff.DATA_VOLUME
 DATABASE = VOLUME / paths.VOLUME_DATA / paths.DATABASE
 
 
-class Refused(Exception):
-    """A check refuses the run: its message says why, and that nothing was
-    changed."""
+class Refused(HookFailed):
+    """A check refuses the run: why, and its own ``advice``, if "put that right
+    and run the installer again" is not enough. The installer says that nothing
+    was changed."""
+
+    def __init__(self, why, advice=""):
+        super().__init__(why, advice=advice)
 
 
 def trusted_paths(store, *directories):
@@ -146,7 +137,7 @@ def trusted_paths(store, *directories):
     directories only root can change, as far as it exists (B-18,
     R-OTH-11).
 
-    The installer reads ``state.json`` and the record, and later writes
+    The installer looks for Sync's units, and later writes
     Sync's configuration, units and host command, by these paths: were
     any directory on the way another account's, or writable by one, or a
     link, that account could choose what root reads or where root
@@ -165,15 +156,13 @@ def trusted_paths(store, *directories):
                 f"{path}, a directory the installer keeps Sync's files in, "
                 f"is not one only root can change: {shown(str(refusal.component))} "
                 f"{refusal.why}. Every directory on the way to it must be "
-                "root's and writable by no one else, with no link on the "
-                "way. Nothing was changed. Put that right, then run the "
-                "installer again."
+                "root's and writable by no one else, with no link on the way."
             ) from None
 
 
-def _lookup(what, program, *arguments, limit=oneoff.CALL_LIMIT, grace=oneoff.GRACE):
-    """A bounded lookup by ``program``, as Podman's are bounded."""
-    return Call(what, (str(program), *arguments), limit, grace)
+def _lookup(what, program, *arguments):
+    """A bounded lookup by ``program``."""
+    return Call(what, (str(program), *arguments), LOOK_LIMIT, LOOK_GRACE)
 
 
 def _text(result):
@@ -181,89 +170,74 @@ def _text(result):
     return (result.output or b"").decode("utf-8", "replace")
 
 
-def jobs(look, limit):
-    """systemd's jobs, queued or running, for Sync's units, each as words
-    for a message, asked within ``limit`` seconds; ``Refused`` if
-    systemd's answer cannot be read.
-
-    ``systemctl list-jobs`` lists every job; those of units ``SYNCS``
-    matches are Sync's. Only status 0 answers (R-REF-10), with no job by
-    no output or exactly ``NO_JOBS``, and otherwise lines of exactly a
-    job's four fields, a number first: a line of any other form could be
-    a job this cannot see, so it refuses.
-    """
-    listing = (paths.SYSTEMCTL, *LIST_JOBS)
-    result = look(
-        _lookup("listing systemd's jobs", *listing, limit=limit, grace=JOBS_GRACE)
-    )
-    status, said = program_answer(result, "systemctl")
-    text = _text(result)
-    rows = [line.split() for line in text.splitlines() if line.strip()]
-    if text.strip() == NO_JOBS:
-        rows = []
-    if status != 0 or any(len(row) != 4 or not row[0].isdecimal() for row in rows):
+def null(store):
+    """Refuse (``Refused``) unless ``/dev/null`` is a device. Every program
+    reads it as its input, and cosign's checks and downloads write to it: a
+    plain file there, as a program that replaced it leaves, would keep what is
+    written and give it to the next reader."""
+    try:
+        found = stat.S_ISCHR(store.lstat(paths.DEV_NULL).st_mode)
+        why = "is not the device that it must be"
+    except OSError as error:
+        found, why = False, f"could not be looked at ({reason(error)})"
+    if not found:
         raise Refused(
-            "Could not tell whether systemd has a job for Sync's units "
-            f"({said}). Nothing was changed."
+            f"{paths.DEV_NULL} {why}, so what programs throw away could be kept",
+            "Restart the server, which makes it again, then run the installer "
+            "again. If it is the same after that, ask for help.",
         )
-    return [
-        f"{shown(unit)} ({shown(kind)}, {shown(phase)}, job {number})"
-        for number, unit, kind, phase in rows
-        if SYNCS.match(unit)
-    ]
 
 
-def wait_for_jobs(look, supervisor, say):
-    """Wait, at most ``JOBS_WAIT``, while systemd has a job for Sync's
-    units, then refuse (``Refused``), naming each (R-PROC-20, B-15).
+def container(look):
+    """Refuse (``Refused``) a server that is itself a container: its swapfile
+    and Sync's own containers may not work there. ``systemd-detect-virt`` ends
+    with 0 and the container's kind, or with another status and "none"."""
+    what = "asking whether this server is a container"
+    result = look(_lookup(what, paths.DETECT_VIRT, "--container"))
+    status, said = program_answer(result, "systemd-detect-virt")
+    word = _text(result).strip()
+    if status == 0:
+        raise Refused(
+            f"This server is a container itself ({shown(word)}), where Sync's own "
+            "containers and its swapfile may not work",
+            "Use a virtual or a real server.",
+        )
+    if status is None or word != "none":
+        raise Refused(f"Could not tell whether this server is a container ({said})")
 
-    Killing a ``systemctl`` client does not cancel the job it queued, so
-    a killed run can leave systemd still starting or stopping Sync;
-    changing anything meanwhile would race it. systemd is asked again
-    every ``JOBS_POLL`` through the supervisor's pause, which a signal
-    ends at once (R-PROC-2). The wait is said once (``say``), so it
-    reaches the install log, and its refusal says what was waited for,
-    the limit and the time spent.
 
-    The whole wait is at most ``JOBS_WAIT``, stopping a lookup included.
-    The supervisor stops a call at its limit and then waits its grace
-    twice (after TERM, and after KILL), so each lookup's limit is the
-    time left less twice ``JOBS_GRACE``; when that is nothing, no lookup
-    is started, and the jobs last listed are refused. An answer that
-    still comes after the deadline is no answer in time, whatever it
-    says: the run refuses, saying so.
-    """
-    start = supervisor.syscalls.now()
-    end = start + JOBS_WAIT
-    waiting, listed = False, ""
-    while True:
-        now = supervisor.syscalls.now()
-        budget = end - now - 2 * JOBS_GRACE
-        if budget <= 0:
-            raise Refused(
-                f"systemd still has a job for Sync's units after {now - start:.0f} s "
-                f"(the limit is {JOBS_WAIT:.0f} s, stopping a lookup included): "
-                f"{listed}. Nothing was changed. Run the installer again once "
-                "systemctl list-jobs shows none of them."
-            )
-        found = jobs(look, budget)
-        now = supervisor.syscalls.now()
-        if now > end:
-            raise Refused(
-                "Could not tell in time whether systemd has a job for Sync's "
-                f"units: systemctl answered after {now - start:.0f} s (the limit "
-                f"is {JOBS_WAIT:.0f} s). Nothing was changed."
-            )
-        if not found:
-            return
-        listed = ", ".join(found)
-        if not waiting:
-            say(
-                f"Waiting up to {JOBS_WAIT:.0f} s for systemd to finish its "
-                f"jobs for Sync's units: {listed}."
-            )
-            waiting = True
-        supervisor.pause(min(end - 2 * JOBS_GRACE, now + JOBS_POLL))
+def memory(read, note):
+    """Refuse (``Refused``) a server with less memory than ``MEMORY``, and
+    advise (``note``) against one with less than ``ADVISED_MEMORY``. ``read``
+    gives the kernel's table of its memory (proc_meminfo(5)), or None."""
+    try:
+        found = MEMORY_TOTAL.search((read(MEMORY_LIMIT) or b"").decode("ascii"))
+        if found is None:
+            raise ValueError("it does not say how much there is")
+    except (OSError, ValueError) as error:
+        why = reason(error) if isinstance(error, OSError) else shown(error)
+        raise Refused(f"Could not read this server's memory: {why}") from None
+    size = int(found[1]) * 1024
+    if size < MEMORY:
+        raise Refused(
+            f"This server has {size // MIB} MiB of memory, and Sync needs at least "
+            f"{MEMORY // MIB} MiB (a server sold with 512 MB has that)",
+            "Give it more, or use a larger server.",
+        )
+    if size < ADVISED_MEMORY:
+        note(
+            f"Warning: this server has {size // MIB} MiB of memory. Sync runs in "
+            "that, but slowly: a server sold with 1 GB is better."
+        )
+
+
+def podman(store, look):
+    """Refuse (``Refused``) a Podman that is here already but too old. The
+    installer upgrades none, and would find it only after its first changes."""
+    (needed,) = [each for each in needs.PROGRAMS if each.path == paths.PODMAN]
+    found = platforms.installed(store, look, needed)
+    if found.verdict != platforms.PASS:
+        raise Refused(found.text)
 
 
 def entry(look, database, key):
@@ -290,9 +264,7 @@ def entry(look, database, key):
         or _wrong(database, fields)
         or key != fields[2 if key.isdecimal() else 0]
     ):
-        raise Refused(
-            f"Could not look up {database} {key} ({said}). Nothing was changed."
-        )
+        raise Refused(f"Could not look up {database} {key} ({said})")
     return fields
 
 
@@ -321,7 +293,7 @@ def listing(look, database):
 
     A keyed lookup gives only the first entry that matches, so what must
     be the only one of its kind is looked for here. The listing is
-    bounded in time (``oneoff.CALL_LIMIT``) and in size (the
+    bounded in time (``LOOK_LIMIT``) and in size (the
     supervisor's bound on any call's output): past either, the host's
     database is too large to check whole, and the refusal says so,
     since Sync wants a host of its own. A line that is no entry of the
@@ -336,12 +308,12 @@ def listing(look, database):
     if status is None:
         bound = f"listed more than {OUTPUT_LIMIT // 2**20} MiB"
         if result.ended.timed_out:
-            bound = f"did not finish within {oneoff.CALL_LIMIT:.0f} s"
+            bound = f"did not finish within {LOOK_LIMIT:.0f} s"
         raise Refused(
             f"Could not check every {kind} on this host: getent {database} {bound}. "
             f"This host's {kind} database is too large to check whole, and "
             "Sync wants a host of its own, without a large directory service "
-            "enumerated into it. Nothing was changed."
+            "enumerated into it."
         )
     bad = [
         f"line {at} {_wrong(database, fields)}"
@@ -350,10 +322,7 @@ def listing(look, database):
     ]
     if status != 0 or bad:
         why = bad[0] if status == 0 else f"it exited with status {status}"
-        raise Refused(
-            f"Could not list the {kind}s (getent {database}: {why}). "
-            "Nothing was changed."
-        )
+        raise Refused(f"Could not list the {kind}s (getent {database}: {why})")
     return entries
 
 
@@ -390,21 +359,21 @@ def account(look):
                 raise Refused(
                     f"{ids[0]} {number} belongs to the {kind} {shown(found[0])}, "
                     f"and Sync runs as {ids[0]} {number}: its master keys would "
-                    f"be readable by that {kind}. Nothing was changed. Free "
-                    f"{ids[0]} {number}, then run the installer again."
+                    f"be readable by that {kind}.",
+                    f"Free {ids[0]} {number}, then run the installer again.",
                 )
             if has != want:
                 raise Refused(
                     f"The {kind} {name} exists with {has}, not {want}, which "
-                    f"Sync's image runs as. Nothing was changed. Remove that "
-                    f"{kind}, or give it {want}, then run the installer again."
+                    "Sync's image runs as.",
+                    f"Remove that {kind}, or give it {want}, then run the installer "
+                    "again.",
                 )
             if database == "group" and found[3]:
                 raise Refused(
                     f"The group {name} has members ({shown(found[3])}), who "
-                    "could read what Sync's own account alone may. Nothing was "
-                    "changed. Remove them from the group, then run the "
-                    "installer again."
+                    "could read what Sync's own account alone may.",
+                    "Remove them from the group, then run the installer again.",
                 )
     holders = [fields for fields in listing(look, "passwd") if number in fields[2:4]]
     others = [fields for fields in holders if fields[0] != name]
@@ -415,8 +384,8 @@ def account(look):
         )
         raise Refused(
             f"Only one account, {name}, may have uid or primary gid {number}, "
-            f"which Sync runs as, but this host lists: {listed}. Nothing was "
-            "changed. Free them, then run the installer again."
+            f"which Sync runs as, but this host lists: {listed}.",
+            "Free them, then run the installer again.",
         )
     groups = [g for g in listing(look, "group") if number == g[2] or name == g[0]]
     if groups[1:] or [g for g in groups if [g[0], *g[2:]] != [name, number, ""]]:
@@ -427,8 +396,8 @@ def account(look):
         raise Refused(
             f"Only one group, {name}, without members, may have gid {number} "
             "or that name (a restore's copy of the database is readable by "
-            f"that gid), but this host lists: {listed}. Nothing was changed. "
-            "Remove the others and the members, then run the installer again."
+            f"that gid), but this host lists: {listed}.",
+            "Remove the others and the members, then run the installer again.",
         )
 
 
@@ -506,110 +475,98 @@ def subordinate(store, files=SUBORDINATE):
                         f"Line {at} of {path}{whose} lends the {what}s {first} to "
                         f"{last} as subordinate IDs, and {what} {paths.ACCOUNT_ID}, "
                         "which Sync runs as, is among them: their owner could act "
-                        "as Sync's in a user namespace. Nothing was changed. Move "
-                        f"the range clear of {paths.ACCOUNT_ID}, then run the "
-                        "installer again."
+                        "as Sync's in a user namespace.",
+                        f"Move the range clear of {paths.ACCOUNT_ID}, then run the "
+                        "installer again.",
                     )
         except ValueError as error:
             raise Refused(
-                f"Could not read the subordinate {what}s in {path}: {where}{error}. "
-                "Nothing was changed."
+                f"Could not read the subordinate {what}s in {path}: {where}{error}"
             ) from None
 
 
-def listening(data, family):
-    """The ports the TCP sockets of ``family`` (``tcp`` or ``tcp6``)
-    listen on, from the kernel's table of them, ``data``;
-    ``ValueError`` says what is wrong with a table that cannot be read,
-    naming a line by its number and never its text.
-
-    The table is the kernel's (proc_pid_net(5)): a heading, then a line
-    a socket, its fields parted by spaces, the second its local address
-    and port and the fourth its state, all hexadecimal in capitals. It
-    is read strictly: the heading must name those two columns at their
-    places, and every other line must have both fields in exactly that
-    form (``LOCAL``, ``STATE``). A line of any other form could be a
-    listener this cannot see, so nothing is passed over, a blank line
-    neither.
-    """
-    heading, *lines = data.decode("ascii", "replace").splitlines() or [""]
-    names = heading.split()
-    if names[:2] != ["sl", "local_address"] or names[3:4] != ["st"]:
-        raise ValueError("line 1 is not the kernel's heading")
-    ports = set()
-    for at, line in enumerate(lines, 2):
+def listening(look):
+    """What listens on TCP at each of ``PORTS``: for each socket its port and
+    the programs that hold it, each its name and process ID, as texts. Nothing is
+    passed over: a line of another form could be a listener this cannot see, so
+    it refuses (``Refused``), naming its number and never its text."""
+    result = look(_lookup("listing what listens on TCP", paths.SS, *LISTENING))
+    status, _ = program_answer(result, "ss")
+    wrong, found = "", []
+    for at, line in enumerate(_text(result).splitlines(), 1):
         fields = line.split()
-        if (
-            len(fields) < 4
-            or not LOCAL[family].fullmatch(fields[1])
-            or not STATE.fullmatch(fields[3])
-        ):
-            raise ValueError(f"line {at} is not a socket's")
-        if fields[3] == LISTEN:
-            ports.add(int(fields[1][-4:], 16))
-    return ports
+        if len(fields) < 5 or fields[0] != "LISTEN" or ":" not in fields[3]:
+            wrong = f"line {at} of its answer is not a socket's"
+            break
+        port = fields[3].rpartition(":")[2]
+        if port in PORTS:
+            found.append((port, PROGRAM.findall(line)))
+    if status != 0:
+        # How it ended alone: what it wrote names the host's programs.
+        wrong = program_answer(Result(result.ended, None), "ss")[1]
+    if wrong:
+        raise Refused(f"Could not tell what listens on ports 80 and 443 (ss: {wrong})")
+    return found
 
 
-def ports(look, sockets):
+def ports(look):
     """Refuse (``Refused``) if anything but Sync's own Caddy listens on
-    port 80 or 443 (B-19, B-15), which the portal needs; ``sockets`` is
-    the host's (``Host.sockets``).
+    port 80 or 443 (B-19, B-15), which the portal needs, on any address.
 
-    What listens is read from the kernel's tables of TCP sockets, IPv4's
-    and IPv6's (``listening``), on any address: Caddy binds every one.
-    A host without IPv6 has no second table, and so no listener there;
-    one without the first, or with a table past ``SOCKETS_LIMIT``, or
-    one that cannot be read, refuses, since a listener may be in what
-    was not read. Only when a port is taken is systemd asked whether
-    Caddy's unit is active (``IS_ACTIVE``): status 0 with no output is
-    active, and the port is then Caddy's (an upgrade); 3 with no output
-    is not, and the run refuses, naming the ports; anything else (a
-    timeout, another status, any output) refuses as not told
-    (R-REF-10). Nothing of the tables is ever said.
-    """
-    taken = set()
-    for family in LOCAL:
-        try:
-            data = sockets(family, SOCKETS_LIMIT)
-            if data is None and family == "tcp6":
-                continue
-            if data is None:
-                raise ValueError("this host has none")
-            if len(data) > SOCKETS_LIMIT:
-                mebibytes = SOCKETS_LIMIT // 2**20
-                raise ValueError(f"it lists more than {mebibytes} MiB of sockets")
-            taken |= listening(data, family) & set(PORTS)
-        except (OSError, ValueError) as error:
-            # Never an OSError's own text, which may name anything.
-            why = reason(error) if isinstance(error, OSError) else error
-            raise Refused(
-                "Could not tell what listens on ports 80 and 443 from the "
-                f"kernel's table of {family} sockets: {why}. Nothing was changed."
-            ) from None
-    if not taken:
+    Each socket is judged by itself: Caddy's are those that the process
+    systemd has for its service holds (``MAIN_PID``), which is asked only when
+    a port is taken. So a container of another application, whose ports a
+    program of the same name holds, is a stranger, and so is a program that
+    has one of the ports on another address while Caddy has both."""
+    found = listening(look)
+    if not found:
         return
-    named = " and ".join(f"port {port}" for port in sorted(taken))
-    result = look(
-        _lookup("asking whether Sync's Caddy is active", paths.SYSTEMCTL, *IS_ACTIVE)
-    )
+    what = "asking which process is Sync's Caddy"
+    result = look(_lookup(what, paths.SYSTEMCTL, *MAIN_PID))
     status, said = program_answer(result, "systemctl")
-    if result.output or status not in (0, INACTIVE):
+    caddy = _text(result).strip()
+    if status != 0 or not re.fullmatch("[0-9]{1,10}", caddy):
         raise Refused(
-            f"Something listens on {named}, and systemd could not be asked "
-            f"whether it is Sync's own Caddy ({said}). Nothing was changed."
+            f"Something listens on port {found[0][0]}, and systemd could not be "
+            f"asked whether it is Sync's own Caddy ({said})"
         )
-    if status == INACTIVE:
-        raise Refused(
-            f"Something other than Sync listens on {named} ({CADDY} is not "
-            "active), and the portal needs ports 80 and 443 for itself. "
-            "Nothing was changed. Stop and disable what listens there (sudo "
-            "ss -ltnp names it), then run the installer again."
+    strangers = {}
+    for port, programs in found:
+        if caddy == "0" or caddy not in [pid for _, pid in programs]:
+            names = [shown(name) for name, _ in programs] or ["an unnamed program"]
+            strangers.setdefault(port, set()).update(names)
+    if not strangers:
+        return
+    named = " and ".join(
+        f"port {port} ({', '.join(sorted(strangers[port]))})"
+        for port in sorted(strangers, key=PORTS.index)
+    )
+    names = set().union(*strangers.values())
+    if any(name == "systemd" or name.startswith("sshd") for name in names):
+        advice = (
+            "It may be SSH, by which you reach this server, so do not just stop it. "
+            "Give SSH another port, try that in a second window before you close "
+            "this one, and run the installer again. Or use another server."
         )
+    else:
+        advice = (
+            "See what it is: sudo ss -ltnp. A conmon is a container of another "
+            "application, which sudo podman ps shows. If you do not need it, stop it "
+            "and keep it from starting again (for example: sudo systemctl disable "
+            "--now nginx), then run the installer again. Otherwise use another "
+            "server."
+        )
+    raise Refused(
+        f"Something other than Sync listens on {named}, and the portal needs ports "
+        "80 and 443 for itself.",
+        advice,
+    )
 
 
 def resolves(look, name):
-    """Refuse (``Refused``) unless ``name``, the portal's (a name that
-    passed the installer's ``public``, so it is shown as it is), resolves
+    """The addresses of ``name``, the portal's (a name that
+    passed the installer's ``public``, so it is shown as it is), each once;
+    ``Refused`` unless it resolves
     from this host: ``getent ahosts NAME``, bounded as every lookup
     (B-12).
 
@@ -618,8 +575,9 @@ def resolves(look, name):
     Status 0 must come with at least one line, every line exactly an
     address ``ipaddress`` reads and a kind of socket (``AHOSTS``), all
     ended; a timeout, any other status or any other answer refuses as
-    not told (R-REF-10). Nothing getent wrote is ever said: the
-    canonical name and the addresses are the resolver's words.
+    not told (R-REF-10). Nothing getent wrote is ever said, being the
+    resolver's words, but the addresses, as ``ipaddress`` writes them and
+    without a scope.
 
     Any well-formed address passes, a loopback one too, and none is
     compared with this host's (B-20: cloud images map the host's own
@@ -634,37 +592,39 @@ def resolves(look, name):
         raise Refused(
             f"{name} does not resolve from this host (getent ahosts ended "
             "with status 2, which it gives for a name that does not exist "
-            "and for a resolver that failed alike). Nothing was changed. "
+            "and for a resolver that failed alike)",
             "Check the name for a typo, point its DNS record at this "
             "machine, or check this machine's DNS settings (an entry for the name "
-            f"in {paths.HOSTS} also passes this check); then run the "
-            "installer again."
+            f"in {paths.HOSTS} also passes this check)",
         )
+    found = []
     if status == 0:
-        why = _not_addresses(_text(result))
+        why = _not_addresses(_text(result), found)
     else:
         # How it ended alone, without what it wrote.
         why = program_answer(Result(result.ended, None), "getent")[1]
     if why:
         raise Refused(
             f"Could not tell whether {name} resolves from this host (getent "
-            f"ahosts: {why}). Nothing was changed."
+            f"ahosts: {why})"
         )
+    return list(dict.fromkeys(found))
 
 
-def _not_addresses(text):
+def _not_addresses(text, addresses):
     """What is wrong with ``getent ahosts``'s answer ``text``, in words
     that hold nothing of it, or "" for one or more whole lines, each an
-    address's."""
+    address's, which ``addresses`` is given."""
     *lines, rest = text.split("\n")
     if rest or not lines:
         return "its answer is empty or does not end with a line's end"
     for at, line in enumerate(lines, 1):
         found = AHOSTS.fullmatch(line)
         try:
-            ipaddress.ip_address(found[1] if found else "")
+            address = ipaddress.ip_address(found[1] if found else "")
         except ValueError:
             return f"line {at} of its answer is not an address's"
+        addresses.append(str(address).partition("%")[0])
     return ""
 
 
@@ -715,7 +675,7 @@ def swaps(read):
         why = reason(error) if isinstance(error, OSError) else error
         raise Refused(
             "Could not tell whether this host has swap from the kernel's table "
-            f"of it: {why}. Nothing was changed."
+            f"of it: {why}"
         ) from None
 
 
@@ -732,13 +692,10 @@ def _walked(store, path, what, may_miss=False):
             return None
         raise Refused(
             f"{path}, {what}, is not reached through directories only root can "
-            f"change: {shown(str(refusal.component))} {refusal.why}. Nothing was "
-            "changed."
+            f"change: {shown(str(refusal.component))} {refusal.why}"
         ) from None
     except OSError as error:
-        raise Refused(
-            f"Could not walk to {path}, {what}: {reason(error)}. Nothing was changed."
-        ) from None
+        raise Refused(f"Could not walk to {path}, {what}: {reason(error)}") from None
 
 
 def swapfile(store):
@@ -761,8 +718,7 @@ def swapfile(store):
         return None
     except OSError as error:
         raise Refused(
-            f"Could not look at {path}, the installer's swapfile: {reason(error)}. "
-            "Nothing was changed."
+            f"Could not look at {path}, the installer's swapfile: {reason(error)}"
         ) from None
     finally:
         store.close(at)
@@ -770,8 +726,8 @@ def swapfile(store):
         raise Refused(
             f"{path} is the name the installer makes its swapfile at, and what "
             "is there is not a regular file (a link, a directory or something "
-            "else). Nothing was changed. Look at it, move it away, then run "
-            "the installer again."
+            "else).",
+            "Look at it, move it away, then run the installer again.",
         )
     return found
 
@@ -834,8 +790,7 @@ def database_size(store):
         return None
     except OSError as error:
         raise Refused(
-            f"Could not read the size of Sync's database, {DATABASE}: "
-            f"{reason(error)}. Nothing was changed."
+            f"Could not read the size of Sync's database, {DATABASE}: {reason(error)}"
         ) from None
     finally:
         for fd in (data, volume):
@@ -844,27 +799,26 @@ def database_size(store):
     if not all(stat.S_ISREG(file.st_mode) for file in found):
         raise Refused(
             f"Sync's database, {DATABASE}, or its -wal file is not a regular "
-            "file, so its size cannot be told. Nothing was changed."
+            "file, so its size cannot be told"
         )
     return sum(file.st_size for file in found)
 
 
-def images_needed(exists, podman, installed, target):
+def images_needed(exists, podman, installed):
     """Whether this run may pull images, so that the disk check counts
     them (the PM's decisions of 2026-12-09). ``exists`` answers whether
     Podman has an image (``oneoff.image_exists``, refusing an answer
     that is not a documented one, R-REF-10), ``podman`` is whether it
-    is installed, ``installed`` is ``state.json``'s fields or None, and
-    ``target`` the release this run installs.
+    is installed, and ``installed`` is ``state.json``'s fields, empty or None
+    on a first install; a repair is always of the release it names.
 
-    Only a run of the installed release whose every image is present
-    pulls none: ``state.json`` names this release, and Podman has each
-    image it names, Sync's and, if named, Caddy's. Otherwise they
-    count, with no lookup: Podman not installed, no ``state.json``, a
-    rehearsal or another release. The first image found absent settles
-    it, so no other is asked for.
+    Only a repair whose every image is present pulls none: Podman has each
+    image ``state.json`` names, Sync's and, if named, Caddy's. Otherwise they
+    count, with no lookup: Podman not installed, or no ``state.json``, also
+    when an earlier run fetched them, since which they are is not known yet.
+    The first image found absent settles it, so no other is asked for.
     """
-    if not podman or installed is None or installed["release"] != target:
+    if not podman or not installed:
         return True
     named = [installed["sync_image"], installed.get("caddy_image")]
     return not all(exists(image) for image in named if image is not None)
@@ -895,7 +849,7 @@ def filesystem(store, directory):
         except OSError as error:
             raise Refused(
                 f"Could not read the free space of the filesystem of {at}: "
-                f"{reason(error)}. Nothing was changed."
+                f"{reason(error)}"
             ) from None
         finally:
             store.close(fd)
@@ -903,44 +857,27 @@ def filesystem(store, directory):
             raise Refused(
                 f"The filesystem of {at}, which this run writes to, reports "
                 "no size (a tmpfs mounted without one), so the space left "
-                "on it cannot be told. Nothing was changed."
+                "on it cannot be told"
             )
         return device, free, at
     raise Refused(
         f"Could not walk to {directory}, which this run writes to: {paths.ROOT} "
-        "is not there. Nothing was changed."
+        "is not there"
     )
 
 
-def disk(store, *, read, exists, say, podman, installed, record, target, backup):
+def disk(store, *, read, exists, podman, installed, again=False):
     """Refuse (``Refused``) unless every filesystem this run writes to
     has room for what it writes there and a margin (B-21, as the PM's
     decisions of 2026-12-09 amend it).
 
-    ``read`` is the host's table of swap (``Host.swaps``), ``exists``
-    and ``podman`` are ``images_needed``'s, ``installed`` and
-    ``record`` are ``state.json``'s fields and the unfinished change's
-    record (each None if there is none), ``target`` is the release
-    this run installs, and ``backup`` is the size of ``--rollback``'s
-    backup, or None without one. What is counted, each term on the
-    filesystem of the directory it is written in:
+    ``read`` is the host's table of swap (as ``Host.swaps`` gives it),
+    ``exists``, ``podman`` and ``installed`` are ``images_needed``'s, and
+    ``again`` is whether an earlier run may have fetched the images, which a
+    refusal then says. An installation and a repair make no snapshot. What is
+    counted, each term on the filesystem of the directory it is written in:
 
     - the swapfile, ``SWAPFILE_SIZE``, in ``/`` (``swap_needed``);
-    - the snapshot, twice the database's size (``database_size``; 0
-      when it is not found), in the state directory, whenever a record
-      exists or ``state.json`` names another release than this one.
-      Twice, since while it is made (13.2) a one-off's copy, the
-      image's user's, and root's own copy of that are both there, as
-      a backup's are. The size
-      found is said (``say``), so the install log has what the
-      decision was made on; a run that counts no snapshot looks for no
-      database and says nothing of one;
-    - for a rollback, the backup's size twice, its kept copy and the
-      copy staged for the restore, both in the state directory, and
-      the restore itself in the data volume: the larger of the backup
-      and the database, since SQLite writes the backup's pages into
-      the live database, which may grow to the backup's size, and
-      journals the pages it replaces, at most the database's size;
     - cosign's download, ``download.COSIGN_LIMIT``, in its directory
       (``paths.LIB_DIR``), always: a replacement is written beside the
       cosign there, and only its sha256, checked later, could show
@@ -969,22 +906,6 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
     terms = []
     if swap_needed(store, read):
         terms.append(("the swapfile", SWAPFILE_SIZE, paths.SWAPFILE.parent))
-    database = 0
-    if record is not None or (installed is not None and installed["release"] != target):
-        size = database_size(store)
-        if size is None:
-            say(f"The database was not found at {DATABASE} (counted 0).")
-        else:
-            say(f"The database is {size} bytes ({DATABASE} with its -wal, if any).")
-        database = size or 0
-        snapshot = "the snapshot of the database and its working copy"
-        terms.append((snapshot, 2 * database, paths.STATE_DIR))
-    if backup is not None:
-        terms += [
-            ("the kept copy of the backup", backup, paths.ROLLBACK_DIR),
-            ("the copy of the backup staged for the restore", backup, paths.RESTORING),
-            ("the restore into the database", max(backup, database), VOLUME),
-        ]
     # Every filesystem a term may be on is walked to and read first,
     # Podman's storage included: no program is started before. The
     # state directory's comes before cosign's, so a filesystem they
@@ -1017,7 +938,8 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
     # with them: only then is Podman asked whether they are there.
     device, free, _ = where[paths.STORAGE_DIR]
     with_images = found.get(device, [None, free, MARGIN])[2] + IMAGES
-    if free < with_images and images_needed(exists, podman, installed, target):
+    counted = free < with_images and images_needed(exists, podman, installed)
+    if counted:
         count("the images", IMAGES, paths.STORAGE_DIR)
     short = [
         f"The filesystem of {directory} has {free // MIB} MiB free, and this "
@@ -1027,7 +949,12 @@ def disk(store, *, read, exists, say, podman, installed, record, target, backup)
         if free < need
     ]
     if short:
+        fetched = (
+            " The images are counted although an earlier run may have fetched them: "
+            "that is not known before the release is."
+        )
         raise Refused(
-            f"There is not enough free disk space for this run. {' '.join(short)} "
-            "Free that space, then run the installer again. Nothing was changed."
+            f"There is not enough free disk space for this run. {' '.join(short)}"
+            f"{fetched if counted and again else ''}",
+            "Free that space, then run the installer again.",
         )

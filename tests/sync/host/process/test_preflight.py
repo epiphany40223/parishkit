@@ -1,5 +1,4 @@
-"""The kept checks of the host against a real Ubuntu 24.04 (tier P;
-the installer's, 14.1).
+"""The installer's checks of the host against a real Ubuntu 24.04 (tier P).
 
 What the fakes of tier L only assume, on the machine the tier P job's
 container is (Ubuntu 24.04, as the hosts the installer supports):
@@ -66,7 +65,7 @@ def test_the_real_getent_gives_0_for_an_entry_and_2_for_none(machine):
 
 def ahosts(look, name):
     """The real ``getent ahosts NAME``: its status, and what it wrote."""
-    # Bounded as the installer's own lookup (60 s, then 10 s to stop):
+    # Bounded, by more than the installer's own lookup (15 s):
     # an answer comes at once from /etc/hosts or a resolver, and a
     # resolver that hangs ends here, failing the node well inside the
     # tier P job's step instead of holding it (#2225).
@@ -90,7 +89,8 @@ def test_the_real_getent_resolves_localhost_in_the_form_the_check_reads(machine)
     assert {found[0] for found in words} & {"127.0.0.1", "::1"}
     # The check takes it whole, whatever the name is: the rule that it
     # be a public one is the installer's (tier L).
-    preflight.resolves(look, "localhost")
+    found = preflight.resolves(look, "localhost")
+    assert set(found) & {"127.0.0.1", "::1"} and len(found) == len(set(found))
     assert reports == []
 
 

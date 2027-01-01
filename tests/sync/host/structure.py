@@ -32,7 +32,7 @@ TABLE = {
     # Sync's tools, for the shared build: a command run by developers and
     # CI, never in a zipapp, as build is.
     "tools": set(words("SystemExit")),
-    "paths": set(words("path:/ pathlib.PurePosixPath")),
+    "paths": set(words("path:/ path:/proc pathlib.PurePosixPath")),
     # One-off containers: pure logic over the run it is given; it reads a
     # program's name from its path.
     "oneoff": set(words("import:posixpath posixpath.basename")),
@@ -63,8 +63,15 @@ TABLE = {
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
-        words("import:ipaddress ipaddress.ip_address import:stat stat.S_ISREG")
+        words(
+            "import:ipaddress ipaddress.ip_address "
+            "import:stat stat.S_ISCHR stat.S_ISREG"
+        )
     ),
+    # Two of the installer's hooks, and its question: pure logic over what the
+    # hook's context gives them.
+    "install_host": set(),
+    "install_questions": set(),
     # The images and host files: pure logic over durable and the run it is
     # given; hashlib and ipaddress read what it is given too.
     "hostfiles": set(
@@ -89,7 +96,8 @@ HARNESS_TABLE = {
             "relative1:fakepodman.Container relative1:fakepodman.FakePodman "
             "relative1:fakegetent.FakeGetent "
             "relative1:fakequadlet.FakeQuadlet "
-            "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign"
+            "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign "
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended"
         )
     ),
     # Sync's fake programs, which end their calls as the shared ones do.
@@ -125,6 +133,9 @@ OWNERS = {
     "exiting": {f"{PACKAGE_NAME}.tools"},
     # Sync's table of every host path its tools use.
     "holding a host path": {f"{PACKAGE_NAME}.paths"},
+    # Two of them are the kernel's tables of its swap and its memory, which the
+    # installer's checks read through the run's store.
+    "reading /proc": {f"{PACKAGE_NAME}.paths"},
     # Each tool's entry point builds the real machine, and reads the
     # environment for its holder mode (R-PROC-21), through the shared
     # entry.

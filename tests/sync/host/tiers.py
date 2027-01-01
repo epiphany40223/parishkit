@@ -34,7 +34,7 @@ HERE = Path(__file__).parent
 LOGIC = frozenset(
     words(
         "test_backup.py test_calls.py test_command.py test_hostfiles.py "
-        "test_install_command.py "
+        "test_install_command.py test_install_host.py test_install_questions.py "
         "test_needs.py test_oneoff.py test_preflight.py test_preflight_disk.py "
         "test_release.py test_setup_codes.py test_state.py test_synchost.py "
         "test_tools.py test_units.py"

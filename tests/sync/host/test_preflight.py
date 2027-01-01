@@ -1,29 +1,24 @@
-"""The kept checks of the host itself (tier L; the installer's, 14.1).
+"""The checks of the host itself, one by one (tier L).
 
-``preflight``'s checks against the fake host, called as the hooks of
-task 14.1 will call them. ``checks`` runs each in the order the spec
-gives them, and every refusal goes through ``refused``, which fails
-unless the checks only looked, and said so (R-REF-12): the
-installer's own directories, walked as far as they exist (B-18);
-systemd's jobs, waited for and then refused (R-PROC-20, B-15); the
-account and the subordinate IDs (R-REF-14); ports 80 and 443, by the
-kernel's tables of sockets and Caddy's unit (B-19, B-15); the portal's
-name (B-12, B-20); getent's and systemctl's answers read as R-REF-10
-says; and the order of them all. The disk check's own tests are
+``preflight``'s checks against the fake host; the hooks that call them have
+their own tests (test_install_host.py, test_install_questions.py), which hold
+their order. ``checks`` runs most of them, and every refusal goes through
+``refused``, which fails unless the checks only looked (R-REF-12) and gives it as
+the installer says it: the installer's own directories, walked as far as they
+exist (B-18); the account and the subordinate IDs (R-REF-14); ports 80 and 443,
+by what listens and Caddy's own process (B-19, B-15); the portal's
+name (B-12, B-20); and the programs' answers read as R-REF-10
+says. Then the machine's own, each by itself. The disk check's own tests are
 test_preflight_disk.py's.
 """
 
 import errno
-import math
 import os
-import signal
 from pathlib import PurePosixPath
 
 import pytest
-from hosttools.test_supervise import START, Fake, Process
 
-from parishkit.hosttools import statefiles
-from parishkit.hosttools.supervise import Interrupted, Supervisor, Unfinished
+from parishkit.hosttools import install, statefiles
 from parishkit.sync.host import oneoff, paths, preflight, state
 
 from . import words
@@ -33,26 +28,25 @@ from .test_command import FIELDS, IMAGE, installed
 
 NAME = "sync.example.org"
 # The lookups the checks may run, each by its exact program and
-# arguments, unheld: systemd's jobs (R-PROC-20); the account's four
-# entries and the listings of every account and group (R-REF-14);
-# whether Sync's Caddy is active, only when a port is taken; whether
+# arguments, unheld: the account's four
+# entries and the listings of every account and group (R-REF-14); what listens;
+# which process is Sync's Caddy, only when a port is taken; whether
 # Podman has an image ``state.json`` names; and the name's own.
-JOBS = (str(paths.SYSTEMCTL), "list-jobs", "--no-legend", "--no-pager")
 ENTRIES = tuple(
     (str(paths.GETENT), database, key)
     for database in ("passwd", "group")
     for key in ("10001", "parishkit-sync")
 )
 LISTINGS = tuple((str(paths.GETENT), base) for base in ("passwd", "group"))
-HOST_LOOKS = (JOBS, *ENTRIES, *LISTINGS)
-IS_ACTIVE = (
-    str(paths.SYSTEMCTL),
-    *("is-active", "--quiet", "parishkit-sync-caddy.service"),
+HOST_LOOKS = (*ENTRIES, *LISTINGS, ("/usr/bin/ss", "-Hltnp"))
+MAIN_PID = (
+    "/usr/bin/systemctl",
+    *("show", "--property=MainPID", "--value", "parishkit-sync-caddy.service"),
 )
 CADDY_IMAGE = "docker.io/library/caddy:2.8.4@sha256:" + "c" * 64
 IMAGE_LOOKS = tuple(("image", "exists", image) for image in (IMAGE, CADDY_IMAGE))
 RESOLVES = (str(paths.GETENT), "ahosts", NAME)
-ALLOWED = {*HOST_LOOKS, IS_ACTIVE, RESOLVES}
+ALLOWED = {*HOST_LOOKS, MAIN_PID, RESOLVES}
 ALLOWED |= {(str(paths.PODMAN), *look) for look in IMAGE_LOOKS}
 # The filesystem's primitives that only look.
 LOOKING = frozenset(
@@ -63,14 +57,9 @@ LOOKING = frozenset(
 )
 
 
-def release(version):
-    """``state.json``'s fields for the release ``version``."""
-    return {**FIELDS, "release": f"sync-v{version}", "version": version}
-
-
-def host_with(fields=FIELDS, record=None, podman=True):
+def host_with(fields=FIELDS, podman=True):
     """A fake host with Sync installed: ``fields`` as its ``state.json``
-    (None for none), ``record`` as its unfinished change, and Podman
+    (None for none), and Podman
     installed or not. Its fixtures' name resolves."""
     host = installed()
     for directory in ("/etc", "/usr/local/lib"):
@@ -81,81 +70,70 @@ def host_with(fields=FIELDS, record=None, podman=True):
         store.remove(paths.FILES.answers)
     else:
         statefiles.write_state(store, paths.FILES, fields)
-    if record is not None:
-        statefiles.write_changing(store, paths.FILES, record)
     if podman:
         host.plant(paths.PODMAN, mode=0o755)
     host.getent.names = {NAME: ["203.0.113.7"]}
     return host
 
 
-def supervised(fake=None):
-    """A supervisor over ``fake``'s clock, ready to wait."""
-    supervisor = Supervisor(fake or Fake(), None, held=())
-    supervisor.prepare()
-    return supervisor
-
-
-def checks(host, said, backup=None, supervisor=None):
-    """Run every check on ``host`` in order for the release 1.2.3, with
-    what each says added to ``said``; ``backup`` is the size of a
-    rollback's backup."""
+def checks(host, again=False):
+    """Run the checks on ``host``; ``again`` is the disk check's. Return the
+    addresses of the portal's name."""
     store = host.durable()
     preflight.trusted_paths(store, *paths.OWN_DIRS)
-    fields, record = state.installed_state(store), state.read_record(store)
-    preflight.wait_for_jobs(host.run, supervisor or supervised(), said.append)
+    fields = state.installed_state(store)
     preflight.account(host.run)
     preflight.subordinate(store)
-    preflight.ports(host.run, host.sockets)
+    preflight.ports(host.run)
     preflight.disk(
         store,
         read=host.swaps,
         exists=lambda image: oneoff.image_exists(host.run, image),
-        say=said.append,
         podman=state.present(store, paths.PODMAN),
         installed=fields,
-        record=record,
-        target="sync-v1.2.3",
-        backup=backup,
+        again=again,
     )
-    preflight.resolves(host.run, NAME)
+    return preflight.resolves(host.run, NAME)
 
 
-def looked(host, run):
+def looked(host, run, allowed=frozenset(ALLOWED)):
     """``run()``'s result, once it is held to having only looked: no
-    program but the allowed lookups, unheld; no filesystem primitive
+    program but the ``allowed`` lookups, unheld; no filesystem primitive
     that changes anything; every file as it was; nothing left open."""
     before, operations, calls = host.snapshot(), len(host.operations), len(host.calls)
     result = run()
     for call in host.calls[calls:]:
-        assert not call.locks and tuple(call.argv) in ALLOWED, call.argv
+        assert not call.locks and tuple(call.argv) in allowed, call.argv
     used = {operation[0] for operation in host.operations[operations:]}
     assert used <= LOOKING, sorted(used - LOOKING)
     assert host.snapshot() == before and not host._handles
     return result
 
 
+def as_said(refusal):
+    """A refusal as the shared installer says it: why, that nothing was changed,
+    and what to do, if the check has its own."""
+    why = refusal.reason.rstrip(".")
+    # The installer lists both, and cuts them together at this.
+    assert len(str(refusal)) <= install.REASON and str(refusal).isprintable()
+    return f"{why}. Nothing was changed. {refusal.advice}".strip()
+
+
 def refused(host, **settings):
-    """What ``checks`` said on ``host``, line by line, its refusal last,
-    which must say that nothing was changed."""
-    said = []
+    """The refusal of ``checks`` on ``host``, as a line."""
 
     def run():
         """The checks, which must refuse."""
         with pytest.raises(preflight.Refused) as refusal:
-            checks(host, said, **settings)
-        return str(refusal.value)
+            checks(host, **settings)
+        return as_said(refusal.value)
 
-    said.append(looked(host, run))
-    assert "Nothing was changed." in said[-1]
-    return "".join(f"{line}\n" for line in said)
+    return f"{looked(host, run)}\n"
 
 
 def passes(host, **settings):
-    """What ``checks`` said on ``host``, line by line, which must pass."""
-    said = []
-    looked(host, lambda: checks(host, said, **settings))
-    return "".join(f"{line}\n" for line in said)
+    """What ``checks`` gives on ``host``, which must pass."""
+    return looked(host, lambda: checks(host, **settings))
 
 
 # The installer's own directories (B-18), before any state file is read.
@@ -214,8 +192,7 @@ def test_an_own_directory_others_can_change_is_refused_before_any_state_is_read(
         f"{path}, a directory the installer keeps Sync's files in, is not one "
         f"only root can change: {component} {SPOILS[how]}. Every directory "
         "on the way to it must be root's and writable by no one else, with no "
-        "link on the way. Nothing was changed. Put that right, then run the "
-        "installer again.\n"
+        "link on the way. Nothing was changed.\n"
     )
     names = {op[0] for op in host.operations[before:]}
     assert host.calls == [] and not names & {"fs_open_read", "fs_read", "fs_pread"}
@@ -241,206 +218,6 @@ def test_directories_a_first_install_has_not_made_yet_pass():
     assert refused(host).startswith(f"{paths.LIB_DIR}, a directory")
     spoil(host, "/usr/local", "group-writable")
     assert "/usr/local/sbin, a directory" in refused(host)
-
-
-# systemd's jobs (R-PROC-20, B-15).
-
-START_JOB = (1234, "parishkit-sync.service", "start", "running")
-STOP_JOB = (77, "parishkit-sync-caddy.service", "stop", "waiting")
-NAMED = (
-    "parishkit-sync.service (start, running, job 1234), "
-    "parishkit-sync-caddy.service (stop, waiting, job 77)"
-)
-# When the last lookup may start: the limit less a stop's two graces.
-LAST = preflight.JOBS_WAIT - 2 * preflight.JOBS_GRACE
-SYNCTHING = (9, "parishkit-syncthing.service", "start", "running")
-OTHERS = [
-    SYNCTHING,
-    (5, "apt-daily.service", "start", "running"),
-    (6, "xparishkit-sync.service", "start", "waiting"),
-]
-
-
-def test_other_units_jobs_are_not_waited_for():
-    host = host_with()
-    host.systemctl.jobs = list(OTHERS)
-    supervisor = supervised()
-    assert passes(host, supervisor=supervisor) == ""
-    assert supervisor.syscalls.clock == START
-    assert host.systemctl.calls == [JOBS[1:]]
-
-
-def test_a_job_for_syncs_units_is_waited_for_and_passes_when_it_ends():
-    host = host_with()
-    host.systemctl.jobs = [*OTHERS, START_JOB, STOP_JOB]
-    host.systemctl.finish_after = 3
-    supervisor = supervised()
-    out = passes(host, supervisor=supervisor)
-    waiting = (
-        f"Waiting up to 60 s for systemd to finish its jobs for Sync's units: {NAMED}."
-    )
-    # Said once, though asked three times, two seconds apart.
-    assert out == f"{waiting}\n"
-    assert len(host.systemctl.calls) == 4
-    assert supervisor.syscalls.clock == START + 3 * preflight.JOBS_POLL
-
-
-def test_a_job_that_does_not_end_is_refused_at_the_limit_naming_it():
-    host = host_with()
-    host.systemctl.jobs = [START_JOB, STOP_JOB]
-    supervisor = supervised()
-    out = refused(host, supervisor=supervisor).splitlines()
-    assert out[0].startswith("Waiting up to 60 s for systemd") and len(out) == 2
-    # What, the limit and the time spent.
-    assert out[1].startswith(
-        "systemd still has a job for Sync's units after 58 s (the limit is "
-        f"60 s, stopping a lookup included): {NAMED}. Nothing was changed. Run "
-        "the installer again once systemctl list-jobs shows none of them."
-    )
-    # No lookup is started that could not be stopped by the deadline.
-    assert supervisor.syscalls.clock == START + LAST
-    assert len(host.systemctl.calls) == 29 and host.getent.calls == []
-
-
-def test_the_wait_ends_at_its_limit_whatever_the_poll(monkeypatch):
-    monkeypatch.setattr(preflight, "JOBS_POLL", 7.0)
-    host = host_with()
-    host.systemctl.jobs = [START_JOB]
-    supervisor = supervised()
-    assert "after 58 s (the limit is 60 s" in refused(host, supervisor=supervisor)
-    assert supervisor.syscalls.clock == START + LAST
-    assert len(host.systemctl.calls) == 9
-
-
-def slow(host, supervisor, seconds, late=False):
-    """Have each listing of systemd's jobs take ``seconds`` on the fake
-    clock, or its limit if that is less (a call is stopped there) unless
-    ``late``; return the limits the listings were given."""
-    limits = []
-
-    def during(call):
-        """Note the call's limit, and let its time pass."""
-        limits.append(call.limit)
-        supervisor.syscalls.clock += seconds if late else min(seconds, call.limit)
-
-    host.systemctl.during = during
-    return limits
-
-
-@pytest.mark.parametrize(
-    ("seconds", "limits"),
-    [
-        (59.0, [58.0]),
-        (29.0, [58.0, 27.0]),
-        (20.0, [58.0, 36.0, 14.0]),
-        # The boundary: half a second left for a lookup, and none.
-        (55.5, [58.0, 0.5]),
-        (56.0, [58.0]),
-    ],
-)
-def test_slow_lookups_are_held_to_the_waits_limit_too(seconds, limits):
-    # C1 of round 2: each lookup's limit is the time left less the two
-    # graces of its stop, and with none left no lookup is started.
-    host = host_with()
-    host.systemctl.jobs = [START_JOB]
-    supervisor = supervised()
-    given = slow(host, supervisor, seconds)
-    out = refused(host, supervisor=supervisor)
-    assert "after 58 s (the limit is 60 s, stopping a lookup included): pa" in out
-    assert given == limits and supervisor.syscalls.clock == START + LAST
-
-
-@pytest.mark.parametrize(("on_kill", "total"), [(True, 59.0), (False, 60.0)])
-def test_a_lookup_that_will_not_stop_ends_within_the_waits_limit(on_kill, total):
-    # The real Supervisor stops the lookup over its fake Syscalls: the
-    # limit, a grace after TERM, and one more after KILL.
-    host = host_with()
-    fake = Fake()
-    supervisor = supervised(fake)
-
-    def during(call):
-        """Run the call as a program that ignores TERM (and KILL)."""
-        fake.program(Process(on_term=False, on_kill=on_kill))
-        ended = supervisor.run(call)
-        host.systemctl.scripted["list-jobs"] = [Outcome(timed_out=ended.timed_out)]
-
-    host.systemctl.during = during
-    if on_kill:
-        out = refused(host, supervisor=supervisor)
-        assert "it did not finish within its limit). Nothing was changed." in out
-    else:
-        # One that KILL does not end is the run's to say, not the check's.
-        with pytest.raises(Unfinished):
-            checks(host, [], supervisor=supervisor)
-    assert fake.clock == START + total <= START + preflight.JOBS_WAIT
-
-
-@pytest.mark.parametrize(("jobs", "seconds"), [([], 61.0), ([START_JOB], 40.0)])
-def test_an_answer_that_comes_after_the_deadline_is_no_answer(jobs, seconds):
-    # The only answer, or the one after a job was listed and ended.
-    host = host_with()
-    host.systemctl.jobs = jobs
-    host.systemctl.finish_after = 1
-    supervisor = supervised()
-    slow(host, supervisor, seconds, late=True)
-    out = refused(host, supervisor=supervisor).splitlines()[-1]
-    assert out == (
-        "Could not tell in time whether systemd has a job for Sync's units: "
-        f"systemctl answered after {82 if jobs else 61} s (the limit is 60 s). "
-        "Nothing was changed."
-    )
-    assert len(host.systemctl.calls) == (2 if jobs else 1)
-
-
-def test_no_jobs_at_the_deadline_itself_passes():
-    host = host_with()
-    supervisor = supervised()
-    slow(host, supervisor, preflight.JOBS_WAIT, late=True)
-    assert passes(host, supervisor=supervisor) == ""
-
-
-def test_systemctls_own_words_for_no_jobs_are_no_jobs():
-    # Q1 of round 1: nothing at all, or exactly its line for none.
-    host = host_with()
-    host.systemctl.scripted["list-jobs"] = [Outcome(0, b"No jobs running.\n")]
-    passes(host)
-    assert len(host.systemctl.calls) == 1
-
-
-def test_a_wait_for_systemds_jobs_ends_at_once_on_an_interrupt():
-    host = host_with()
-    host.systemctl.jobs = [START_JOB]
-    fake = Fake()
-    fake.signals_at.append((START + 3, signal.SIGTERM))
-    with pytest.raises(Interrupted):
-        checks(host, [], supervisor=supervised(fake))
-    assert fake.clock < START + 4
-
-
-@pytest.mark.parametrize(
-    ("outcome", "said"),
-    [
-        (Outcome(1, b"Failed to connect to bus"), "status 1: Failed to connect to bus"),
-        (Outcome(timed_out=True), "it did not finish within its limit"),
-        (Outcome(0, b"No jobs listed.\n"), "status 0: No jobs listed."),
-        (Outcome(0, b"No jobs running.\n1 a.service start\n"), "status 0: No jobs"),
-        (Outcome(0, b"No jobs running.\nNo jobs running.\n"), "status 0: No jobs"),
-        (Outcome(0, b"12 parishkit-sync.service start\n"), "status 0: 12 parishkit"),
-        (Outcome(0, b"JOB parishkit-sync.service start running\n"), "status 0: JOB"),
-        (
-            Outcome(0, b"1 a.service start running\n2 b c d e\n"),
-            "status 0: 1 a.service",
-        ),
-    ],
-)
-def test_an_answer_about_jobs_that_cannot_be_read_refuses(outcome, said):
-    # R-REF-10: only status 0 and lines of a job's four fields answer.
-    host = host_with()
-    host.systemctl.scripted["list-jobs"] = [outcome]
-    out = refused(host)
-    assert out.startswith("Could not tell whether systemd has a job for Sync's units (")
-    assert said in out and out.endswith("). Nothing was changed.\n")
-    assert host.getent.calls == []
 
 
 # The account (R-REF-14).
@@ -599,7 +376,7 @@ LISTS = [("enumerate", "passwd", "account"), ("groups", "group", "group")]
 @pytest.mark.parametrize(
     ("outcome", "said"),
     [
-        (Outcome(timed_out=True), "did not finish within 60 s. This"),
+        (Outcome(timed_out=True), "did not finish within 15 s. This"),
         (Outcome(overflowed=True), "listed more than 4 MiB. This"),
     ],
 )
@@ -755,7 +532,7 @@ def test_a_subordinate_file_is_read_only_in_a_directory_only_root_can_change():
     # never the error's own text, nor "None" (``output.reason``).
     store = host.durable()
     store.read_open = lambda fd, size: (_ for _ in ()).throw(OSError("\x1b[2Jown"))
-    with pytest.raises(preflight.Refused, match=r"no plain file \(no reason given\)\."):
+    with pytest.raises(preflight.Refused, match=r"no plain file \(no reason given\)$"):
         preflight.subordinate(store, files)
     spoil(host, "/srv/ids", "group-writable")
     with pytest.raises(preflight.Refused, match="in /srv/ids/subuid: /srv/ids is writ"):
@@ -833,104 +610,84 @@ def test_a_name_getent_gives_is_shown_escaped():
     assert "belongs to the account al\\x1bice, and" in refused(host)
 
 
-# Ports 80 and 443 (B-19, B-15): the kernel's tables, as Linux 6.8
-# writes them, and Caddy's unit.
+# Ports 80 and 443 (B-19, B-15), by ss and the process of Caddy's unit.
 
-TCP = (
-    b"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when "
-    b"retrnsmt   uid  timeout inode\n"
-)
-TCP6 = (
-    b"  sl  local_address                         remote_address"
-    b"                        st tx_queue rx_queue tr tm->when retrnsmt"
-    b"   uid  timeout inode\n"
-)
-ANY6 = b"00000000000000000000000000000000"
-REST = b" 00000000:00000000 00:00000000 00000000     0        0 7 1 0 100 0 0 10 0\n"
-CADDY = "parishkit-sync-caddy.service"
-FOUR_MIB = 4194304
+CONMON = ("conmon", 4711)
+NGINX = [("nginx", 7), ("nginx", 8)]
 
 
-def sock(local, state=b"0A"):
-    """A socket's line of the IPv4 table: its local address and port,
-    and its state (``0A`` listens)."""
-    return b"   3: " + local + b" 00000000:0000 " + state + REST
-
-
-def sock6(local, state=b"0A"):
-    """A socket's line of the IPv6 table."""
-    return b"   3: " + local + b" " + ANY6 + b":0000 " + state + REST
-
-
-def test_the_fake_tables_are_the_kernels_form():
+def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked():
+    # Other ports, one that ends the same, and an address with 80 in it.
     host = host_with()
-    host.listeners = [("tcp", 80), ("tcp6", 443), ("tcp", 22)]
-    assert host.sockets("tcp", FOUR_MIB) == TCP + (
-        b"   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 "
-        b"00000000     0        0 4000 1 0000000000000000 100 0 0 10 0\n"
-        b"   1: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 "
-        b"00000000     0        0 4001 1 0000000000000000 100 0 0 10 0\n"
-    )
-    listed = host.sockets("tcp6", FOUR_MIB)
-    assert listed.startswith(TCP6 + b"   0: " + ANY6 + b":01BB " + ANY6 + b":0000 0A ")
-    assert host.sockets("tcp", 9) == TCP[:10]
-
-
-@pytest.mark.parametrize(
-    ("tcp", "tcp6"),
-    [
-        # Other ports; 80 and 443 read as decimal would be these two.
-        (sock(b"00000000:0016") + sock(b"0100007F:1F90"), sock6(ANY6 + b":0016")),
-        (sock(b"00000000:0080") + sock(b"00000000:0443"), sock6(ANY6 + b":0080")),
-        # Sockets at 80 and 443 that do not listen: connected, closing.
-        (sock(b"0100007F:0050", b"01") + sock(b"00000000:01BB", b"06"), b""),
-        (b"", sock6(ANY6 + b":01BB", b"01") + sock6(ANY6 + b":0050", b"08")),
-        # A host without IPv6 has no second table.
-        (sock(b"00000000:0016"), None),
-    ],
-)
-def test_ports_nothing_listens_on_pass_and_systemd_is_not_asked(tcp, tcp6):
-    host = host_with()
-    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
+    others = ("0.0.0.0:22", "127.0.0.1:8080", "[::]:1443", "[2001:db8::80]:53")
+    host.listens = [(address, NGINX) for address in others]
     passes(host)
     assert [call.argv for call in host.calls] == [*HOST_LOOKS, RESOLVES]
 
 
-TAKEN = [
-    (sock(b"00000000:0050"), b"", "port 80"),
-    (sock(b"0100007F:01BB"), b"", "port 443"),
-    (b"", sock6(ANY6 + b":0050"), "port 80"),
-    (b"", sock6(b"00000000000000000000000001000000:01BB"), "port 443"),
-    (sock(b"00000000:0016") + sock(b"00000000:01BB"), sock6(ANY6 + b":0050"), "both"),
-    (sock(b"00000000:01BB") + sock(b"00000000:0050"), None, "both"),
-]
-
-
-@pytest.mark.parametrize(("tcp", "tcp6", "named"), TAKEN)
-def test_a_taken_port_passes_only_while_syncs_caddy_is_active(tcp, tcp6, named):
-    # An upgrade: Caddy holds them. systemd is asked once, bounded.
+def test_the_ports_that_syncs_caddy_holds_pass():
+    # An unfinished install or a repair. systemd is asked once, bounded.
     host = host_with()
-    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
-    host.systemctl.active = {"parishkit-sync-caddy.service"}
+    host.systemctl.main = {"parishkit-sync-caddy.service": 4711}
+    host.listens = [("0.0.0.0:80", [CONMON]), ("0.0.0.0:443", [("x", 9), CONMON])]
     passes(host)
     asked = host.calls[len(HOST_LOOKS) :]
-    assert [call.argv for call in asked] == [IS_ACTIVE, RESOLVES]
-    assert (asked[0].limit, asked[0].grace) == (60.0, 10.0)
-    assert IS_ACTIVE == ("/usr/bin/systemctl", "is-active", "--quiet", CADDY)
+    assert [call.argv for call in asked] == [MAIN_PID, RESOLVES]
+    assert (asked[0].limit, asked[0].grace) == (15.0, 2.0)
 
 
-@pytest.mark.parametrize(("tcp", "tcp6", "named"), TAKEN)
-def test_a_port_something_else_listens_on_is_refused_naming_it(tcp, tcp6, named):
+STOP_IT = (
+    "See what it is: sudo ss -ltnp. A conmon is a container of another "
+    "application, which sudo podman ps shows. If you do not need it, stop it and "
+    "keep it from starting again (for example: sudo systemctl disable --now "
+    "nginx), then run the installer again. Otherwise use another server."
+)
+SSH = (
+    "It may be SSH, by which you reach this server, so do not just stop it. Give "
+    "SSH another port, try that in a second window before you close this one, and "
+    "run the installer again. Or use another server."
+)
+
+
+@pytest.mark.parametrize(
+    ("caddy", "listens", "named", "advice"),
+    [
+        (0, [("0.0.0.0:80", NGINX)], "port 80 (nginx)", STOP_IT),
+        (0, [("127.0.0.1:443", NGINX)], "port 443 (nginx)", STOP_IT),
+        (0, [("*:443", []), ("[::1]:80", [("a\x1b", 5)])], None, STOP_IT),
+        # Caddy holds one port and a stranger the other, either way round.
+        (4711, [("0.0.0.0:80", [CONMON]), ("*:443", NGINX)], "port 443 (nginx)", ""),
+        (4711, [("*:80", NGINX), ("0.0.0.0:443", [CONMON])], "port 80 (nginx)", ""),
+        # And the same port on another address.
+        (
+            4711,
+            [(f"0.0.0.0:{port}", [CONMON]) for port in (80, 443)]
+            + [("[::]:80", NGINX)],
+            "port 80 (nginx)",
+            STOP_IT,
+        ),
+        # Another application's container, by a program of the same name; and the
+        # same while Caddy does not run.
+        (4711, [("0.0.0.0:80", [("conmon", 47)])], "port 80 (conmon)", STOP_IT),
+        (0, [("0.0.0.0:80", [("conmon", 0)])], "port 80 (conmon)", STOP_IT),
+        (0, [("0.0.0.0:443", [("sshd", 1)])], "port 443 (sshd)", SSH),
+        (0, [("[::]:80", [("nginx", 9), ("systemd", 1)])], None, SSH),
+    ],
+)
+def test_a_port_that_something_else_holds_is_refused_naming_it(
+    caddy, listens, named, advice
+):
     host = host_with()
-    host.tables = {"tcp": TCP + tcp, "tcp6": None if tcp6 is None else TCP6 + tcp6}
-    # Another unit's being active is not Caddy's.
-    host.systemctl.active = {"parishkit-sync.service", "caddy.service"}
-    named = "port 80 and port 443" if named == "both" else named
-    assert refused(host).startswith(
-        f"Something other than Sync listens on {named} ({CADDY} is not "
-        "active), and the portal needs ports 80 and 443 for itself. Nothing "
-        "was changed. Stop and disable what listens there (sudo ss -ltnp "
-        "names it), then run the installer again."
+    host.systemctl.main = {"parishkit-sync-caddy.service": caddy, "b.service": 47}
+    host.listens = listens
+    if named is None:
+        named = "port 80 (nginx, systemd)"
+        if len(listens) > 1:
+            named = "port 80 (a\\x1b) and port 443 (an unnamed program)"
+    assert refused(host) == (
+        f"Something other than Sync listens on {named}, and the portal needs "
+        "ports 80 and 443 for itself. Nothing was changed. "
+        f"{advice or STOP_IT}\n"
     )
 
 
@@ -938,21 +695,16 @@ def test_a_port_something_else_listens_on_is_refused_naming_it(tcp, tcp6, named)
     ("outcome", "said"),
     [
         (Outcome(1), "systemctl exited with status 1"),
-        (Outcome(4), "systemctl exited with status 4"),
-        (Outcome(0, b"active\n"), "systemctl exited with status 0: active"),
-        (Outcome(3, b"inactive\n"), "systemctl exited with status 3: inactive"),
-        (Outcome(3, b" "), "systemctl exited with status 3"),
-        (Outcome(timed_out=True), "it did not finish within its limit"),
-        (Outcome(3, timed_out=True), "it did not finish within its limit"),
-        (Outcome(overflowed=True), "it wrote more output than its limit, so it was"),
+        (Outcome(1, b"4711\n"), "systemctl exited with status 1: 4711"),
+        (Outcome(0, b"conmon\n"), "systemctl exited with status 0: conmon"),
+        (Outcome(0), "systemctl exited with status 0"),
+        (Outcome(timed_out=True, output=b"4711\n"), "it did not finish within its"),
     ],
 )
 def test_an_answer_about_caddy_that_cannot_be_read_refuses(outcome, said):
-    # R-REF-10: only 0 or 3, with nothing written (--quiet), answers.
     host = host_with()
-    host.listeners = [("tcp6", 443)]
-    host.systemctl.active = {"parishkit-sync-caddy.service"}
-    host.systemctl.scripted["is-active"] = [outcome]
+    host.listens = [("*:443", [CONMON])]
+    host.systemctl.scripted["show"] = [outcome]
     out = refused(host)
     assert out.startswith(
         "Something listens on port 443, and systemd could not be asked whether "
@@ -961,72 +713,120 @@ def test_an_answer_about_caddy_that_cannot_be_read_refuses(outcome, said):
     assert out.endswith("). Nothing was changed.\n")
 
 
-NO_HEADING = "line 1 is not the kernel's heading"
-LOWER = b"0000000a:0050"
+SOCKET = b'LISTEN 0 4096 0.0.0.0:22 0.0.0.0:* users:(("secret",pid=7,fd=6))\n'
 
 
 @pytest.mark.parametrize(
-    ("family", "table", "wrong"),
+    ("outcome", "wrong"),
     [
-        ("tcp", None, "this host has none"),
-        ("tcp", OSError(errno.EIO, "Input/output error"), "Input/output error"),
-        ("tcp6", OSError(errno.EACCES, "Permission denied"), "Permission denied"),
-        ("tcp", OSError("\x1b[2Jtext of its own"), "no reason given"),
-        ("tcp", TCP + b" " * (FOUR_MIB + 1 - len(TCP)), "it lists more than 4 MiB of"),
-        ("tcp6", b"x" * (FOUR_MIB + 1), "it lists more than 4 MiB of sockets"),
-        ("tcp", b"", NO_HEADING),
-        ("tcp", b"\n" + TCP, NO_HEADING),
-        ("tcp", sock(b"00000000:0016"), NO_HEADING),
-        ("tcp", b"sl rem_address local_address st\n", NO_HEADING),
-        ("tcp", b"sl local_address rem_address\n", NO_HEADING),
-        ("tcp6", b"sl local_address remote_address tx_queue st\n", NO_HEADING),
-        ("tcp6", b"Sl local_address remote_address st\n", NO_HEADING),
-        ("tcp", TCP + sock(b"00000000:0016") + b"\n", "line 3 is not a socket's"),
-        ("tcp", TCP + b"\n" + sock(b"00000000:0016"), "line 2 is not a socket's"),
-        ("tcp", TCP + b"   0: 00000000:0050 00000000:0000\n", "line 2 is not a"),
-        ("tcp", TCP + b"00000000:0050 00000000:0000 0A x\n", "line 2 is not a"),
-        ("tcp", TCP + sock(LOWER), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:050"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:00050"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"0000000:0050"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000 0050"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(ANY6 + b":0050"), "line 2 is not a socket's"),
-        ("tcp6", TCP6 + sock6(b"00000000:0050"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:0016", b"0a"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:0016", b"A"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:0016", b"00A"), "line 2 is not a socket's"),
-        ("tcp", TCP + sock(b"00000000:0016", b"1G"), "line 2 is not a socket's"),
-        (
-            "tcp6",
-            TCP6 + sock6(ANY6 + b":0016") + sock6(ANY6 + b":\xff050"),
-            "line 3 is not a socket's",
-        ),
-        ("tcp", TCP + sock(b"00000000:0016")[:-1] + b"\x0c" + sock(LOWER), "line 3 is"),
+        (Outcome(1, SOCKET), "ss exited with status 1"),
+        (Outcome(timed_out=True, output=SOCKET), "it did not finish within its limit"),
+        (Outcome(overflowed=True), "it wrote more output than its limit, so it was st"),
+        (Outcome(0, SOCKET + b"\n" + SOCKET), "line 2 of its answer is not a socket's"),
+        (Outcome(0, b"State Recv-Q Send-Q Local\n"), "line 1 of its answer is not"),
+        (Outcome(0, SOCKET + b"LISTEN 0 4096 secret *:*\n"), "line 2 of its answer is"),
+        (Outcome(0, b"ESTAB 0 0 secret:80 b:9\n"), "line 1 of its answer is not a"),
+        (Outcome(0, b"LISTEN 0 4096 secret:80\n"), "line 1 of its answer is not a"),
     ],
 )
-def test_a_table_of_sockets_that_cannot_be_read_refuses_naming_no_text_of_it(
-    family, table, wrong
-):
-    # Strict, and failing closed: a line of another form could be a
-    # listener this cannot see. The whole refusal: nothing of the table.
+def test_an_answer_about_what_listens_that_cannot_be_read_refuses(outcome, wrong):
+    # Strict, and failing closed: a line of another form could be a listener that
+    # this cannot see. Nothing of the answer is said.
     host = host_with()
-    host.tables = {family: table}
+    host.odd["/usr/bin/ss"] = outcome
     out = refused(host)
-    assert out.startswith(
-        "Could not tell what listens on ports 80 and 443 from the kernel's "
-        f"table of {family} sockets: {wrong}"
-    )
-    assert out.endswith(". Nothing was changed.\n")
-    assert len(out) < 160 and host.systemctl.calls.count(IS_ACTIVE[1:]) == 0
+    said = f"Could not tell what listens on ports 80 and 443 (ss: {wrong}"
+    assert out.startswith(said) and out.endswith("). Nothing was changed.\n")
+    assert "secret" not in out and host.systemctl.calls == []
 
 
-def test_a_table_of_exactly_the_limit_is_read_and_a_missing_ipv6_hides_no_ipv4():
+# The machine: /dev/null, a container, its memory, its Podman.
+
+
+def test_dev_null_must_be_a_device():
     host = host_with()
-    line = sock(b"00000000:01BB")
-    host.tables = {"tcp": TCP + b" " * (FOUR_MIB - len(TCP + line)) + line}
-    host.tables["tcp6"] = None
-    assert len(host.tables["tcp"]) == 4194304
-    assert "Something other than Sync listens on port 443 (" in refused(host)
+    host.plant_fifo("/dev/null", kind="device")
+    looked(host, lambda: preflight.null(host.durable()))
+    again = "Restart the server, which makes it again, then run the installer again. "
+    for spoiled, why in (
+        (lambda host: host.plant("/dev/null"), "is not the device that it must be"),
+        (lambda host: host.plant_link("/dev/null", "x"), "is not the device that it"),
+        (lambda host: None, "could not be looked at (No such file or directory)"),
+    ):
+        host = host_with()
+        spoiled(host)
+        with pytest.raises(preflight.Refused) as refusal:
+            preflight.null(host.durable())
+        assert refusal.value.reason.startswith(f"/dev/null {why}")
+        assert refusal.value.advice.startswith(again)
+
+
+def refusal_of(check, *given):
+    """The refusal of a check called by itself."""
+    with pytest.raises(preflight.Refused) as refusal:
+        check(*given)
+    return refusal.value
+
+
+def test_a_server_that_is_a_container_is_refused():
+    host = host_with()
+    preflight.container(host.run)
+    assert host.calls[-1].argv == ("/usr/bin/systemd-detect-virt", "--container")
+    host.virtual = "lxc"
+    found = refusal_of(preflight.container, host.run)
+    assert found.reason.startswith("This server is a container itself (lxc), where ")
+    assert found.advice == "Use a virtual or a real server."
+    for odd in (Outcome(1, b"kvm\n"), Outcome(1), Outcome(timed_out=True)):
+        host.odd["/usr/bin/systemd-detect-virt"] = odd
+        found = refusal_of(preflight.container, host.run)
+        assert found.reason.startswith("Could not tell whether this server is a conta")
+
+
+def memory(kib):
+    """The kernel's table of its memory, as Linux writes it."""
+    return lambda limit: f"MemTotal:{kib:>15} kB\nMemFree:  12 kB\n".encode()[:limit]
+
+
+def test_a_server_needs_400_mib_of_memory_and_is_warned_about_below_900():
+    notes = []
+    found = refusal_of(preflight.memory, memory(409599), notes.append)
+    assert found.reason == (
+        "This server has 399 MiB of memory, and Sync needs at least 400 MiB (a "
+        "server sold with 512 MB has that)"
+    )
+    assert found.advice == "Give it more, or use a larger server." and notes == []
+    preflight.memory(memory(409600), notes.append)
+    preflight.memory(memory(921599), notes.append)
+    assert notes == [
+        f"Warning: this server has {size} MiB of memory. Sync runs in that, but "
+        "slowly: a server sold with 1 GB is better."
+        for size in (400, 899)
+    ]
+    preflight.memory(memory(921600), notes.append)
+    assert len(notes) == 2
+
+    def fails(limit):
+        raise OSError(errno.EIO, "Input/output error")
+
+    for read, why in (
+        (fails, "Input/output error"),
+        (lambda limit: None, "it does not say how much there is"),
+        (lambda limit: b"MemTotal: 409600 MB\n", "it does not say how much there is"),
+        (lambda limit: b"XMemTotal: 409600 kB\n", "it does not say how much there is"),
+    ):
+        found = refusal_of(preflight.memory, read, notes.append)
+        assert found.reason == f"Could not read this server's memory: {why}"
+
+
+def test_a_podman_that_is_there_must_be_new_enough():
+    host = host_with()
+    for version in ("4.9.3", "5.4.1"):
+        host.podman.version = version
+        preflight.podman(host.durable(), host.run)
+    for version, why in (("4.9.2", "podman is 4.9.2, but "), ("x", "podman answered")):
+        host.podman.version = version
+        found = refusal_of(preflight.podman, host.durable(), host.run)
+        assert found.reason.startswith(why) and "Podman 4.9.3 or newer" in found.reason
 
 
 # The portal's name (B-12, B-20, R-REF-10).
@@ -1036,8 +836,7 @@ UNKNOWN = (
     "with status 2, which it gives for a name that does not exist and for a "
     "resolver that failed alike). Nothing was changed. Check the name for a "
     "typo, point its DNS record at this machine, or check this machine's DNS "
-    "settings (an entry for the name in /etc/hosts also passes this check); then "
-    "run the installer again."
+    "settings (an entry for the name in /etc/hosts also passes this check)"
 )
 UNTOLD = (
     "Could not tell whether sync.example.org resolves from this host "
@@ -1105,49 +904,31 @@ def test_a_name_that_does_not_resolve_or_cannot_be_told_refuses(outcome, said):
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "addresses"),
     [
         # Any well-formed address passes, and none is judged (B-20):
         # the host's own name by /etc/hosts, a link-local address with
         # its scope, the unspecified one; with or without a name.
-        b"127.0.1.1       STREAM sync.example.org\n127.0.1.1       DGRAM  \n",
-        b"::1             RAW    \n",
-        b"fe80::1%2       STREAM x\n0.0.0.0 DGRAM\n",
-        b"fe80::1%eth0 STREAM sync.example.org\n",
-        b"2001:DB8::7 STREAM\n::ffff:203.0.113.8 RAW \n",
+        (
+            b"127.0.1.1       STREAM sync.example.org\n127.0.1.1       DGRAM  \n",
+            ["127.0.1.1"],
+        ),
+        (b"::1             RAW    \n", ["::1"]),
+        (b"fe80::1%2       STREAM x\n0.0.0.0 DGRAM\n", ["fe80::1", "0.0.0.0"]),
+        (b"fe80::1%eth0 STREAM sync.example.org\n", ["fe80::1"]),
+        (b"2001:DB8::0:7 STREAM\n203.0.113.8 RAW \n", ["2001:db8::7", "203.0.113.8"]),
     ],
 )
-def test_any_well_formed_address_resolves_whatever_it_is(answer):
+def test_any_well_formed_address_resolves_whatever_it_is(answer, addresses):
     host = host_with()
     host.getent.scripted["ahosts"] = [Outcome(0, answer)]
-    passes(host)
+    assert passes(host) == addresses
     assert host.calls[-1].argv == RESOLVES
 
 
-# The order (the spec's The installer), and the limits.
-
-
-def test_the_checks_come_in_their_order():
-    # The jobs before the account.
-    host = host_with()
-    host.systemctl.scripted["list-jobs"] = [Outcome(1)]
-    host.getent.accounts = {"alice": (10001, 100)}
-    assert "systemd has a job" in refused(host)
-    assert host.getent.calls == []
-    # And the account before the subordinate IDs, and those before the
-    # ports.
-    host.plant(paths.SUBUID, b"alice:10001:1\n", mode=0o644)
-    assert "belongs to the account alice" in refused(host)
-    host.getent.accounts, host.tables = {}, {"tcp": None}
-    host.systemctl.scripted["list-jobs"] = []
-    assert "of /etc/subuid (alice's) lends the uids 10001 to" in refused(host)
-
-
-def test_every_limit_of_the_hosts_lookups_is_finite():
+def test_every_lookup_is_short_and_bounded():
     # R-REF-14, B-30.
     host = host_with()
     passes(host)
-    limits = [preflight.JOBS_WAIT, preflight.JOBS_POLL]
-    limits += [value for call in host.calls for value in (call.limit, call.grace)]
-    assert len(limits) == 18 and all(math.isfinite(v) and v > 0 for v in limits)
-    assert preflight.JOBS_POLL + 2 * preflight.JOBS_GRACE < preflight.JOBS_WAIT == 60.0
+    found = [(call.limit, call.grace) for call in host.calls]
+    assert found == [(15.0, 2.0)] * 8
