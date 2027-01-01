@@ -9,9 +9,9 @@ follow the [Sync UI spec](../ui/spec.md) (collection table, configuration
 form, common states) and the
 [ParishKit UI conventions](../../ui-conventions/spec.md).
 
-#2216 landed as five pull requests: one per phase, with phase 2 split in
-two (2a and 2b). #2217 lands as one for each task of phase 5; the last one
-closes the issue.
+Phases 1 to 4 landed as five pull requests: one per phase, with phase 2
+split in two (2a and 2b). Each task of phase 5 is a pull request; the last
+one closes #2217.
 
 Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 `[-]` skipped.
@@ -187,7 +187,7 @@ Each is added to the spec in the pull request that implements it.
 
   The calendar module ([#2223](https://github.com/epiphany40223/parishkit/issues/2223)) needs 5.1 to 5.4 and nothing from ParishSoft. Other lookups come with the first module that uses each: groups with [#2220](https://github.com/epiphany40223/parishkit/issues/2220), lists with [#2221](https://github.com/epiphany40223/parishkit/issues/2221), and Drive files, whose search runs at Google as the person types, with [#2222](https://github.com/epiphany40223/parishkit/issues/2222). Editing a list of groups (#2222's role sheets) is a pull request of its own just before #2222. Tests never ask a real service.
 
-  - [x] **5.1** Names (`pr/sync-names`): `modules/names.py` and its table. `storage.new_revision` registers what a revision references; `names.saw(kind, found, complete=…, gone=…)` stores what a service answered, and logs renames and what goes missing or is found again. `references.names()` and `references.broken()` read it, so the Broken filter and notice work as soon as a service has answered. Nothing calls `saw` yet.
+  - [x] **5.1** Names (`pr/sync-names`): `modules/names.py` and its table. `storage.new_revision` registers what a revision references; `names.saw(kind, found, asked=…, complete=…, gone=…)` stores what a service answered, never over a newer answer, and logs renames and what goes missing or is found again. `references.names()` and `references.broken()` read it, so the Broken filter and notice work as soon as a service has answered. Nothing calls `saw` yet.
     _Spec: spec.md#current-names-table, spec.md#missing-references_
   - [ ] **5.2** Lookups (`pr/sync-lookups`, after [#2460](https://github.com/epiphany40223/parishkit/issues/2460)), calendars first:
     - A manifest entry maps each kind of reference to the slot its lookup uses; ParishSoft's kinds use Sync's own. Registration refuses a reference whose kind has none.
@@ -196,7 +196,8 @@ Each is added to the spec in the pull request that implements it.
     - The client libraries are imported when the first lookup needs them, not at start. Measure the portal's memory on Linux before and after.
     - A credential of a module that is off may be used, as a module is set up before it is turned on: through a function of its own in the [credential store](../credential-store/spec.md#slots-and-binding), which needs a signed-in administrator and serves nothing but lookups.
     - Lists stay in memory for 5 minutes. No list, filter text or credential reaches the disk or a log, nor do the shared clients' messages about them.
-    - A lookup calls `names.saw`, and a save copies the names of newly chosen entities from the list in memory.
+    - A lookup calls `names.saw`, and a save copies the names of newly chosen entities from the list in memory, each with the time at which the service was asked.
+    - An account that loses everything gets a complete but empty list, which makes nothing missing. So after one, the lookup asks for each referenced ID by itself, and sends `names.saw` those that the service says it doesn't have (`gone`).
     - *Proposed:* calendars are those on the account's own list, and one may be added by its ID, which must be looked up before it can be saved.
     _Spec: spec.md#pickers_
   - [ ] **5.3** The picker for one entity, and the form reading a reference (see 4.1 for what changes), inside unions and added items too. Browser and axe tests.
@@ -205,6 +206,7 @@ Each is added to the spec in the pull request that implements it.
     - The function that rebuilds the ParishSoft data from its dataset ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) must raise `MissingReference` for an unknown ID, through `[]` and `.get()` alike. An entity with nobody in it gives an empty list.
     - In `ctx`, in a commit of its own that the job runner's author reviews: raising it is recorded with the step, so a job that catches it and goes on still ends as failed, naming the rule and the ID. A helper turns a service's "no such ID" into the same error.
     - A test goes through every installed module and each of its reference fields, takes the entity away, and checks that the rule changes nothing, the others run and the step fails.
+    - Jobs reach `names.saw` only through a function of `ctx`, which does nothing in a Preview. A download sends the time at which it asked.
     - *Proposed:* one message when an entity in use is first found missing.
     _Spec: spec.md#missing-references_
   - [ ] **5.5** The picker for several: chips, Select all shown, missing and renamed entries (*Proposed:* a rename's note shows for 30 days), and lists of hundreds. Browser and axe tests.

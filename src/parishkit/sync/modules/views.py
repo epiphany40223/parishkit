@@ -722,9 +722,7 @@ def collection_table(
             "the notice above explains."
         )
     else:
-        rows = table.rows_of(
-            name, key, node, loaded.document, touches, who, broken or frozenset()
-        )
+        rows = table.rows_of(name, key, node, loaded.document, touches, who, broken)
     matched = table.matching(rows, view)
     page = table.paged(table.sorted_rows(matched, view), view)
     view.page = page.page
@@ -868,6 +866,12 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "text": f"{total} Search looks at each {noun}'s name and the "
             "values in its columns.",
             "action": ("search", "Clear search"),
+        }
+    if view.status == table.BROKEN and any(row.unchecked for row in rows):
+        return {
+            "title": f"No {nouns} are known to be broken",
+            "text": f"{total} {table.broken_notice(rows, noun)['text']}",
+            "action": ("filter", f"Show all {nouns}"),
         }
     if view.status == table.BROKEN:
         return {

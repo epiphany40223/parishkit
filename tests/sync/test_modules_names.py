@@ -50,8 +50,8 @@ def saw(django_capture_on_commit_callbacks, caplog):
     """``names.saw`` as a caller makes it, its log records included.
     Returns what it logged, as level and words."""
 
-    def call(kind, found, complete=False, gone=()):
-        """Names given as plain text, for short."""
+    def call(kind, found, complete=False, gone=(), asked=None):
+        """Names given as plain text, for short, and asked for just now."""
         caplog.clear()
         with (
             caplog.at_level("INFO", logger=names.__name__),
@@ -63,6 +63,7 @@ def saw(django_capture_on_commit_callbacks, caplog):
                     entity: one if isinstance(one, Found) else Found(one)
                     for entity, one in found.items()
                 },
+                asked=asked or timezone.now(),
                 complete=complete,
                 gone=gone,
             )
@@ -74,6 +75,11 @@ def saw(django_capture_on_commit_callbacks, caplog):
 def row(use):
     """An entity's row."""
     return names.rows_of({use})[use]
+
+
+def missing(*uses):
+    """Which of ``uses`` are missing."""
+    return references.broken(uses).missing
 
 
 # ---- What is kept ----------------------------------------------------------
@@ -163,7 +169,7 @@ def test_ids_that_name_the_same_entity_share_a_row(saw):
     add(ROOMS, "calendars", calendar=ROOM.id)
     saw("calendar", {"room-1@EXAMPLE.org": "Parish Hall"}, complete=True)
     assert references.name(ROOM) == "Parish Hall"
-    assert references.broken({ROOM}) == frozenset()
+    assert references.broken({ROOM}) == references.Checked()
     names.register({Use("drive_file", "1aB"), Use("drive_file", "1Ab")})
     saw("drive_file", {"1aB": "Roster"})
     assert references.names({Use("drive_file", "1Ab")}) == {}
@@ -173,12 +179,15 @@ def test_an_id_of_another_type_is_refused():
     """A caller that sends ParishSoft's IDs as text would otherwise make
     every ministry look missing."""
     rule(sources=SOURCES)
-    with pytest.raises(TypeError):
-        names.saw("ps_ministry", {"4417": Found("Lectors")}, complete=True)
-    with pytest.raises(TypeError):
-        names.saw("ps_ministry", {4417: Found(None)}, complete=True)
-    with pytest.raises(TypeError):
-        names.saw("ps_ministry", {}, complete=False, gone=["4417"])
+    for found, gone in (
+        ({"4417": Found("Lectors")}, []),
+        ({4417: Found(None)}, []),
+        ({}, ["4417"]),
+    ):
+        with pytest.raises(TypeError, match="must be"):
+            names.saw(
+                "ps_ministry", found, asked=timezone.now(), complete=True, gone=gone
+            )
     assert row(MINISTRY).missing_since is None
 
 
@@ -200,16 +209,17 @@ def test_a_rename_is_logged_once_and_remembered(saw):
     assert timezone.now() - held.renamed_at < timedelta(minutes=1)
 
 
-def test_a_rename_undone_is_not_logged(caplog):
+def test_a_rename_undone_is_not_logged(saw, caplog):
     """The log says only what is stored."""
     rule(sources=SOURCES)
-    names.saw("ps_ministry", {4417: Found("Lectors")}, complete=False)
+    saw("ps_ministry", {4417: "Lectors"})
+    later = timezone.now()
     with (
         caplog.at_level("INFO", logger=names.__name__),
         pytest.raises(RuntimeError),
         transaction.atomic(),
     ):
-        names.saw("ps_ministry", {4417: Found("Readers")}, complete=False)
+        names.saw("ps_ministry", {4417: Found("Readers")}, asked=later, complete=False)
         raise RuntimeError
     assert references.name(MINISTRY) == "Lectors"
     assert caplog.records == []
@@ -252,7 +262,7 @@ def test_an_entity_left_out_of_a_complete_list_is_missing(saw):
     ]
     held = row(MINISTRY)
     assert (held.name, held.seen_at) == ("Lectors", seen)
-    assert references.broken({MINISTRY, Use("ps_ministry", 12)}) == {MINISTRY}
+    assert missing(MINISTRY, Use("ps_ministry", 12)) == {MINISTRY}
     since = held.missing_since
     assert saw("ps_ministry", {12: "Ushers"}, complete=True) == []
     assert row(MINISTRY).missing_since == since
@@ -263,7 +273,19 @@ def test_it_is_missing_when_the_service_has_no_such_id(saw):
     add(ROOMS, "calendars", calendar=ROOM.id)
     logged = saw("calendar", {}, gone=[ROOM.id])
     assert logged[0][1].startswith("Calendar room-1@example.org is no longer found")
-    assert references.broken({ROOM}) == {ROOM}
+    assert missing(ROOM) == {ROOM}
+
+
+def test_an_id_is_logged_on_one_line(saw):
+    """Config may hold any text as an ID: a line break in it would forge a
+    line of the log."""
+    forged = Use("drive_file", "1a\nB")
+    names.register({forged})
+    saw("drive_file", {"1a\nB": "Roster"})
+    assert saw("drive_file", {"1a\nB": "Rota"}) == [
+        ("INFO", "File 1a B renamed 'Roster' to 'Rota'.")
+    ]
+    assert saw("drive_file", {}, gone=["1a\nB"])[0][1].startswith("File 1a B ('Rota')")
 
 
 @pytest.mark.parametrize(
@@ -277,16 +299,14 @@ def test_nothing_else_makes_an_entity_missing(saw, found, complete):
     rule(sources=SOURCES)
     saw("ps_ministry", {4417: "Lectors"})
     assert saw("ps_ministry", found, complete=complete) == []
-    assert references.broken({MINISTRY}) == frozenset()
+    assert missing(MINISTRY) == set()
 
 
 def test_a_list_says_nothing_of_another_kind(saw):
     """A ministry and a workgroup may have the same ID."""
     rule(sources=[{"type": "ministries", "ministries": [88]}, SOURCES[1]])
     saw("ps_ministry", {12: "Ushers"}, complete=True)
-    assert references.broken({LEADERS, Use("ps_ministry", 88)}) == {
-        Use("ps_ministry", 88)
-    }
+    assert missing(LEADERS, Use("ps_ministry", 88)) == {Use("ps_ministry", 88)}
 
 
 def test_an_entity_found_again_is_no_longer_missing(saw):
@@ -298,7 +318,106 @@ def test_an_entity_found_again_is_no_longer_missing(saw):
         ("INFO", "Ministry 4417 ('Lectors') is found again."),
         ("INFO", "Ministry 4417 renamed 'Lectors' to 'Readers'."),
     ]
-    assert references.broken({MINISTRY}) == frozenset()
+    assert missing(MINISTRY) == set()
+    saw("ps_ministry", {}, gone=[4417])
+    assert saw("ps_ministry", {4417: "Readers"}) == [
+        ("INFO", "Ministry 4417 ('Readers') is found again.")
+    ]
+    assert missing(MINISTRY) == set()
+
+
+def test_a_second_line_alone_can_change(saw):
+    """A group keeps its address when its name changes; that isn't a
+    rename."""
+    rule()
+    group = Use("google_group", "01abc")
+    saw("google_group", {"01abc": Found("lectors@example.org", "Lectors")})
+    assert saw("google_group", {"01abc": Found("lectors@example.org", "All")}) == []
+    assert row(group).detail == "All"
+
+
+# ---- Answers that overtake each other --------------------------------------
+
+
+def ago(minutes):
+    """A time so many minutes ago."""
+    return timezone.now() - timedelta(minutes=minutes)
+
+
+def aged(use, minutes):
+    """Have an entity's row made so many minutes ago."""
+    EntityName.objects.filter(pk=row(use).pk).update(registered_at=ago(minutes))
+
+
+def test_a_list_older_than_the_rule_makes_nothing_missing(saw):
+    """A download reads the list, a ministry is made and put in a rule, and
+    only then the download stores its list. What is missing by then stays
+    unchecked, not broken."""
+    before = ago(1)
+    rule(sources=SOURCES)
+    assert saw("ps_ministry", {12: "Ushers"}, complete=True, asked=before) == []
+    assert saw("ps_ministry", {}, gone=[4417], asked=before) == []
+    held = references.broken({MINISTRY, Use("ps_ministry", 12)})
+    assert held == references.Checked(unchecked=frozenset({MINISTRY}))
+    saw("ps_ministry", {12: "Ushers"}, complete=True)
+    assert missing(MINISTRY) == {MINISTRY}
+
+
+def test_an_older_answer_changes_nothing_about_a_newer_one(saw):
+    """Whether it lacks the entity, has its old name, or has it back."""
+    rule(sources=SOURCES)
+    aged(MINISTRY, 60)
+    saw("ps_ministry", {4417: "Readers"}, asked=ago(10))
+    before = EntityName.objects.filter(pk=row(MINISTRY).pk).values().get()
+    assert saw("ps_ministry", {12: "Ushers"}, complete=True, asked=ago(20)) == []
+    assert saw("ps_ministry", {4417: "Lectors"}, asked=ago(20)) == []
+    assert EntityName.objects.filter(pk=before["id"]).values().get() == before
+    saw("ps_ministry", {}, gone=[4417], asked=ago(8))
+    # Missing since then, and still at the last answer.
+    saw("ps_ministry", {}, gone=[4417], asked=ago(2))
+    assert saw("ps_ministry", {4417: "Readers"}, asked=ago(5)) == []
+    assert missing(MINISTRY) == {MINISTRY}
+    assert row(MINISTRY).missing_since < ago(7)
+
+
+def test_a_name_older_than_the_rule_is_kept(saw):
+    """A save takes the names of what was picked from the list the picker
+    showed, which is older than the rule; nothing newer is known."""
+    listed_at = ago(3)
+    rule(sources=SOURCES)
+    saw("ps_ministry", {4417: "Lectors"}, asked=listed_at)
+    assert references.name(MINISTRY) == "Lectors"
+    assert row(MINISTRY).seen_at == listed_at
+    # A list between the two can still be older than the rule.
+    saw("ps_ministry", {12: "Ushers"}, complete=True, asked=ago(1))
+    assert missing(MINISTRY) == set()
+
+
+@pytest.mark.parametrize("first", ["seen", "missing"])
+def test_of_two_answers_of_the_same_time_the_one_that_shows_it_wins(saw, first):
+    """In whichever order they are stored."""
+    rule(sources=SOURCES)
+    aged(MINISTRY, 60)
+    at = ago(5)
+    answers = [({4417: "Lectors"}, []), ({}, [4417])]
+    for found, lost in answers if first == "seen" else reversed(answers):
+        saw("ps_ministry", found, gone=lost, asked=at)
+    assert missing(MINISTRY) == set()
+    assert references.name(MINISTRY) == "Lectors"
+
+
+def test_what_did_not_change_is_written_in_one_query(saw):
+    """Under the write lock: a list of thousands mostly says what the last
+    one did."""
+    many = {number: f"Ministry {number}" for number in range(1, 301)}
+    names.register({Use("ps_ministry", number) for number in many})
+    saw("ps_ministry", many, complete=True)
+    at = timezone.now()
+    with CaptureQueriesContext(connection) as asked:
+        saw("ps_ministry", {**many, 7: "Choir"}, complete=True, asked=at)
+    updates = [q["sql"] for q in asked if q["sql"].startswith("UPDATE")]
+    assert len(updates) == 2
+    assert EntityName.objects.filter(seen_at=at, answered_at=at).count() == 300
 
 
 # ---- On the pages ----------------------------------------------------------
@@ -321,8 +440,29 @@ def test_a_broken_rule_is_marked_with_the_last_name(signed_in, saw):
     saw("ps_ministry", {12: "Ushers"}, complete=True)
     html = body(signed_in.get(f"{PAGE}?status=broken"))
     assert listed(html) == ["lectors@example.org"]
-    assert f"Lectors {MISSING}" in html and "1 rule uses something" in html
+    assert f"{MISSING} Lectors." in html
+    assert "1 rule uses something that Sync can no longer find." in html
     assert ">Lectors; Ushers</p>" in body(signed_in.get(address(used)))
+
+
+def test_no_rule_is_called_sound_before_everything_was_checked(signed_in, saw):
+    """Ministries were listed, but not yet the workgroups, nor the group."""
+    rule(sources=SOURCES)
+    rule("02b", sources=[SOURCES[0]])
+    saw("ps_ministry", {4417: "Lectors", 12: "Ushers"}, complete=True)
+    unchecked = "2 rules use something that Sync hasn't checked yet."
+    html = body(signed_in.get(f"{PAGE}?status=broken"))
+    assert f"<p>{unchecked}</p>" in html and "can no longer find" not in html
+    assert "No rules are known to be broken" in html
+    assert "notice-success" not in html
+    assert f"2 rules in all. {unchecked}" in html
+    saw("google_group", {"01abc": "a@example.org", "02b": "b@example.org"})
+    html = body(signed_in.get(PAGE))
+    assert "1 rule uses something that Sync hasn't checked yet." in html
+    saw("ps_member_workgroup", {88: "Leaders"})
+    html = body(signed_in.get(PAGE))
+    assert "No rule uses anything that Sync can no longer find." in html
+    assert "notice-success" in html
 
 
 def test_deleting_the_last_broken_rule_is_not_forgetting(signed_in, saw):

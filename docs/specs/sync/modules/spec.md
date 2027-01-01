@@ -578,26 +578,39 @@ is the one deliberate exception to
 - **What it holds:** one row for each entity that the config, or a revision
   kept in its history, references: its name, a second line where one helps (a
   Google Group goes by its address, with its name as the second line), the
-  name before and when it changed, when the service last showed it, and since
-  when it is [missing](#missing-references).
-- **Names of things only:** ministries, workgroups, groups, lists, calendars
-  and files, never of members or other people.
+  name before and when it changed, when the service was last asked about it
+  and last showed it, and since when it is [missing](#missing-references).
+- **Names of things:** ministries, workgroups, groups, lists, calendars and
+  files. Sync never reads members' names for this table. But a thing's own
+  name, second line or ID may name a person: a personal calendar's ID is an
+  email address, and a group can bear a person's name.
 - *Proposed:* **a name is kept after the last rule stopped using it,** as
   History still shows the revisions that did ("Lectors", not "Ministry
-  4417"). When the history of a config goes, the names that nothing else
-  references go with it. Today no revision is ever deleted.
+  4417"). It is kept, with the previous name and the dates, for as long as
+  the history references the entity. When the history of a config goes, the
+  names that nothing else references go with it. Today no revision is ever
+  deleted.
 - **Who writes it:**
   - Every saved revision gives each entity it references its row, so nothing
     else is ever stored. A field that becomes a reference in a module's new
-    version therefore needs a new `config_version`, whose upgrade saves a
-    revision.
+    version needs a new `config_version`: its upgrade saves a revision, which
+    gives the entities of the newest config their rows. Older revisions, read
+    before the field was one, go on showing IDs.
   - What a service answered is stored by one function, `names.saw`, which
-    picker lookups and jobs call. A Preview
+    picker lookups call, and jobs through `ctx` alone. A Preview
     [stores nothing](../jobs/spec.md#what-a-preview-may-not-do).
-- **The pages show the current name** everywhere, in older revisions too.
+- **An older answer never overrides a newer one.** An answer counts from when
+  the service was asked, not from when it is stored, which can be much later
+  for a download. So it changes nothing about an entity for which the service
+  was asked again since, and makes none missing that the config references
+  only since then. Of two answers asked for at the same time, the one that
+  shows the entity counts.
+- **The pages show the current name,** in comparisons of older revisions too.
+  Only a revision's summary keeps the name of the day it was saved.
 - **A rename is logged once,** for example "Ministry 123 renamed 'A' to 'B'".
-  *Proposed:* it sends no message, and a note beside the reference shows it
-  for 30 days.
+  A name that swings back and forth is logged each time.
+  *Proposed:* a rename sends no message, and a note beside the reference
+  shows it for 30 days.
 - A name is kept as one line without control characters, at most 500 long. An
   empty one replaces none.
 
@@ -622,7 +635,9 @@ The UI flags broken references and offers a picker to fix them.
   missing as soon as the service shows it again. Both changes are logged once.
 - **Until a service has answered for a kind of entity** that a table's
   records can hold, the table has no Broken filter and no notice, rather than
-  say that nothing is broken.
+  say that nothing is broken. After that, the notice says so only when every
+  reference in the table was seen or found missing. Until then it says how
+  many records use something that Sync hasn't checked yet.
 - *Proposed:* one message when an entity that the config uses is first found
   missing, and a Dashboard alert until the rule is fixed.
 

@@ -42,7 +42,7 @@ SOURCES = [
 MINISTRY = Use("ps_ministry", 4417)
 LEADERS = Use("ps_member_workgroup", 88)
 # As a page shows it, never as "deleted", which Sync can't know.
-MISSING = "is no longer found in ParishSoft, or no longer shared with Sync's account."
+MISSING = "No longer found in ParishSoft, or no longer shared with Sync's account:"
 
 pytestmark = pytest.mark.django_db
 
@@ -81,7 +81,7 @@ def gone(monkeypatch, *missing):
     def broken(uses, kinds=()):
         """Note the question and answer it."""
         asked.append(set(uses))
-        return frozenset(missing) & asked[-1]
+        return references.Checked(frozenset(missing) & asked[-1])
 
     monkeypatch.setattr(references, "broken", broken)
     return asked
@@ -482,8 +482,8 @@ def test_broken_rules_are_counted_marked_and_filtered(signed_in, three):
     html = body(signed_in.get(f"{PAGE}?status=broken"))
     assert names(html) == ["Google Group 01a", "Google Group 02b"]
     assert re.findall(r'<span class="cell-error">.*?<span>([^<]+)</span>', html) == [
-        f"Ministry 4417 {MISSING} Member workgroup 88 {MISSING}",
-        f"Member workgroup 88 {MISSING}",
+        f"{MISSING} Ministry 4417, Member workgroup 88.",
+        f"{MISSING} Member workgroup 88.",
     ]
 
 
@@ -531,7 +531,29 @@ def test_a_missing_reference_is_named_once(signed_in, monkeypatch):
     gone(monkeypatch, MINISTRY)
     rule(sources=[SOURCES[0], SOURCES[0]])
     html = body(signed_in.get(PAGE))
-    assert html.count(f"Ministry 4417 {MISSING}") == 1
+    assert f"{MISSING} Ministry 4417.<" in html
+
+
+@pytest.mark.parametrize(
+    ("count", "named"),
+    [(5, "1, 2, 3, 4, 5."), (6, "1, 2, 3, 4, 5 and 1 more.")],
+)
+def test_a_row_names_five_missing_things_of_each_service(
+    signed_in, monkeypatch, count, named
+):
+    """The sentence once for each service, and then how many more."""
+    lost = [Use("ps_ministry", number + 1) for number in range(count)]
+    group = Use("google_group", "01abc")
+    gone(monkeypatch, *lost, group)
+    called(monkeypatch, {use: str(use.id) for use in lost})
+    rule(sources=[{"type": "ministries", "ministries": [use.id for use in lost]}])
+    html = body(signed_in.get(PAGE))
+    assert f"{MISSING} {named}" in html
+    assert (
+        "No longer found in Google, or no longer shared with Sync's "
+        "account: Google Group 01abc."
+    ) in html
+    assert html.count("no longer shared with") == 2
 
 
 def test_a_table_that_lists_nothing_says_nothing_of_broken_rules(

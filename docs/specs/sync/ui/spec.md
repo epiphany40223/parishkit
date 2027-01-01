@@ -622,11 +622,15 @@ example.
 - **Broken records** are those with a reference that Sync can no longer find
   ([missing references](../modules/spec.md#missing-references)). The
   notice counts them and its button sets the Show filter to Broken, without
-  a search. Each says what is missing under its name ("Lectors is no longer
-  found in ParishSoft, or no longer shared with Sync's account."), which
-  replaces the prototype's "no longer in ParishSoft". The notice is always
-  drawn, in its success colour at zero, so the table never moves
-  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
+  a search. Each says what is missing under its name ("No longer found in
+  ParishSoft, or no longer shared with Sync's account: Lectors, Ushers."),
+  which replaces the prototype's "no longer in ParishSoft": the sentence once
+  for each service, then at most five names and "and 3 more". The notice is
+  always drawn, at zero too, so the table never moves
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). It is in
+  its success colour only when every reference in the table was checked and
+  none is missing; while some weren't, it says how many records use one,
+  in the neutral colour. Neither
   the notice nor the choice is drawn for records that can't hold a
   reference, or until a service has answered for what they can hold. Off is
   offered only for records that turn on and off.

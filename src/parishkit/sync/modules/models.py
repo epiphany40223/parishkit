@@ -188,8 +188,13 @@ class EntityName(models.Model):
     the ID as text, in the form its kind compares IDs by. ``name`` is the
     last name the service gave ("" until it has given one) and ``detail``
     a second line; ``previous_name`` the one before, until ``renamed_at``.
-    ``seen_at`` is when the service last showed the entity, and
-    ``missing_since`` when it was first found missing, or ``None``.
+    Any of them, the ID too, may name a person, though Sync never reads
+    members' names for this table.
+
+    ``registered_at`` is when the row was made, and ``answered_at`` the time
+    of the newest answer stored about the entity. ``seen_at`` is when the
+    service last showed it, and ``missing_since`` when it was first found
+    missing, or ``None``. The times of answers are when they were asked for.
     """
 
     kind = models.CharField(max_length=30)
@@ -198,6 +203,8 @@ class EntityName(models.Model):
     detail = models.TextField(blank=True)
     previous_name = models.TextField(blank=True)
     renamed_at = models.DateTimeField(null=True)
+    registered_at = models.DateTimeField()
+    answered_at = models.DateTimeField(null=True)
     seen_at = models.DateTimeField(null=True)
     missing_since = models.DateTimeField(null=True)
 

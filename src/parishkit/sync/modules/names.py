@@ -4,16 +4,18 @@ table", #2217).
 Config holds durable IDs alone (``references``). This table remembers, for
 each entity that a module's config or any revision kept in its history
 refers to, the name it last had, the one before it, when the service last
-showed it, and since when the service hasn't. It holds the names of things
-(ministries, workgroups, groups, lists, calendars, files), never of people.
+showed it, and since when the service hasn't. It holds the names of things:
+ministries, workgroups, groups, lists, calendars, files. Sync never reads
+members' names for it, but a thing's own name, second line or ID may name a
+person, as a personal calendar's ID does.
 
 * ``register`` gives an entity its row: ``storage.new_revision`` calls it
   for everything a revision refers to, so a name that nothing refers to has
   no row to be stored in.
-* ``saw`` stores what a service just answered, and is the only other writer:
-  a picker's lookup calls it, and a job for what it has read, unless it runs
-  in a Preview (``ctx.preview``), which leaves the names alone.
-* ``current`` and ``missing`` read it, for ``references.names`` and
+* ``saw`` stores what a service answered, and is the only other writer: a
+  picker's lookup calls it, and a job for what it has read, through ``ctx``
+  alone, as a Preview leaves the names as they are.
+* ``current`` and ``checked`` read it, for ``references.names`` and
   ``references.broken``.
 
 **Missing** means that the service no longer shows the entity to the account
@@ -24,6 +26,7 @@ because of it: a rule that uses it fails instead.
 
 import logging
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from functools import partial
 from typing import NamedTuple
 
@@ -71,8 +74,12 @@ def register(uses: Iterable[references.Use]) -> None:
     """Give each of ``uses`` a row, so that its name is kept from now on.
     One that has a row keeps what it holds."""
     wanted = {(use.kind, key_of(use.kind, use.id)) for use in uses}
+    now = timezone.now()
     EntityName.objects.bulk_create(
-        [EntityName(kind=kind, key=key) for kind, key in sorted(wanted)],
+        [
+            EntityName(kind=kind, key=key, registered_at=now)
+            for kind, key in sorted(wanted)
+        ],
         ignore_conflicts=True,
     )
 
@@ -97,27 +104,40 @@ def current(uses: Iterable[references.Use]) -> dict[references.Use, str]:
     return {use: row.name for use, row in rows_of(uses).items() if row.name}
 
 
-def missing(
+def checked(
     uses: Iterable[references.Use], kinds: Iterable[str]
-) -> frozenset[references.Use] | None:
-    """Which of ``uses`` are missing (``references.broken``), or ``None``
-    while no service has answered for any entity of ``kinds``."""
-    checked = EntityName.objects.filter(kind__in=set(kinds)).exclude(
-        seen_at=None, missing_since=None
-    )
-    if not checked.exists():
+) -> references.Checked | None:
+    """What is known of ``uses`` (``references.broken``), or ``None`` while
+    no service has answered for any entity of ``kinds``."""
+    answered = EntityName.objects.filter(kind__in=set(kinds), answered_at__isnull=False)
+    if not answered.exists():
         return None
-    return frozenset(use for use, row in rows_of(uses).items() if row.missing_since)
+    uses = set(uses)
+    rows = rows_of(uses)
+    return references.Checked(
+        frozenset(use for use, row in rows.items() if row.missing_since),
+        frozenset(use for use in uses if use not in rows or not rows[use].answered_at),
+    )
 
 
 def saw(
     kind: str,
     found: Mapping[int | str, Found],
     *,
+    asked: datetime,
     complete: bool,
     gone: Iterable[int | str] = (),
 ) -> None:
-    """Store what a service just answered about entities of ``kind``.
+    """Store what a service answered about entities of ``kind``.
+
+    ``asked`` is when the service was asked, taken before the request was
+    sent: an answer can wait long before it is stored, as a download's
+    does. An older answer never overrides a newer one, so a row is left
+    alone when an answer asked for later has been stored for it. Nor does
+    an entity become missing by an answer asked for before its row was made
+    (``registered_at``): a ministry may be younger than the list. Of two
+    answers asked for at the same time, one that shows an entity wins over
+    one that doesn't, and of two that show it, the one stored last.
 
     ``found`` maps each ID to what the service calls it; those that no
     config refers to are left out. An entity becomes missing in two ways
@@ -131,7 +151,6 @@ def saw(
     A rename is logged, and so are an entity that goes missing and one that
     is found again, each once however many callers see it at the same time.
     """
-    now = timezone.now()
     names = {
         key_of(kind, entity_id): Found(plain(one.name), plain(one.detail))
         for entity_id, one in found.items()
@@ -140,51 +159,61 @@ def saw(
     with transaction.atomic():
         # Read and written in one transaction, which holds the database's
         # write lock from its start: two callers never find the same rename.
-        changed = []
+        # Few entities change, so only those are written in full.
+        changed, shown, absent = [], [], []
         for row in EntityName.objects.filter(kind=kind):
             if row.key in names:
-                notice_found(row, names[row.key], now)
-            elif not row.missing_since and (row.key in lost or (complete and names)):
-                row.missing_since = now
-                say(logging.WARNING, f"{title(row)} is {words(kind)}.")
-            else:
-                continue
-            changed.append(row)
+                if row.answered_at and row.answered_at > asked:
+                    continue
+                shown.append(row.pk)
+                if notice_found(row, names[row.key], asked):
+                    changed.append(row)
+            elif row.key in lost or (complete and names):
+                answered = row.answered_at or row.registered_at
+                if max(row.registered_at, answered) >= asked:
+                    continue
+                absent.append(row.pk)
+                if not row.missing_since:
+                    row.missing_since = asked
+                    changed.append(row)
+                    say(logging.WARNING, f"{title(row)} is {words(kind)}.")
         EntityName.objects.bulk_update(
             changed,
-            [
-                "name",
-                "detail",
-                "previous_name",
-                "renamed_at",
-                "seen_at",
-                "missing_since",
-            ],
+            ["name", "detail", "previous_name", "renamed_at", "missing_since"],
             batch_size=100,
         )
+        rows = EntityName.objects
+        rows.filter(pk__in=shown).update(answered_at=asked, seen_at=asked)
+        rows.filter(pk__in=absent).update(answered_at=asked)
 
 
-def notice_found(row: EntityName, one: Found, now) -> None:
-    """Bring ``row`` up to date with what the service just showed. An empty
-    name replaces none: it says nothing of what the entity is called."""
+def notice_found(row: EntityName, one: Found, asked: datetime) -> bool:
+    """Bring ``row`` up to date with what the service showed. An empty name
+    replaces none: it says nothing of what the entity is called. Returns
+    whether anything but the time it was seen changed."""
+    before = (row.name, row.detail, row.missing_since)
     if row.missing_since:
         say(logging.INFO, f"{title(row)} is found again.")
-    row.seen_at, row.missing_since = now, None
+    row.missing_since = None
     if one.name and row.name and one.name != row.name:
-        row.previous_name, row.renamed_at = row.name, now
-        numbered = references.KINDS[row.kind].title
+        row.previous_name, row.renamed_at = row.name, asked
         say(
             logging.INFO,
-            f"{numbered} {row.key} renamed '{row.name}' to '{one.name}'.",
+            f"{numbered(row)} renamed '{row.name}' to '{one.name}'.",
         )
     row.name = one.name or row.name
     row.detail = one.detail
+    return before != (row.name, row.detail, row.missing_since)
+
+
+def numbered(row: EntityName) -> str:
+    """An entity by its ID in the log, on one line: "Ministry 4417"."""
+    return f"{references.KINDS[row.kind].title} {plain(row.key)}"
 
 
 def title(row: EntityName) -> str:
     """An entity in the log: "Ministry 4417 ('Lectors')"."""
-    shown = f"{references.KINDS[row.kind].title} {row.key}"
-    return f"{shown} ('{row.name}')" if row.name else shown
+    return f"{numbered(row)} ('{row.name}')" if row.name else numbered(row)
 
 
 def words(kind: str) -> str:

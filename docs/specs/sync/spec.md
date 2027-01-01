@@ -123,8 +123,11 @@ Google or Constant Contact data between runs:
   at most, never on disk.
 - **Exception: the current-names table.** For each entity that the config,
   or a revision kept in its history (*Proposed*), references, Sync stores the
-  entity's latest name so the UI can show it. It holds names of things only,
-  never of members or other people, and no contact data (see
+  entity's latest name so the UI can show it. Sync never reads members'
+  names or contact data for it, but a thing's own name, second line or ID may
+  name a person, as a personal calendar's ID, an email address, does. It is
+  kept, with the previous name and the dates, for as long as the history
+  references the entity (see
   [modules](modules/spec.md#current-names-table)).
 - Logs can contain parishioner names and email addresses; retention and
   redaction bound them (see [logging](logging/spec.md#retention)).

@@ -158,14 +158,22 @@ def numbered(use: Use) -> str:
     return f"{KINDS[use.kind].title} {use.id}"
 
 
-def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> frozenset[Use] | None:
-    """Which of ``uses`` Sync can no longer find upstream, or ``None`` while
-    nobody knows: no service has answered yet for any entity of these
-    kinds. The pages then offer no Broken filter, rather than say that
-    nothing is broken. Asked once for a whole table, with the ``kinds`` its
-    records can hold, so that deleting the last record that uses one
-    doesn't look like not knowing."""
+class Checked(NamedTuple):
+    """What is known of some uses: those ``missing`` upstream, and those
+    ``unchecked``, for which no service has answered yet."""
+
+    missing: frozenset[Use] = frozenset()
+    unchecked: frozenset[Use] = frozenset()
+
+
+def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> Checked | None:
+    """Which of ``uses`` Sync can no longer find upstream and which it
+    hasn't checked, or ``None`` while nobody knows anything: no service has
+    answered yet for any entity of these kinds. The pages then offer no
+    Broken filter, rather than say that nothing is broken. Asked once for a
+    whole table, with the ``kinds`` its records can hold, so that deleting
+    the last record that uses one doesn't look like not knowing."""
     from . import names as table
 
     uses = set(uses)
-    return table.missing(uses, {use.kind for use in uses} | set(kinds))
+    return table.checked(uses, {use.kind for use in uses} | set(kinds))

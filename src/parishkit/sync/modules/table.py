@@ -29,6 +29,7 @@ record as its name does; then who changed it last and when, and its
 Status (On or Off) when records have an ``enabled`` field.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -180,7 +181,8 @@ class Row:
     change a record by), and ``status`` the On/Off as stored, in words:
     "On", "Off" or "<value> (not a valid choice)". ``broken`` is its
     references that Sync can no longer find, and ``missing`` the same in
-    words (``names.words``)."""
+    words (``missing_words``); ``unchecked`` says that no service has
+    answered yet for one of them."""
 
     id: str
     label: str
@@ -196,13 +198,13 @@ class Row:
     search: str = field(repr=False, default="")
     broken: tuple[references.Use, ...] = ()
     missing: str = ""
+    unchecked: bool = False
 
 
-def broken_uses(document, key: str, node: schema.Node) -> frozenset | None:
-    """Which references of collection ``key``'s records Sync can no longer
-    find upstream, asked once for them all (``references.broken``).
-    ``None`` when nobody knows yet, or the records can't hold a
-    reference."""
+def broken_uses(document, key: str, node: schema.Node) -> references.Checked | None:
+    """What is known of the references of collection ``key``'s records,
+    asked once for them all (``references.broken``). ``None`` when nobody
+    knows yet, or the records can't hold a reference."""
     kinds = schema.reference_kinds(node.item)
     if not kinds:
         return None
@@ -218,15 +220,42 @@ def broken_uses(document, key: str, node: schema.Node) -> frozenset | None:
 
 def broken_notice(rows: list[Row], noun: str) -> dict:
     """The notice above a table whose references are known: how many
-    records use one that Sync can no longer find, or that none does. It
-    never says that one was deleted (``names``)."""
+    records use one that Sync can no longer find; else how many use one not
+    checked yet; and that none is broken only when all were checked
+    (``good``). It never says that one was deleted (``names``)."""
     count = sum(1 for row in rows if row.broken)
-    if not count:
-        text = f"No {noun} uses anything that Sync can no longer find."
+    unchecked = sum(1 for row in rows if row.unchecked)
+    if count:
+        text = f"{using(count, noun)} something that Sync can no longer find."
+    elif unchecked:
+        text = f"{using(unchecked, noun)} something that Sync hasn't checked yet."
     else:
-        verb = "uses" if count == 1 else "use"
-        text = f"{plural(count, noun)} {verb} something that Sync can no longer find."
-    return {"count": count, "text": text}
+        text = f"No {noun} uses anything that Sync can no longer find."
+    return {"count": count, "text": text, "good": not count and not unchecked}
+
+
+def using(count: int, noun: str) -> str:
+    """ "1 rule uses", "2 rules use"."""
+    return f"{plural(count, noun)} {'uses' if count == 1 else 'use'}"
+
+
+# How many missing entities a record's row names for each service.
+NAMED = 5
+
+
+def missing_words(uses: Iterable[references.Use]) -> str:
+    """What a row says of its missing references: for each service, the
+    sentence once and then the names, the first ``NAMED`` of them, so that
+    a record that lost many still fits a phone."""
+    services: dict[str, list[references.Use]] = {}
+    for use in uses:
+        services.setdefault(names.words(use.kind), []).append(use)
+    said = []
+    for words, held in services.items():
+        listed = ", ".join(references.name(use) for use in held[:NAMED])
+        more = f" and {len(held) - NAMED} more" if len(held) > NAMED else ""
+        said.append(f"{words[0].upper()}{words[1:]}: {listed}{more}.")
+    return " ".join(said)
 
 
 def rows_of(
@@ -236,15 +265,16 @@ def rows_of(
     document: dict,
     touches: dict,
     who,
-    broken: frozenset = frozenset(),
+    checked: references.Checked | None = None,
 ) -> list[Row]:
     """Every record of collection ``key`` the table can list, in stored
     order. An item without a text id that an address can hold (config
     failing today's checks) is left out, as the record pages can't open
     it. ``touches`` is ``storage.last_touches`` as of the revision shown:
     each record's revision token and its last change; ``who`` names an
-    actor as the pages do; ``broken`` is ``broken_uses``. The page asked
+    actor as the pages do; ``checked`` is ``broken_uses``. The page asked
     for the names of every reference first (``references.naming``)."""
+    checked = checked or references.Checked()
     shown = columns(node.item)
     found = []
     for index, record in enumerate(storage.items_of(document, key)):
@@ -269,7 +299,7 @@ def rows_of(
         state, status = on_off(record, node.item)
         # Each once, however many of the record's fields hold it.
         held = dict.fromkeys(schema.references_in(record, node.item))
-        gone = tuple(use for use in held if use in broken)
+        gone = tuple(use for use in held if use in checked.missing)
         found.append(
             Row(
                 id=record_id,
@@ -287,10 +317,8 @@ def rows_of(
                 index=index,
                 search=" ".join([label] + [cell["text"] for cell in cells]).casefold(),
                 broken=gone,
-                missing=" ".join(
-                    f"{references.name(use)} is {names.words(use.kind)}."
-                    for use in gone
-                ),
+                missing=missing_words(gone),
+                unchecked=not checked.unchecked.isdisjoint(held),
             )
         )
     return found

@@ -27,6 +27,8 @@ class Migration(migrations.Migration):
                 ("detail", models.TextField(blank=True)),
                 ("previous_name", models.TextField(blank=True)),
                 ("renamed_at", models.DateTimeField(null=True)),
+                ("registered_at", models.DateTimeField()),
+                ("answered_at", models.DateTimeField(null=True)),
                 ("seen_at", models.DateTimeField(null=True)),
                 ("missing_since", models.DateTimeField(null=True)),
             ],
