@@ -107,7 +107,8 @@ Layering, innermost to outermost:
 
 ```text
 src/parishkit/            Reusable, parish-neutral package code
-  cli.py                  Shared CLI flags, CommonOptions, entry points, error funnel
+  cli.py                  Entry points, error funnel; re-exports cli_options.py
+  cli_options.py          CommonOptions, default paths (no provider imports)
   config.py               YAML loading + validation helpers
   logging.py              Console/JSONL/Slack logging, rotation, secret-safe files
   retry.py                RetryPolicy + retry_call/retry decorator
@@ -198,7 +199,7 @@ Runtime directory tree and permissions (created by `install.py`):
 | `<root>/reports/` | `0750` | generated reports |
 | `<root>/run/` | `0750` | lock files and small run-state |
 
-**Path-resolution contract** (implemented in `cli.py`):
+**Path-resolution contract** (implemented in `cli_options.py`):
 
 - `$PARISHKIT_ROOT` (or `/opt/parishkit`) defines the *built-in default* for
   every runtime path: `config/`, `credentials/`, `cache/parishsoft/`, etc., plus
@@ -221,7 +222,10 @@ domain/reconciliation logic.
 ### Shared CLI layer
 
 `parishkit.cli` provides the common command-line surface and the
-`CommonOptions` dataclass that every tool resolves first.
+`CommonOptions` dataclass that every tool resolves first. The dataclass, and how
+it is resolved, live in `parishkit.cli_options`. `pk_cron_runner` imports that
+module directly, so its `run_job` can be used without loading the other tools or
+the providers.
 
 - **Common flags** (added by `add_common_arguments`): `--config`; tri-state
   `--dry-run/--no-dry-run`, `--verbose/--no-verbose`, `--debug/--no-debug` (all
