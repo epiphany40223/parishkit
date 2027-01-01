@@ -53,6 +53,11 @@ user, and the only Administrator, must stay an Administrator. To change an
 address, delete the user and add the new address. Then, in each
 [report email](page:report_emails) that named the old user, choose the new one.
 
+Until you start go-live, adding, changing or deleting a user means that an
+earlier [test email](help:pages-and-emails#test) no longer counts for going live.
+The dialog says so while one counts. Send a new one last of all, when the users
+are complete.
+
 Two Administrators can work here at the same time. If somebody else changed the
 same user after you opened the page, a message says so and nothing is changed:
 reload the page to see the user as it is now. If the address you are adding

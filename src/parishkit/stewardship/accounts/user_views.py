@@ -47,6 +47,7 @@ this, the change would end the Administrator's access to its own Change
 status page partway through.
 """
 
+import logging
 from uuid import UUID, uuid4
 
 from django import forms
@@ -63,7 +64,11 @@ from parishkit.config import ConfigError
 from parishkit.stewardship.audit.schemas import Action, ActorKind, Outcome
 from parishkit.stewardship.audit.services import record_action
 from parishkit.stewardship.campaigns.work_locks import read_transaction
-from parishkit.stewardship.observability import debug_swallowed
+from parishkit.stewardship.observability import (
+    Event,
+    debug_swallowed,
+    emit_failure,
+)
 from parishkit.stewardship.source.snapshot_models import SourceCurrent
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.admin_forms import AdminForm
@@ -92,6 +97,8 @@ from .admin_editing import (
     sign_preview,
 )
 from .authentication import runtime
+from .campaign_mail import counting_email
+from .going_live import under_way
 from .hosted_files import public_origin
 from .leader_email_views import PREFIX as EMAIL_PREFIX
 from .leader_email_views import emails_context
@@ -194,6 +201,14 @@ DELETE_LEADER_BODY = _(
     "This person can no longer sign in to the Admin portal, and their open "
     "sessions end on their next request. If they no longer lead a Ministry, end "
     "their role in ParishSoft too: otherwise Import all adds them again."
+)
+
+# What New and Edit user's reviews and the Delete dialog add while a test email
+# counts for going live (#4500): the users are part of the configuration version
+# that a test belongs to, so each change of a user, its Name alone too, ends that.
+TEST_VOIDED = _(
+    "After this change, the test email no longer counts for going live: send a new "
+    "one last of all, on Preview and test email in Campaign setup."
 )
 
 
@@ -516,6 +531,7 @@ def users(request):
             request._stewardship_display_configuration = configuration
             # Each address's latest leader email, read in the same snapshot.
             emails = emails_context(rows, paging, [(TAB, "emails")])
+            voided = voided_test(configuration)
         table = paginate(
             table_rows(rows, saved, own),
             paging,
@@ -552,6 +568,7 @@ def users(request):
                 # and the own-Administrator rule is the one that governs.
                 "delete_reason": OWN_DELETE,
                 "delete_body": DELETE_BODY,
+                "test_voided": voided,
                 "never_signed_in": never_signed_in(rows),
             },
         )
@@ -754,6 +771,36 @@ def _leaders_known(configuration):
     )
 
 
+def voided_test(configuration):
+    """``TEST_VOIDED`` while a change of a user would void a test email, else None.
+
+    That is while the current campaign is a Testing draft with a test that counts
+    for going live, by Check's own rule (``counting_email``). Not once go-live has
+    started: a user added then stops nothing. It only informs, so a failed read is
+    logged and says nothing; its savepoint keeps the caller's transaction usable.
+    """
+    try:
+        with transaction.atomic():
+            campaign = configuration.current_campaign
+            if (
+                configuration.mode != "testing"
+                or campaign is None
+                or campaign.state != "draft"
+                or under_way(campaign.pk)
+            ):
+                return None
+            version = configuration.active_configuration
+            return TEST_VOIDED if counting_email(version, campaign.pk) else None
+    except Exception as error:  # noqa: BLE001 -- a note never stops the change
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        return None
+
+
 def _leads_none(request, email):
     """Whether the address leads none of the campaign's Ministries (#4054).
 
@@ -902,6 +949,7 @@ def _entry(request, service, actor, user_id=None):
             raise UserFacingError(
                 MESSAGES["invalid"], fix=_("Nothing was changed.")
             ) from None
+        review["test_voided"] = voided_test(configuration)
         change = review["change"]
         ask = (
             new

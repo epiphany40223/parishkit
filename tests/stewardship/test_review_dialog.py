@@ -20,7 +20,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts.integration_views import _unchecked
 from parishkit.stewardship.accounts.user_changes import plan_changes
-from parishkit.stewardship.accounts.user_views import review_lines
+from parishkit.stewardship.accounts.user_views import TEST_VOIDED, review_lines
 
 from .policy_factory import user
 
@@ -237,6 +237,21 @@ def test_granting_family_pledges_is_in_the_dialogs_description():
     assert "data-irreversible-caution" not in text
     assert 'data-review-describedby="user-review-summary user-review-pledges"' in text
     assert "notice" not in review_fragment()
+
+
+def test_a_change_that_voids_the_test_email_says_so_in_the_description():
+    """A plain note that the dialog's description names (#4500); without it, neither."""
+    records = [user("admin@example.org", "administrator", "Admin, Ada")]
+    (change,), _patch = plan_changes(
+        records, [{"email": "new@example.org", "name": "Smith, Ann", "role": "staff"}]
+    )
+    text = render_to_string(
+        "stewardship/user-review.html",
+        {"change": change, "preview": "signed", "test_voided": TEST_VOIDED},
+    )
+    assert f'<p class="notice" id="user-review-test">{TEST_VOIDED}</p>' in text
+    assert 'data-review-describedby="user-review-summary user-review-test"' in text
+    assert "user-review-test" not in review_fragment()
 
 
 def test_new_user_confirms_without_repeating_the_form():

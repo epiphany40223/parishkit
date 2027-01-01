@@ -18,6 +18,7 @@ from urllib.parse import parse_qs
 import pytest
 
 from parishkit.stewardship.accounts import google_account_help
+from parishkit.stewardship.accounts.user_views import TEST_VOIDED
 
 from .test_components import axe_violations
 from .test_page_help import serve_topics
@@ -33,11 +34,13 @@ from .user_components import (
     LIST_ORDINARY,
     LIST_PENDING,
     LIST_PLEDGES,
+    LIST_VOIDS,
     LONG_EMAIL,
     LONG_NAME,
     NAMES,
     NEW,
     NEW_TAKEN,
+    NEW_VOIDS,
     PENDING,
     PLEDGES_EMAIL,
     SINGLE,
@@ -261,6 +264,40 @@ def test_delete_asks_names_the_user_and_redraws_in_place(
     assert "leader@example.org" not in emails(page)
     assert page.evaluate("window.notReloaded === true")
     assert not failures
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_dialogs_say_that_the_test_email_no_longer_counts(
+    page, component_origin, axe_source, width
+):
+    """New user's and Delete's dialogs hold the note whole beside their buttons, and
+    the Users page itself looks as it does without it (#4500)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    heights = []
+    for address in (LIST, LIST_VOIDS):
+        page.goto(component_origin + address)
+        heights.append(page.evaluate("document.documentElement.scrollHeight"))
+    assert heights[0] == heights[1]
+    page.get_by_role("button", name="Delete leader@example.org").click()
+    deletion = page.locator("dialog#user-delete")
+    visible(deletion)
+    visible(deletion.get_by_text(str(TEST_VOIDED), exact=True))
+    visible(deletion.get_by_role("button", name="Delete", exact=True))
+    assert axe_violations(page, axe_source) == []
+    page.goto(component_origin + NEW_VOIDS)
+    page.locator("#id_email").fill("new@example.org")
+    page.locator("#id_name").fill("Smith, Ann")
+    eventually(page, REVIEW_HELD, False)
+    page.get_by_role("button", name="Add the user").click()
+    review = page.get_by_role("dialog", name="Add this user?")
+    visible(review)
+    visible(review.locator("#user-review-test"))
+    assert review.locator("#user-review-test").inner_text() == str(TEST_VOIDED)
+    assert "user-review-test" in review.get_attribute("aria-describedby")
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    assert axe_violations(page, axe_source) == []
 
 
 def test_the_reader_cannot_delete_or_demote_themselves(page, component_origin):

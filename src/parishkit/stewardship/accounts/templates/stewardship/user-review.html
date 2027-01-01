@@ -18,15 +18,17 @@ leader (#4372), or the sentence saying what the Family pledges designation
 shows when it is granted (#3018), or, for a new Ministry leader whose
 address leads none of the campaign's Ministries (leads_none, #4054), that they
 would see no requests, and when to choose Staff or ParishSoft: a plain note that
-never stops the change, heard with the summary. The two that say what access is given are
+never stops the change, heard with the summary, or, while a test email counts for
+going live, that it no longer will (test_voided, #4500), a plain note heard the
+same way. The two that say what access is given are
 warning notices with the icon, an exception to UI-R-024 (Administrator,
 2026-12-24, #3806), and part of the dialog's description, so they are heard
 as it opens; they are not the irreversible caution, so its partial does not
-draw them. The other is a plain note. The signed preview (data-review-preview) is
+draw them. The others are plain notes. The signed preview (data-review-preview) is
 what the dialog's Apply posts to Users, and data-review-done starts the
 status line Users shows once the change is applied. A review lasts fifteen
 minutes, as every review does.
-{% endcomment %}<div data-review-answer data-review-done="{% if change.operation == 'add' %}{% translate 'User added.' %}{% else %}{% translate 'User changed.' %}{% endif %}" data-review-describedby="user-review-summary{% if change.grants_administrator %} user-review-administrator{% endif %}{% if change.grants_pledges %} user-review-pledges{% endif %}{% if leads_none %} user-review-leads-none{% endif %}">
+{% endcomment %}<div data-review-answer data-review-done="{% if change.operation == 'add' %}{% translate 'User added.' %}{% else %}{% translate 'User changed.' %}{% endif %}" data-review-describedby="user-review-summary{% if change.grants_administrator %} user-review-administrator{% endif %}{% if change.grants_pledges %} user-review-pledges{% endif %}{% if leads_none %} user-review-leads-none{% endif %}{% if test_voided %} user-review-test{% endif %}">
 {% if change.operation == "add" %}<p id="user-review-summary">{% if sign_in_address %}{% blocktranslate %}This adds the user. They get no invitation by email: tell them to sign in at <strong class="portal-address">{{ sign_in_address }}</strong> with the Google Account for the address you entered.{% endblocktranslate %}{% else %}{% translate "This adds the user. They get no invitation by email: tell them to sign in to this portal with the Google Account for the address you entered." %}{% endif %}</p>
 {% else %}{% include "stewardship/components/compact-review.html" with changes=lines summary_id="user-review-summary" %}{% endif %}
 {% if change.grants_administrator %}<p class="notice notice-warning" id="user-review-administrator"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "This makes the person an Administrator, who can see and change everything, including users. Every Administrator is told by email and on their Home page." %}</span></p>{% endif %}
@@ -34,5 +36,6 @@ minutes, as every review does.
 {% if change.ends_reports %}<p class="notice">{% translate "Report emails no longer go to this person as a user." %}</p>{% endif %}
 {% if change.grants_pledges %}{# Granting the Family pledges designation (#3018) says what it shows, on New and Edit alike. #}<p class="notice notice-warning" id="user-review-pledges"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "This person will see each Family's pledge amounts, frequencies and share methods, Family codes and Open form." %}</span></p>{% endif %}
 {% if leads_none %}<p class="notice" id="user-review-leads-none">{% translate "In the latest ParishSoft data, this address leads none of this campaign's Ministries, so this person would see no requests. If they should see every Ministry's requests, choose Cancel, then Staff. If they lead a Ministry, give them a leader role in ParishSoft, with this address, then refresh." %}</p>{% endif %}
+{% if test_voided %}<p class="notice" id="user-review-test">{{ test_voided }}</p>{% endif %}
 {% url 'admin:users' as apply_url %}{% reviewapply id="user-review-apply" url=apply_url change=True %}<input type="hidden" name="preview" value="{{ preview }}" data-review-preview>{% endreviewapply %}
 </div>

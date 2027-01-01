@@ -74,6 +74,9 @@ Users, and ``LEADERS_TAB`` and ``EMAILS_TAB`` after it the other two
 - ``NEW_LEADS_NONE``: New user whose Review (``REVIEW_LEADS_NONE``) says that
   the new Ministry leader's address leads nothing (#4054); ``NO_CAMPAIGN_LIST``:
   Users with no campaign that asks about Ministries, so nobody to import.
+- ``NEW_VOIDS`` and ``LIST_VOIDS``: New user, whose Review (``REVIEW_VOIDS``) says
+  that the test email will no longer count, and Users, whose Delete dialog does
+  (#4500).
 - ``EDIT_ONLY``: Edit user for the only Administrator: the lower roles are
   unavailable with the reason; ``EDIT_OWN``: the reader's own Edit user
   while another Administrator remains, the same; ``EDIT``: Edit user for
@@ -129,6 +132,7 @@ from parishkit.stewardship.accounts.user_views import (
     OWN_DELETE,
     PREFIX,
     TABS_ID,
+    TEST_VOIDED,
     UserForm,
     _entry_context,
     never_signed_in,
@@ -171,6 +175,9 @@ SIGN_IN_ADDRESS = "https://stewardship.a-long-parish-name.example.org/admin/"
 REVIEW_BEHIND = "/user-new/review-behind"
 NEW_BEHIND = "/user-new-behind"
 NO_CAMPAIGN_LIST = "/users-no-campaign"
+REVIEW_VOIDS = "/user-new/review-voids"
+NEW_VOIDS = "/user-new-voids"
+LIST_VOIDS = "/users-voids"
 REVIEW_INVALID = "/user-new/review-invalid"
 REVIEW_STALE = "/user-new/review-stale"
 EDIT_REVIEW = "/user-edit/review"
@@ -588,6 +595,16 @@ def components(context, admin):
         "stewardship/review-earlier-change.html", {"wait": waiting, "may_settle": True}
     )
     behind_review = review.replace("<form", f"{notice}<form", 1)
+    voids_review = render_to_string(
+        "stewardship/user-review.html",
+        {
+            "change": change,
+            "lines": [],
+            "preview": "synthetic-preview",
+            "sign_in_address": SIGN_IN_ADDRESS,
+            "test_voided": TEST_VOIDED,
+        },
+    )
     (leads_none,), _patch = plan_changes(
         records,
         [{"email": "n@example.org", "name": "Smith, Ann", "role": "ministry_leader"}],
@@ -771,6 +788,8 @@ def components(context, admin):
         NEW_STALE: _entry(values, records, post=REVIEW_STALE),
         NEW_LEADS_NONE: _entry(values, records, post=REVIEW_LEADS_NONE),
         NEW_BEHIND: _entry(values, records, post=REVIEW_BEHIND),
+        NEW_VOIDS: _entry(values, records, post=REVIEW_VOIDS),
+        LIST_VOIDS: _list(LIST_VOIDS, values | {"test_voided": TEST_VOIDED}, records),
         **_pages(
             NO_CAMPAIGN_LIST,
             values | {"leaders_no_campaign": True},
@@ -907,6 +926,7 @@ def components(context, admin):
             REVIEW_POST: (200, None, review),
             REVIEW_LEADS_NONE: (200, None, leads_none_review),
             REVIEW_BEHIND: (200, None, behind_review),
+            REVIEW_VOIDS: (200, None, voids_review),
             EDIT_REVIEW: (200, None, edit_review),
             PLEDGES_REVIEW: (200, None, pledges_review),
             REVIEW_INVALID: (
