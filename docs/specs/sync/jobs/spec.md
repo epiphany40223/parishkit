@@ -3,7 +3,8 @@
 How Sync schedules module work, runs it in child processes, shares data
 between modules and reports progress. Overview: [Sync spec](../spec.md).
 Module manifests: [modules](../modules/spec.md#manifest). Process rules:
-[process safety](../../process-safety/spec.md) (`PS-R-…`).
+[process safety](../../process-safety/spec.md) (`PS-R-…`). The work is
+planned in [tasks.md](tasks.md).
 
 ## Model
 
@@ -20,10 +21,10 @@ drain limit passed).
 
 - Each job has a schedule (a default from the manifest, adjustable by the
   administrator) and can be disabled.
-- *Proposed:* a schedule is one of four plain
+- *Proposed ([Q1](tasks.md#open-questions)):* a schedule is one of four plain
   forms: every so many minutes, every so many hours, daily at a time, or
   weekly on a day at a time, in the parish's time zone.
-- *Proposed:* a job whose time passed while
+- *Proposed ([Q2](tasks.md#open-questions)):* a job whose time passed while
   Sync was down runs once when it is back, however many times it missed.
 - On each tick the scheduler collects the jobs that are due, then adds the
   producer jobs whose datasets they consume.
@@ -102,7 +103,7 @@ drain limit passed).
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue.
-- *Proposed:* its results, which name people,
+- *Proposed ([Q3](tasks.md#open-questions)):* its results, which name people,
   are kept for 24 hours or until the next Preview of the same rule.
 
 ### Module API
@@ -351,7 +352,7 @@ worker faults prove common in production.
   scheduler starts nothing while the maintenance barrier is up. Steps in
   flight may finish for up to the **drain limit**, counted from when the
   scheduler first sees the barrier; it then stops the rest as `interrupted`.
-  *Proposed:* the limit is 10 minutes.
+  *Proposed ([Q4](tasks.md#open-questions)):* the limit is 10 minutes.
   `/health` reports how many steps are running (`steps_running`), so the
   updater can wait for none. A stuck step is not counted there, since no wait
   ends it, but on its own (`steps_stuck`). The updater itself signals no step.
