@@ -7,6 +7,7 @@
   adopt the helper later).
 * ``/fixture/ping/``: a regionless in-place action answering 204.
 * ``/fixture/plain/``: an ordinary (not in-place) POST form's target.
+* ``/fixture/poll/``: a page with a self-updating region (``data-poll``).
 * ``/boom/``: a view that fails, to render the 500 page.
 * ``/fixture/sign-in/<outcome>/``: the sign-in page reporting one outcome
   (``accounts.outcomes``), so the browser tests can see each without a
@@ -29,17 +30,31 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse, HttpResponseRedirect
 from django.middleware.csrf import rotate_token
+from django.template import RequestContext, engines
 from django.urls import include, path
 from django.views.decorators.http import require_http_methods
 
 from parishkit.sync import inplace
 
 # State the fixture views share with the tests, reset by the fixture.
-STATE = {"notes": [], "late": False, "pings": 0, "pings_started": 0}
+STATE = {
+    "notes": [],
+    "late": False,
+    "pings": 0,
+    "pings_started": 0,
+    "live": "",
+    "next": "",
+    "polled": True,
+}
 
 REGIONS = {
     "saved": "sync_tests/saved.html",
     "clock": "sync_tests/clock.html",
+}
+POLL_REGIONS = {
+    "live": "sync_tests/poll_live.html",
+    "second": "sync_tests/poll_live.html",
+    "outer": "sync_tests/poll_outer.html",
 }
 
 
@@ -85,6 +100,40 @@ def fixture(request):
         )
     return inplace.respond(
         request, "sync_tests/page.html", context(request), regions=REGIONS
+    )
+
+
+def live(request):
+    """The polled region's content: ``STATE["live"]``, a template's text."""
+    context = RequestContext(request)
+    return engines["django"].engine.from_string(STATE["live"]).render(context)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def poll(request):
+    """A page with a self-updating region, its reads and its actions.
+
+    The region ``live`` (inside ``outer``, while ``STATE["polled"]``) shows
+    the markup a test put in ``STATE["live"]``. A POST makes that
+    ``STATE["next"]``, as a save would, or with ``refuse`` changes nothing
+    and answers 409 with an error summary in the region.
+    """
+    refused = request.method == "POST" and "refuse" in request.POST
+    if request.method == "POST" and not refused:
+        STATE["live"] = STATE["next"]
+    return inplace.respond(
+        request,
+        "sync_tests/poll.html",
+        {
+            "title": "Polled",
+            "current": None,
+            "live": live(request),
+            "polled": STATE["polled"],
+            "refused": refused,
+        },
+        regions=POLL_REGIONS,
+        status=409 if refused else 200,
+        status_text="Not saved." if refused else "Saved.",
     )
 
 
@@ -153,6 +202,7 @@ urlpatterns = [
     path("fixture/sign-in/<slug:outcome>/", sign_in_outcome, name="sign-in-outcome"),
     path("fixture/ping/", ping, name="ping"),
     path("fixture/plain/", plain, name="plain"),
+    path("fixture/poll/", poll, name="poll"),
     path("fixture/rotate-csrf/", rotate_csrf, name="rotate-csrf"),
     path("fixture/csrf-cookie/", csrf_cookie, name="csrf-cookie"),
     path("boom/", boom, name="boom"),

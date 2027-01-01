@@ -6,8 +6,8 @@
  *   helper": controls marked data-inplace act without leaving the page
  *   (UI-R-010), controls are unavailable with a reason while an update
  *   installs (UI-R-013), and a session that ended is reported in place
- *   without losing edits. Self-updating regions (data-poll) arrive with
- *   #2460.
+ *   without losing edits.
+ * - Regions that update themselves (data-poll; UI-R-012, #2460).
  * - Show/Hide on secret fields (data-secret-toggle) and the credential
  *   page's Reveal (data-reveal-secret), which clears a revealed value
  *   when the page is left and after a timeout.
@@ -28,8 +28,9 @@
  * The server side of the helper is parishkit.sync.inplace. The contract:
  *   request  X-ParishKit-Inplace: 1     on every submission the helper sends;
  *            X-ParishKit-Region: <id>   the region the control updates;
- *            X-ParishKit-Read: passive  on the state re-check (GET), never
- *                                       on a POST (UI-S-003);
+ *            X-ParishKit-Read: passive  on the state re-check and on a
+ *                                       data-poll region's reads (GET),
+ *                                       never on a POST (UI-S-003);
  *            X-ParishKit-Account: mark  on every POST, the page's own mark:
  *                                       the server refuses it, doing
  *                                       nothing, for another account;
@@ -568,6 +569,7 @@
     }
     line.setAttribute("data-outcome", text || "");
     line.setAttribute("data-outcome-kind", (text || kind === "signin") && kind ? kind : "");
+    line.pkSaid = true; // a script's words, not the server's (``keepOutcomes``)
     render(line);
   }
 
@@ -934,6 +936,10 @@
       reasons.push(reason);
       setReasons(el, reasons, reason);
     }
+    if (reason === "busy" && el.tagName === "FORM" && !busyForms.has(el)) {
+      busyForms.add(el);
+      repoll(); // no region reads itself while a request is out
+    }
     recompute(el);
   }
 
@@ -942,6 +948,9 @@
     setReasons(el, reasonsOf(el).filter(function (other) {
       return other !== reason;
     }), reason);
+    if (reason === "busy" && busyForms.delete(el)) {
+      repoll(); // once the last request ends, each reads again
+    }
     recompute(el);
   }
 
@@ -1062,6 +1071,29 @@
 
   /* ---- Regions --------------------------------------------------------- */
 
+  /** Keeps a data-inplace-hold region at least as tall as it is now (``swap``). */
+  function holdHeight(region) {
+    if (region.hasAttribute("data-inplace-hold")) {
+      region.style.minHeight = region.getBoundingClientRect().height + "px";
+    }
+  }
+
+  /**
+   * Prepares content the server just sent, now inside ``root``: what it is
+   * is noted for the regions that read themselves (``noteShown``, first,
+   * while it is still as the server sent it), its controls get the page's
+   * current unavailability, its times and bars are drawn.
+   */
+  function prepare(root) {
+    noteShown(root);
+    initUnavailability(root);
+    gateAll();
+    if (document.body.getAttribute("data-maintenance")) {
+      lockWithin(root);
+    }
+    enhance(root);
+  }
+
   /**
    * Shows an action's answer: the region's content is replaced by the
    * server's rendering, new controls get the page's current unavailability
@@ -1092,9 +1124,7 @@
    * the owner to honour.
    */
   function swap(region, html, focusId, owned) {
-    if (region.hasAttribute("data-inplace-hold")) {
-      region.style.minHeight = region.getBoundingClientRect().height + "px";
-    }
+    holdHeight(region);
     region.innerHTML = html;
     var roots = [region];
     region.querySelectorAll("template[data-inplace-also]").forEach(function (template) {
@@ -1105,13 +1135,7 @@
       }
       template.remove();
     });
-    roots.forEach(function (root) {
-      initUnavailability(root);
-      if (document.body.getAttribute("data-maintenance")) {
-        lockWithin(root);
-      }
-      enhance(root);
-    });
+    roots.forEach(prepare);
     var shown = showMarkedDialogs(region);
     var summary = (shown || region).querySelector(".error-summary");
     // A dialog shown without a summary keeps the focus showModal gave it.
@@ -1514,15 +1538,17 @@
   }
 
   /**
-   * Ends the page: the maintenance watch stops, and a warning joins the end
-   * of the page content, pinned to the bottom of the window so nothing
-   * above it moves (UI-R-011), in place of an earlier one. It says
-   * ``heading``, when the page stopped with ``more`` after it, and has
-   * ``link``, the way on. Edits stay where they are.
+   * Ends the page: the maintenance watch and every region's reads stop
+   * (``repoll``), and a warning joins the end of the page content, pinned
+   * to the bottom of the window so nothing above it moves (UI-R-011), in
+   * place of an earlier one. It says ``heading``, when the page stopped
+   * with ``more`` after it, and has ``link``, the way on. Edits stay where
+   * they are.
    */
   function endPage(heading, more, link) {
     ended = true;
     stopWatch();
+    repoll();
     removeEndNotice();
     var when = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     var notice = document.createElement("div");
@@ -1577,7 +1603,8 @@
   /**
    * The opposite of endPage(), called only when the server has just proved
    * there is a session again, of the page's own account (the token endpoint
-   * or the state read answered 200, through ``send``): the warning goes.
+   * or the state read answered 200, through ``send``): the warning goes,
+   * and the regions read themselves again.
    */
   function sessionResumed() {
     if (!ended) {
@@ -1585,6 +1612,7 @@
     }
     ended = false;
     otherAccount = false;
+    repoll();
     removeEndNotice();
   }
 
@@ -1674,7 +1702,9 @@
   function sendFresh(request) {
     var first = ended
       ? refreshCsrf().then(function (ok) { return ok ? request() : null; })
-      : Promise.resolve(request());
+      : new Promise(function (resolve) {
+        resolve(request()); // a request that can't be built fails like one unanswered
+      });
     return first.then(function (response) {
       if (!response || response.status !== 403) {
         return response;
@@ -2355,25 +2385,11 @@
    * the server rendered (data-reason-prerequisite), while the box is
    * unticked. The listener is delegated, so a region swapped in later is
    * covered too; the boxes are read again when the page is shown from the
-   * back/forward cache, or after the browser restored a ticked box.
+   * back/forward cache, or after the browser restored a ticked box, and
+   * when new content arrives (``prepare``): its control's box may be
+   * outside it.
    */
   function initGates() {
-    /** Matches one box's control to the box. */
-    function gate(box) {
-      var control = document.getElementById(box.getAttribute("data-gates"));
-      if (!control) {
-        return;
-      }
-      if (box.checked) {
-        removeReason(control, "prerequisite");
-      } else {
-        addReason(control, "prerequisite");
-      }
-    }
-    /** Matches every box on the page. */
-    function gateAll() {
-      document.querySelectorAll("input[type=checkbox][data-gates]").forEach(gate);
-    }
     document.addEventListener("change", function (event) {
       if (event.target.matches && event.target.matches("input[type=checkbox][data-gates]")) {
         gate(event.target);
@@ -2381,6 +2397,24 @@
     });
     window.addEventListener("pageshow", gateAll);
     gateAll();
+  }
+
+  /** Matches one box's control to the box. */
+  function gate(box) {
+    var control = document.getElementById(box.getAttribute("data-gates"));
+    if (!control) {
+      return;
+    }
+    if (box.checked) {
+      removeReason(control, "prerequisite");
+    } else {
+      addReason(control, "prerequisite");
+    }
+  }
+
+  /** Matches the control of every box on the page. */
+  function gateAll() {
+    document.querySelectorAll("input[type=checkbox][data-gates]").forEach(gate);
   }
 
   /* ---- Maintenance (UI-R-013) ------------------------------------------ */
@@ -2614,6 +2648,588 @@
       });
   }
 
+  /* ---- Regions that update themselves (UI-R-012, UI-S-003; #2460) ------- */
+
+  /*
+   * A region marked data-poll (with an id) reads itself again and again,
+   * from data-poll's address, or the page's when that is empty. The states,
+   * the events and who owns each are the table in the Sync UI spec,
+   * "Self-updating regions"; the rules this code rests on:
+   *
+   * - A poll is always in exactly one state: waiting (``timer`` is its next
+   *   read), reading (``read`` is its one request out, ``timer`` its
+   *   limit) or stopped (neither). Only ``arm``, ``readPoll`` and
+   *   ``pollDeleted`` change it, and each first ends what was there
+   *   (``stopPoll``), so a second chain for a region can't exist.
+   * - What an answer may do depends on one question, whether its read is
+   *   still ``poll.read``: a read ended for any reason is never applied
+   *   and never sets a timer, however late it arrives.
+   * - Every event outside a poll (a request out or ended, the session
+   *   ended or back, the tab hidden or shown) does one thing: ``repoll``,
+   *   which asks ``mayPoll`` afresh. An event holds no state of its own.
+   * - A poll names its region by id and looks it up each time. What a
+   *   region shows is kept on its element (``pkShown``), so it goes with
+   *   the element when that is replaced.
+   */
+  // 2 s after a change, 1.5 times longer after each read that changed
+  // nothing, up to 10 s; 30 s after 10 of those in a row, and the most
+  // after failed reads.
+  var POLL_FAST_MS = 2000;
+  var POLL_SLOW_MS = 10000;
+  var POLL_IDLE_MS = 30000;
+  var POLL_BACKOFF = 1.5;
+  var POLL_IDLE_AFTER = 10;
+  var POLL_ANSWER_MS = 20000; // a read not answered by then has failed
+  var POLL_FAILURES_SAID = 3; // failed reads in a row before the line says so
+  var POLL_FAILING = "Couldn't check for updates — retrying.";
+  var POLL_HELD_MS = 10000; // how long a newer answer waits before the line says so
+  var POLL_WAITING = "Newer information is waiting until you finish here.";
+  // Fields a person types in or picks from: never replaced while focused.
+  var POLL_EDITS = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), " +
+    "textarea, select, [contenteditable]";
+  // What can take focus at all.
+  var FOCUSABLE = "a[href], button, input, select, textarea, summary, iframe, [contenteditable], [tabindex]";
+
+  // By region id: {id, timer, read, delay, unchanged, failures}, its
+  // line's id (``pollLine``), since when a newer answer has waited for the
+  // person (``heldAt``, or null), whether the line may say so (``waiting``),
+  // and whether what it shows was deleted (``deleted``).
+  var polls = new Map();
+  // The forms whose request is out (``addReason`` and ``removeReason``
+  // keep it): the page's in-place requests and Reveal, whatever region
+  // they answer for.
+  var busyForms = new Set();
+  // What a pointer or a key is down on: redrawn then, its click is lost.
+  var pressed = null;
+
+  /**
+   * The region ``id`` names on the page now, if it reads itself: one
+   * inside another polled region doesn't, as the outer one's reads draw it.
+   */
+  function polledRegion(id) {
+    var region = document.getElementById(id);
+    return region && region.hasAttribute("data-poll") && !region.parentElement.closest("[data-poll]") ? region : null;
+  }
+
+  /** Whether regions may read now: signed in, the tab shown, no request out. */
+  function mayPoll() {
+    return !ended && document.visibilityState !== "hidden" && !busyForms.size;
+  }
+
+  /** Ends whatever ``poll`` was doing: its timer, and its read (``readPoll``). */
+  function stopPoll(poll) {
+    window.clearTimeout(poll.timer);
+    poll.timer = null;
+    var read = poll.read;
+    poll.read = null;
+    if (read && read.controller) {
+      read.controller.abort();
+    }
+  }
+
+  /**
+   * Makes ``poll`` wait ``ms`` for its next read, in place of whatever it
+   * was doing. It stays stopped while regions may not read (the event that
+   * lifts that calls ``repoll``), and is forgotten when its region is gone.
+   */
+  function arm(poll, ms) {
+    stopPoll(poll);
+    if (!polledRegion(poll.id)) {
+      polls.delete(poll.id);
+      sayPoll(poll);
+    } else if (mayPoll()) {
+      poll.timer = window.setTimeout(function () {
+        readPoll(poll);
+      }, ms);
+    } else if (ended) {
+      noteHeld(poll, false); // it isn't retrying, nor is anything waiting
+    }
+  }
+
+  /**
+   * Starts every poll afresh, now, under what holds now: each read out is
+   * dropped (it may have been answered before a change the person just
+   * made), and each region reads at once if regions may read.
+   */
+  function repoll() {
+    polls.forEach(function (poll) {
+      poll.delay = POLL_FAST_MS;
+      poll.unchanged = 0;
+      poll.failures = 0;
+      arm(poll, 0);
+    });
+  }
+
+  /** Starts a poll for each polled region that has none yet. */
+  function findPolls() {
+    document.querySelectorAll("[data-poll][id]").forEach(function (region) {
+      if (!polledRegion(region.id)) {
+        return;
+      }
+      var poll = polls.get(region.id);
+      if (region.pkShown === undefined) {
+        // Also one a page script put in place of another, whose poll goes on,
+        // or starts again if it had stopped.
+        region.pkShown = contentKey(region);
+        noteDetails(region);
+        if (poll && poll.deleted) {
+          arm(poll, POLL_FAST_MS);
+        }
+      }
+      if (poll) {
+        return;
+      }
+      poll = { id: region.id, timer: null, read: null, delay: POLL_FAST_MS, unchanged: 0, failures: 0, line: "", heldAt: null, waiting: false, deleted: false };
+      polls.set(region.id, poll);
+      if (!pollLine(poll)) {
+        console.error("ParishKitSync: no status line (data-poll-status) for the region " + poll.id +
+          ", to say that its updates wait or fail.");
+      }
+      arm(poll, poll.delay);
+    });
+  }
+
+  /** One read of ``poll``'s region: a passive GET, answered, failed or ended. */
+  function readPoll(poll) {
+    stopPoll(poll);
+    var region = polledRegion(poll.id);
+    if (!region || !mayPoll()) {
+      arm(poll, poll.delay);
+      return;
+    }
+    var read = { controller: window.AbortController ? new AbortController() : null };
+    poll.read = read;
+    /** This read's continuations (``whileLive``): none runs once it ended. */
+    function live(fn) {
+      return whileLive(function () {
+        return poll.read === read;
+      }, fn);
+    }
+    var failed = live(function () {
+      pollFailed(poll);
+    });
+    poll.timer = window.setTimeout(failed, POLL_ANSWER_MS);
+    var address = new URL(region.getAttribute("data-poll"), window.location.href);
+    address.hash = "";
+    var headers = {};
+    headers[REGION_HEADER] = poll.id;
+    headers[READ_HEADER] = "passive";
+    // Another account's answer ends the page (``send``), and with it this
+    // read: nothing below runs for it.
+    send(address.toString(), {
+      headers: headers, credentials: "same-origin", redirect: "manual", cache: "no-store",
+      signal: read.controller ? read.controller.signal : undefined
+    })
+      .then(live(function (response) {
+        return jsonOf(response).then(live(function (data) {
+          if (response.status === 401 && data && data.error === "signed_out") {
+            sessionEnded();
+          } else if (response.status === 404 && data && data.error === "not_found") {
+            pollDeleted(poll);
+          } else if (!response.ok || response.headers.get(REGION_HEADER) !== poll.id) {
+            failed();
+          } else {
+            return response.text().then(live(function (text) {
+              pollAnswered(poll, region, text);
+            }));
+          }
+        }));
+      }))
+      .catch(live(failed));
+  }
+
+  /** A read failed: the next waits longer, and the third in a row is said. */
+  function pollFailed(poll) {
+    poll.deleted = false;
+    poll.failures += 1;
+    poll.delay = Math.min(poll.delay * POLL_BACKOFF, POLL_IDLE_MS);
+    sayPoll(poll, poll.failures === POLL_FAILURES_SAID); // news once
+    arm(poll, poll.delay);
+  }
+
+  /**
+   * What the region shows was deleted (Sync's own 404, not a proxy's): the
+   * line says so and no read follows, until ``repoll`` asks once more.
+   */
+  function pollDeleted(poll) {
+    stopPoll(poll);
+    poll.deleted = true;
+    poll.failures = 0;
+    poll.waiting = false;
+    poll.heldAt = null;
+    sayPoll(poll, true);
+  }
+
+  /**
+   * The line ``poll``'s region names for what its reads have to say
+   * (data-poll-status), or null; the one it named last, once it is gone.
+   */
+  function pollLine(poll) {
+    var region = polledRegion(poll.id);
+    if (region) {
+      poll.line = region.getAttribute("data-poll-status") || "";
+    }
+    return poll.line ? document.getElementById(poll.line) : null;
+  }
+
+  /**
+   * Makes the region's line say what holds for the regions that share it:
+   * what one shows was deleted, or else the reads of one fail, or else a newer
+   * answer of one waits for the person, or none of these. Words another
+   * script said there since are replaced only by news (``news``).
+   */
+  function sayPoll(poll, news) {
+    var line = pollLine(poll);
+    if (!line) {
+      return; // reported when its polling started (``findPolls``)
+    }
+    var sharing = Array.from(polls.values()).filter(function (other) {
+      return pollLine(other) === line;
+    });
+    var failing = sharing.some(function (other) { return other.failures >= POLL_FAILURES_SAID; });
+    var waiting = sharing.some(function (other) { return other.waiting; });
+    var deleted = sharing.some(function (other) { return other.deleted; });
+    var words = deleted ? REFUSALS.not_found : failing ? POLL_FAILING : waiting ? POLL_WAITING : "";
+    var shown = outcomeOf(line).text;
+    if (words !== shown && (news || [REFUSALS.not_found, POLL_FAILING, POLL_WAITING].indexOf(shown) >= 0)) {
+      say(line, words, deleted || failing ? "warn" : "");
+    }
+  }
+
+  /**
+   * Notes whether a newer answer waits until the person is done with the
+   * region (``inUse``); one that has waited POLL_HELD_MS is said, once.
+   */
+  function noteHeld(poll, held) {
+    var now = window.performance.now();
+    var before = poll.waiting;
+    poll.heldAt = !held ? null : poll.heldAt === null ? now : poll.heldAt;
+    poll.waiting = held && now - poll.heldAt >= POLL_HELD_MS;
+    sayPoll(poll, poll.waiting && !before);
+  }
+
+  /**
+   * Shows a read's answer (``html``, asked for ``region``), if it differs
+   * from what the region shows and nobody is using the region now
+   * (``inUse``; it is then asked for again), and waits for the next read.
+   * Throwing (a redraw that fails) makes the read a failed one.
+   */
+  function pollAnswered(poll, region, html) {
+    if (polledRegion(poll.id) !== region) {
+      // A page script put another element in its place meanwhile, whose
+      // content may be newer than this answer.
+      arm(poll, 0);
+      return;
+    }
+    var fresh = document.createElement("template");
+    fresh.innerHTML = html;
+    var key = contentKey(fresh.content);
+    var same = key === region.pkShown;
+    var held = !same && (!keepOpen(region, fresh.content) || inUse(region, fresh.content));
+    if (!same && !held) {
+      redraw(region, fresh.content, key);
+    }
+    poll.deleted = false;
+    if (poll.failures) {
+      poll.failures = 0;
+      poll.delay = POLL_FAST_MS;
+    }
+    if (!same && !held) {
+      poll.unchanged = 0;
+      poll.delay = POLL_FAST_MS;
+    } else {
+      poll.unchanged = same ? poll.unchanged + 1 : 0;
+      poll.delay = poll.unchanged >= POLL_IDLE_AFTER ? POLL_IDLE_MS : Math.min(poll.delay * POLL_BACKOFF, POLL_SLOW_MS);
+    }
+    noteHeld(poll, held);
+    // Held back, it reads again when the line is due to say so.
+    arm(poll, held && !poll.waiting ? Math.min(poll.delay, poll.heldAt + POLL_HELD_MS - window.performance.now()) : poll.delay);
+  }
+
+  /**
+   * What ``root`` (a region, or an answer's content) says, to compare: its
+   * nodes written out, as both are parsed already (writing out and parsing
+   * again isn't the same twice: a <pre> loses a blank first line), without
+   * the CSRF tokens, which differ in every answer. The nodes are copied
+   * into a document that loads nothing.
+   */
+  function contentKey(root) {
+    var inert = document.createElement("template").content.ownerDocument;
+    var box = inert.createElement("div");
+    box.append.apply(box, inert.importNode(root, true).childNodes);
+    box.querySelectorAll('input[name="csrfmiddlewaretoken"]').forEach(function (input) {
+      input.setAttribute("value", "");
+    });
+    return box.innerHTML.trim();
+  }
+
+  /** Notes which <details> in ``root`` the server sent open, for ``keepOpen``. */
+  function noteDetails(root) {
+    root.querySelectorAll("details").forEach(function (el) {
+      if (el.pkSentOpen === undefined) {
+        el.pkSentOpen = el.open;
+      }
+    });
+  }
+
+  /**
+   * Notes what the polled regions in ``root`` show, just sent by the
+   * server. A polled region around ``root`` no longer shows what its own
+   * last read said, so its next answer is always drawn.
+   */
+  function noteShown(root) {
+    noteDetails(root);
+    [root].concat(Array.prototype.slice.call(root.querySelectorAll("[data-poll]"))).forEach(function (el) {
+      if (el.hasAttribute("data-poll")) {
+        el.pkShown = contentKey(el);
+      }
+    });
+    for (var up = root.parentElement; up; up = up.parentElement) {
+      if (up.hasAttribute("data-poll")) {
+        up.pkShown = null;
+      }
+    }
+  }
+
+  /** The element in ``root`` with the focus key ``key`` (``focusKey``), or null. */
+  function keyedIn(root, key) {
+    var quoted = CSS.escape(key);
+    return root.querySelector('[id="' + quoted + '"], [data-focus-key="' + quoted + '"]');
+  }
+
+  /**
+   * Carries the <details> the person opened or closed in ``region`` over
+   * to an answer's ``content``, before it is drawn, each found again by its
+   * focus key alone: the same place may hold another row's by then.
+   * Returns false when something open can't be: a <details> that has no
+   * key or that ``content`` lacks, or a tip's note or a row's fields, which
+   * a script opened (aria-expanded).
+   */
+  function keepOpen(region, content) {
+    noteDetails(content);
+    return Array.prototype.every.call(region.querySelectorAll('details, [aria-expanded="true"]'), function (el) {
+      var key = focusKey(el);
+      var twin = key ? keyedIn(content, key) : null;
+      if (el.tagName !== "DETAILS") {
+        return !!twin && twin.getAttribute("aria-expanded") === "true";
+      }
+      if (el.open === !!el.pkSentOpen) {
+        return true;
+      }
+      if (!twin || twin.tagName !== "DETAILS") {
+        return !el.open;
+      }
+      twin.open = el.open;
+      return true;
+    });
+  }
+
+  /** Whether ``el``, in an answer's content, could take focus once drawn. */
+  function takesFocus(el) {
+    if (!el.matches(FOCUSABLE) || el.matches(":disabled, [type=hidden]") || el.closest("[hidden], [inert]")) {
+      return false;
+    }
+    for (var at = el, up = el.parentElement; up; at = up, up = up.parentElement) {
+      // A closed <details> hides all but its summary.
+      if (up.tagName === "DETAILS" && !up.open && at !== up.querySelector("summary")) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether a field holds something the person put there: a value, a tick
+   * or a choice that isn't the markup's. A hidden input never does (a
+   * refreshed CSRF token: setting its value sets its markup), nor does one
+   * whose type gives it a value of its own (a colour, a range), nor does a
+   * list still on the option the browser picked itself (the first it can,
+   * when the markup selects none).
+   */
+  function edited(field) {
+    if (field.type === "checkbox" || field.type === "radio") {
+      return field.checked !== field.defaultChecked;
+    }
+    if (field.validity && field.validity.badInput) {
+      return true; // half typed ("1e" in a number), which ``value`` hides
+    }
+    if (field.tagName !== "SELECT") {
+      if (field.value === field.defaultValue || field.tagName !== "INPUT") {
+        return field.value !== field.defaultValue;
+      }
+      var untouched = document.createElement("template");
+      untouched.innerHTML = field.outerHTML;
+      return field.value !== untouched.content.firstChild.value;
+    }
+    var options = Array.prototype.slice.call(field.options);
+    if (!field.multiple && !options.some(function (option) { return option.defaultSelected; })) {
+      var first = field.size > 1 ? null : options.filter(function (option) {
+        return !option.matches(":disabled");
+      })[0];
+      return field.selectedIndex >= 0 && options[field.selectedIndex] !== first;
+    }
+    if (!field.multiple) {
+      // The markup may mark more than one: the last counts.
+      return field.selectedIndex !== options.map(function (option) {
+        return option.defaultSelected;
+      }).lastIndexOf(true);
+    }
+    return options.some(function (option) {
+      return option.selected !== option.defaultSelected;
+    });
+  }
+
+  /**
+   * Whether drawing ``content`` in ``region`` now would take something
+   * from the person (UI-R-012): edits, a field they are in, focus that
+   * can't be put back (no key, or nothing with it that can take focus in
+   * ``content``), a press under way, selected text, an open dialog, or a
+   * refused save's errors.
+   */
+  function inUse(region, content) {
+    var active = document.activeElement;
+    if (active && active !== region && region.contains(active)) {
+      var twin = focusKey(active) ? keyedIn(content, focusKey(active)) : null;
+      if (!twin || !takesFocus(twin) || active.matches(POLL_EDITS)) {
+        return true;
+      }
+    }
+    return (!!pressed && region.contains(pressed)) ||
+      selectedIn(region) ||
+      !!region.querySelector("dialog[open]") ||
+      (!!region.querySelector(".error-summary") && !content.querySelector(".error-summary")) ||
+      Array.prototype.some.call(region.querySelectorAll("input, select, textarea"), edited);
+  }
+
+  /**
+   * Whether words inside ``region`` are selected. A selection that only
+   * reaches its edge (a triple click on the paragraph before it) has none.
+   */
+  function selectedIn(region) {
+    var selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.containsNode(region, true)) {
+      return false;
+    }
+    var selected = selection.getRangeAt(0);
+    var part = document.createRange();
+    part.selectNodeContents(region);
+    if (selected.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+      part.setStart(selected.startContainer, selected.startOffset);
+    }
+    if (selected.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+      part.setEnd(selected.endContainer, selected.endOffset);
+    }
+    return !!part.toString().trim();
+  }
+
+  /**
+   * Gives ``content`` the outcomes page scripts said on ``region``'s lines
+   * (an action's "Started."), which the server doesn't know, on the lines
+   * with the same ids, unless the server says one there. The words go in
+   * before the lines are on the page, so they aren't news again. Returns
+   * a function that draws them, once they are.
+   */
+  function keepOutcomes(region, content) {
+    var kept = [];
+    region.querySelectorAll("[data-line-parts][data-outcome][id]").forEach(function (line) {
+      var outcome = outcomeOf(line);
+      var twin = content.querySelector('[data-line-parts][id="' + CSS.escape(line.id) + '"]');
+      var said = twin && partOf(twin, "outcome");
+      if (line.pkSaid && outcome.text && !line.hasAttribute("data-reason-owner") && said && !said.textContent.trim()) {
+        said.textContent = outcome.text;
+        twin.setAttribute("data-outcome", outcome.text);
+        twin.setAttribute("data-outcome-kind", outcome.kind);
+        kept.push([twin, outcome]);
+      }
+    });
+    return function () {
+      kept.forEach(function (pair) {
+        say(pair[0], pair[1].text, pair[1].kind);
+      });
+    };
+  }
+
+  /**
+   * Notes how far each box inside ``region`` with a focus key is scrolled
+   * (a wide table's frame). Returns a function that scrolls them again
+   * after a redraw.
+   */
+  function keepScroll(region) {
+    var boxes = [];
+    region.querySelectorAll("[id], [data-focus-key]").forEach(function (el) {
+      if (focusKey(el) && (el.scrollTop || el.scrollLeft)) {
+        boxes.push({ key: focusKey(el), top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+    return function () {
+      boxes.forEach(function (box) {
+        var el = keyedIn(region, box.key);
+        if (el) {
+          el.scrollTop = box.top;
+          el.scrollLeft = box.left;
+        }
+      });
+    };
+  }
+
+  /**
+   * Draws a read's ``content``, whose ``contentKey`` is ``shown``, in
+   * ``region``: what the person had there (outcomes said, boxes scrolled,
+   * focus on a control) is there again, and nothing else is focused,
+   * opened or said, unlike an action's answer (``swap``). Then the region
+   * gets "parishkit:drawn" (bubbling), for page scripts. ``shown`` is
+   * noted last: ``content`` has the kept outcomes by then, which the next
+   * answer won't, and a redraw that throws must be drawn again.
+   */
+  function redraw(region, content, shown) {
+    var active = document.activeElement;
+    var key = active && active !== region && region.contains(active) ? focusKey(active) : "";
+    var drawOutcomes = keepOutcomes(region, content);
+    var scrollBack = keepScroll(region);
+    holdHeight(region);
+    region.replaceChildren(content);
+    try {
+      prepare(region);
+      drawOutcomes();
+      scrollBack();
+      if (key) {
+        keyedIn(region, key).focus({ preventScroll: true });
+      }
+    } catch (error) {
+      region.pkShown = null;
+      throw error;
+    }
+    region.pkShown = shown;
+    region.dispatchEvent(new CustomEvent("parishkit:drawn", { bubbles: true }));
+  }
+
+  /**
+   * Starts the page's polls, and one for each polled region that arrives
+   * later, however it came (an answer, a page script). The listeners tell
+   * the polls the tab was hidden or shown, and note presses.
+   */
+  function initPolls() {
+    findPolls();
+    new MutationObserver(findPolls).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("visibilitychange", repoll);
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) {
+        repoll();
+      }
+    });
+    ["pointerdown", "keydown"].forEach(function (type) {
+      document.addEventListener(type, function (event) {
+        pressed = event.target;
+      }, true);
+    });
+    // A press that ends outside the window ends with the window's blur.
+    ["pointerup", "pointercancel", "contextmenu", "keyup", "blur"].forEach(function (type) {
+      window.addEventListener(type, function () {
+        pressed = null;
+      }, type !== "blur");
+    });
+  }
+
   /* ---- Secret fields (UI-R-017) ---------------------------------------- */
 
   /**
@@ -2673,11 +3289,12 @@
   var HIDDEN_ON_LEAVING = "Hidden again when you left the page.";
 
   // The page's one Reveal: the token of the latest request (an answer
-  // carrying an older one is dropped), its AbortController, and the timer
-  // that hides a shown value. hideRevealed() moves the token on, so a
-  // request still pending when the page is left or the value hidden can
-  // never show anything: only another deliberate Reveal can.
-  var reveal = { token: 0, controller: null, timer: null };
+  // carrying an older one is dropped), its AbortController, the form and
+  // line of the one still out (``revealIdle``), and the timer that hides a
+  // shown value. abandonReveal() moves the token on, so a request still
+  // pending when the page is left or the value hidden can never show
+  // anything: only another deliberate Reveal can.
+  var reveal = { token: 0, controller: null, form: null, line: null, timer: null };
 
   /** Shows one step of a Reveal panel and hides the others. */
   function revealStep(panel, name) {
@@ -2686,47 +3303,58 @@
     });
   }
 
-  /** Ends a Reveal form's busy state (idempotent). */
-  function revealIdle(form) {
-    removeReason(form, "busy");
-    var button = form.querySelector("button[type=submit]");
-    if (button) {
-      button.removeAttribute("aria-busy");
+  /**
+   * Ends the pending Reveal's busy state, if one is out. Its form is the
+   * one noted when it was sent, so it ends wherever that form is now: its
+   * panel may have left the page.
+   */
+  function revealIdle() {
+    var form = reveal.form;
+    reveal.form = null;
+    reveal.controller = null;
+    if (form) {
+      removeReason(form, "busy");
+      form.querySelectorAll("button[type=submit]").forEach(function (button) {
+        button.removeAttribute("aria-busy");
+      });
     }
   }
 
   /**
+   * Abandons the pending Reveal, if one is out: its request is aborted, an
+   * answer that still comes is dropped, and its "Revealing…" goes.
+   */
+  function abandonReveal() {
+    reveal.token += 1;
+    if (!reveal.form) {
+      return;
+    }
+    if (reveal.controller) {
+      reveal.controller.abort();
+    }
+    revealIdle();
+    say(reveal.line, "");
+  }
+
+  /**
    * Clears every revealed value on the page and abandons a pending Reveal
-   * (its answer is dropped, its request aborted). Each panel goes back to
-   * "Reveal"; one that showed a value says why in ``words``, one still
-   * fetching drops its "Revealing…". The value lived only in the input's
+   * (``abandonReveal``). Each panel goes back to "Reveal"; one that showed
+   * a value says why in ``words``. The value lived only in the input's
    * value property, so nothing of it is left in the DOM.
    */
   function hideRevealed(words) {
-    reveal.token += 1;
-    if (reveal.controller) {
-      reveal.controller.abort();
-      reveal.controller = null;
-    }
+    abandonReveal();
     window.clearTimeout(reveal.timer);
     reveal.timer = null;
     document.querySelectorAll("[data-reveal-secret]").forEach(function (panel) {
       var shown = panel.querySelector('[data-reveal-step="shown"]');
-      var form = panel.querySelector("form[data-reveal-form]");
-      var line = panel.querySelector("[data-reveal-status]");
-      var pending = form && hasReason(form, "busy");
       panel.querySelectorAll("[data-reveal-value]").forEach(function (input) {
         input.value = "";
       });
       maskSecrets(panel);
-      if (form) {
-        revealIdle(form);
-      }
       if (shown && !shown.hidden) {
         revealStep(panel, "ready");
-        say(line, words);
-      } else if (pending) {
-        say(line, "");
+        say(panel.querySelector("[data-reveal-status]"), words);
       }
     });
   }
@@ -2764,10 +3392,12 @@
         return;
       }
       var seconds = Number(panel.getAttribute("data-reveal-seconds")) || 60;
-      reveal.token += 1;
+      abandonReveal(); // one at a time: another panel's, still out, goes
       var token = reveal.token;
       var controller = typeof AbortController === "function" ? new AbortController() : null;
       reveal.controller = controller;
+      reveal.form = form;
+      reveal.line = line;
       addReason(form, "busy");
       button.setAttribute("aria-busy", "true");
       say(line, REVEALING, "working");
@@ -2797,14 +3427,12 @@
             // Nothing was sent, or nothing of it may be shown: the session
             // ended, or is another account's (the page's warning says how
             // to go on).
-            revealIdle(form);
-            reveal.controller = null;
+            revealIdle();
             say(line, otherAccount ? OTHER_ACCOUNT : "Your session ended.", "error");
             return;
           }
           return jsonOf(response).then(live(function (data) {
-            revealIdle(form);
-            reveal.controller = null;
+            revealIdle();
             if (response.ok && data && typeof data.value === "string") {
               input.value = data.value;
               revealStep(panel, "shown");
@@ -2823,8 +3451,7 @@
           }));
         }))
         .catch(live(function () {
-          revealIdle(form);
-          reveal.controller = null;
+          revealIdle();
           say(line, NO_ANSWER, "error");
         }));
     });
@@ -2855,6 +3482,7 @@
     enhance: enhance
   };
 
+  initPolls(); // first: it notes each region as the server drew it
   initAppearance();
   initSignIn();
   initFreshTokenForms();

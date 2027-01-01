@@ -270,6 +270,9 @@ def test_every_answer_to_a_script_carries_the_pages_mark(signed_in, fixture_urls
         signed_in.post("/fixture/ping/", headers=SCRIPT),
         signed_in.get("/logs/", headers=SCRIPT | {"X-ParishKit-Region": "logs-view"}),
         signed_in.get("/session/state", headers=PASSIVE),
+        signed_in.get(
+            "/fixture/poll/", headers=PASSIVE | {"X-ParishKit-Region": "live"}
+        ),
         signed_in.get("/session/csrf-token", headers=SCRIPT),
         signed_in.post("/sign-out/", headers=SCRIPT),
     ):
