@@ -17,10 +17,10 @@ The editable kinds are text, whole and decimal numbers, On/Off, choices,
 lists of scalars (one item per line), nested groups, discriminated unions
 and lists of them. Every other kind (a list of groups, a nullable group) is
 a read-only summary "not editable yet": its input is never read, and a save
-keeps its stored value. A single reference sends its ID from a hidden input,
-which its picker fills in (``pickers``, ``field_reference.html``); one of a
-kind Sync can't list yet, and a list of them, are read-only, with their
-Change button unavailable.
+keeps its stored value. A reference sends its ID from a hidden input, which
+its picker fills in (``pickers``, ``field_reference.html``), and a list of
+them its IDs from one too, one per line; those of a kind Sync can't list yet
+are read-only, with their Change button unavailable.
 So is a stored value its input can't show as it is (``misfit``: a list
 item one item per line can't show, a line break in a one-line field),
 rather than be changed by a save that never touched it.
@@ -187,15 +187,17 @@ def editable(node: schema.Node) -> bool:
     if node.kind in SCALARS:
         return True
     if node.kind == "list":
-        return not node.nullable and (node.item.kind in LIST_ITEMS or is_items(node))
+        known = node.item.kind in LIST_ITEMS or is_items(node) or has_picker(node)
+        return not node.nullable and known
     if node.kind == "group":
         return not node.nullable
     return node.kind == "union" or has_picker(node)
 
 
 def has_picker(node: schema.Node) -> bool:
-    """Whether a field holds one reference, of a kind that Sync can list."""
-    return node.kind == "reference" and node.reference in lookups.LISTERS
+    """Whether a field holds a reference, or a list of them, of a kind that
+    Sync can list."""
+    return is_reference(node) and (node.item or node).reference in lookups.LISTERS
 
 
 def is_reference(node: schema.Node) -> bool:
@@ -275,8 +277,10 @@ class Field:
 
     A reference, or a list of them, also has its value as it is (``stored``)
     and what ``pickers.dress`` gives it: a second line for its name
-    (``detail``), the ``proof`` a refused form sent, what Sync can no longer
-    find of it (``missing``) and its picker's credential (``slot``).
+    (``detail``), the name it had until lately (``was``), the ``proof`` a
+    refused form sent, that Sync can no longer find it (``missing``) and its
+    picker's credential (``slot``). A list has its ``entries`` instead, each
+    with these of its own (``pickers.chip``).
     """
 
     node: schema.Node
@@ -298,7 +302,9 @@ class Field:
     detail: str = ""
     proof: str = ""
     missing: str = ""
+    was: str = ""
     slot: dict = field(default_factory=dict)
+    entries: list[dict] = field(default_factory=list)
 
     def __post_init__(self):
         """A field's place in the form is its place in the document,
@@ -391,21 +397,29 @@ class Field:
         return ",".join(item.item_key for item in self.children)
 
     @property
-    def called(self) -> str:
-        """What a picker's entries are, in the middle of a sentence:
-        "calendar", "Google Group"."""
-        title = references.KINDS[self.node.reference].title
-        return title if title.startswith("Google") else title.lower()
+    def several(self) -> bool:
+        """Whether it is a list of references."""
+        return self.node.kind == "list" and is_reference(self.node)
 
     @property
-    def where(self) -> str:
-        """The service that a picker's entries are in."""
-        return references.KINDS[self.node.reference].where
+    def reference(self) -> str:
+        """The kind of a reference, or of the references in a list."""
+        return (self.node.item or self.node).reference
 
     @property
-    def any_case(self) -> bool:
-        """Whether a picker's IDs compare without case."""
-        return references.KINDS[self.node.reference].any_case
+    def reference_kind(self) -> references.Kind:
+        """What is known of that kind."""
+        return references.KINDS[self.reference]
+
+    @property
+    def gone(self) -> list[dict]:
+        """The ``entries`` that Sync can no longer find."""
+        return [each for each in self.entries if each["missing"]]
+
+    @property
+    def there(self) -> list[dict]:
+        """The other ``entries``."""
+        return [each for each in self.entries if not each["missing"]]
 
     @cached_property
     def blank(self) -> "Field":

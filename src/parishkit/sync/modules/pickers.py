@@ -14,8 +14,9 @@ comes with, and that no config ever held, isn't saved (``unknown``).
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from django.core import signing
@@ -35,6 +36,8 @@ SALT = "parishkit.sync.reference"
 PROOF_PREFIX = "pick:"
 AGAIN = "Choose it again: Sync can't tell that it exists."
 NO_ID = "Enter the whole ID."
+# How long a rename is told beside an entity's new name.
+RENAMED = timedelta(days=30)
 # What the ID of a kind looks like, and the words for one that doesn't.
 # Google takes "primary" for a calendar too, which names another one for each
 # account.
@@ -89,8 +92,9 @@ def sent(module: str, post) -> dict[references.Use, tuple[Pick, str]]:
     """The entries whose proof a form of ``module`` sent, with the proof
     itself. One that stands for another entity than its field's is no proof
     of that one: they are found by kind and ID."""
-    texts = [post.get(name) for name in post if name.startswith(PROOF_PREFIX)]
-    picks = [(read_proof(module, text), text) for text in texts if text]
+    fields = [post.get(name) for name in post if name.startswith(PROOF_PREFIX)]
+    texts = [text for each in fields for text in each.split()]  # one per line
+    picks = [(read_proof(module, text), text) for text in texts]
     return {pick.use: (pick, text) for pick, text in picks if pick}
 
 
@@ -107,14 +111,21 @@ def unknown(node: schema.Node, part: dict, keys: dict, picks: Mapping) -> dict:
     new = uses - names.rows_of(uses).keys()
     if not new:
         return {}
-    found = forms.flat(forms.fields(node, part, keys=keys)).values()
-    return {
-        item.path: AGAIN
-        for item in found
-        if forms.has_picker(item.node)
-        and item.stored
-        and references.Use(item.node.reference, item.stored) in new
-    }
+    wrong = {}
+    for item in forms.flat(forms.fields(node, part, keys=keys)).values():
+        if not forms.has_picker(item.node):
+            continue
+        mine = schema.references_in(item.stored, item.node)
+        mine = [use for use in dict.fromkeys(mine) if use.id and use in new]
+        if mine and item.several:
+            which = "; ".join(references.numbered(use) for use in mine[: table.NAMED])
+            more = len(mine) - table.NAMED
+            which += f" and {more} more" if more > 0 else ""
+            they = "it exists" if len(mine) == 1 else "they exist"
+            wrong[item.path] = f"Choose {which} again: Sync can't tell that {they}."
+        elif mine:
+            wrong[item.path] = AGAIN
+    return wrong
 
 
 def remember(node: schema.Node, part: dict, picks: Mapping) -> None:
@@ -122,19 +133,31 @@ def remember(node: schema.Node, part: dict, picks: Mapping) -> None:
     page, as of when it was asked, so that no page shows a bare ID.
 
     The save is done by now, so nothing here may fail it. A proof can be from
-    the future, if the server's clock was put back since: it counts as new."""
+    the future, if the server's clock was put back since: it counts as new.
+    What came from one list is stored at once, hundreds of names too."""
+    now = timezone.now()
+    answers: dict[tuple, dict] = {}
     for use in set(schema.references_in(part, node)) & picks.keys():
         pick, _ = picks[use]
-        asked = min(pick.asked, timezone.now())
+        together = answers.setdefault((use.kind, min(pick.asked, now)), {})
+        together[use.id] = pick.found
+    for (kind, asked), found in answers.items():
         try:
-            names.saw(use.kind, {use.id: pick.found}, asked=asked, complete=False)
-        except Exception as error:  # its words could hold the name
+            names.saw(kind, found, asked=asked, complete=False)
+        except Exception as error:  # its words could hold a name
             LOGGER.warning(
-                "The name of a %s that was chosen could not be stored (%s). "
+                "The names of %s %s that were chosen could not be stored (%s). "
                 "The choice itself was saved.",
-                references.KINDS[use.kind].title.lower(),
+                len(found),
+                kind_of(kind, len(found)),
                 type(error).__name__,
             )
+
+
+def kind_of(kind: str, number: int) -> str:
+    """What so many entities of ``kind`` are called."""
+    known = references.KINDS[kind]
+    return known.called if number == 1 else known.several
 
 
 def typed(kind: str, text: str):
@@ -221,7 +244,8 @@ def state(kind: str, lookup: lookups.Lookup | None, *, one: bool) -> dict:
     title = references.KINDS[kind].title.lower()
     failed = "The ID couldn't be looked up" if one else "The list couldn't be loaded"
     if lookup is not None and not lookup.over:
-        words = f"Asking {where}…" if one else f"Loading {title}s from {where}…"
+        several = references.KINDS[kind].several
+        words = f"Asking {where}…" if one else f"Loading {several} from {where}…"
         return {"state": lookups.RUNNING, "words": words, "entries": []}
     if lookup is not None and lookup.state == lookups.FAILED:
         words = lookup.words
@@ -241,7 +265,48 @@ def state(kind: str, lookup: lookups.Lookup | None, *, one: bool) -> dict:
             "Check the ID, and that it is shared with the account."
         )
         return {"state": lookups.FAILED, "words": words, "entries": []}
-    return {"state": lookups.DONE, "words": "", "entries": entries(answer, lookup)}
+    return {
+        "state": lookups.DONE,
+        "words": "",
+        "entries": entries(answer, lookup),
+        # A number has room beside its name, and a list of hundreds needs it.
+        "brief": references.KINDS[kind].id_type is int,
+    }
+
+
+def chip(use: references.Use, row, picks: Mapping) -> dict:
+    """One of several references as its field shows it, from its ``row`` of
+    the current names, if it has one, or from what was just chosen: its name
+    and its second line, that Sync can no longer find it (``missing``), the
+    name it had until lately (``was``), and the ``proof`` that came with it."""
+    pick, text = picks.get(use, (None, ""))
+    known = pick.found if pick else row or names.Found("")
+    return {
+        "id": use.id,
+        **lines(use, known.name, known.detail),
+        "missing": bool(row and row.missing_since and not pick),
+        "was": formerly(row, known.name),
+        "proof": text,
+    }
+
+
+def formerly(row, name: str) -> str:
+    """The name an entity had until it became ``name``, for ``RENAMED``
+    after that, or ""."""
+    if not row or not row.renamed_at or row.previous_name == name:
+        return ""
+    lately = timezone.now() - RENAMED < row.renamed_at
+    return row.previous_name if lately else ""
+
+
+def chips(mine: Iterable[references.Use], rows: Mapping, picks: Mapping) -> list:
+    """The references of a list (``chip``), by name. Those of one name show
+    their second lines (``twin``)."""
+    found = [chip(use, rows.get(use), picks) for use in mine]
+    bearers = Counter(each["name"] for each in found)
+    for each in found:
+        each["twin"] = bearers[each["name"]] > 1
+    return sorted(found, key=lambda each: (each["name"].casefold(), str(each["id"])))
 
 
 def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Mapping) -> None:
@@ -249,7 +314,10 @@ def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Mapping) -> N
     what only the page knows: the credential a picker needs, what a refused
     form had chosen, and what Sync can no longer find."""
     fields = [item for item in forms.every(found) if forms.is_reference(item.node)]
-    held = [list(schema.references_in(item.stored, item.node)) for item in fields]
+    held = [  # without what a refused form left empty
+        [use for use in schema.references_in(item.stored, item.node) if use.id]
+        for item in fields
+    ]
     uses = {use for each in held for use in each}
     rows = names.rows_of(uses)
     # Each credential's state is asked for once: that opens it.
@@ -261,28 +329,23 @@ def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Mapping) -> N
     }
     credentials = {kind: slot_of(owner, name) for kind, owner, name in used}
     for item, mine in zip(fields, held, strict=True):
-        gone = [
-            use
-            for use in mine
-            if use in rows and rows[use].missing_since and use not in picks
-        ]
-        if gone and item.node.kind == "reference":
-            words = names.words(item.node.reference)  # its name stands above
-            item.missing = f"{words[0].upper()}{words[1:]}."
-        elif gone:
-            item.missing = table.missing_words(gone, mine)
+        kind = item.reference
+        shown = chips(mine, rows, picks)
+        if any(each["missing"] for each in shown):
+            # A single one's name stands above these words, several's below.
+            words = names.words(kind)
+            item.missing = f"{words[0].upper()}{words[1:]}"
+        if item.several:
+            item.entries = shown
+        elif shown:
+            item.was = shown[0]["was"]
         if item.note or not forms.has_picker(item.node):
             continue
-        kind = item.node.reference
         item.slot = {
             **credentials[kind],
             "ids": WHERE_IDS.get(kind, ""),
             "action": reverse("sync:reference-choices", args=[manifest.name]),
         }
-        for use in mine:
-            known = rows.get(use) or names.Found("")
-            if use in picks:
-                pick, item.proof = picks[use]
-                known = pick.found
-            shown = lines(use, known.name, known.detail)
-            item.summary, item.detail = shown["name"], shown["detail"]
+        item.proof = "\n".join(each["proof"] for each in shown if each["proof"])
+        if shown and not item.several:
+            item.summary, item.detail = shown[0]["name"], shown[0]["detail"]

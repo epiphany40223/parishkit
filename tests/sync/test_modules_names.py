@@ -5,6 +5,7 @@ Everything here is made up, and nothing asks a real service: a test says
 itself what one answered (``names.saw``).
 """
 
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -487,7 +488,9 @@ def test_a_broken_rule_is_marked_with_the_last_name(signed_in, saw):
     assert listed(html) == ["lectors@example.org"]
     assert f"{MISSING} Lectors." in html
     assert "1 rule uses something that Sync can no longer find." in html
-    assert ">Lectors; Ushers</p>" in body(signed_in.get(address(used)))
+    html = body(signed_in.get(address(used)))
+    chips = re.findall(r'picker-chip(-missing)?" data-picker-chip="(\d+)"', html)
+    assert chips == [("-missing", "4417"), ("", "12"), ("", "88")]
 
 
 def test_no_rule_is_called_sound_before_everything_was_checked(signed_in, saw):

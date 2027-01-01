@@ -198,6 +198,38 @@ class BuildingsConfig(ConfigModel):
     buildings: list[Building] = Field(default_factory=list, title="Buildings")
 
 
+class Team(Record):
+    """Lists of references: of numbers and of texts, on the record itself, in
+    a union and in a list of unions."""
+
+    model_config = {"title": "Team"}
+
+    name: str = Field("", title="Name")
+    ministries: list[PSMinistryRef] = Field(
+        default_factory=list,
+        title="Ministries",
+        description="Members of any of these ministries are on the team.",
+    )
+    rooms: list[CalendarRef] = Field(default_factory=list, title="Room calendars")
+    source: Source = Field(default_factory=WorkgroupSource, title="Leaders")
+    sources: list[Source] = Field(
+        default_factory=list,
+        title="Sources",
+        json_schema_extra={"item_title": "Source"},
+    )
+
+    @property
+    def label(self) -> str:
+        """A team goes by its name."""
+        return self.name
+
+
+class TeamsConfig(ConfigModel):
+    """The settings of another module that no one plans."""
+
+    teams: list[Team] = Field(default_factory=list, title="Teams")
+
+
 class Mapping(Record):
     """One workgroup and the list it fills. Two mappings of one list would
     remove each other's members, but one workgroup may fill several."""
@@ -284,6 +316,14 @@ BUILDINGS = planned(  # in no list: for the tests of the pickers
     "Buildings",
     BuildingsConfig,
     credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
+TEAMS = planned(  # in no list: for the tests of the picker for several
+    "teams",
+    "Teams",
+    TeamsConfig,
+    credentials=GOOGLE,
+    core_credentials=("parishsoft",),
     lookups={"calendar": "google"},
 )
 CONTACTS = planned(

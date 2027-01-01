@@ -1,0 +1,9 @@
+{% load static %}{% comment %}
+A list of references as its field shows it: how many, then each one
+(picker_chip.html), every one that Sync can no longer find first, under the
+words for it. Of the others picker.css shows the first twelve until Show all.
+{% endcomment %}<p class="picker-number" data-picker-number>{% if field.entries %}{{ field.entries|length }} chosen{% else %}None chosen{% endif %}</p>
+    <div class="picker-gone" data-picker-gone{% if not field.gone %} hidden{% endif %}><p class="picker-missing"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><span id="{{ field.id }}-gone">{{ field.missing }}:</span></p>
+    <ul class="picker-chips" aria-labelledby="{{ field.id }}-gone">{% for chip in field.gone %}{% include "sync/modules/picker_chip.html" %}{% endfor %}</ul></div>
+    <ul class="picker-chips picker-first" aria-labelledby="{{ field.id }}-label" data-picker-chips>{% for chip in field.there %}{% include "sync/modules/picker_chip.html" %}{% endfor %}</ul>
+    <button class="btn btn-quiet btn-sm picker-every" type="button" aria-expanded="false" data-picker-every{% if field.there|length <= 12 %} hidden{% endif %}>Show all {{ field.entries|length }}</button>

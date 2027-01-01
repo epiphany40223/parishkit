@@ -558,8 +558,8 @@ most.
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
   reference is shown by its name, or its kind and ID ("Ministry 4417") while
   the name isn't known, and its Change button is unavailable with the reason.
-  Fields for one calendar have a picker. The other kinds, and lists of
-  references, don't yet.
+  Fields for calendars, for one and for several, have a picker. The other kinds
+  don't yet.
 
 ### Pickers
 
@@ -573,9 +573,13 @@ ministries:
   reopening the picker, and selections persist while the filter changes.
 - Selected entries are shown as a removable list, by current name, next to
   the field, with a count.
-- "Select all shown" and "Clear" act on the filtered list, so "every
+- "Select all shown" and "Clear shown" act on the filtered list, so "every
   ministry starting with 1" is a filter plus one click; the result is still
   stored as explicit IDs.
+- What was chosen and isn't on the service's list stays, and is counted, until
+  the administrator removes it.
+- What was stored keeps its order, and what is added comes after it, so
+  History shows only what changed.
 
 Single-reference fields use the same picker with single selection.
 
@@ -588,7 +592,8 @@ Single-reference fields use the same picker with single selection.
   name, the module it was shown for and the time at which the service was
   asked, signed with the server's secret. A save that brings in an ID takes it
   only with such a proof of that very entity, or if this installation's config
-  or its history holds it already. Otherwise the field says "Choose it again".
+  or its history holds it already. Otherwise the field says "Choose it again",
+  and one for several names those that it means ("Choose Ministry 4417 again").
   So no service is asked at the save, and a page that stayed open for an hour,
   or over a restart, still saves.
 - **The name is stored with the save,** in the

@@ -18,9 +18,9 @@ still be edited. A newly chosen ID comes with the proof that Sync showed it
 entity that no service has shown yet goes by its kind and ID ("Ministry
 4417").
 
-A form reads a single reference of a kind that Sync can list
-(``forms.has_picker``). One of another kind, and a list of references, has no
-picker yet: a save keeps what is stored, and Change says ``PICKERS``.
+A form reads a reference, or a list of them, of a kind that Sync can list
+(``forms.has_picker``). One of another kind has no picker yet: a save keeps
+what is stored, and Change says ``PICKERS``.
 """
 
 from collections.abc import Iterable, Mapping
@@ -57,6 +57,18 @@ class Kind:
         if isinstance(value, str) and (self.any_case or "@" in value):
             return value.casefold()
         return value
+
+    @property
+    def called(self) -> str:
+        """What one is called in the middle of a sentence: "calendar",
+        "Google Group"."""
+        return self.title if self.title.startswith("Google") else self.title.lower()
+
+    @property
+    def several(self) -> str:
+        """The same for several: "ministries", "Google Groups"."""
+        ends_in_y = self.called.endswith("y")
+        return f"{self.called[:-1]}ies" if ends_in_y else f"{self.called}s"
 
 
 PARISHSOFT = ("ParishSoft", int, "api_key", "parishsoft")

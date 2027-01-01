@@ -813,25 +813,47 @@ its module's schema. The example's fields are illustrative; the
   the chips above update on Done (or when the field's button closes the
   panel), so nothing above the list moves under the pointer.
 - **Keyboard:** the list is one Tab stop; arrow keys, Home and End move
-  inside it, and Space ticks.
+  inside it, and Space ticks. Up from the first entry goes to the filter.
 - **Missing reference:** shown as a red chip with its last known name (or
-  "Ministry 4417") and Remove, in
-  [the words for it](../modules/spec.md#missing-references) rather than the
+  "Ministry 4417") and Remove. All of them stand first, under
+  [the words for it](../modules/spec.md#missing-references), which replace the
   prototype's "no longer in ParishSoft". Nothing is dropped silently.
-- **Renamed entries** show the current name, with a note.
-- **Single-select variant:** a native radio group. It is built, for
-  calendars; the picker for several isn't yet
-  ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)). It
-  differs from the prototype in these ways:
-  - **The field** shows the name and, under it, what tells two of a name
-    apart (a calendar's ID), then Change. Without a usable credential Change
+- **Renamed entries** show the current name and, for 30 days, "was Lectors"
+  beside it (*Proposed*).
+- **Single-select variant:** a native radio group.
+- **The picker for several** differs from the prototype in these ways:
+  - **The first twelve chips** show, and "Show all 144" shows the rest. Missing
+    ones are always all shown (decided by the Administrator, 2027-01-01).
+  - **A removed chip** stays in its place, struck out and with "Put back",
+    until Done or the save: so no other chip moves under the pointer, and a
+    double click removes one (decided by the Administrator, 2027-01-01). The
+    count says "11 chosen, 1 removed". Removing one while the panel is open
+    clears its tick there.
+  - **The chips** are in order of name. Two of one name show their IDs too.
+    Above them stands how many there are ("12 chosen", "None chosen").
+  - **"Select all shown" and "Clear shown"** are always available, with no
+    line for reasons, and are out of sight while there is no list.
+  - **The line under the filter** also counts what is chosen, what the filter
+    hides too: "287 ministries. 287 chosen.", "18 of 287 shown. 12 chosen in
+    all. 1 of them can't be found." It says "isn't on this list" of one that
+    isn't known to be missing.
+  - **What is looked up by its ID** is ticked whatever else the person ticked
+    meanwhile. It stays in view above the list, while it is ticked, when
+    another ID is looked up.
+  - **A short ID** (a number) stands beside the name, not under it, so a list
+    of hundreds is half as long.
+- **Both pickers** differ from the prototype in these ways. What is said of
+  the ticked entry holds for each one of several:
+  - **The field** for one shows the name and, under it, what tells two of a
+    name apart (a calendar's ID), then Change. Without a usable credential Change
     is unavailable, with the reason and a link to where one is chosen. The
     [words for a missing entity](../modules/spec.md#missing-references) stand
     under the name, and it can stay.
-  - **The list** opens where the chosen entry is, which is ticked. Its height
-    is fixed, so nothing under it moves as it loads, and cuts a row in half,
-    which shows that there is more where the system hides scroll bars. A
-    field that may be empty has "Not set" first.
+  - **The list** opens where the chosen entry is, which is ticked, or for
+    several at its start. Its height is fixed, so nothing under it moves as it
+    loads, and cuts a row in half, which shows that there is more where the
+    system hides scroll bars. A field for one that may be empty has "Not set"
+    first.
   - **The line under the filter** says that the list is loading, how many
     there are ("14 calendars.", "3 of 14 shown."), that the chosen one isn't
     among them, or why the list couldn't be loaded, with Try again in the

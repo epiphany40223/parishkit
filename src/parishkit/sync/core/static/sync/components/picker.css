@@ -12,6 +12,30 @@
 .picker-missing { display: flex; align-items: flex-start; gap: var(--s1); margin: 0; font-size: var(--text-sm); color: var(--danger); }
 .picker-missing .icon { flex: none; margin-top: .1rem; }
 
+/* Several: how many, then a chip for each. Those that Sync can no longer find
+   stand first, under the words for it. */
+.picker-several { max-width: 44rem; margin-top: var(--s1); }
+.picker-number { margin: 0; font-size: var(--text-md); font-weight: 500; font-variant-numeric: tabular-nums; }
+.picker-gone { margin-top: var(--s2); }
+.picker-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.picker-chips:empty { display: none; }
+.picker-chip { display: inline-flex; align-items: flex-start; gap: var(--s1); max-width: 100%; padding: .125rem var(--s3); border: 1px solid var(--border); border-radius: 1rem; background: var(--surface-subtle); font-size: var(--text-sm); }
+.picker-chip:has(> .picker-chip-remove) { padding-inline-end: .125rem; }
+.picker-chip-words { min-width: 0; padding-block: .125rem; overflow-wrap: anywhere; }
+.picker-chip-note { color: var(--text-muted); }
+/* 24 px, the least a target may have (WCAG 2.2). */
+.picker-chip-remove { display: inline-grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; }
+.picker-chip-remove:hover { background: var(--surface-hover); color: var(--text); }
+.picker-chip-remove .icon { width: .875rem; height: .875rem; }
+.picker-chip-missing { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.picker-chip-missing .picker-chip-note, .picker-chip-missing .picker-chip-remove { color: inherit; }
+/* Removed: in its place, as wide as before, until Done or a save. */
+.picker-chip[data-chip-removed] { border-style: dashed; background: transparent; color: var(--text-muted); }
+.picker-chip[data-chip-removed] .picker-chip-words { text-decoration: line-through; }
+.picker-chip[data-chip-removed] .picker-chip-remove .icon:first-child, .picker-chip:not([data-chip-removed]) .picker-chip-remove .icon:last-child { display: none; }
+.picker-first > :nth-child(n + 13) { display: none; }
+.picker-every { margin-top: var(--s2); padding-inline: 0; }
+
 .picker { grid-template-columns: minmax(0, 1fr); } /* no long ID widens it */
 .picker-panel { max-width: 36rem; margin-top: var(--s1); border: 1px solid var(--border-control); border-radius: var(--radius-lg); background: var(--surface); }
 .picker-filter { padding: var(--s3) var(--s3) 0; }
@@ -42,6 +66,13 @@
 .picker-list li + li .check { margin-top: 0; }
 .picker-option:hover { background: var(--surface-hover); }
 .picker-option:has(input:checked) { background: var(--accent-soft); }
+/* A short ID stands beside its name: a list of hundreds is half as long. */
+.picker-brief .picker-option > span { display: flex; flex: 1; gap: var(--s3); justify-content: space-between; align-items: baseline; }
+.picker-brief .picker-sub { flex: none; font-variant-numeric: tabular-nums; }
+/* They keep their place while there is no list for them to act on. */
+.picker-tools { display: flex; flex-wrap: wrap; gap: var(--s2); padding: 0 var(--s3) var(--s3); }
+.picker-panel:not(:has(.picker-entries .picker-list)) .picker-tools { visibility: hidden; }
+.picker-kept:not(:empty) { border-bottom: 1px solid var(--border); }
 .picker-empty { margin: 0; padding: var(--s6) var(--s3); text-align: center; color: var(--text-muted); font-size: var(--text-md); overflow-wrap: anywhere; }
 .picker-empty p { margin: 0 0 var(--s3); }
 .picker-loading { padding: var(--s2) var(--s3); }
