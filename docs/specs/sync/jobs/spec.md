@@ -235,8 +235,8 @@ first ([Module API](#module-api)).
     complete stays in any case. That memory comes back with the first sweep
     after the run has ended.
   - **Deleting** is the scheduler's alone (`datasets.sweep`): after it has
-    settled what the last container left, and after it has recorded an end, as
-    often as it takes until a sweep has worked. It deletes the directory of
+    settled what the last container left, and then every few seconds, once it
+    has recorded the ends there are. It deletes the directory of
     every run that is not under way, which covers every way a run can end. A
     run with a [stuck](#never-twice-at-once) step has not ended: what is left of
     the step may still write, so its data stays until Sync starts again. A
@@ -624,12 +624,28 @@ is 20 s, as long as gunicorn's whole stop. So:
   start-up either, when log retention may be rebuilding the whole file: it
   waits, says so in the log, and starts no step until it has settled what the
   last container left.
+  - *Proposed:* trouble of the database itself is tried again every second for
+    as long as it takes: a lock, a failing disk, a full one, or a damaged file.
+    Damage won't pass by itself, but a restart doesn't repair it either, and
+    would come again and again. So the portal stays up, as far as it can
+    without the damaged part, and a person can see what is wrong. A statement
+    that the database refuses is a fault in Sync. That counts as a failure of
+    the scheduler, which ends the worker ([above](#what-happens-when)).
+  - *Proposed:* such trouble is logged at first and then every 10 minutes. At
+    10 minutes the administrators get one notification, and another once the
+    scheduler can work again. Progress that can't be saved is only logged.
+  - *Proposed:* meanwhile every queued step waits "until Sync can use its
+    database again". The database may still call a step running that has ended,
+    so no reason names it.
+  - An end that can't be written doesn't keep the other jobs from their times,
+    though it keeps its own slot.
 - **A step's row is written before it starts.** If that write fails, the step
   does not start. If the start itself fails, the thread reports it and the
   step is recorded `failed` with the reason.
 - **The result decides when the job is free.** While it cannot be written,
   the row stays `running` and the job stays locked.
-- **At a shutdown** the scheduler tries until 14 s after it was told to stop.
+- **At a shutdown** the scheduler tries until 14 s after it has seen the stop,
+  which a wait for the lock can delay by 2 s.
   If the lock is still held, the row stays `running`, and the next start marks
   it `interrupted`, even if the step had succeeded. What happened is still on
   standard error, which journald keeps.
@@ -651,7 +667,9 @@ left. It sends **no signal**: those processes are gone.
   not: it is `interrupted` and its document deleted.
 - All leftover dataset directories are deleted.
 - Whether an interrupted job runs again now or at its next time is under
-  [Missed times](#missed-times), and the notification says it for each.
+  [Missed times](#missed-times), and the notification says it for each. It is
+  sent once that has been decided; during an update, it says that this comes
+  once the update has ended.
 
 ### Never twice at once
 
@@ -753,6 +771,8 @@ update to meet a running job: the updater raises the maintenance barrier at
 once, and goes on when nothing runs, before anything else can start.
 
 - **No new run starts** while the barrier is up, and no time is counted as due.
+  Once it is down, a run that waited starts only after the scheduler has looked
+  at what each job missed, as a waiting run stands for the times that passed.
 - **A run that has started finishes all its steps**, also those that have not
   begun. Half a sync is worse than a longer wait, and the run's datasets would
   be gone after the restart.
@@ -785,7 +805,15 @@ The updater asks `/health` every few seconds:
   until its end is **recorded**. Behind the barrier it is at least 1 while a
   run that has started may still start a step, so it is never 0 for a moment
   between two steps of a run. At 0 nothing runs, and nothing will start.
+  While the scheduler can't use the database it is at least 1 too, as nobody
+  can say that nothing will start.
 - **`steps_stuck`** is the number of stuck steps, which no wait ends.
+- **`steps_unsure`** (*Proposed*) tells those two cases apart: for how many
+  seconds the scheduler has not been able to use its database, and 0 while it
+  can. From 600 on, the updater doesn't say that a job runs, but that Sync can't
+  say what runs, and why. An update at night is put off and says so. One that a
+  person starts asks whether to go on, as the update may be the repair. If so,
+  Sync is stopped as at the drain limit, which gives each step its grace.
 - **`drain_limit`** is the limit in seconds: that of this drain once
   the scheduler has seen the barrier, and the setting until then. The updater
   waits for so long, and a margin for the last stop (35 s) and its record.

@@ -19,7 +19,7 @@ import pytest
 from parishkit import pk_cron_runner
 from parishkit.pk_cron_runner import JobResult, StopRecord
 from parishkit.sync import gunicorn_conf, logbook, runtime, worker
-from parishkit.sync.jobs import supervise
+from parishkit.sync.jobs import loop, supervise
 from parishkit.sync.jobs.models import Run, State
 from parishkit.sync.jobs.protocol import (
     Change,
@@ -715,8 +715,8 @@ def test_ending_the_worker_without_a_thread(monkeypatch):
 def test_a_shutdown_fits_in_the_limits_around_it():
     """Each limit ends before the one around it, from the files that set them
     (PS-R-013): a stop that is seen at the next look, its grace, and the end
-    after KILL; the last records, by 14 s (task 6.1); gunicorn's; Podman's;
-    systemd's."""
+    after KILL; the last records, and a wait for the database's lock that began
+    just before; gunicorn's; Podman's; systemd's."""
     polls = 4 * pk_cron_runner._POLL_SECONDS
     stop = (
         pk_cron_runner.WATCH_SECONDS
@@ -728,7 +728,10 @@ def test_a_shutdown_fits_in_the_limits_around_it():
     (podman,) = re.findall(r"^PodmanArgs=--stop-timeout=(\d+)$", unit, re.M)
     (systemd,) = re.findall(r"^TimeoutStopSec=(\d+)$", unit, re.M)
     graceful = gunicorn_conf.graceful_timeout
-    assert stop < 14 < graceful < int(podman) < int(systemd)
+    assert stop + loop.LOCK_WAIT < loop.STOP_LIMIT
+    # It sees the stop this much later at most.
+    assert graceful > loop.STOP_LIMIT + loop.LOCK_WAIT + loop.POLL
+    assert graceful < int(podman) < int(systemd)
     assert worker.LOCK_WAIT < supervise.SHUTDOWN_GRACE
 
 

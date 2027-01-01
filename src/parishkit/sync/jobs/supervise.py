@@ -1,8 +1,8 @@
 """One step's thread: it starts the step's process, watches it, stops it when
 it must, and says how it ended (jobs spec, Supervision).
 
-The scheduler will make one ``StepThread`` for each step it starts (#2214, task
-6); nothing does yet. They share only memory. The scheduler leaves a request
+The scheduler (``loop``) makes one ``StepThread`` for each step it starts. They
+share only memory. The scheduler leaves a request
 (``cancel``, ``drain``) and reads ``live`` and, once it is there, ``outcome``.
 
 This thread never uses the database, which could be locked for longer than a

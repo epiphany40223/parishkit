@@ -6,7 +6,7 @@ See ``docs/specs/sync/jobs/spec.md``. So far it holds the tables
 the process a step runs in, what its job is given (``context``, and the data
 jobs share, ``datasets``), what it reports (``protocol``, ``traces``,
 ``errors``) and the thread that starts, watches and stops it (``supervise``).
-Nothing calls the queue or starts such a thread yet: the scheduler will.
+The scheduler (``loop``) ties them together. Nothing starts it yet.
 
 The spec's answers marked "Proposed" each live in one place: the schedule's
 forms in ``schedule.parse``, a missed time in ``queue.take_turn`` and
