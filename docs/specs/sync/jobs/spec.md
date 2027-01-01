@@ -365,10 +365,17 @@ are named only in a `change`.
 **No secret is in an event.** The child replaces each credential it gave the
 job, and the secret parts at any depth of one that is JSON, wherever they
 stand in an event: as they are, as JSON spells them, and line by line, as for
-a private key. It does the same to each line that the job prints through
-Python's `sys.stdout` and `sys.stderr`. It doesn't see what a library in C or
-another program prints past those, nor other forms of a secret (an encoded one,
-or a part of a line): not writing them is the module's part.
+a private key. It does the same to what the job prints through Python's
+`sys.stdout` and `sys.stderr`, a whole line at a time; one over 64 KiB is cut
+only where no credential can be. Not writing what gets past is the module's
+part:
+
+- another form of a secret, such as an encoded one or a part of a line;
+- a secret, or a line of one, under 6 characters: replacing so short a text
+  would garble every message;
+- what a library in C or another program prints;
+- what is printed to the streams as they were before the job began, such as
+  `sys.__stdout__` or one that a library kept.
 
 **The parent takes the child for hostile.** A broken or hostile step can write
 anything, and must cost no more than its own run:
@@ -505,6 +512,9 @@ not sent by number, so they cannot reach a wrong process.
   gives the state, and the shortest grace counts: a cancel, a stall, the drain,
   Sync's own stop. So a cancel together with a shutdown is `cancelled`, with a
   grace of 5 s. After that the first reason stands.
+- **A step that reported its end and then hangs** has not ended by itself. If
+  not even KILL ends it, it is stuck as `cancelled` or whatever it was being
+  stopped for, and not as what it had reported.
 - **A stop that is asked before the start** starts nothing.
 - *Proposed:* **a step whose exit status something else took** counts as stuck,
   and says so: nobody can tell whether its group has ended. It can't happen as

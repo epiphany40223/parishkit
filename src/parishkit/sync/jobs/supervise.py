@@ -220,7 +220,12 @@ class StepThread:
                 self.outcome = self._supervise()
             self._ended.set()
         except BaseException as error:
-            self._give_up(f"step {order.step} can't be recorded: {describe(error)}")
+            # Without memory even the words can fail, and it must end all the same.
+            try:
+                why = f"step {order.step} can't be recorded: {describe(error)}"
+            except BaseException:
+                why = "a step can't be recorded"
+            self._give_up(why)
 
     def _supervise(self) -> Outcome:
         """Run the step and say how it ended, whatever goes wrong here."""
@@ -238,9 +243,6 @@ class StepThread:
                 self._pipe.close()
             self._log(result)
             state, reason = self._judge(result)
-            if not finished:
-                left = LEFT_BEHIND if ours(self._pid) else TAKEN
-                reason = f"{reason} {left}".lstrip()
             return self._end(state, reason, stuck=not finished)
         except BaseException as error:
             # ``run_job`` has stopped the step before it raised, and says so.
@@ -401,6 +403,9 @@ class StepThread:
         if not result.started:
             return State.FAILED, f"It could not be started: {result.stderr}"
         said = self._reader.result
+        # Of a step that isn't finished ``run_job`` gives 1 for a status it
+        # doesn't know, and 1 is also how the worker says that the job failed.
+        status = result.returncode if result.finished else unread(self._pid)[1]
         if result.stopped == STOP_TIMEOUT:
             # ``run_job`` doesn't tell a timed-out step's own exit status.
             limit = seconds(self.order.timeout)
@@ -412,15 +417,15 @@ class StepThread:
         # What it said and its exit status agree, so it ended by itself, also
         # if a stop had just begun.
         if said is not None and not result.output_exceeded:
-            if (said.status, result.returncode) == (SUCCEEDED, 0):
+            if (said.status, status) == (SUCCEEDED, 0):
                 return State.SUCCEEDED, ""
-            if (said.status, result.returncode) == (FAILED, worker.FAILED):
+            if (said.status, status) == (FAILED, worker.FAILED):
                 return State.FAILED, said.reason or "The job failed without a reason."
         if result.stopped is not None:
             return State(result.stopped), self._wish.reason
-        if not result.finished and not ours(self._pid):
+        if status is None:
             return State.FAILED, "Nobody can tell how it ended."
-        ended = ending(result)
+        ended = ending(status)
         if said is None:
             return State.FAILED, f"It {ended} without saying how it went."
         if said.status == SUCCEEDED:
@@ -430,7 +435,11 @@ class StepThread:
     def _end(
         self, state: State, reason: str, *, stuck: bool = False, place: str = ""
     ) -> Outcome:
-        """The outcome, with all that the step has reported."""
+        """The outcome, with all that the step has reported. The reason of a
+        stuck one says so, whatever else went wrong."""
+        if stuck:
+            left = LEFT_BEHIND if unread(self._pid)[0] else TAKEN
+            reason = f"{reason} {left}".lstrip()
         said = self._reader.result
         return Outcome(
             state=state,
@@ -526,26 +535,32 @@ def measure(process: Path) -> tuple[int | None, int | None, float | None]:
     return memory, peak, used
 
 
-def ours(pid: int) -> bool:
-    """Whether a child that ended is still there for its exit status to be
-    read. Only looks: it takes and signals nothing."""
+def unread(pid: int | None) -> tuple[bool, int | None]:
+    """Whether a child is still there for its exit status to be read, and that
+    status as ``JobResult`` gives it: None while the child runs, or when
+    something else took it. Only looks: it takes and signals nothing."""
+    if pid is None:
+        return True, None
     try:
-        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        ended = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     except ChildProcessError:
-        return False
-    return True
+        return False, None
+    if ended is None:
+        return True, None
+    exited = ended.si_code == os.CLD_EXITED
+    return True, ended.si_status if exited else -ended.si_status
 
 
-def ending(result: JobResult) -> str:
-    """How a process ended, in words that follow "It"."""
-    number = -result.returncode
+def ending(status: int) -> str:
+    """How a process that nobody stopped ended, in words that follow "It"."""
+    number = -status
     if number <= 0:
-        return f"ended with status {result.returncode}"
+        return f"ended with status {status}"
     try:
         name = signal.Signals(number).name
     except ValueError:
         name = f"signal {number}"
-    if name == "SIGKILL" and result.stopped is None:
+    if name == "SIGKILL":
         return "was killed (SIGKILL), perhaps because memory ran out,"
     return f"was ended by {name}"
 
@@ -560,22 +575,28 @@ def describe(error: BaseException) -> str:
     return f"{type(error).__name__} at [{where(error)}]"
 
 
-def end_worker(why: str, *, leave: Callable[[int], None] = os._exit) -> None:
+def end_worker(why: str) -> None:
     """End the web worker, and so the container with every step in it: the last
     resort of a step's thread and of the scheduler's (jobs spec, What happens
     when).
 
-    It says why on standard error and in the log first, for ``LAST_WORDS`` at
+    It says why in the log and on standard error first, for ``LAST_WORDS`` at
     most. Both are done by a thread of their own, as either can block: on a
-    full pipe, or on a locked database.
+    locked database, or on a full pipe. The log's record is queued first and
+    past the console's handler, which writes to standard error too. The log
+    has its own thread, so a blocked standard error doesn't cost the record.
     """
 
     def say() -> None:
         """The last words."""
         with suppress(Exception):
+            words = ("Sync's web worker ends: %s", (why,))
+            logbook.SyncLogHandler().handle(
+                LOGGER.makeRecord(LOGGER.name, logging.CRITICAL, "", 0, *words, None)
+            )
+        with suppress(Exception):
             print(f"parishkit-sync: ending: {why}", file=sys.stderr, flush=True)
         with suppress(Exception):
-            LOGGER.critical("Sync's web worker ends: %s", why)
             logbook.flush(LAST_WORDS)
 
     try:
@@ -586,4 +607,4 @@ def end_worker(why: str, *, leave: Callable[[int], None] = os._exit) -> None:
         with suppress(BaseException):
             os.write(2, f"parishkit-sync: {type(error).__name__}\n".encode())
     finally:
-        leave(1)
+        os._exit(1)

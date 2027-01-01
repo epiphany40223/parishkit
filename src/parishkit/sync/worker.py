@@ -47,7 +47,8 @@ OOM_FILE = Path("/proc/self/oom_score_adj")
 # after such a wait, and when Sync itself stops, KILL follows 5 s after TERM.
 # ``ctx.state`` waits again (``context.STATE_WAIT``).
 LOCK_WAIT = 3
-# A printed line is passed on in pieces from here on, in bytes.
+# A printed line is passed on in pieces once it is this much longer than the
+# longest credential, in bytes.
 LONGEST_LINE = 64 * 1024
 FAILED = 1
 # As a shell reports a process that TERM ended.
@@ -334,11 +335,12 @@ def logging_to(outbox) -> Iterator[None]:
 
 class Cleaned(io.RawIOBase):
     """Takes what a job prints and passes it on without the credentials it was
-    given. It works on whole lines, as one may be printed in pieces."""
+    given. It works on whole lines, as one may be printed in pieces, and cuts a
+    very long one only where no credential can be (``Outbox.cut``)."""
 
-    def __init__(self, stream, clean: Callable[[str], str]):
+    def __init__(self, stream, outbox):
         self._stream = stream
-        self._clean = clean
+        self._outbox = outbox
         self._line = bytearray()
         # A ``__del__`` that prints can come in the middle of a write.
         self._lock = threading.RLock()
@@ -356,31 +358,28 @@ class Cleaned(io.RawIOBase):
         return False
 
     def write(self, data) -> int:
-        """Pass on the lines that ``data`` completes."""
+        """Pass on the lines that ``data`` completes, and the start of one that
+        gets too long."""
         data = bytes(data)
         with self._lock:
             self._line += data
-            end = self._line.rfind(b"\n") + 1
-            if not end and len(self._line) > LONGEST_LINE:
-                end = len(self._line)
-            if end:
-                lines = bytes(self._line[:end])
-                del self._line[:end]
-                self._pass_on(lines)
+            self._pass_first(self._line.rfind(b"\n") + 1)
+            if len(self._line) > LONGEST_LINE:
+                self._pass_first(self._outbox.cut(bytes(self._line), LONGEST_LINE))
         return len(data)
 
     def finish(self) -> None:
         """Pass on a last line without an end."""
         with self._lock:
-            line = bytes(self._line)
-            self._line.clear()
-            if line:
-                self._pass_on(line)
+            self._pass_first(len(self._line))
 
-    def _pass_on(self, data: bytes) -> None:
-        """Write to the stream itself, at once."""
-        self._stream.write(self._clean(data.decode("utf-8", "replace")))
-        self._stream.flush()
+    def _pass_first(self, size: int) -> None:
+        """Write so much of what is kept to the stream itself, at once."""
+        if size:
+            data = bytes(self._line[:size])
+            del self._line[:size]
+            self._stream.write(self._outbox.clean(data.decode("utf-8", "replace")))
+            self._stream.flush()
 
 
 @contextmanager
@@ -388,10 +387,12 @@ def printing_to(outbox) -> Iterator[None]:
     """Take the job's credentials out of what it prints, as out of its events.
 
     This covers Python's ``sys.stdout`` and ``sys.stderr``. What another program
-    or a library in C writes to the process's output goes past it.
+    or a library in C writes to the process's output goes past it, and so does
+    what is written to either stream as it was before, such as
+    ``sys.__stdout__``.
     """
     before = sys.stdout, sys.stderr
-    cleaned = [Cleaned(stream, outbox.clean) for stream in before]
+    cleaned = [Cleaned(stream, outbox) for stream in before]
     sys.stdout, sys.stderr = (
         io.TextIOWrapper(each, "utf-8", "backslashreplace", "", write_through=True)
         for each in cleaned

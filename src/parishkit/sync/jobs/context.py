@@ -32,10 +32,10 @@ It runs in a process of its own, which ends with it. What it must keep to:
   ``ctx.state`` holds no more of a person than an ID, in its keys as in its
   values.
 * **No secrets in anything it says.** Sync replaces the credentials the job
-  was given wherever it finds them in an event, but not parts or other forms
-  of them, nor what the job prints. An exception's text can hold one, or a
-  name: don't log it. Log the exception itself with ``exc_info``, of which
-  only the type and the place are sent.
+  was given wherever it finds them in an event or in what the job prints, but
+  not parts or other forms of them, nor what a library in C prints. An
+  exception's text can hold one, or a name: don't log it. Log the exception
+  itself with ``exc_info``, of which only the type and the place are sent.
 * **Logs and changes have limits.** Past 10,000 log events or 4 MiB of them,
   and past 5,000 changes, the rest is dropped and only counted. Fields that
   make a log event longer than 64 KiB are left out.
@@ -48,8 +48,8 @@ It runs in a process of its own, which ends with it. What it must keep to:
   ``ctx.count(errors=1)`` and go on. A missing credential, or mail that isn't
   set up, would fail every record, so those end the job.
 * **Show that it is alive.** A job that reports nothing for its stall timeout
-  is stopped. ``phase.advance``, ``ctx.count`` and ``ctx.log`` all count;
-  ``ctx.heartbeat`` is for work with nothing else to say. Call it when
+  is stopped. ``phase.advance`` and ``ctx.count`` count, and ``ctx.log``
+  doesn't; ``ctx.heartbeat`` is for work with nothing else to say. Call it when
   something was done, never from a timer, which would hide a call that hangs.
 * **It can be stopped at any time.** An exception that is no ``Exception`` is
   then raised in it. Clean up in ``finally`` or ``with``, where ``ctx`` still
@@ -169,6 +169,31 @@ class Outbox:
     def clean(self, text: str) -> str:
         """Text without the credentials, for what is no event."""
         return scrub(text, self._secrets)
+
+    def cut(self, data: bytes, most: int) -> int:
+        """Where to cut a line that may still go on, so that what is before can
+        be cleaned on its own: no credential that begins there ends after. It
+        is 0 up to ``most`` bytes and the length of the longest credential,
+        as more may come."""
+        secrets = [each.encode("utf-8", "backslashreplace") for each in self._secrets]
+        longest = max(map(len, secrets), default=0)
+        if len(data) <= most + longest:
+            return 0
+        # One that begins before this has ended by now.
+        end = len(data) - max(longest - 1, 0)
+        # Not within a character.
+        while 0 < end < len(data) and data[end] & 0xC0 == 0x80:
+            end -= 1
+        while end > 0:
+            across = [
+                data.find(each, max(0, end - len(each) + 1), end + len(each) - 1)
+                for each in secrets
+            ]
+            if not (begins := [at for at in across if at >= 0]):
+                return end
+            end = min(begins)
+        # Nothing but one in the other, which no real credential makes.
+        return len(data)
 
     def send(self, kind: type[Event], **fields: Any) -> None:
         """Send an event now. A wrong value raises ``ValueError``."""

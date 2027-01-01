@@ -6,6 +6,7 @@
 
 import ast
 import asyncio
+import io
 import json
 import logging
 import os
@@ -1116,6 +1117,56 @@ def test_a_printed_line_without_end_is_passed_on(capsys):
     with worker.printing_to(Outbox(lambda line: None)):
         print("x" * (worker.LONGEST_LINE + 1), end="")
         assert len(capsys.readouterr().out) == worker.LONGEST_LINE + 1
+
+
+def cleaned(outbox, *pieces):
+    """What each of these leaves in the output once it is written."""
+    raw = io.BytesIO()
+    # It has a buffer of its own, as a real standard output may.
+    stream = worker.Cleaned(
+        io.TextIOWrapper(io.BufferedWriter(raw, 2**20), "utf-8", newline=""), outbox
+    )
+    shown = []
+    for piece in pieces:
+        stream.write(piece)
+        shown.append(raw.getvalue())
+    stream.finish()
+    return [*shown, raw.getvalue()]
+
+
+def test_what_is_printed_is_passed_on_at_once():
+    """Nothing waits in the stream's own buffer, as KILL would lose it."""
+    assert cleaned(Outbox(lambda line: None), b"a\nb") == [b"a\n", b"a\nb"]
+
+
+@pytest.mark.parametrize("length", [40, 41, 42, 43])
+def test_no_key_is_cut_in_a_long_line(monkeypatch, length):
+    """Wherever it stands, one that holds another too, and no character is cut
+    in half. What is kept stays bounded."""
+    monkeypatch.setattr(worker, "LONGEST_LINE", length)
+    outbox = Outbox(lambda line: None)
+    for key in ("hush-é-hush", "hush-é-hush-and-more"):
+        outbox.hide(key)
+    for before in range(3 * length):
+        text = "é" * before + "hush-é-hush-and-more" + "é" * 50 + "hush-é-hush"
+        line = text.encode()
+        for size in (1, 7, len(line)):
+            pieces = [line[at : at + size] for at in range(0, len(line), size)]
+            shown = cleaned(outbox, *pieces)
+            want = "é" * before + "[redacted]" + "é" * 50 + "[redacted]"
+            assert shown[-1].decode() == want
+            if size == 1:
+                half = len(line) // 2
+                assert half - len(shown[half]) <= length + 2 * 23
+
+
+def test_a_credential_made_of_itself_is_passed_on(monkeypatch):
+    """No cut is free of it, and it still takes no more memory."""
+    monkeypatch.setattr(worker, "LONGEST_LINE", 40)
+    outbox = Outbox(lambda line: None)
+    outbox.hide("aaaaaaa")
+    shown = cleaned(outbox, b"a" * 70)
+    assert shown == [b"[redacted]" * 10] * 2
 
 
 # ---- What the source must not do ---------------------------------------------

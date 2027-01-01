@@ -12,6 +12,7 @@ import threading
 import time
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,6 +34,8 @@ from parishkit.sync.jobs.supervise import Order, StepThread
 
 ROOT = Path(__file__).resolve().parents[2]
 PID = 4242
+# The real one, which ``nothing_real`` replaces.
+UNREAD = supervise.unread
 DONE = Result("succeeded", "All done.", "")
 BROKEN = Result("failed", "", "The list is gone.", "jobs/x.py:3 in run")
 READING = Progress("Reading", 3, 9, "pages", "")
@@ -57,8 +60,8 @@ def nothing_real(monkeypatch):
     for name in ("kill", "killpg", "_exit"):
         monkeypatch.setattr(os, name, refuse)
     monkeypatch.setattr(pk_cron_runner, "start_child", refuse)
-    # A child's exit status is always there to be read, unless a test says no.
-    monkeypatch.setattr(supervise, "ours", lambda pid: True)
+    # A stuck step's own process runs on, unless a test says otherwise.
+    monkeypatch.setattr(supervise, "unread", lambda pid: (True, None))
 
 
 class Stage:
@@ -71,7 +74,8 @@ class Stage:
 
     def __init__(self, proc, *looks, error=None, stop=None, preview=False, **result):
         self.looks, self.error, self.stop, self.result = looks, error, stop, result
-        self.now, self.up = 100.0, True
+        # Far above every limit, as a server's clock is.
+        self.now, self.up = 1_000_000.0, True
         self.stops, self.records, self.given_up, self.options = [], [], [], {}
         self.ended = threading.Event()
         self.thread = StepThread(
@@ -282,8 +286,30 @@ def test_changes_are_a_previews_alone(stage):
     assert stage(sends(change, DONE)).outcome().changes == ()
 
 
+def test_a_last_line_that_was_cut_is_reported(stage, caplog):
+    """With the other lines that can't be read."""
+
+    def half(stage):
+        """Half an event."""
+        os.write(stage.into, b'{"event":')
+
+    stage(half).outcome()
+    assert "Skipped a line from the job: it was cut short." in caplog.text
+
+
+def test_it_is_measured_once_a_second(stage, monkeypatch):
+    """Not at each look."""
+    asked = []
+    monkeypatch.setattr(
+        supervise, "measure", lambda process: asked.append(1) or (1, 1, 1.0)
+    )
+    stage(*[waits(0.25)] * 9).outcome()
+    assert len(asked) == 3
+
+
 def test_memory_and_processor(stage, tmp_path):
-    """The peak is the kernel's own, and stays when the process is gone."""
+    """The peak is the kernel's own, and stays when the process is gone. The
+    time in the kernel counts too, and never goes back."""
     process = tmp_path / str(PID)
     process.mkdir()
     tick = os.sysconf("SC_CLK_TCK")
@@ -298,7 +324,8 @@ def test_memory_and_processor(stage, tmp_path):
             stage.now += 1
             (process / "status").write_text(f"VmHWM:\t{most} kB\nVmRSS:\t{rss} kB\n")
             zeros = "0 " * 10
-            (process / "stat").write_text(f"{PID} (a) b) S {zeros}{ticks} 0 0")
+            half = ticks // 2
+            (process / "stat").write_text(f"{PID} (a) b) S {zeros}{half} {half} 0")
 
         return look
 
@@ -310,18 +337,21 @@ def test_memory_and_processor(stage, tmp_path):
         (process / "stat").unlink()
         stage.send(DONE)
 
-    looks = uses(10, 50, 0), uses(20, 40, tick // 2), ends
+    looks = uses(10, 50, 0), uses(20, 40, tick // 2), uses(20, 40, 0), ends
     last = stage(*looks).outcome().live
     assert (seen[1].memory, seen[1].cpu) == (10 * 1024, None)
     assert (seen[2].memory, seen[2].cpu) == (20 * 1024, 0.5)
+    assert seen[3].cpu == 0
     assert (last.memory, last.peak) == (None, 50 * 1024)
 
 
 def test_what_it_printed_is_logged(stage, caplog):
-    """The end of each stream that isn't empty."""
+    """The end of each stream that isn't empty, and the runner's problems."""
     caplog.set_level(logging.INFO)
     text = "a" * 9000 + "the end"
-    stage(sends(DONE), stdout=text, stderr=" \n").outcome()
+    stage(sends(DONE), stdout=text, stderr=" \n", problems=("It left 7.",)).outcome()
+    (left,) = [r for r in caplog.records if r.getMessage() == "It left 7."]
+    assert left.levelno == logging.WARNING
     (said,) = [r.getMessage() for r in caplog.records if "standard" in r.getMessage()]
     assert said == f"Its standard output (only its end):\n{text[-8000:]}"
 
@@ -423,6 +453,13 @@ def test_a_shutdown_in_a_cancels_grace(stage):
     assert play.stops == [("cancelled", 30)] * 2 + [("cancelled", 5)]
 
 
+def test_a_cancel_in_a_drains_grace(stage):
+    """A person's wish goes before an update's only at the same look."""
+    outcome = stage(drains, cancels, returncode=-15).outcome()
+    assert outcome.state == State.INTERRUPTED
+    assert outcome.reason.startswith("An update didn't wait")
+
+
 @pytest.mark.parametrize("look", [cancels, shuts_down, drains])
 @pytest.mark.parametrize(
     ("said", "status", "state"),
@@ -481,12 +518,72 @@ def test_a_stuck_step(stage, monkeypatch):
     assert outcome.reason == (
         "It was cancelled. Something it started could not be stopped."
     )
+    monkeypatch.setattr(supervise, "unread", lambda pid: (True, 0))
     outcome = stage(sends(DONE), finished=False).outcome()
     assert outcome.stuck and outcome.state == State.SUCCEEDED
-    monkeypatch.setattr(supervise, "ours", lambda pid: False)
+    monkeypatch.setattr(supervise, "unread", lambda pid: (False, None))
     outcome = stage(sends(DONE), finished=False, returncode=1).outcome()
     assert outcome.stuck and outcome.state == State.FAILED
     assert outcome.reason == f"Nobody can tell how it ended. {supervise.TAKEN}"
+
+
+@pytest.mark.parametrize(
+    ("look", "state"), [(cancels, State.CANCELLED), (waits(120), State.STALLED)]
+)
+def test_a_step_that_hangs_after_it_failed(stage, monkeypatch, look, state):
+    """``run_job`` gives 1 for the status of a process that still runs, which
+    is no word of the worker's that its job failed. A real 1 is."""
+    play = stage(sends(BROKEN), look, finished=False, returncode=1)
+    outcome = play.outcome()
+    assert outcome.stuck and outcome.state == state
+    monkeypatch.setattr(supervise, "unread", lambda pid: (True, 1))
+    play = stage(sends(BROKEN), look, finished=False, returncode=1)
+    outcome = play.outcome()
+    assert outcome.stuck and outcome.state == State.FAILED
+    assert outcome.reason.startswith("The list is gone.")
+
+
+def test_reading_a_status_takes_nothing(monkeypatch):
+    """What the kernel says of a child, in ``JobResult``'s numbers."""
+    asked = []
+
+    def says(answer):
+        """A kernel with this answer."""
+
+        def waitid(kind, pid, options):
+            """Note the options."""
+            asked.append((kind, pid, options))
+            if answer is None:
+                return None
+            if isinstance(answer, type):
+                raise answer
+            return SimpleNamespace(si_code=answer[0], si_status=answer[1])
+
+        return waitid
+
+    for answer, told in (
+        (None, (True, None)),
+        ((os.CLD_EXITED, 1), (True, 1)),
+        ((os.CLD_KILLED, 9), (True, -9)),
+        ((os.CLD_DUMPED, 11), (True, -11)),
+        (ChildProcessError, (False, None)),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "waitid", says(answer), raising=False)
+            assert UNREAD(PID) == told
+    look_only = os.WEXITED | os.WNOHANG | os.WNOWAIT
+    assert asked == [(os.P_PID, PID, look_only)] * 5
+    assert UNREAD(None) == (True, None)
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_an_error_after_the_step_has_ended(stage, monkeypatch, finished):
+    """The runner's word stands: a job whose processes still run stays
+    locked."""
+    play = stage(sends(DONE), finished=finished)
+    monkeypatch.setattr(play.thread, "_log", lambda result: 1 / 0)
+    outcome = play.outcome()
+    assert outcome.state == State.FAILED and outcome.stuck is not finished
 
 
 @pytest.mark.parametrize("finished", [True, False])
@@ -496,7 +593,9 @@ def test_an_error_of_our_own(stage, caplog, finished):
     error.job_finished = finished
     outcome = stage(sends(READING), error=error).outcome()
     assert outcome.state == State.FAILED and outcome.stuck is not finished
-    assert outcome.reason == "Sync's own part of it failed (OSError)."
+    left = "" if finished else f" {supervise.LEFT_BEHIND}"
+    assert outcome.reason == f"Sync's own part of it failed (OSError).{left}"
+    assert "jobs/supervise.py:" in outcome.where
     assert outcome.live.progress == READING
     assert "secret words" not in caplog.text and "OSError at [" in caplog.text
 
@@ -521,6 +620,21 @@ def test_an_outcome_that_cant_be_shared(stage, monkeypatch):
     assert why.startswith("step 7 can't be recorded: ZeroDivisionError at [")
 
 
+def test_an_outcome_that_cant_even_be_described(stage, monkeypatch):
+    """As without memory. The web worker ends all the same."""
+
+    def no_memory(error):
+        """Python has none left."""
+        raise MemoryError
+
+    play = stage(sends(DONE))
+    monkeypatch.setattr(play.thread, "_end", lambda *args, **options: 1 / 0)
+    monkeypatch.setattr(supervise, "describe", no_memory)
+    play.thread.run()
+    assert not play.ended.is_set()
+    assert play.given_up == ["a step can't be recorded"]
+
+
 def test_every_pipe_is_closed(stage, tmp_path):
     """Whatever happens, and each end once: its number could be another's."""
     closed = []
@@ -539,21 +653,35 @@ def test_every_pipe_is_closed(stage, tmp_path):
 # ---- Ending the worker -------------------------------------------------------
 
 
-def test_ending_the_worker(monkeypatch, capsys, caplog):
+@pytest.fixture
+def rows(monkeypatch):
+    """The rows that are queued for the log table."""
+    found = []
+    monkeypatch.setattr(
+        logbook.handler.writer, "writer", lambda: SimpleNamespace(put=found.append)
+    )
+    return found
+
+
+def test_ending_the_worker(monkeypatch, capsys, rows):
     """It says why, writes the log, then leaves."""
     done = []
     monkeypatch.setattr(logbook, "flush", lambda limit: done.append(limit))
-    supervise.end_worker("step 7", leave=done.append)
+    monkeypatch.setattr(os, "_exit", done.append)
+    supervise.end_worker("step 7")
     assert done == [2, 1]
-    assert capsys.readouterr().err.startswith("parishkit-sync: ending: step 7\n")
-    assert "Sync's web worker ends: step 7" in caplog.text
+    assert capsys.readouterr().err == "parishkit-sync: ending: step 7\n"
+    (row,) = rows
+    assert row[1] == logging.CRITICAL and "Sync's web worker ends: step 7" in row
 
 
 @pytest.mark.parametrize("blocked", ["print", "flush"])
-def test_ending_the_worker_never_hangs(monkeypatch, blocked):
-    """One limit for both the words and the log."""
+def test_ending_the_worker_never_hangs(monkeypatch, rows, blocked):
+    """One limit for both the words and the log. A standard error that blocks
+    doesn't cost the log its record."""
     monkeypatch.setattr(supervise, "LAST_WORDS", 0.2)
     release, left = threading.Event(), []
+    monkeypatch.setattr(os, "_exit", left.append)
     block = lambda *args, **options: release.wait(20)  # noqa: E731
     monkeypatch.setattr(logbook, "flush", lambda limit: None)
     if blocked == "print":
@@ -561,8 +689,9 @@ def test_ending_the_worker_never_hangs(monkeypatch, blocked):
     else:
         monkeypatch.setattr(logbook, "flush", block)
     began = time.monotonic()
-    supervise.end_worker("x", leave=left.append)
+    supervise.end_worker("x")
     assert left == [1] and time.monotonic() - began < 5
+    assert len(rows) == 1
     release.set()
 
 
@@ -575,7 +704,8 @@ def test_ending_the_worker_without_a_thread(monkeypatch):
 
     left = []
     monkeypatch.setattr(threading.Thread, "start", refuse)
-    supervise.end_worker("x", leave=left.append)
+    monkeypatch.setattr(os, "_exit", left.append)
+    supervise.end_worker("x")
     assert left == [1]
 
 
