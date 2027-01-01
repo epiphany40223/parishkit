@@ -29,9 +29,11 @@ The flow, one host command at a time:
    the intent lock and the deployment lock shared; any held refuses at
    once, a second host command naming the first.
 3. The state checks, once the locks are held, so the installer cannot
-   change them meanwhile: a restart pending or Sync held refuses, telling
-   the administrator to run the installer again (R-REF-11); then
-   ``state.json``, read as the installer reads it (R-REF-1, R-REF-2).
+   change them meanwhile: an unfinished install, repair or update refuses,
+   naming the command that ends it (``state.unfinished``, R-REF-11): a
+   ``changing`` record also does alone, since the new release may then run
+   before ``state.json`` names it; and ``state.json`` is read as the installer
+   reads it (R-REF-1, R-REF-2).
 4. The one-offs (R-LCK-12, R-LCK-16): while any exists, the run refuses,
    saying it is a leftover of a host command killed outright (one at a
    time, so none other runs) and how to remove it. Then this run's own
@@ -141,13 +143,12 @@ INHERITED = (
 # widened by the installer's (B-4).
 PROGRAMS = (paths.PODMAN,)
 
-PENDING = (
-    "An install or update has not finished: a restart of Sync is still "
-    "pending, so nothing was run. Run the installer again, then this."
-)
-HELD = (
-    f"An install or update has not finished: Sync is held stopped "
-    f"({paths.HOLD}), so nothing was run. Run the installer again, then this."
+# Said beside a lock that is held: how long a call may hold it whose tool was
+# killed, by the longest of the hooks' limits.
+STILL_ENDING = (
+    "A call that a killed run left ends by itself: one that waits for Sync to start "
+    f"after at most {oneoff.minutes(oneoff.START_LIMIT)} minutes, any other after at "
+    f"most {oneoff.minutes(oneoff.PULL_LIMIT)}."
 )
 NOT_INSTALLED = (
     "Sync is not installed on this host, so nothing was run. Run the installer first."
@@ -354,12 +355,16 @@ class Job(flow.Run):
         one-off; return the command's status."""
         what = f"{TOOL} {command}"
         self.step = "taking the locks"
-        self.held = self.locks.for_command(what)
+        try:
+            self.held = self.locks.for_command(what)
+        except locks.LockRefused as refused:
+            if "it was killed is still ending" not in str(refused):  # locks.ENDING
+                raise
+            raise Refusal(f"{refused}. {STILL_ENDING}") from None
         self.step = "reading the host's state"
-        if state.read_pending(self.store):
-            raise Refusal(PENDING)
-        if state.held(self.store):
-            raise Refusal(HELD)
+        if left := state.unfinished(self.store):
+            what, way = left
+            raise Refusal(f"{what}, so nothing was run. {way} Then run this again.")
         installed = state.installed_state(self.store)
         if installed is None:
             raise Refusal(NOT_INSTALLED)

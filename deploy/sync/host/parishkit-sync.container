@@ -13,9 +13,21 @@
 # kills the container. systemd then restarts it, waiting 10 seconds at
 # first and longer after each automatic restart, up to 2 minutes, so a
 # permanent failure can never restart in a tight loop. systemd counts
-# those restarts until the unit is next started by hand (the installer
-# and the updater do), not per incident, so after six every automatic
-# restart waits the 2 minutes; the ceiling is short for that reason.
+# those restarts until the unit is stopped while it runs and then started,
+# or "systemctl reset-failed" (the installer and the updater run it), not
+# per incident, so after six every automatic restart waits the 2 minutes;
+# the ceiling is short for that reason.
+#
+# TimeoutStopSec= is what the tools' wait for a stop counts on (the
+# deployment plan, "The time limits of the hooks that wait"). Podman's own
+# limit, after which it kills the container, is shorter: 10 s by default.
+#
+# The start hold: while /var/lib/parishkit-sync/hold exists, systemd does not
+# start this unit, at boot, when Caddy's unit wants it or by hand. It does
+# restart one that crashes, so the tools stop the unit too. The installer and
+# the updater place the hold before they stop Sync, and lift it once what is
+# installed fits the database (deployment spec, The start hold). Every
+# container unit of Sync's has it.
 #
 # An update replaces this file: to change its service, use a drop-in (see
 # parishkit-sync.network).
@@ -23,6 +35,7 @@
 Description=ParishKit Sync
 Wants=network-online.target
 After=network-online.target
+ConditionPathExists=!/var/lib/parishkit-sync/hold
 
 [Container]
 ContainerName=parishkit-sync
@@ -50,6 +63,7 @@ RestartSec=10s
 RestartSteps=6
 RestartMaxDelaySec=2min
 TimeoutStartSec=300
+TimeoutStopSec=45
 
 [Install]
 WantedBy=multi-user.target

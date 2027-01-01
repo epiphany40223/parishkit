@@ -228,19 +228,25 @@ is on the shared core its installer refuses a newer release: upgrades
 are the [updater's](#updater) (`parishkit-sync-update --now` by hand),
 and going back by hand stays, as a recovery tool.
 
-**The start hold.** Sync's unit carries
+**The start hold.** Every container unit of Sync's, Caddy's included, carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
-systemd skips the unit, at boot and when Caddy's unit (which wants Sync's)
-restarts, so Sync never starts on a database that is between releases.
+systemd does not start the unit, at boot, by hand or for a unit that wants it,
+so a Sync that is down stays down while its database is between releases. The
+hold does not end a crash loop: systemd checks no condition when it restarts a
+unit that failed. So the tools stop the units too, and change nothing before
+they are down. Caddy is held
+too: one that a boot started under the hold would keep its old unit and image,
+since starting a unit that is active does nothing. So a held host serves no
+page at all; maintenance mode's comes from the portal, before it is stopped.
 The installer creates it before it stops Sync for a change of release (on
 a first install, before it installs the units) and removes it once the
 change has finished, right before it starts Sync (R-DUR-16); the
 [updater](#updater) places and lifts the same hold exactly so. A run that
 fails meanwhile leaves the hold: Sync stays stopped until a run finishes
-the change or rolls it back, every message from then on says so and names
-the ways out (that release's installer again, or going back to the
-release before it; a first install has only the first), and the host
-command refuses to run (R-REF-11, R-REF-13).
+the change or rolls it back, every message from then on names the command
+that does, and the host command refuses to run ([what a held host is
+told](../host-tooling/spec.md#holding-stopping-and-starting-sync), R-REF-11,
+R-REF-13).
 
 **No downgrade.** Before changing anything, the installer refuses a
 release older than the installed one: the older code cannot run on a
@@ -310,8 +316,8 @@ One host command runs at a time: a second is refused at once, and so is
 one started while any one-off container is left from a command killed
 outright, saying how to remove it (R-LCK-16). It refuses at once, without
 waiting, while the installer or an update runs or is about to (R-LCK-5),
-and while an install or update has a restart pending or holds Sync
-stopped, until the installer has run again (R-REF-11).
+and while an install, a repair or an update has not finished, naming the
+command that ends it (R-REF-11).
 
 **Its tests.** The installer, the host command and the end-to-end test
 refuse to run on anything but Linux, before they do anything else. Most of

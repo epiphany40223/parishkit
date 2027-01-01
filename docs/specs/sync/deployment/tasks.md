@@ -1175,18 +1175,31 @@ today's values, in seconds:
 | Part | Made of | Limit |
 |---|---|---|
 | A short call | 60, and 10 to stop it | 70 |
-| The pair stopped | 45 each | 90 |
+| The pair stopped | 45 each (`TimeoutStopSec`), one after the other. Podman kills a container before that, after 10 | 90 |
 | The pair started and healthy | Sync's start job, 300 (`TimeoutStartSec`), then Caddy's, 300, since its unit starts after Sync's. Then the slower health verdict: Sync's start period, 120, and three checks, each a 60 interval and its 10 | 930 |
-| Host files | about 10 short calls: the image's files copied out, the dry run, the reload | 700 |
+| Host files | about 10 short calls: the image's files copied out, the dry run, the reload. And 170 to stop the units that go | 870 |
 | A one-off for the database or `collectstatic` | 1,800, and 10 to stop it | 1,810 |
 
 | Hook | Made of | Sum | Declared |
 |---|---|---|---|
-| `start`, `barrier_off` | the hold lifted and the flag (5 short calls), the pair started | 1,280 | 1,500 |
-| `change` | host files, `migrate`, `collectstatic` | 4,320 | 4,500 |
-| `undo` | the look for one-offs (1 short call), host files | 770 | 900 |
-| `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 7,570 | 7,800 |
-| `first_start` | `migrate`, `collectstatic`, then as `start` | 4,900 | 5,100 |
+| `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
+| `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
+| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag | 5,640 | 5,700 |
+| `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
+| `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
+| `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
+
+Each call counts at its limit and its 10 s grace. The first three sums are a
+test's, which makes the calls and adds them up (`test_units.py`); the others are
+estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
+
+**Around the hooks** nothing is shorter. The updater's service has no limit on a
+run (`TimeoutStartSec=infinity`), and neither the engine nor the installer has
+one of its own; the engine cuts each call to what is left of its hook's. When the
+service is stopped, its stop limit (`timer.units`, task 13.1) must exceed the
+longest grace, 10 s: a stop ends the wait, and does not wait for it. A second run
+never waits for the first one's work: it refuses or puts itself off after a few
+seconds, a minute at most.
 
 These are limits for a broken or very slow server, not what an update takes.
 A wait ends early on a clear answer: healthy, or a unit that failed or
@@ -1337,24 +1350,41 @@ also use; it merges outside the nightly release cutoff.
     refuses without a good record.
   - **A new unit's name** goes into `paths.UNITS` and never leaves it, for the
     sweep (R-DUR-26).
-- [ ] 12.3 **The hold, starting and stopping, and the waits** (about 1,200;
+- [x] 12.3 **The hold, starting and stopping, and the waits** (about 1,200;
   needs 11.1; `Refs #2225`). `units` (new): the hold placed and lifted behind
   its barriers; the calls of [How the hooks wait](#how-the-hooks-wait); started
-  means the hold is gone and the unit active and healthy. **What a held host is
-  told** depends on what is there, in one function that the hooks and the host
-  command use: an unfinished install or repair (the mark, or `state.json` with
-  no `changing` record) ends by running the installer again; a `changing`
-  record not marked failed, by the updater's next run; one marked failed, by
-  `parishkit-sync-update --resume`, and by the recovery tool once 14.5 exists.
-  **A gap to close here:** the host command does not look at the `changing`
-  record (`command.Job.go`). On the shared engine the new release starts before
-  `state.json` names it, so after a run was killed there a host command would
-  run the old image on the new database. It must refuse while a `changing`
-  record exists. R-DUR-4, 6, 16, 17, R-PROC-20, R-REF-11, 13. Tier L, and one
-  tier P test: a signal ends a waiting loop, `sleep` included, and its limit
-  does too. And the test that adds up each [time
-  limit](#the-time-limits-of-the-hooks-that-wait), for `start`, `barrier_off`
-  and `first_start`; 13.4 adds `rollback` and `undo`.
+  means the hold is gone and every container unit active and healthy. **What a
+  held host is told** is one function's, `state.unfinished`, which the hooks and
+  the host command use. R-DUR-4, 6, 16, 17, R-PROC-20, R-REF-3, 11, 13. Tiers
+  L, P, and the Podman test (CI only), for what the real systemd and Podman
+  answer. What is worth knowing (the host-tooling spec's [Holding, stopping and
+  starting Sync](../host-tooling/spec.md#holding-stopping-and-starting-sync) has
+  the order, what each cut leaves, and the words by what is there):
+  - **Two faults found here.** No shipped unit had the hold's condition, so the
+    hold held nothing. And the words for a damaged `changing` record said to
+    move it aside, after which a repair could start the old release on a
+    migrated database (R-REF-3).
+  - **A gap closed here:** the host command did not look at the `changing`
+    record, so after an update was killed between the new release's start and
+    `state.json`, it would have run the old image on the new database.
+  - **Who calls what.** `hold_and_stop` belongs to what begins a change (13.2's
+    `quiesce`, 14.2's stop for a repair). What starts Sync (13.3's `start`, 13.4's
+    `rollback`, 14.2's `first_start`) calls `network`, then
+    `hostfiles.trusted_proxies`, then `start`. 13.4's `rollback` first calls
+    `hold_and_stop` with `going_back`, which waits for no job: the start that
+    failed may have left one that runs for longer than that wait. `barrier_off`,
+    which changed no file, calls `start` alone. Each takes the hook's `Context`.
+    Give `hostfiles.install` `units.stop`, with the context.
+  - **A hook's failure** under the hold is made by `units.failure`, which adds
+    the words; a hook of a later task that fails there uses it too.
+  - **`units.LIMITS`** has the limits that the hooks declare. A test makes each
+    hook's calls and adds them up, each at its longest, and holds [the
+    table](#the-time-limits-of-the-hooks-that-wait) to the sums. 13.4 adds `undo`
+    and `rollback` to both.
+  - **Left to the shared tools:** the refusal of a run that finds a killed run's
+    call still holding a lock does not say how long that can last. Only the host
+    command's does, since the words are in `parishkit.hosttools`. That waits for
+    a shared change of its own, after 2027-01-12.
 - [ ] 13.1 **An updater that hands over** (about 1,300; needs 12.2; shared
   paths: `deploy/sync/`; `Refs #2226`). `update`, `published` and `before`
   (new), as Stewardship's are: the releases object; `running_release`,
@@ -1517,7 +1547,10 @@ updater still refuses, so a host that took it over stays as it was.
   lifts the hold and starts the old pair, as an abandoned run needs); `quiesce`
   ([the drain](#the-drain-and-the-shared-time-limits), one-offs looked for
   again, the hold, then the stop); `backup` (`snapshot`, new: space counted
-  again, the one-off's copy, root's own, the swap). The remaining hooks still
+  again, the one-off's copy, root's own, the swap). **To decide here:** what "as
+  before the barrier" means for a Sync that was in a crash loop before it. As
+  12.3 has it, `units.start`, and so `barrier_off`, then fails with "stopped
+  again after it was started", though Sync is as it was. The remaining hooks still
   refuse, and above them all stays **the one refusal**: a constant that
   `preflight` asks first, held by a test, which only 15.7 lifts.
   **`preflight` also looks at `sync.yaml`**, so that a file that would fail the
@@ -1541,7 +1574,8 @@ updater still refuses, so a host that took it over stays as it was.
   in maintenance mode. A schema that differs after the change is only reported
   (`schema_only_reported`). R-DUR-5, 6, 16, 17, R-OTH-16, 19. Tier L.
 - [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3; `Refs #2226`).
-  `rollback`, when the change or the new release fails: the hold, the stop, the
+  `rollback`, when the change or the new release fails: the hold and the stop
+  (`units.hold_and_stop` with `going_back`, never without it), the
   old release's own host files, and its start. **Only if `migrations` is not
   `none`** does it also restore the snapshot (if `snapshot.for` names the old
   release) and run the old release's `migrate` and `collectstatic`, after

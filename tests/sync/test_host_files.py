@@ -211,13 +211,16 @@ def test_the_containers_use_only_known_keys():
     # decision as much as a new container option.
     for sections in (sync, caddy):
         assert set(sections) == {"Unit", "Container", "Service", "Install"}
-        assert set(sections["Unit"]) == {"Description", "Wants", "After"}
+        assert set(sections["Unit"]) == {
+            *("Description", "Wants", "After", "ConditionPathExists")
+        }
         assert set(sections["Service"]) == {
             "Restart",
             "RestartSec",
             "RestartSteps",
             "RestartMaxDelaySec",
             "TimeoutStartSec",
+            "TimeoutStopSec",
         }
         assert set(sections["Install"]) == {"WantedBy"}
 

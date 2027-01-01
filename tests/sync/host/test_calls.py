@@ -36,6 +36,7 @@ GIVEN = {
     "updater": str(paths.WORK_DIR / calls.UPDATER),
     "units": str(paths.WORK_DIR / calls.UNITS),
     "yaml": str(paths.WORK_DIR / calls.YAML),
+    "services": "parishkit-sync.service parishkit-sync-caddy.service",
     "zipapp": f"{paths.IMAGE_SHARE}/parishkit-sync-update",
 }
 
@@ -84,6 +85,13 @@ def test_nothing_near_a_call_is_held(name):
         ("migrate", {"name": GIVEN["name"], "image": CADDY}),
         ("remove", {"name": "parishkit-sync"}),
         ("remove", {"name": "--all"}),
+        ("stop", {"services": ""}),
+        ("stop", {"services": "sshd.service"}),
+        ("stop", {"services": "parishkit-sync.service sshd.service"}),
+        ("start", {"services": "parishkit-sync.service  parishkit-sync.service"}),
+        ("start", {"services": " ".join(["parishkit-sync.service"] * 33)}),
+        ("wait down", {"services": "parishkit-sync.service; reboot"}),
+        ("wait healthy", {"services": "parishkit-sync.service\nx"}),
         ("copy files", {"copied": "/etc"}),
         ("dry run", {"units": str(paths.QUADLET_DIR)}),
         ("copy updater", {"updater": GIVEN["updater"], "zipapp": "/etc/shadow"}),
@@ -145,7 +153,13 @@ def test_each_calls_limit_is_its_own():
         "pull": 3600,
         "migrate": 1800,
         "collectstatic": 1800,
+        "wait down": 90,
+        "wait healthy": 930,
     }
+    # The host command says how long a killed run's call may hold the lock, and
+    # takes the two from where it can read them.
+    assert max(calls.LIMITS.values()) == oneoff.PULL_LIMIT
+    assert calls.LIMITS["wait healthy"] == oneoff.START_LIMIT
 
 
 def test_the_host_commands_holder_takes_none_of_the_updaters_calls():
@@ -337,7 +351,13 @@ def test_a_removal_that_fails_names_the_one_off_and_the_way_out(host):
         migrated(host)
 
 
-# bash, which only opens the file a one-off reads.
+# bash, which only opens the file a one-off reads, or asks after Sync's services.
+NOT_SERVICES = (
+    *("ssh.service", "*", "parishkit-sync*.service", "$(reboot).service"),
+    *("--root=/x parishkit-sync.service", "parishkit-sync.service ssh.service"),
+    *("parishkit-sync.service\nssh.service", "parishkit-sync.service\n"),
+    " ".join(["parishkit-sync.service"] * (oneoff.MOST_SERVICES + 1)),
+)
 
 
 def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
@@ -357,6 +377,14 @@ def test_an_events_one_off_reads_its_file_and_nothing_else_through_bash():
         (*oneoff.READING, "/x", "/tmp/podman", "ps"),
         (*oneoff.DRY_RUN, "/usr/bin/true", "/x"),
         (*oneoff.DRY_RUN, str(paths.GENERATOR), "/x", "more"),
+        (*oneoff.SYSTEMCTL_ALL, "disable", "parishkit-sync.service"),
+        (*oneoff.SYSTEMCTL_ALL, "stop"),
+        (*oneoff.WAITS["up"], "parishkit-sync.service", "more"),
+        # The shell splits the last argument, so only Sync's services may be in it.
+        *((*oneoff.SYSTEMCTL_ALL, "stop", services) for services in NOT_SERVICES),
+        *((*oneoff.WAITS["down"], services) for services in NOT_SERVICES),
+        *((*oneoff.NOT_ACTIVE, services) for services in NOT_SERVICES),
+        (*oneoff.WAITS["up"][:4], "/usr/bin/true", "/x", "/y", "a.service"),
         ("/bin/bash", *oneoff.READING[1:], "/x", "/usr/bin/podman", "ps"),
     ],
 )

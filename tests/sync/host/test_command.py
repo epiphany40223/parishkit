@@ -38,6 +38,7 @@ from parishkit.hosttools import (
     syscalls,
 )
 from parishkit.hosttools import host as real_host
+from parishkit.hosttools.hooks import Release
 from parishkit.hosttools.supervise import (
     Interrupted,
     NoTerminal,
@@ -81,6 +82,7 @@ def installed(log_dir=True):
     if log_dir:
         host.plant_dir(paths.LOG_DIR, mode=0o700)
     statefiles.write_state(host.durable(), paths.FILES, FIELDS)
+    host.plant(paths.FILES.answers, b'{"format": 1, "answers": {}}\n')
     host.podman.images.add(IMAGE)
     return host
 
@@ -661,37 +663,92 @@ def test_the_lock_names_this_command_for_a_second_one(host):
     assert note == f"parishkit-sync setup, process {ME}"
 
 
+def changing(**fields):
+    """The record of an update from the installed release to the next."""
+    running = Release("sync-v1.2.3", "1.2.3", IMAGE, {})
+    target = Release("sync-v1.3.0", "1.3.0", IMAGE.replace("b", "c"), {})
+    record = statefiles.changing_record(
+        "run-1", running, target, "2027-01-01T00:00:00Z"
+    )
+    record |= {"stage": "change", "migrations": "finished", **fields}
+    return json.dumps(record).encode() + b"\n"
+
+
+AGAIN = "Run the installer of sync-v1.2.3 again. Then run this again."
+
+
 @pytest.mark.parametrize(
-    ("planted", "content", "said"),
+    ("planted", "content", "what", "way"),
     [
-        (paths.PENDING, b"restart\n", tool.PENDING),
-        (paths.PENDING, b"", tool.PENDING),
-        (paths.HOLD, b"", tool.HELD),
+        (paths.PENDING, b"restart\n", "a restart of Sync is still pending", AGAIN),
+        (paths.PENDING, b"", "a restart of Sync is still pending", AGAIN),
+        (paths.HOLD, b"", f"Sync is held stopped ({paths.HOLD})", AGAIN),
+        (
+            *(paths.CHANGING, changing(), "sync-v1.3.0 that was cut short"),
+            "sudo parishkit-sync-update --now --to sync-v1.2.3.",
+        ),
+        (
+            *(paths.CHANGING, changing(failed=True), "sync-v1.3.0 that failed"),
+            "sudo parishkit-sync-update --resume.",
+        ),
+        (
+            *(paths.CHANGING, b"{}\n", f"{paths.CHANGING} cannot be used"),
+            f"Stop here and ask for help: {state.HELP}",
+        ),
     ],
 )
-def test_a_pending_restart_or_a_held_sync_refuses_naming_the_installer(
-    host, planted, content, said
+def test_an_unfinished_change_refuses_and_names_what_ends_it(
+    host, planted, content, what, way
 ):
     # R-REF-11: the portal may run the release before, or its database be
-    # between releases, until the installer has run again.
+    # between releases, until the work is ended.
     host.plant(planted, content)
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])
-    assert said in out and "Run the installer again" in said
+    assert what in out and way in out
+    assert "recover" not in out
     assert locks_free(host)
+
+
+def test_a_run_killed_after_the_new_release_started_runs_no_old_image(host):
+    # The updater starts the new release before state.json names it. Killed
+    # there, it leaves no hold and nothing pending: only the record says that
+    # the database is the new release's.
+    store = host.durable()
+    state.place_hold(store)
+    state.record_pending(store, ["restart"])
+    host.plant(paths.CHANGING, changing())
+    state.lift_hold(store)
+    state.clear_pending(store, "restart")
+    assert not state.held(store) and state.read_pending(store) == ()
+    for command in ("setup", "migrate"):
+        status, out, _ = host_command(host, command)
+        assert (status, host.podman.started) == (1, [])
+        assert "so nothing was run. The updater's next run ends it" in out
+
+
+def test_a_lock_that_a_killed_run_left_says_how_long_it_can_be(host):
+    store = host.durable()
+    host.fs_flock(store.open_lock(paths.DEPLOYMENT_LOCK), True)
+    status, out, _ = host_command(host, "setup")
+    assert (status, host.calls) == (1, [])
+    assert f"sudo fuser -v {paths.DEPLOYMENT_LOCK}. {tool.STILL_ENDING}" in out
+    assert "after at most 16 minutes, any other after at most 61." in out
 
 
 def test_without_an_installation_nothing_is_run(host):
     host.fs_unlink(paths.STATE)
+    host.fs_unlink(paths.FILES.answers)
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])
     assert tool.NOT_INSTALLED in out
     # Nor beside a first install that began and has not finished.
-    mark = {"install": {"id": "0", "began": "sync-v1.2.3", "release": "sync-v1.2.3"}}
+    mark = {"id": "0", "began": "sync-v1.2.3", "release": "sync-v1.2.3"}
+    mark = {"format": 1, "answers": {}, "install": mark}
     host.plant(paths.FILES.answers, json.dumps(mark).encode() + b"\n")
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])
-    assert tool.NOT_INSTALLED in out
+    assert "has not finished, so nothing was run. Run the installer again." in out
 
 
 def test_a_damaged_state_file_is_refused_in_the_installers_words(host):
