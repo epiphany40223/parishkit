@@ -9,7 +9,10 @@ active, and answers the calls the installer makes so far, as systemd
   quadlet generator then makes the services of the units that are installed.
 - ``--no-block restart SERVICE`` of Sync's network, which makes the network if
   Podman has none, and fails the test while a container of Sync's runs, which
-  the real one would restart.
+  the real one would restart;
+- ``show --property=LoadState,ActiveState,UnitFileState UNIT`` and ``--no-block
+  disable --now UNIT`` of a unit that is not Sync's, by ``others``, each unit's
+  three values; one that is not there is "not-found", with status 0.
 
 Bash's part (``through_bash``): systemctl's ``start`` and ``stop`` of several
 services, which services are not active, and each of the waits
@@ -69,6 +72,7 @@ class FakeSystemctl:
     restarts: dict = field(default_factory=dict)
     stopped: set = field(default_factory=set)
     looping: set = field(default_factory=set)
+    others: dict = field(default_factory=dict)
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is systemctl's own argument list."""
@@ -83,6 +87,14 @@ class FakeSystemctl:
             return ended(Outcome(0), call)
         if arguments[:2] == ("--no-block", "restart") and len(arguments) == 3:
             return ended(self._restart(arguments[2]), call)
+        if arguments[:1] == ("show",) and len(arguments) == 3:
+            unit = self.others.get(arguments[2], ("not-found", "inactive", ""))
+            names = arguments[1].removeprefix("--property=").split(",")
+            lines = map("{}={}\n".format, names, unit)
+            return ended(Outcome(0, "".join(lines).encode()), call)
+        if arguments[:3] == ("--no-block", "disable", "--now") and len(arguments) == 4:
+            self.others[arguments[3]] = ("loaded", "inactive", "disabled")
+            return ended(Outcome(0), call)
         raise AssertionError(f"the fake systemctl does not model: {arguments}")
 
     def _restart(self, service):

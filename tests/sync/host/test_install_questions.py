@@ -231,8 +231,9 @@ def test_the_summary_of_an_install_says_what_will_be_changed(host):
         "TCP ports 80 and 443 are opened in this server's firewall",
         f"{paths.ACCOUNT} (number 10001)",
         "its keys in /etc/parishkit-sync",
-        "swapfile of 1 GB, /swapfile.parishkit-sync, if this server has no swap",
-        "multipathd is turned off",
+        "swapfile of 1 GB, /swapfile.parishkit-sync, with its line in /etc/fstab, if "
+        "this server has no swap",
+        "multipathd is turned off, unless a disk uses it",
         "/etc/containers/systemd",
         str(paths.HOST_COMMAND),
         "updater and its timer",
@@ -246,7 +247,10 @@ def test_the_summary_of_a_repair_says_what_is_lost_and_what_is_kept(host):
     assert "is put back. A change that somebody made to one is lost." in same
     assert "Sync may stop for some minutes" in same
     assert "Sync's data and its keys are kept." in same
-    assert "the name changes" not in same and "swapfile" not in same
+    assert "its swapfile of 1 GB, /swapfile.parishkit-sync, if this server has no" in (
+        same
+    )
+    assert "the name changes" not in same and "multipathd" not in same
     warned = (
         f"- Warning: the name changes from {NAME}, and that address stops working. Add "
         "the new one to the settings of your sign-in provider (Google or Microsoft) "

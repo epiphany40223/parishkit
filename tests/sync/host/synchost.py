@@ -7,7 +7,8 @@ fake programs, each arriving with the flows that first run it (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer's checks;
 cosign, the shared ``fakecosign``, with the release's; the quadlet
-generator, ``fakequadlet``, with the host files), beside the
+generator, ``fakequadlet``, with the host files; those that change the server,
+``fakeserver``, with what the installer sets up there), beside the
 shared fake's curl. ``HARNESS_ONLY`` adds their names to the shared
 fake's. Two that only answer are methods here: ``ss -Hltnp``, as iproute2
 writes it, from ``listens``, each an address and port with the programs that hold
@@ -36,11 +37,12 @@ from parishkit.sync.host import oneoff, paths, state
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
 from .fakequadlet import FakeQuadlet
+from .fakeserver import FakeServer
 from .fakesystemctl import FakeSystemctl
 
 # The shared fake's harness names, and those of Sync's fake programs.
 HARNESS_ONLY = SHARED_HARNESS_ONLY | {"podman", "getent", "systemctl", "cosign"}
-HARNESS_ONLY |= {"quadlet", "listens", "virtual", "odd"}
+HARNESS_ONLY |= {"quadlet", "listens", "virtual", "odd", "server"}
 
 
 class SyncHost(FakeHost):
@@ -70,6 +72,11 @@ class SyncHost(FakeHost):
                 str(paths.BASH): self._bash,
             }
         )
+        self.server = FakeServer(self)
+        for program in (paths.GROUPADD, paths.USERADD, paths.FALLOCATE):
+            self.programs[str(program)] = self.server
+        for program in (paths.MKSWAP, paths.SWAPON, paths.LSATTR):
+            self.programs[str(program)] = self.server
 
     def _ss(self, argv, call):
         """What listens on TCP, a line a socket."""
@@ -112,7 +119,10 @@ class SyncHost(FakeHost):
 
     def _kept(self, rebooted):
         """Carry over to ``rebooted`` Podman's images, volumes and
-        containers, each a copy, none running."""
+        containers, each a copy, none running; and the accounts and groups."""
+        rebooted.getent.accounts = dict(self.getent.accounts)
+        rebooted.getent.groups = dict(self.getent.groups)
+        rebooted.server.refuses = set(self.server.refuses)
         rebooted.podman.images = set(self.podman.images)
         rebooted.podman.volumes = set(self.podman.volumes)
         rebooted.podman.registry = self.podman.registry

@@ -255,6 +255,7 @@ structural tests enforce.
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the recovery tool (14.5; see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
+| `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the sweep and the volume's look before them ([The server itself](#the-server-itself)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
@@ -1475,9 +1476,10 @@ failure.
 **The summary**, before the confirmation, lists what changes on the server: on an
 install the packages, the firewall's ports, the account, the files, the swapfile,
 `multipathd`, the units, the command and the updater's timer; on a repair, that
-what differs from the release is put back, and that Sync may stop for some
-minutes. For a new name it warns that the old address stops working, and that the
-new one must be added at the sign-in provider first.
+what differs from the release is put back, the account, the directories and the
+swapfile too, and that Sync may stop for some minutes. For a new name it warns
+that the old address stops working, and that the new one must be added at the
+sign-in provider first.
 
 - **Its own directories** (B-18; `preflight.trusted_paths`).
   Before any file of Sync's is read, each directory Sync's files are
@@ -1652,8 +1654,9 @@ new one must be added at the sign-in provider first.
     counts in full; a link or anything else that is no regular file at
     that name refuses, whether swap is in use or not. A missing table
     of swap cannot tell, so the swapfile counts whatever is at its
-    name. No name in the table is compared or shown: any swap in use
-    settles it, so the kernel's escaped form of a name never matters.
+    name. This check compares and shows no name in the table: any swap in use
+    settles it, so the kernel's escaped form of a name never matters. (`setup`
+    looks there for its own file's name alone, which has nothing to escape.)
   - **cosign's download**, 256 MiB (`download.COSIGN_LIMIT`), in
     `/usr/local/lib/parishkit-sync`: counted always. A
     replacement is written beside the cosign there before the rename,
@@ -1779,8 +1782,9 @@ new one must be added at the sign-in provider first.
   does.
   The sweep lists and removes by path, so every directory of `paths`'
   table of files written atomically must be one of `paths.OWN_DIRS`,
-  which the check above proved root's alone; any other refuses before
-  any listing.
+  which the check above proved root's alone, or one of the two that every
+  server has, `/` and `/etc` (`paths.SERVER_DIRS`), which the walks to those go
+  through; any other refuses before any listing.
 - **Sync's release data** (`release`): cosign's version and its
   sha256 (R-OTH-5), the workflow that signs Sync's releases, and the one
   repository its image may be from (R-OTH-6). Tests hold each to
@@ -1853,6 +1857,104 @@ loopback address among its lines, and a name under `.invalid`: status
 network) and from one that says there is no such name (CI's job,
 which has one) alike (a public name that resolves is 15.6's). systemctl
 needs a running systemd.
+
+### The server itself
+
+Parts of `setup` change the server beside Sync's own files (`install_server`).
+None of them touches anything that runs, so they come before Sync is held or
+stopped. Each looks at what is there, never at how far an earlier run got, so each
+is safe to repeat, and none is undone when a run fails. In this order:
+
+1. **The sweep** removes what a power cut left of an atomic write (R-DUR-26), and
+   only notes a name like that which is no plain file.
+2. **The data volume**, on a first install: Podman is asked again, since the checks
+   could not ask while it was not installed. By now a new and an unfinished install
+   look the same (`answers.json` has the mark of both). But `setup` places the hold
+   and writes `host-files.json` before anything makes the volume, so with neither
+   there and the volume there, its data is an earlier installation's, and the run
+   refuses (R-REF-2, B-5).
+3. **The account and its group**, `parishkit-sync`, 10001 both: looked at again,
+   added if missing (`groupadd`, then `useradd`, with no home and no login), and
+   looked at once more. One that is there is never changed. A cut between the two
+   leaves the group alone, which the check lets pass.
+4. **The directories** that are missing, root's and 0755; one that is there is left
+   as it is. They are flushed each time, as a killed run may not have done it.
+5. **Swap** (below).
+6. **`multipathd`**, on a first install only: its socket and then its service are
+   turned off, since a server with one disk has no use for it. It stays on, and the
+   run says so, if a link in `/dev/disk/by-id` shows a disk with more than one path,
+   or if `/etc/multipath/wwids` names one: its storage may be out of reach just now,
+   and a later boot would need `multipathd`. It also stays on if either cannot be
+   read. Turning it off prints the command that turns it on again. Its failures stop
+   nothing. A repair leaves it as somebody set it.
+
+The module's calls are a table of their own, each call whole. The installer joins it
+to [the hooks' calls](#the-hooks-calls); the updater, which needs none of them, does
+not, so it can never add an account or turn swap on.
+
+**The swapfile** is `/swapfile.parishkit-sync`, 1 GiB, root's and 0600. It is made if
+no swap is in use, on a repair too. Another swap in use is enough, and then
+nothing is looked at further; a kernel without swap gets a note. Everything that may
+refuse is read before the first change: the kernel's table, what is at the file's
+name, and `/etc/fstab`. Then the file is made empty with its mode, filled by
+`fallocate`, prepared by `mkswap`, flushed, and turned on by `swapon`. A file that is
+there but not in use is made again from the start, whatever is in it. The line in
+`/etc/fstab` comes last. If a run was cut just before it, the next one finds the file
+in use and adds the line alone. If the line is there, `/etc` is flushed again: a run
+killed just after the rename may not have done it.
+
+**Which filesystems.** `fallocate` reserves real blocks on ext4, which Ubuntu Server
+uses unless told otherwise, and on XFS, and the kernel takes such a file as swap.
+These two are covered. It does not work on btrfs (a file there is copied on write
+unless it was made otherwise, and `swapon` refuses it), ZFS, overlayfs or NFS. There
+one of the three programs fails: the run warns, in that program's words, removes the
+file, adds no line, and goes on. Sync runs without swap, with less room for its
+memory. A full disk gets the same warning, which says that the disk is full and what
+to free. A program that does not end within its limit, or that a signal ends, says
+nothing of the filesystem, so that fails the run, and the next one starts the file
+again.
+
+**`/etc/fstab`** is the one file here that can keep a server from starting, so:
+
+- One line is added, on a line of its own:
+  `/swapfile.parishkit-sync none swap nofail 0 0`. Every other byte stays, also
+  where the last line has no newline, and so do the file's mode and group. A missing
+  file is made with that line.
+- Any line there whose first field is the swapfile counts as its line, whatever else
+  it says, and stays.
+- It is refused, before any change, if it is a link or no plain file, has another
+  name, is not root's, is writable by anybody else, or is over 256 KiB. `/etc`
+  itself is every server's own: it is refused only for what lets another account
+  change it, not for a mode that Sync would not have chosen.
+- It is refused also if `lsattr` shows that `chattr` marked it or `/etc` as not to be
+  changed (`i` or `a`), before the swapfile is made, with the command that ends
+  that. Where `lsattr` gives no answer, a write or a rename that the server does not
+  allow fails with the same advice.
+- **An ACL or another extended attribute is lost**, since the new file is another
+  file and the shared store does not see those. Ubuntu gives `/etc/fstab` none. An
+  ACL that lets a group read it must be set again.
+- The new file is written beside the old one and flushed, then read back: its bytes,
+  owner, mode and group. The old one is read again too, and must be as it was. Only
+  then does the one take the other's place, atomically.
+
+**What a boot does** with each state that a cut can leave. `nofail` means that the
+boot neither waits for the swap nor fails with it:
+
+| What the cut left | The boot | The next run |
+|---|---|---|
+| No swapfile, or a part of one, and no line | without swap, as before | makes the file again, then adds the line |
+| The whole swapfile, and no line | without swap: nothing names the file | the same |
+| `.fstab.TOKEN.tmp` or `.swapfile.parishkit-sync.TOKEN.tmp` | ignores it | the sweep removes it |
+| The file and its line | with swap | nothing to do |
+| The line, with the file missing (somebody removed it, and a repair was cut) | goes on without swap; the swap's unit fails | makes the file again, and leaves the line |
+| The line, with a file that is no swap yet (the same, cut later) | the same | the same |
+
+A first install never leaves either of the last two, since its line comes last.
+
+A test cuts this at every step, by a power cut, a kill and a failure, and lets a
+simulated boot and a next run follow. Its boot is a model: that systemd does this on
+Ubuntu 24.04 is for 15.6. Tier P makes a small swapfile with the real `fallocate`
+and `mkswap`, in its container, and never turns one on.
 
 ## Backup and restore
 
@@ -2716,7 +2818,8 @@ The `PS-R-…` rules cited are ParishKit's
   pattern; a unit no longer shipped is stopped and removed, if Sync's own record
   says that Sync installed it ([Host files](#host-files)).
 - **R-OTH-14** The swap line is added on a line of its own; a partial
-  swapfile is made again.
+  swapfile is made again. The line has `nofail` and comes last, and every other
+  byte of `/etc/fstab` is kept ([The server itself](#the-server-itself)).
 - **R-OTH-15** The end-to-end test runs only where its sentinel says the
   machine is disposable, and never cleans up.
 - **R-OTH-16** What the installer's one-offs print reaches the install

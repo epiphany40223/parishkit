@@ -1030,9 +1030,9 @@ yet; each row names the task that uses it.
 | 7.2e2: `/dev/null` is a character device | 14.1 |
 | 7.2e2, 7.2f: every directory under the working directory is root's alone | 12.2, tested for what it extracts |
 | 7.2e3: architecture, version and Caddy labels; Caddy compared whole, its tag too | 12.2 |
-| 7.3: a swapfile only when no swap is in use; one that `swapon` refuses made again | 14.2 |
-| 7.3: the keyring's temporary directory removed by its exact name | 14.2 |
-| 7.3: atomic files only in `paths.OWN_DIRS` | Done: the structural test (11.1) holds each later task too |
+| 7.3: a swapfile only when no swap is in use; one that `swapon` refuses made again | 14.2a |
+| 7.3: the keyring's temporary directory removed by its exact name | 14.2b |
+| 7.3: atomic files only in `paths.OWN_DIRS`, and in `/` and `/etc` (14.2a) | Done: the structural test (11.1) holds each later task too |
 | 7.3, 7.4 (B-6): on a first install, the record and hold before any unit or volume | Changed: the shared mark in `answers.json` is the record, written at the first change (`Steps.save`); `setup` places the hold first (14.2) |
 | 7.4: space counted after the stop, twice the database | 13.2 |
 | 7.4 (N-2): the snapshot swapped in before the record, or its `.for` checked | 13.2: the shared record comes first, so whoever restores checks `.for` |
@@ -1073,7 +1073,7 @@ out.
 | R-DUR-18, 19 | 12.2 |
 | R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2 |
 | R-DUR-25 | 13.4, as restated in the requirement |
-| R-DUR-26 | 11.1, called by `setup` (14.2) and `prune` (13.1) |
+| R-DUR-26 | 11.1, called by `setup` (14.2a) and `prune` (13.1) |
 | R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for the recovery tool |
 | R-LCK-5, 9, 16 | Done (the host command) |
 | R-LCK-12 | 13.2 (`preflight`, and again in `quiesce`), 14.1 (`host_checks`) |
@@ -1100,7 +1100,7 @@ out.
 | R-OTH-4, 13, 18 | 12.2 |
 | R-OTH-5, 8, 9 | Done (`cosign`, `download`, `distro`; `tests/test_host_cosign_pins.py`) |
 | R-OTH-6, 7 | `releases.record`, `Resolver.check_image`; the label 12.2; the calls 11.1; a release published again 14.2 |
-| R-OTH-10, 14 | 14.2 |
+| R-OTH-10, 14 | 14.2b, 14.2a |
 | R-OTH-12 | 13.4, 14.5 |
 | R-OTH-15 | 15.3 |
 | R-OTH-19 | 13.3, 14.3, as restated |
@@ -1144,8 +1144,9 @@ contract](spec.md#the-images-commands-for-the-host)). In the engine:
 - **`quiesce`'s limit is 900 s:** the drain's 600 s, a minute for the
   scheduler to see the barrier, 35 s to stop a step that overran it, up to
   45 s for each container to stop (Podman's 30 s, then the unit), and a
-  margin. Jobs task 6.1 adds the 30 s, `PodmanArgs=--stop-timeout=30`, to the
-  quadlet. Whichever of 13.2 and jobs task 7 comes second adds a test that
+  margin. The 30 s, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the
+  pull request of the job runner that also gives gunicorn its
+  `graceful_timeout = 20`. Whichever of 13.2 and jobs task 7 comes second adds a test that
   computes the limit from the jobs' constants.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
   (`TimeoutStartSec=infinity`), and the update window is asked for the last
@@ -1175,7 +1176,7 @@ today's values, in seconds:
 | Part | Made of | Limit |
 |---|---|---|
 | A short call | 60, and 10 to stop it | 70 |
-| The pair stopped | 45 each (`TimeoutStopSec`), one after the other. Podman kills a container before that, after 10 | 90 |
+| The pair stopped | 45 each (`TimeoutStopSec`), one after the other. Podman kills a container before that: Caddy's after 10, its default; Sync's after 30 (`--stop-timeout`, with the job runner; 10 until then), which leaves its unit 15 | 90 |
 | The pair started and healthy | Sync's start job, 300 (`TimeoutStartSec`), then Caddy's, 300, since its unit starts after Sync's. Then the slower health verdict: Sync's start period, 120, and three checks, each a 60 interval and its 10 | 930 |
 | Host files | about 10 short calls: the image's files copied out, the dry run, the reload. And 170 to stop the units that go | 870 |
 | A one-off for the database or `collectstatic` | 1,800, and 10 to stop it | 1,810 |
@@ -1254,7 +1255,7 @@ also use; it merges outside the nightly release cutoff.
   - 14.1 (done): the units and the volume given as marks of a lost installation
     (R-REF-2), the installer's look for one-offs (R-LCK-12), and its words
     when Podman gives no answer (R-REF-10, 12);
-  - 14.2: the removal of the leftovers found (R-DUR-26);
+  - 14.2a (done): the removal of the leftovers found (R-DUR-26);
   - 14.5: a backup's own checks and an unfinished rollback's record (R-REF-4,
     6), and the one restore that holder mode takes (R-LCK-8).
 
@@ -1433,32 +1434,52 @@ also use; it merges outside the nightly release cutoff.
     `oneoff.left`. A command added later that changes the whole database in one go
     belongs in `oneoff.WHOLE`.
   - **No tool carries the hooks yet**: `INSTALL` is 14.3's.
-- [ ] 14.2 **Fetching and setting up** (about 1,400; needs 12.2, 12.3, 14.1;
-  `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused when
-  the release's record names another image than `state.json` (#2959).
-  `setup`: the sweep, what differs, the hold first, the account, the
-  directories, the keyring and `create-key`, the swapfile and `fstab`,
-  `multipathd`, `sync.yaml` and the host files. On a repair, before it stops
-  anything, it asks `hostfiles.edited` whether `trusted_proxies` could do its
-  work, if the network is there. It also compares the first of `sync.yaml`'s
-  `allowed_hosts` with the saved answer, also before it stops anything: if they
-  differ and the name was not changed in this run, somebody edited the file by
-  hand, and it refuses, naming both, rather than undo that change unasked. **On a
-  new server it asks Podman for the data volume again**, before it makes anything:
-  `host_checks` could not if Podman was not installed yet, and Podman may keep its
-  volumes elsewhere (B-5). **`hold_and_stop` looks for a container that outlived
-  its service**, Sync's own and Caddy's, between "wait idle" and `place_hold`, in
-  every caller, so that it refuses with nothing changed. 14.1's checks let such a
-  container pass, since it is Sync's own; today the hold is then placed, and the
-  wait for `down` fails on it. A test holds that neither the hold nor a stop comes
-  before that refusal, and the sums of [the
-  limits](#the-time-limits-of-the-hooks-that-wait) count the look. **It never
-  overwrites a keyring that is there:** without
-  its keys the credentials in a database or a backup cannot be read. It returns no
-  fields for `state.json` (an empty object), so neither `host` nor
-  `verified_by`: the name is in `sync.yaml`, the shared tools verify a release in
-  one way only, and nothing reads either field (11.1). Each step is safe to repeat. R-DUR-16, 18,
-  23, 26, R-REF-14, R-OTH-6, 10, 14, 18. Tier L.
+- [x] 14.2a **The server itself** (about 1,100; needs 12.2, 12.3, 14.1;
+  `Refs #2225`). `install_server` (new): what `setup` changes beside Sync's own
+  files, each part safe to repeat. The sweep; **Podman asked for the data volume
+  again** on a new server (B-5); the account and its group; the directories; the
+  swapfile and its line in `/etc/fstab`; `multipathd`. The host-tooling spec's
+  [The server itself](../host-tooling/spec.md#the-server-itself) has the rules,
+  what a boot does with each state that a cut leaves, and the filesystems that can
+  hold the swapfile. R-DUR-26, R-REF-14, R-OTH-14. Tiers L, P. Decided:
+  - Swap that the filesystem refuses is a warning, and adds no line.
+  - A repair makes the swapfile again if no swap is in use, and its summary says
+    so. It does not touch `multipathd`, which also stays on where a disk uses it.
+  - No tool carries these parts yet: 14.2c puts them into `setup`.
+- [ ] 14.2b **The keyring and the settings** (about 900; needs 14.2a;
+  `Refs #2225`). The keyring, from `create-key` into a directory beside it with a
+  fixed name, moved into place whole. **It never overwrites one that is there:**
+  without its keys the credentials in a database or a backup cannot be read. On a
+  repair, one that is gone or empty refuses, and so does one with the wrong owner
+  or mode, with the exact command to run. `sync.yaml`: the first of its
+  `allowed_hosts` is compared with the saved answer before anything stops. If they
+  differ and this run did not change the name, somebody edited the file by hand,
+  and it refuses, naming both. `host-files.json` records the names that Sync itself
+  wrote (`hosts`), the old and the new before the write and the new alone after, as
+  it does the subnets: so a cut between that record and `sync.yaml`, either way
+  round, ends in the right name on the next run. Tests cut both. A new name that
+  Google does not have yet is the summary's to say, and `setup` does no more about
+  it. R-DUR-16, 18, 23, R-OTH-10. Tier L.
+- [ ] 14.2c **Fetching, and `setup` whole** (about 1,100; needs 14.2b;
+  `Refs #2225`). `fetch`: 12.2's pulls and files; on a repair, refused before any
+  pull when the release's record names another image than `state.json` (#2959).
+  `setup`: first what only looks and may refuse, then 14.2a's parts, then the hold
+  and what goes behind it: the keyring, `sync.yaml` and the host files. It ends with
+  Sync held. On a repair, before it stops anything, it asks `hostfiles.edited`
+  whether `trusted_proxies` could do its work, if the network is there.
+  **`hold_and_stop` looks for a container that outlived its service**, Sync's own
+  and Caddy's, between "wait idle" and `place_hold`, so that it refuses with nothing
+  changed. 14.1's checks let such a container pass, since it is Sync's own; today
+  the hold is then placed, and the wait for `down` fails on it. A test holds that
+  neither the hold nor a stop comes before that refusal. **Going back to the old
+  release is the other way round:** the hold first, then the look and the failure,
+  since Sync must not start there. The sums of [the
+  limits](#the-time-limits-of-the-hooks-that-wait) count the look: with it, a
+  rollback's is over the limit it declares, which this task raises. It returns no
+  fields for `state.json` (an empty object), so neither `host` nor `verified_by`:
+  the name is in `sync.yaml`, the shared tools verify a release in one way only,
+  and nothing reads either field (11.1). Each step is safe to repeat. R-OTH-6, 18.
+  Tier L.
 - [ ] 14.3 **First start, health and the tool** (about 1,400; needs 13.1, 14.2;
   `Refs #2225`). `first_start` (`migrate`, `collectstatic`, the hold lifted,
   the pair started), `health`, `page` and its advice. `handoff` prints the
@@ -1548,6 +1569,11 @@ also use; it merges outside the nightly release cutoff.
   - cosign's download, its checks on the real release, its refusal
     (status 1) of an identity changed by one character, the SBOM's size, and the
     modes of what it makes under its `HOME`;
+  - the real `groupadd`, `useradd` and `swapon`; a boot with the swapfile on, and
+    one with the line in `/etc/fstab` while the file is missing and while it is no
+    swap; an `/etc/fstab` that `chattr +i` locked, and what `lsattr -d` prints; and
+    `multipathd` off, with what `/dev/disk/by-id` and `/etc/multipath/wwids`
+    show (14.2a);
   - that no running service was restarted, and no package removed;
   - `backup DIR`, a repair, a reboot after the install, and a power cut
     during one.
@@ -1699,7 +1725,8 @@ updater still refuses, so a host that took it over stays as it was.
 
 #### Before the first module
 
-The jobs spec's tasks 6.1 (the stop timeout in the quadlet) and 7 (the drain).
+The jobs spec's task 7 (the drain). The stop timeout in the quadlet comes before,
+with the job runner.
 15.4 then gains a step that outlasts the drain and a stuck one, and the repair
 drains too.
 
@@ -1725,11 +1752,11 @@ drains too.
 
 | Needed for | Tasks | Pull requests |
 |---|---|---|
-| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 13 |
+| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 15 |
 | The second release, which updates hosts | 11.2, 13.2, 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 8 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 23 pull requests. 15.6 is a person's run, not code.
+That is 25 pull requests, 14.2 being three of them. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.

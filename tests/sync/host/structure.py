@@ -23,7 +23,9 @@ HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = {
     f"{HARNESS_NAME}.{name}": HARNESS
-    for name in words("fakegetent fakepodman fakequadlet fakesystemctl synchost")
+    for name in words(
+        "fakegetent fakepodman fakequadlet fakeserver fakesystemctl synchost"
+    )
 }
 
 # What each of Sync's modules may use, as exact names, by its short name.
@@ -72,6 +74,9 @@ TABLE = {
     # hook's context gives them.
     "install_host": set(),
     "install_questions": set(),
+    # What the installer changes on the server itself: pure logic over durable and
+    # the run it is given; it reads a mode.
+    "install_server": set(words("import:stat stat.S_IMODE")),
     # The images and host files: pure logic over durable and the run it is
     # given; hashlib and ipaddress read what it is given too.
     "hostfiles": set(
@@ -95,7 +100,7 @@ HARNESS_TABLE = {
             "hosttools.fakehost.FakeHost hosttools.fakehost.HARNESS_ONLY "
             "relative1:fakepodman.Container relative1:fakepodman.FakePodman "
             "relative1:fakegetent.FakeGetent "
-            "relative1:fakequadlet.FakeQuadlet "
+            "relative1:fakequadlet.FakeQuadlet relative1:fakeserver.FakeServer "
             "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign "
             "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended"
         )
@@ -118,6 +123,12 @@ HARNESS_TABLE = {
     ),
     "fakesystemctl": set(
         words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
+    ),
+    "fakeserver": set(
+        words(
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "pathlib.PurePosixPath"
+        )
     ),
 }
 

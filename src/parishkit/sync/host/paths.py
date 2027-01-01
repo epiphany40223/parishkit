@@ -165,6 +165,23 @@ VOLUME_DATA = "_data"
 # The swapfile the installer makes (14.2) on a host without swap: a name
 # of its own, so it is never taken for the administrator's.
 SWAPFILE = PurePosixPath("/swapfile.parishkit-sync")
+# What the server mounts, and swaps to, as it starts (fstab(5)); and the links to
+# its disks by what they are, which say whether one has more than one path.
+FSTAB = PurePosixPath("/etc/fstab")
+DISK_IDS = PurePosixPath("/dev/disk/by-id")
+# The disks that multipathd was ever told are its own, in use now or not.
+MULTIPATH_IDS = PurePosixPath("/etc/multipath/wwids")
+# The programs that change the server (``install_server``), and the home and the
+# shell of Sync's account: a path that Debian's policy has never there, and a
+# program that refuses a login.
+GROUPADD = PurePosixPath("/usr/sbin/groupadd")
+USERADD = PurePosixPath("/usr/sbin/useradd")
+FALLOCATE = PurePosixPath("/usr/bin/fallocate")
+MKSWAP = PurePosixPath("/usr/sbin/mkswap")
+SWAPON = PurePosixPath("/usr/sbin/swapon")
+LSATTR = PurePosixPath("/usr/bin/lsattr")
+NO_HOME = PurePosixPath("/nonexistent")
+NO_LOGIN = PurePosixPath("/usr/sbin/nologin")
 
 # Inside Sync's image (deploy/sync/Dockerfile): where its unit mounts the
 # data and static volumes and the bootstrap file, and its private /tmp.
@@ -189,6 +206,14 @@ HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 # directory (``StateFiles.status_dir``) is mounted read-only into the portal.
 OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent, LIB_DIR)
 OWN_DIRS += (FILES.status_dir,)
+# The two that every server has, where the installer writes one file each: a line
+# of fstab, and the swapfile. They are on the way to each of ``OWN_DIRS``, so the
+# walk there proves them too: root's, and writable by nobody else, whatever else
+# their mode says.
+SERVER_DIRS = (FSTAB.parent, SWAPFILE.parent)
+# Those that the installer's ``setup`` makes if they are missing, a parent first. The
+# shared tools make the others.
+MADE_DIRS = (CONFIG_DIR, QUADLET_DIR.parent, QUADLET_DIR, HOST_COMMAND.parent)
 IMAGE_SHARE = PurePosixPath("/usr/local/share/parishkit-sync")
 IMAGE_HOST_FILES = IMAGE_SHARE / "host"
 # What is in it, and not the directory itself, as ``podman cp`` is told.
@@ -203,13 +228,13 @@ PLAIN = r"(?:\x2f[A-Za-z0-9_][A-Za-z0-9._-]*)+"
 # (R-DUR-26), so a file written atomically but missing here would leave
 # its leftovers for ever. ``FILES.written`` are the shared tools' files. A
 # structural test holds every such write to a name in this table, and every
-# directory in it to ``OWN_DIRS``; each later task that writes another file
-# atomically adds it here (``snapshot.for`` and the swap marker, 13.2; the
+# directory in it to ``OWN_DIRS`` and ``SERVER_DIRS``; each later task that writes
+# another file atomically adds it here (``snapshot.for`` and the swap marker, 13.2; the
 # rollback copy's ``.for``, 14.5, at a fixed name, since this table holds
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset(
     {*FILES.written, HOLD, PENDING, EVENT, HOST_FILES, HOST_COMMAND, COSIGN}
-    | {*UNITS, CADDYFILE, SYNC_YAML}
+    | {*UNITS, CADDYFILE, SYNC_YAML, FSTAB, SWAPFILE}
 )
 
 # Sync's secrets, which every message its tools write is scrubbed of

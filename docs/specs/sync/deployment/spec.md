@@ -190,7 +190,9 @@ differ, that section holds for what is still to be built. The installer:
    files belong to the account the container runs as, since nobody else
    may read them (see
    [credentials](../credential-store/spec.md#master-key)).
-4. Adds a 1 GB swapfile and disables `multipathd`.
+4. Adds a 1 GB swapfile if the server uses no swap, and disables `multipathd`
+   unless a disk needs it (see
+   [The server itself](../host-tooling/spec.md#the-server-itself)).
 5. Verifies the image (see [Verification](#verification)), installs the
    systemd units (Podman quadlets for Sync and for Caddy, see
    [HTTPS](#https)) and starts them by digest. The units, the Caddyfile
