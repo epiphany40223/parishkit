@@ -243,7 +243,7 @@ structural tests enforce.
 | `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | what the shared tools are given of Sync's releases: its `Product`, each tool's `Source`, the cosign pin and the release signer; and the comparison of a release published again (14.2) |
-| `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer, curl, and every host it reaches |
+| `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer ([Host files](#host-files) has what a newer one could change), curl, and every host it reaches |
 | `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
@@ -926,8 +926,8 @@ Sync's state on the host is in `/var/lib/parishkit-sync/`, each file written
 by the atomic write above. `state.json`, `changing` and the files beside them
 (`answers.json`, `policy.json` and the rest of `layout.StateFiles`) are the
 [shared tools'](../../host-tooling/spec.md#host-state-and-locks), and only
-they write them; `hold`, `pending` and `event.json` (the event that a one-off
-gives to
+they write them; `hold`, `pending`, `host-files.json` and `event.json` (the
+event that a one-off gives to
 [`host-event`](../deployment/spec.md#the-images-commands-for-the-host)) are
 Sync's own. Each is read only as a regular file with one name, root's, not
 writable by others, at most 64 KiB and ending in a newline; an empty or
@@ -976,8 +976,96 @@ install.
   empty file, like one with an unknown or repeated item or one that
   cannot be read, means everything is pending.
 
+- **`host-files.json`**, the record of what Sync installed from a release
+  ([Host files](#host-files)), is a JSON object, each field at most once:
+  - `files`, an object: each installed file's absolute path, and a list of one
+    or more sha256s (64 lowercase hexadecimal digits) of what Sync put there.
+    There are two only while a change is being made, or after one was cut
+    short: the content from before it, and the new;
+  - `subnets`, a list of networks: the subnet that Sync wrote into `sync.yaml`'s
+    `trusted_proxies`, with the one before it in the same way.
+
+  After a rollback an older release's updater reads what a newer one wrote. So
+  both fields are always there and keep their meaning. A reader ignores a field
+  that it does not know, and writes it back as it found it. A path that it does
+  not know as a host file's (`hostfiles` knows the units' pattern in
+  `/etc/containers/systemd/`, the Caddyfile and the host command) it leaves on
+  the host and in the record. A missing record is an empty one: a first install.
+  A damaged one, which is read but is not in this form, never fails a run: it
+  counts as empty, the run says so, and it is written again for what is then
+  installed. One that the system cannot read (`EIO`, `EACCES`) is not damaged:
+  the run refuses before it changes anything, and the next tries again, since a
+  passing fault would otherwise leave a dropped unit for good.
+
 A writer reads back what it would write as the readers do, so nothing is
 written that a later run would refuse.
+
+### Host files
+
+A release's host files are its units, the Caddyfile and the host command.
+`hostfiles` takes them out of the verified image and installs them (task 12.2).
+
+**Before the host changes.** Each image is pulled by digest if it is not there,
+and looked at once: its architecture, Sync's version, and the Caddy image that
+Sync's names, tag and digest, are the verified record's. The files are copied out
+of a container with a fixed name of its own, `parishkit-sync-extract`, that is
+created and never started. What came out is untrusted: each name is a unit's, the
+Caddyfile's or the host command's; each is a regular file with one name, root's,
+writable by nobody else; each unit and the Caddyfile hold at most 64 KiB, the
+host command 4 MiB, and there are at most 32 files of 6 MiB in all. Then the
+placeholders are filled in, every container's image is one of the release's two
+by digest, and Podman's quadlet generator tries the units (`--dryrun`).
+
+*Settled by the project manager, 2027-01-01:* the dry run is judged by its exit
+status and by the services that it printed, one for each unit. Its status is 1 for
+a unit that it cannot turn into a service (an unknown key, no image), but a file
+that it passes over costs none. Its other words are not read, since a later
+Podman may say more. One dependence on its words stays: a service is known by its
+line `---NAME.service---`, as Podman 4.9.3, the oldest that Sync takes
+(`needs`), prints it. A later Podman that words that line in another way would
+have every release refused, good ones too. That happens before any change, so Sync
+runs on, and the refusal names it as a possible cause. The Podman job finds it
+on the version that Ubuntu ships.
+
+**The order of the writes.** If a unit or the Caddyfile changes, the caller has
+placed the hold and stopped Sync. Each write is flushed before the next:
+
+| Step | After a cut here |
+| --- | --- |
+| 1. `pending`, with what it already held | The old files; a reload and a restart that do no harm |
+| 2. The services of dropped units are stopped | The same |
+| 3. `host-files.json`, the old and the new files together | The same |
+| 4. Each file that differs, one by one | Each file is whole, old or new; `pending` says what is owed |
+| 5. The dropped units are removed | The same |
+| 6. `daemon-reload`, and its item cleared | Reloaded again |
+| 7. `host-files.json`, the new files alone | The next run writes it |
+
+Whatever the cut, the next run compares again and ends the work, for the same
+release or for the one before. A stop that fails, or that hangs until its limit,
+ends the run at step 2, with every file as it was: so going back has only the
+reload to do. Nothing that differs means no stop and no write of a file. Two
+things are then done all the same, without a stop: a record that is damaged, lost
+or behind is written, or a unit that the next release drops would stay for good;
+and a `daemon-reload` that is still pending is made and cleared, as after an
+update that failed at step 2 and went back, or the host command would refuse for
+good. `restart` is cleared by whoever starts Sync.
+
+**What is removed and what is replaced** (*settled by the project manager,
+2027-01-01*):
+
+- Only a unit that `host-files.json` names is removed, never one found by the
+  units' pattern. One of that pattern that the record does not name is left, and
+  named by each run that has anything to install, as every update has; it never
+  fails one, which would fail every later update. So is every unit while the
+  record is damaged.
+- A file of the release's replaces what is at its name. If that is not what the
+  record says Sync put there, somebody changed it on the server, and the run
+  says which file, before it replaces it. No copy is kept.
+- **To change a unit, use a systemd drop-in** for its service, such as
+  `/etc/systemd/system/parishkit-sync.service.d/10-local.conf`. The tools never
+  write or remove one. It changes the service, not the container: Podman reads
+  drop-ins of a unit's own from version 5 only, and Ubuntu 24.04 has 4.9. A
+  directory such as `parishkit-sync.container.d` is left alone too.
 
 ## Locks
 
@@ -2412,7 +2500,8 @@ The `PS-R-…` rules cited are ParishKit's
   updater's rollback and the recovery tool); a non-Sync file is refused
   before copying; a database in WAL mode with another page size restores.
 - **R-OTH-13** *(New)* A unit name the image ships must match the units'
-  pattern; a unit no longer shipped is stopped and removed.
+  pattern; a unit no longer shipped is stopped and removed, if Sync's own record
+  says that Sync installed it ([Host files](#host-files)).
 - **R-OTH-14** The swap line is added on a line of its own; a partial
   swapfile is made again.
 - **R-OTH-15** The end-to-end test runs only where its sentinel says the

@@ -18,6 +18,9 @@
 # ssl_client; nothing Sync configures runs them), which the
 # Administrator's acceptance of Caddy findings may rely on. Restarts back
 # off as Sync's do (see parishkit-sync.container).
+#
+# An update replaces this file: to change its service, use a drop-in (see
+# parishkit-sync.network).
 [Unit]
 Description=Caddy in front of ParishKit Sync
 Wants=network-online.target parishkit-sync.service

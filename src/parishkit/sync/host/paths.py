@@ -44,6 +44,9 @@ PENDING = STATE_DIR / "pending"
 # The event a one-off gives to ``parishkit-sync host-event``, kept until the
 # image has recorded it (``calls``, "host event").
 EVENT = STATE_DIR / "event.json"
+# What the tools installed from a release, by name and sha256, and the subnet
+# they wrote into ``sync.yaml`` (``hostfiles``).
+HOST_FILES = STATE_DIR / "host-files.json"
 ROLLBACK_DIR = STATE_DIR / "rollback"
 # Where the installer's restore one-off reads the copy it restores: a
 # directory root makes for it, root's with the image's group, and the copy
@@ -119,6 +122,8 @@ UPDATE_COSIGN_HOME = UPDATE_WORK_DIR / "home"
 # and groups, and systemd's jobs.
 GETENT = PurePosixPath("/usr/bin/getent")
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+# Podman's generator of systemd services from units, where systemd finds it.
+GENERATOR = PurePosixPath("/usr/lib/systemd/system-generators/podman-system-generator")
 # The ranges of subordinate IDs each account may map into a user
 # namespace (subuid(5), subgid(5)): none may contain Sync's.
 SUBUID = PurePosixPath("/etc/subuid")
@@ -132,11 +137,23 @@ HOSTS = PurePosixPath("/etc/hosts")
 CONFIG_DIR = PurePosixPath("/etc/parishkit-sync")
 SYNC_YAML = CONFIG_DIR / "sync.yaml"
 KEYRING = CONFIG_DIR / "keys"
+CADDYFILE = CONFIG_DIR / "Caddyfile"
 # Where Sync's units are installed (quadlet's directory), and where
 # Podman keeps its images and, below, its named volumes, each a
 # directory of the volume's name (what shows an installation when
 # state.json is missing, R-REF-2) with the volume's files in ``_data``.
 QUADLET_DIR = PurePosixPath("/etc/containers/systemd")
+# Every unit that any release of Sync has shipped, for the sweep below. One that
+# a later release drops stays here: going back installs it again.
+UNITS = tuple(
+    QUADLET_DIR / name
+    for name in (
+        *("parishkit-sync.container", "parishkit-sync-caddy.container"),
+        *("parishkit-sync.network", "parishkit-sync-data.volume"),
+        *("parishkit-sync-static.volume", "parishkit-sync-caddy-data.volume"),
+        "parishkit-sync-caddy-config.volume",
+    )
+)
 STORAGE_DIR = PurePosixPath("/var/lib/containers/storage")
 VOLUMES_DIR = STORAGE_DIR / "volumes"
 VOLUME_DATA = "_data"
@@ -167,7 +184,13 @@ HOST_COMMAND = PurePosixPath("/usr/local/sbin/parishkit-sync")
 # directory (``StateFiles.status_dir``) is mounted read-only into the portal.
 OWN_DIRS = (STATE_DIR, CONFIG_DIR, QUADLET_DIR, HOST_COMMAND.parent, LIB_DIR)
 OWN_DIRS += (FILES.status_dir,)
-IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
+IMAGE_SHARE = PurePosixPath("/usr/local/share/parishkit-sync")
+IMAGE_HOST_FILES = IMAGE_SHARE / "host"
+# What is in it, and not the directory itself, as ``podman cp`` is told.
+IMAGE_HOST_CONTENTS = f"{IMAGE_HOST_FILES}/."
+# A plain path below one of these, as a pattern: no empty name, and none that
+# starts with a dot or a dash.
+PLAIN = r"(?:\x2f[A-Za-z0-9_][A-Za-z0-9._-]*)+"
 
 # Every file the tools write atomically (``durable``'s ``write`` and
 # ``write_by``). A power cut mid-write can leave ``.NAME.TOKEN.tmp``
@@ -176,12 +199,12 @@ IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 # its leftovers for ever. ``FILES.written`` are the shared tools' files. A
 # structural test holds every such write to a name in this table, and every
 # directory in it to ``OWN_DIRS``; each later task that writes another file
-# atomically adds it here (the units and other host files, 12.2;
-# ``snapshot.for`` and the swap marker, 13.2; the
+# atomically adds it here (``snapshot.for`` and the swap marker, 13.2; the
 # rollback copy's ``.for``, 14.5, at a fixed name, since this table holds
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset(
-    {*FILES.written, HOLD, PENDING, EVENT, HOST_COMMAND, COSIGN}
+    {*FILES.written, HOLD, PENDING, EVENT, HOST_FILES, HOST_COMMAND, COSIGN}
+    | {*UNITS, CADDYFILE}
 )
 
 # Sync's secrets, which every message its tools write is scrubbed of

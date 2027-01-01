@@ -91,14 +91,28 @@ BEGAN = "install"
 # of the snapshot's other files, adds them here too.
 NEVER_FIRST = (paths.SNAPSHOT, paths.CHANGING, paths.FILES.handoff)
 # And only without the mark of a first install that began, which makes
-# them too: the hold, the pending list and the shared tools' other files.
+# them too: the hold, the pending list, the record of the host files and the
+# shared tools' other files.
 NOT_FIRST = (paths.HOLD, paths.PENDING, paths.FILES.answers, paths.FILES.policy)
-NOT_FIRST += (paths.FILES.status, paths.FILES.notice)
+NOT_FIRST += (paths.FILES.status, paths.FILES.notice, paths.HOST_FILES)
 # The units' pattern (R-OTH-13), defined here once: the name of every
 # unit a release of Sync installs in the quadlet directory, so one an
 # older or newer release shipped is still Sync's (B-7).
 UNIT_PREFIX = "parishkit-sync"
 UNIT = re.compile(UNIT_PREFIX + r"[a-z0-9-]*\.(?:container|volume|network)")
+
+
+def is_unit(name):
+    """Whether ``name`` is the name of a unit of Sync's (``UNIT``)."""
+    return UNIT.fullmatch(name) is not None
+
+
+def service(unit):
+    """The systemd service that quadlet makes of the unit named ``unit``:
+    ``NAME.service`` for a container, ``NAME-volume.service`` and
+    ``NAME-network.service`` for the others."""
+    name, _, kind = unit.rpartition(".")
+    return f"{name}.service" if kind == "container" else f"{name}-{kind}.service"
 
 
 class Refused(Exception):

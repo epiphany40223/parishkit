@@ -133,6 +133,11 @@ GRACE = 10.0
 # the Podman call inside it, and lets bash run nothing else.
 READ = 'exec "${@:2}" <"$1"'
 READING = (str(paths.BASH), "-c", READ, "bash")
+# And the quadlet generator's dry run, over the units in a directory: bash sets
+# the variable that names it, so that it is among the arguments a holder checks,
+# and becomes the generator.
+DRY = 'export QUADLET_UNIT_DIRS="$2"; exec "$1" --dryrun'
+DRY_RUN = (str(paths.BASH), "-c", DRY, "bash")
 
 
 class Unsafe(ValueError):
@@ -164,7 +169,8 @@ def check(call):
     starts anything, whatever the flow built.
 
     Podman is recognised by its program's name, wherever it is installed,
-    also where bash opens a file for it (``READ``); its command must come
+    also where bash opens a file for it (``READ``; bash may also make the
+    generator's ``DRY_RUN``, and nothing else); its command must come
     first (no global option before it), and a ``run`` or ``create`` must
     start with ``REQUIRED``'s flags, in order; the options after them are
     read by arity (``options``), and none may be one of ``GUARDED``. A call
@@ -182,11 +188,16 @@ def check(call):
             f"{call.what}: only {', '.join(held)} may run through a held descriptor"
         )
     argv = tuple(program(call))
+    if argv[:-1] == (*DRY_RUN, str(paths.GENERATOR)):
+        return
     if posixpath.basename(argv[0]) == "bash":
         # Only as READ has it, and only to become Podman.
         argv = argv[len(READING) + 1 :] if argv[: len(READING)] == READING else ()
         if argv[:1] != (str(paths.PODMAN),):
-            raise Unsafe(f"{call.what}: bash may only open the file Podman reads")
+            raise Unsafe(
+                f"{call.what}: bash may only open the file Podman reads, or make "
+                "the quadlet generator's dry run"
+            )
     if posixpath.basename(argv[0]) != "podman":
         return
     rest = tuple(argv[1:])

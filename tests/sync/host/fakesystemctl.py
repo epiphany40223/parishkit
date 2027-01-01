@@ -11,7 +11,8 @@ active, and answers the calls the installer makes so far, as systemd
   heading and the count);
 - ``is-active --quiet UNIT``: no output, and status 0 for a unit in
   ``active``, 3 for any other (inactive, failed, or one systemd does
-  not know).
+  not know);
+- ``daemon-reload``: no output and status 0, counted in ``reloads``.
 
 ``during``, if set, is called with each call before it is answered: a
 test's way to have a lookup take time on its fake clock.
@@ -39,6 +40,7 @@ class FakeSystemctl:
     jobs: list = field(default_factory=list)
     active: set = field(default_factory=set)
     finish_after: int | None = None
+    reloads: int = 0
     during: Callable | None = None
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
@@ -54,6 +56,9 @@ class FakeSystemctl:
             return ended(self.scripted[command].pop(0), call)
         if arguments[:2] == ("is-active", "--quiet") and len(arguments) == 3:
             return ended(Outcome(0 if arguments[2] in self.active else 3), call)
+        if arguments == ("daemon-reload",):
+            self.reloads += 1
+            return ended(Outcome(0), call)
         if arguments != LIST_JOBS:
             raise AssertionError(f"the fake systemctl does not model: {arguments}")
         listed = "".join(

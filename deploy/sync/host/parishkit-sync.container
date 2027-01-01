@@ -16,6 +16,9 @@
 # those restarts until the unit is next started by hand (the installer
 # and the updater do), not per incident, so after six every automatic
 # restart waits the 2 minutes; the ceiling is short for that reason.
+#
+# An update replaces this file: to change its service, use a drop-in (see
+# parishkit-sync.network).
 [Unit]
 Description=ParishKit Sync
 Wants=network-online.target

@@ -11,18 +11,25 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
 - ``podman create`` with the extraction container's arguments, then
   ``podman cp NAME:/etc/. DIR``, copies the directory's contents into
   ``DIR``, root's files as root's, and a link as a link, never followed,
-  and leaves ``DIR`` itself root's and 0700 (7.2f);
+  and leaves ``DIR`` itself root's and 0700 (7.2f); each file keeps its mode
+  and has one name; and ``podman cp NAME:FILE PATH`` copies one file to ``PATH``,
+  as it does the updater;
 - Podman's quadlet generator, ``--dryrun`` over a directory named by
   ``QUADLET_UNIT_DIRS``, ends with status 0, logs one "Loading source unit
   file" line for the unit and prints a ``---NAME.service---`` header
-  (7.2f). A runner without the generator fails, never skips.
+  (7.2f). A runner without the generator fails, never skips;
+- through bash, as the installer runs it, it takes the units that Sync ships,
+  filled in, and ends with 1 for an unknown key or a container without an image;
+- ``podman pull --quiet`` ends with 0, and with 125 for a digest the registry
+  does not know; ``podman image exists`` with 0 and 1;
+- ``podman rm --force`` of a container that is not there ends with 0 or 1.
 
 Each call is run as the installer will run it: by absolute path, in its
 base environment, with standard output and error read apart. What it
 starts: Podman (which pulls the pinned image only if ``test_helpers``
-has not already) and the generator. What it removes: the one container
-it creates, never started, by exact name. It sends no signal (the
-conftest's harness refuses every one).
+has not already), the generator and the bash that becomes it. What it
+removes: the one container it creates, never started, by exact name. It
+sends no signal (the conftest's harness refuses every one).
 """
 
 from ..tiers import require
@@ -34,10 +41,19 @@ import os  # noqa: E402
 import re  # noqa: E402
 import stat  # noqa: E402
 import time  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
+from parishkit.hosttools.hooks import Release  # noqa: E402
 from parishkit.hosttools.syscalls import BASE_ENVIRONMENT  # noqa: E402
+from parishkit.sync.host import (  # noqa: E402
+    hostfiles,
+    oneoff,
+    paths,
+    release,
+    state,
+)
 
 from .spawn import IMAGE, PODMAN, run  # noqa: E402
 
@@ -144,6 +160,18 @@ def check_the_copy(name, image, destination):
     passwd = os.lstat(destination / "passwd")
     assert stat.S_ISREG(passwd.st_mode)
     assert (passwd.st_uid, passwd.st_gid) == (0, 0)
+    # With the modes they have in the image, and no second name.
+    assert (stat.S_IMODE(passwd.st_mode), passwd.st_nlink) == (0o644, 1)
+    shadow = os.lstat(destination / "shadow")
+    assert (stat.S_IMODE(shadow.st_mode), shadow.st_nlink) == (0o640, 1)
+    # One file, to a path where nothing is: that path is then the file.
+    one = destination.parent / "one"
+    status, _, errors = call(PODMAN, "cp", f"{name}:/usr/bin/true", str(one))
+    assert status == 0, errors
+    copied = os.lstat(one)
+    assert stat.S_ISREG(copied.st_mode) and copied.st_size > 0
+    assert (stat.S_IMODE(copied.st_mode), copied.st_nlink) == (0o755, 1)
+    assert (copied.st_uid, copied.st_gid) == (0, 0)
     # Every file of the image's /etc is root's, and so is every copy.
     others = []
     for directory, names, files in os.walk(destination):
@@ -195,3 +223,64 @@ def test_the_generators_dry_run_says_what_the_installer_reads(tmp_path):
     lines = output.splitlines()
     assert lines[:1] == ["---pk-podman-fact.service---"], output
     assert [x for x in lines if re.fullmatch(r"---.*---", x)] == lines[:1], output
+
+
+def test_pull_and_image_exists_end_as_the_fakes_do(image):
+    argv = ("pull", "--quiet")
+    status, _, errors = call(PODMAN, *argv, image, seconds=PULL_SECONDS)
+    assert status == 0, errors
+    assert call(PODMAN, "image", "exists", image)[0] == 0
+    unknown = f"{image.partition('@')[0]}@sha256:{'0' * 64}"
+    status, _, errors = call(PODMAN, *argv, unknown, seconds=PULL_SECONDS)
+    assert status == 125, errors
+    assert call(PODMAN, "image", "exists", unknown)[0] == 1
+
+
+def test_removing_a_container_that_is_not_there_is_no_failure():
+    name = f"pk-podman-rm-fact-{os.getpid()}-{time.time_ns()}"
+    status, _, errors = call(PODMAN, "rm", "--force", name)
+    assert status in (0, oneoff.ABSENT), errors
+
+
+def dry_run(where):
+    """The dry run over ``where`` through bash, as the installer makes it: its
+    status, and its output and error output together."""
+    (program, *arguments) = (*oneoff.DRY_RUN, str(paths.GENERATOR), str(where))
+    ran = run(program, *arguments, environment=BASE_ENVIRONMENT, seconds=SECONDS)
+    return ran.status, ran.output
+
+
+def test_the_generator_takes_the_units_that_sync_ships(tmp_path):
+    deploy = Path(__file__).resolve().parents[4] / "deploy/sync"
+    shipped = {path.name: path.read_bytes() for path in (deploy / "host").iterdir()}
+    caddy = (deploy / "caddy-image").read_text().strip()
+    image = f"{release.SYNC_REPOSITORY}@sha256:{'a' * 64}"
+    target = Release("sync-v1.0.0", "1.0.0", image, {hostfiles.CADDY: caddy})
+    files = hostfiles.filled(shipped, target, "sync.parish.example")
+    assert len(files) == len(paths.UNITS)
+    for file in files:
+        (tmp_path / file.path.name).write_bytes(file.data)
+    status, output = dry_run(tmp_path)
+    assert status == 0, output
+    lines = output.splitlines()
+    for file in files:
+        assert f"---{state.service(file.path.name)}---" in lines, output
+
+
+@pytest.mark.parametrize(
+    "text",
+    [f"[Container]\nImage={IMAGE}\nNoSuchKey=x\n", "[Container]\nPull=never\n"],
+    ids=["unknown key", "no image"],
+)
+def test_the_generators_status_says_that_a_unit_cannot_be_used(tmp_path, text):
+    (tmp_path / "pk-podman-fact.container").write_text(text, encoding="utf-8")
+    status, output = dry_run(tmp_path)
+    assert status == 1, output
+    assert "---pk-podman-fact.service---" not in output.splitlines()
+
+
+def test_the_generators_status_says_nothing_of_a_file_it_passes_over(tmp_path):
+    # So the installer looks for each unit's service too.
+    (tmp_path / "pk-podman-fact.contaner").write_text("x", encoding="utf-8")
+    status, output = dry_run(tmp_path)
+    assert status == 0 and "---" not in output, output

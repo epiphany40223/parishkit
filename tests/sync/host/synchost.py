@@ -6,7 +6,8 @@ shared ``fakehost.FakeHost`` given Sync's check of every call
 fake programs, each arriving with the flows that first run it (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer's checks;
-cosign, the shared ``fakecosign``, with the release's), beside the
+cosign, the shared ``fakecosign``, with the release's; the quadlet
+generator, ``fakequadlet``, with the host files), beside the
 shared fake's curl. ``HARNESS_ONLY`` adds their names to the shared
 fake's.
 
@@ -29,21 +30,24 @@ from parishkit.sync.host import oneoff, paths
 
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
+from .fakequadlet import FakeQuadlet
 from .fakesystemctl import FakeSystemctl
 
 # The shared fake's harness names, and those of Sync's fake programs.
 HARNESS_ONLY = SHARED_HARNESS_ONLY | {"podman", "getent", "systemctl", "cosign"}
+HARNESS_ONLY |= {"quadlet"}
 
 
 class SyncHost(FakeHost):
     """The shared fake host with Sync's check and Sync's fake programs:
-    ``podman``, ``getent``, ``systemctl`` and ``cosign``."""
+    ``podman``, ``getent``, ``systemctl``, ``cosign`` and ``quadlet``."""
 
     def __init__(self, uid=0, call_check=oneoff.check):
         super().__init__(uid, call_check)
-        self.podman = FakePodman()
+        self.podman = FakePodman(plant=self.plant, plant_link=self.plant_link)
         self.getent = FakeGetent()
         self.systemctl = FakeSystemctl()
+        self.quadlet = FakeQuadlet(self.names, self.read)
         self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
         self.programs.update(
             {
@@ -51,6 +55,7 @@ class SyncHost(FakeHost):
                 str(paths.GETENT): self.getent,
                 str(paths.SYSTEMCTL): self.systemctl,
                 str(paths.COSIGN): self.cosign,
+                str(paths.BASH): self.quadlet,
             }
         )
 
@@ -59,6 +64,8 @@ class SyncHost(FakeHost):
         containers, each a copy, none running."""
         rebooted.podman.images = set(self.podman.images)
         rebooted.podman.volumes = set(self.podman.volumes)
+        rebooted.podman.registry = self.podman.registry
+        rebooted.podman.ships = self.podman.ships
         rebooted.podman.containers = {
             name: Container(container.image, running=False)
             for name, container in self.podman.containers.items()
