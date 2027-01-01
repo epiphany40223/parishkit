@@ -29,6 +29,10 @@ A job that missed a time, or was interrupted, runs once more only if its next
 time is far off (``take_turn``). Then its step is a catch-up, and one that is
 cut off is not caught up again (``note_interruption``). So no job that brings
 Sync or the server down can do it over and over.
+
+A job that crashes three times in a row is paused (``count_crash``): nothing
+but a person's Run now or Preview runs it, until one turns it back on
+(``turn_on``).
 """
 
 import contextlib
@@ -39,9 +43,9 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
-from parishkit.sync import logbook, notify
+from parishkit.sync import audit, logbook, notify
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import storage
 from parishkit.sync.modules.storage import Refused
@@ -54,6 +58,7 @@ from .models import (
     ENDS,
     Cut,
     JobClock,
+    JobCrashes,
     Kind,
     PreviewDocument,
     Run,
@@ -67,6 +72,11 @@ LOGGER = logging.getLogger(__name__)
 SKIPS_ALERT = 3
 # But at most one such alert for a job in this time.
 ALERT_EVERY = timedelta(hours=24)
+# So many crashes in a row pause a job (jobs spec, Paused after three crashes).
+PAUSE_AFTER = 3
+PAUSED = "is paused, as it crashed three times in a row."
+# Who the audit trail names for what the scheduler does by itself.
+SCHEDULE = "schedule"
 # A job settled later than this from now was settled by a clock since put
 # back. A smaller step back only delays a job by as much.
 CLOCK_SLACK = timedelta(hours=1)
@@ -244,7 +254,8 @@ def due_jobs(
     zone counts from the last one: no day is lost, though the day of the
     change can have two.
 
-    A job without a schedule is never due: it makes data for others.
+    A job without a schedule is never due: it makes data for others. Nor is
+    one that is paused, and as one that is off it loses its clock.
 
     A job that is new, was turned on, or has another schedule starts from
     now. It missed nothing, since it was not to run before.
@@ -258,7 +269,7 @@ def due_jobs(
     waiting = {key_of(step) for step in queued_steps() if not step.preview}
     turns = {}
     for key, entry in entries.items():
-        if not entry.on or entry.schedule is None:
+        if not entry.on or entry.paused or entry.schedule is None:
             continue
         clock = clocks.pop(key, None)
         text = entry.schedule.text
@@ -288,7 +299,7 @@ def due_jobs(
         clock.settled_at = max(now, clock.settled_at)
         clock.interrupted = Cut.NO
         clock.save(update_fields=["settled_at", "interrupted"])
-    # What is left is off, no longer installed, or has no schedule now.
+    # What is left is off, paused, no longer installed, or has no schedule now.
     JobClock.objects.filter(pk__in=[clock.pk for clock in clocks.values()]).delete()
     return turns
 
@@ -337,7 +348,8 @@ def run_now(key: JobKey, actor: str, now: datetime) -> Run:
     """Queue a run of one job for a person, with the producers it needs.
 
     Refused, rather than recorded as skipped, when it can't run: the person
-    is there to be told.
+    is there to be told. A job that is paused does run, so that they can see
+    whether what made it crash is gone.
     """
     with transaction.atomic():
         entries = catalog.entries()
@@ -369,6 +381,9 @@ def weigh(
             skips[key] = f"{name} is off."
         elif step is not None and (key in asked or step.stuck):
             skips[key] = still_active(name, step)
+        elif entries[key].paused and key not in asked:
+            # Only a person asks for one that is paused (``due_jobs``).
+            skips[key] = f"{name} {PAUSED}"
         else:
             for producer in graph.producers(key):
                 if producer in skips:
@@ -613,9 +628,12 @@ def line(
 # ---- After a restart ---------------------------------------------------------
 
 
-def settle(now: datetime) -> list[Step]:
+def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
     """End what the last container left, and return the steps that were
     running in it: nothing of them is left to stop.
+
+    If Sync ``crashed``, or the server went down, each of them may be why, and
+    counts as a crash of its job. A stuck one has been counted already.
 
     The caller does this once, before the first ``tick`` and ``start_next``.
     Until then a step left ``running`` holds its job and a slot, or the later
@@ -630,7 +648,8 @@ def settle(now: datetime) -> list[Step]:
         for step in left:
             # A stuck step's own reason says more: it was being stopped.
             reason = None if step.stuck else LEFT_RUNNING
-            finish(step, State.INTERRUPTED, now, reason=reason)
+            counts = crashed and not step.stuck
+            finish(step, State.INTERRUPTED, now, reason=reason, crashed=counts)
         begun = Q(started_at__isnull=False) | Q(kind=Kind.PREVIEW)
         for run in Run.objects.filter(begun, ended_at=None):
             interrupt(run, now)
@@ -699,9 +718,11 @@ def finish(
     summary: str | None = None,
     counts: dict | None = None,
     peak_memory: int | None = None,
-) -> None:
+    crashed: bool = False,
+) -> bool:
     """Record how a running step ended, and what follows for its run
-    (``follow``). What isn't given stays as it was recorded before."""
+    (``follow``) and its job: whether it is paused now, as this was one crash
+    too many. What isn't given stays as it was recorded before."""
     if state not in ENDS:
         raise ValueError(f"{state!r} is not an end")
     given = {
@@ -722,13 +743,19 @@ def finish(
         if not changed:
             raise ValueError(f"step {step.pk} is not running")
         step.refresh_from_db()
+        # Before its consumers are skipped, as those of a paused job don't count.
+        paused = crashed and count_crash(step, now)
+        if state == State.SUCCEEDED and not step.preview:
+            crashes_of(key_of(step)).filter(paused_at=None).delete()
         follow(step, state, now)
+    return paused
 
 
 def stick(
     step: Step, state: State, now: datetime, *, reason: str = LEFT_BEHIND
-) -> None:
-    """Record that a running step could not be stopped.
+) -> bool:
+    """Record that a running step could not be stopped. It counts as a crash,
+    whatever it was being stopped for; returned is as ``finish`` does.
 
     It stays ``running``, which locks its job, and gives up its slot. Its run
     goes on as if the step had ended in ``state``, which says why it was
@@ -754,7 +781,95 @@ def stick(
         if not changed:
             raise ValueError(f"step {step.pk} is not running")
         step.refresh_from_db()
+        paused = count_crash(step, now)
         follow(step, state, now)
+    return paused
+
+
+# ---- Crashes -----------------------------------------------------------------
+
+
+def crashes_of(key: JobKey) -> QuerySet[JobCrashes]:
+    """A job's crashes in a row, if it has any."""
+    return JobCrashes.objects.filter(module=key.module, job=key.job)
+
+
+def count_crash(step: Step, now: datetime) -> bool:
+    """Count a crash of a step's job, in the transaction that records its end.
+    The third in a row pauses the job, with an alert and an audit record, and
+    this returns True. What waits of the job then is skipped at once, but for
+    what a person asked for: it would hold up their Run now, or start late
+    once they turn the job back on.
+
+    Only a success ends the row: a failure that the job reports itself, a
+    stop or a skip says nothing about it. Runs by hand count both ways, but
+    while the job is paused nothing does; a Preview never does.
+    """
+    if step.preview:
+        return False
+    key = key_of(step)
+    row, _ = JobCrashes.objects.get_or_create(module=key.module, job=key.job)
+    if row.paused_at is not None:
+        return False
+    row.crashes += 1
+    if row.crashes >= PAUSE_AFTER:
+        row.paused_at = now
+    row.save(update_fields=["crashes", "paused_at"])
+    if row.paused_at is None:
+        return False
+    audit.record(
+        "job.pause",
+        actor=SCHEDULE,
+        target=f"{key.module} {key.job}",
+        module=key.module,
+        details={"run": step.run_id, "crashes": row.crashes},
+    )
+    entries = catalog.entries()
+    waits = Step.objects.filter(
+        module=key.module, job=key.job, state=State.QUEUED, preview=False
+    )
+    for other in waits.exclude(asked=True, run__kind=Kind.MANUAL):
+        skip(other, f"{title(key, entries)} {PAUSED}", now)
+        skip_consumers(other, entries, now)
+        end_if_done(other.run, now)
+    body = (
+        f"Run {step.run_id}: {step.reason} It has now crashed, or Sync went down "
+        "while it ran, three times in a row. Sync doesn't run it by itself any more, "
+        "until you turn it back on, on the Runs page. You can still run it there by "
+        "hand, to see whether it works again."
+    )
+    waiting = [
+        entry.title
+        for other, entry in entries.items()
+        if other != key and entry.on and key in graph.plan([other])
+    ]
+    if waiting:
+        body += (
+            f" These need its data, and are skipped until then: {', '.join(waiting)}."
+        )
+    alert(logging.ERROR, f"{title(key, entries)} is paused", body)
+    return True
+
+
+def turn_on(key: JobKey, actor: str) -> bool:
+    """Turn a paused job back on for a person, with the audit record. False if
+    it isn't paused. It starts afresh, as one that was off: with no crashes,
+    and it missed nothing."""
+    with transaction.atomic():
+        if not crashes_of(key).filter(paused_at__isnull=False).delete()[0]:
+            return False
+        # The next tick may not have come since the pause, to do this.
+        JobClock.objects.filter(module=key.module, job=key.job).delete()
+        audit.record(
+            "job.turn_on",
+            actor=actor,
+            target=f"{key.module} {key.job}",
+            module=key.module,
+        )
+    return True
+
+
+# ---- The end of a run --------------------------------------------------------
 
 
 def cancel(run: Run, actor: str, now: datetime) -> bool:
@@ -839,7 +954,12 @@ def log_skip(step: Step, reason: str) -> None:
 
 def count_skip(step: Step, reason: str, now: datetime) -> None:
     """Count a skipped turn. The third in a row raises an alert, unless the
-    job raised one in the last day; a row that goes on raises the next."""
+    job raised one in the last day; a row that goes on raises the next.
+
+    Not while the job or one it needs is paused, which has raised its own."""
+    entries, key = catalog.entries(), key_of(step)
+    if any(entries[needed].paused for needed in graph.plan([key])):
+        return
     clock = JobClock.objects.filter(module=step.module, job=step.job).first()
     if clock is None:
         return
@@ -851,7 +971,7 @@ def count_skip(step: Step, reason: str, now: datetime) -> None:
         body = reason
         if clock.alerted_at:
             body += f" It was skipped {clock.unreported} times since the last alert."
-        name = title(key_of(step), catalog.entries())
+        name = title(key, entries)
         alert(logging.WARNING, f"{name} was skipped {clock.skips} times in a row", body)
         clock.alerted_at, clock.unreported = now, 0
     clock.save(update_fields=["skips", "unreported", "alerted_at"])

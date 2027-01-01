@@ -114,6 +114,7 @@ class Outcome:
 
     ``stuck`` when nobody can say that all of it has: ``state`` is then why
     it was being stopped, for ``queue.stick``. ``where`` is for the log alone.
+    ``crashed`` is for ``queue.finish``; a stuck step counts as one anyway.
     """
 
     state: State
@@ -122,6 +123,7 @@ class Outcome:
     summary: str = ""
     where: str = ""
     stuck: bool = False
+    crashed: bool = False
     # False when no process ever ran.
     started: bool = True
     # A Preview's list, and how many more there were.
@@ -242,8 +244,8 @@ class StepThread:
             finally:
                 self._pipe.close()
             self._log(result)
-            state, reason = self._judge(result)
-            return self._end(state, reason, stuck=not finished)
+            state, reason, crashed = self._judge(result)
+            return self._end(state, reason, stuck=not finished, crashed=crashed)
         except BaseException as error:
             # ``run_job`` has stopped the step before it raised, and says so.
             finished = finished and getattr(error, "job_finished", True)
@@ -393,15 +395,17 @@ class StepThread:
 
     # ---- Once it has ended ---------------------------------------------------
 
-    def _judge(self, result: JobResult) -> tuple[State, str]:
-        """How the step ended, and the reason shown for it.
+    def _judge(self, result: JobResult) -> tuple[State, str, bool]:
+        """How the step ended, the reason shown for it, and whether it crashed:
+        it ended otherwise than by its own word, or by Sync's or a person's
+        wish.
 
         ``result`` decides whether and why it was stopped, never what
         ``_watch`` last saw: a cancel can come while only what a step left
         behind is being stopped, and the step itself had succeeded.
         """
         if not result.started:
-            return State.FAILED, f"It could not be started: {result.stderr}"
+            return State.FAILED, f"It could not be started: {result.stderr}", False
         said = self._reader.result
         # Of a step that isn't finished ``run_job`` gives 1 for a status it
         # doesn't know, and 1 is also how the worker says that the job failed.
@@ -409,31 +413,40 @@ class StepThread:
         if result.stopped == STOP_TIMEOUT:
             # ``run_job`` doesn't tell a timed-out step's own exit status.
             limit = seconds(self.order.timeout)
-            return State.TIMED_OUT, f"It ran longer than its limit, {limit}."
+            return State.TIMED_OUT, f"It ran longer than its limit, {limit}.", True
         if result.stopped == STOP_OUTPUT or (
             result.stopped is None and result.output_exceeded
         ):
-            return State.FAILED, f"It printed more than {OUTPUT_LIMIT // 1024**2} MiB."
+            most = f"{OUTPUT_LIMIT // 1024**2} MiB"
+            return State.FAILED, f"It printed more than {most}.", True
         # What it said and its exit status agree, so it ended by itself, also
         # if a stop had just begun.
         if said is not None and not result.output_exceeded:
             if (said.status, status) == (SUCCEEDED, 0):
-                return State.SUCCEEDED, ""
+                return State.SUCCEEDED, "", False
             if (said.status, status) == (FAILED, worker.FAILED):
-                return State.FAILED, said.reason or "The job failed without a reason."
+                reason = said.reason or "The job failed without a reason."
+                return State.FAILED, reason, said.crashed
         if result.stopped is not None:
-            return State(result.stopped), self._wish.reason
+            state = State(result.stopped)
+            return state, self._wish.reason, state == State.STALLED
         if status is None:
-            return State.FAILED, "Nobody can tell how it ended."
+            return State.FAILED, "Nobody can tell how it ended.", True
         ended = ending(status)
         if said is None:
-            return State.FAILED, f"It {ended} without saying how it went."
+            return State.FAILED, f"It {ended} without saying how it went.", True
         if said.status == SUCCEEDED:
-            return State.FAILED, f"It reported success, but {ended}."
-        return State.FAILED, f"{said.reason} It then {ended}."
+            return State.FAILED, f"It reported success, but {ended}.", True
+        return State.FAILED, f"{said.reason} It then {ended}.", True
 
     def _end(
-        self, state: State, reason: str, *, stuck: bool = False, place: str = ""
+        self,
+        state: State,
+        reason: str,
+        *,
+        stuck: bool = False,
+        crashed: bool = False,
+        place: str = "",
     ) -> Outcome:
         """The outcome, with all that the step has reported. The reason of a
         stuck one says so, whatever else went wrong."""
@@ -448,6 +461,7 @@ class StepThread:
             summary=said.summary if said is not None else "",
             where=place or (said.where if said is not None else ""),
             stuck=stuck,
+            crashed=crashed,
             started=self._pid is not None,
             changes=tuple(self._changes),
             changes_dropped=self._reader.dropped[Change],

@@ -4,6 +4,7 @@ no test may use the database: the thread never does.
 """
 
 import ast
+import dataclasses
 import inspect
 import logging
 import os
@@ -276,6 +277,17 @@ def test_ways_to_fail(stage, said, result, reason):
     assert outcome.started == result.get("started", True)
     if said is BROKEN:
         assert outcome.where == BROKEN.where
+    # All but one that the job reports itself, or that never ran.
+    own_word = said is BROKEN and result == {"returncode": 1}
+    assert outcome.crashed is (outcome.started and not own_word)
+
+
+def test_an_error_that_the_job_did_not_foresee_is_a_crash(stage):
+    """It ends as one that the job reports does, and only its result tells."""
+    said = dataclasses.replace(BROKEN, crashed=True)
+    outcome = stage(sends(said), returncode=1).outcome()
+    assert outcome.crashed and outcome.reason == BROKEN.reason
+    assert not stage(sends(DONE)).outcome().crashed
 
 
 def test_changes_are_a_previews_alone(stage):
@@ -390,6 +402,7 @@ def test_reasons_to_stop(stage, caplog, look, state, grace, reason, limit):
     outcome = play.outcome()
     assert outcome.state == state and outcome.reason.startswith(reason)
     assert play.stops == [(state, grace)] and not outcome.stuck
+    assert outcome.crashed is (state == State.STALLED)
     (record,) = [r for r in caplog.records if "Stopping step" in r.getMessage()]
     assert record.levelno == logging.WARNING
     assert "step 7 (lists sync) of run 3" in record.getMessage()
@@ -402,7 +415,7 @@ def test_the_total_timeout(stage, caplog):
     """``run_job``'s own limit. It hides the step's exit status, so success in
     the same instant isn't seen."""
     outcome = stage(sends(DONE), stop="timeout", returncode=4).outcome()
-    assert outcome.state == State.TIMED_OUT
+    assert outcome.state == State.TIMED_OUT and outcome.crashed
     assert outcome.reason == "It ran longer than its limit, 600 seconds."
     assert "it ran too long. Limit: 600 seconds." in caplog.text
 
@@ -525,6 +538,7 @@ def test_a_stuck_step(stage, monkeypatch):
     outcome = stage(sends(DONE), finished=False, returncode=1).outcome()
     assert outcome.stuck and outcome.state == State.FAILED
     assert outcome.reason == f"Nobody can tell how it ended. {supervise.TAKEN}"
+    assert outcome.crashed
 
 
 @pytest.mark.parametrize(

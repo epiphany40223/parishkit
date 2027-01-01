@@ -27,7 +27,7 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 6a | `pr/sync-jobs-scheduler` | The scheduler's thread, which nothing starts yet: restart, ticks, starting, recording, shutdown | 6.0 | none | no | 1,400 |
 | 6 | `pr/sync-jobs-start` | One worker per container, the lock, Cancel, and the scheduler starts | 6a | none | yes | 1,300 |
 | 7 | `pr/sync-jobs-drain` | The update drain and its setting | 6 | none | no | 900 |
-| 7a | `pr/sync-jobs-pause` | *Proposed:* a job that crashes three times in a row is paused until a person turns it back on | 7 | none | no | 700 |
+| 7a | `pr/sync-jobs-pause` | A job that crashes three times in a row is paused until a person turns it back on | 7 | none | no | 700 |
 | 8a | `pr/sync-jobs-live` | The Runs page: Run now, Cancel, the live run | 7a, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,100 |
 | 8b | `pr/sync-jobs-tail` | The live log below it | 8a | none | no | 700 |
 | 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8b | `references.broken(uses)` (4.1) | no | 1,300 |
@@ -53,11 +53,11 @@ fake module.
 
 | Path | Holds |
 |---|---|
-| `jobs/models.py` | `JobSetting`, `JobClock`, `Run`, `Step`, `PreviewDocument` |
+| `jobs/models.py` | `JobSetting`, `JobClock`, `JobCrashes`, `Run`, `Step`, `PreviewDocument` |
 | `jobs/catalog.py` | Each job's values in force: the manifest's or the administrator's |
 | `jobs/schedule.py` | Schedule text, due times |
 | `jobs/graph.py` | Which producers a run needs, and their order |
-| `jobs/queue.py` | Queueing, the next step, place and reason, skips |
+| `jobs/queue.py` | Queueing, the next step, place and reason, skips, crashes and the pause |
 | `jobs/protocol.py` | Progress events: encoding, and a bounded reader |
 | `jobs/context.py` | `ctx` |
 | `jobs/datasets.py` | Dataset readers, writers and directories |
@@ -264,12 +264,20 @@ Only a Linux test can show these:
   - [x] **7.3** Tests (any machine), in `test_jobs_scheduler.py`: a step that ends within the limit, and one that does not; a run of three steps with the barrier raised in the first, where all three run and `/health` is asked at every change and never says 0 in between; the same with the database locked as the first one ends; two runs at once; a run that waits, which starts only after the barrier is down; a step that gets stuck at the limit; a cancel during the drain; the setting changed during a drain; a barrier lifted during the drain and raised again; `drain_limit` before and during it; a step that ends well right at the limit; a barrier, or a setting, that can't be read. The test that no module is installed (6.5) stays until 8a.
   - [ ] **7.4** In a small pull request of its own, at any time. From [#2672](https://github.com/epiphany40223/parishkit/issues/2672), item 4: Sync's existing tests that enforce a PS rule cite its ID in their docstrings, beside the R-PROC ID they cite now. They are in `tests/sync/host/` and the shared `tests/hosttools/`.
 
+- [x] **7a** A job that crashes three times in a row is paused (`pr/sync-jobs-pause`, Refs #2214)
+  - [x] **7a.1** What counts: the child's `result` says whether an exception that the job didn't foresee ended it (`crashed`), `supervise.Outcome` has the verdict on every end, and `scheduler.start` tells the loop whether the last Sync crashed, for `queue.settle`.
+  - [x] **7a.2** The count and the pause, in a table of their own (`JobCrashes`), as a job that is off or makes a dataset has no `JobClock`: `queue.count_crash`, in the transaction that records the end, with the alert and the audit record (`job.pause`). What waits of the job is skipped with it. `due_jobs`, `weigh` and `count_skip` know a paused job (`catalog.Entry.paused`).
+  - [x] **7a.3** `queue.turn_on(job, actor)`, with its audit record (`job.turn_on`). Its button comes with 8.2, and the Dashboard's notice with 10.2.
+  - [x] **7a.4** Tests (any machine), in `test_jobs_pause.py`, and beside each file's own.
+    _Spec: spec.md#paused-after-three-crashes_
+
 - [ ] **8** Run now, Cancel and the live view (`pr/sync-jobs-live`, Refs #2214; after #2460)
   - [ ] **8.1** The progress read: each step's state, phase, counts, memory and CPU; a queued run's place and reason. Passive (UI-S-003).
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
   - [ ] **8.2** The Runs page's jobs table (a job that makes a dataset has no next run: it says "Runs when another job needs its data", where the prototype shows the download every hour) with Run now, unavailable with its reason (off, running, an update), and the live run with its log tail, Cancel run and "Cancel requested", using #2460's polling.
     - The live run has two [self-updating regions](../ui/spec.md#self-updating-regions). The first, in the section's header, holds Cancel run and the links to each step's logs, so that nobody loses focus on a link at each read, and nothing that grows moves a button under the pointer. The second, below it, holds what changes every 2 s: every step's state, phase, progress, memory, CPU and changes, and the time each step started, from which the browser counts its elapsed time. The prototype has Cancel run in the header, but each link inside its step; move the links there too.
     - In the jobs table, Run now stands in a region apart from each job's last result and next run.
+    - A job that is [paused](spec.md#paused-after-three-crashes) says "Paused after three crashes" in place of its next run, with a Turn back on button (`queue.turn_on`) beside Run now.
     - During an update the pages go on, with the barrier's notice and the reason that nothing new starts: in the queue (`queue.line`), at Run now and at Preview. The barrier's refusal of changes leaves out Cancel for a run that has started, and the page says that it lets the update go on sooner.
     - After Cancel, the page says "Cancel requested", where the prototype has "Cancelling…", and never that the run was cancelled before its state says so: a step that ends well just then still counts as `succeeded`, and so may the run.
     - First, before the log tail: a way for a page script to make passive reads of its own, in `sync.js` (`ParishKitSync`), because the tail is appended to and is no region. Take it out of the regions' engine, which then uses it too, rather than write a second one. A reader has an address, asked for afresh before each read, and a function that is given each answer. It reads only while the session lasts, the tab is shown and no request of the page is out; drops a read when any of those changes, so that nothing is appended from it; has one timer or one request, never two; slows down, fails and recovers as the regions do; and goes through `send`, so that another account's lines are never shown and the page ends. The tail's next address starts after the last line it appended, so a dropped read loses none and shows none twice.
@@ -296,7 +304,7 @@ Only a Linux test can show these:
 - [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, Refs #2214)
   - [ ] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. In `prototypes/shell.html`, the ParishSoft download's row still says "every hour", with a next run: it has neither (8.2). The file still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. Its alert for three skips blames a download that was still running, which no longer skips anything: show another reason. The broken-references alert uses modules 4.1's `references.broken(uses)`.
+  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. In `prototypes/shell.html`, the ParishSoft download's row still says "every hour", with a next run: it has neither (8.2). The file still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. Its alert for three skips blames a download that was still running, which no longer skips anything: show another reason. The broken-references alert uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_
   - [ ] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 
@@ -316,6 +324,7 @@ By the Administrator, on 2027-01-01.
 - **Q2: What happens to a time missed while Sync was down, or during an update?** (6.0) A job that missed any number of times runs once if its next regular time is a long way off, and otherwise waits for it. *Proposed:* "a long way off" is more than 2 hours, and "missed" is more than 5 minutes late; an interrupted run is treated the same way, whatever interrupted it, but a catch-up that is cut off is not caught up again; Run now and Previews don't count; and the history shows each time that is let go. See [Missed times](spec.md#missed-times).
 - **Q3: How long are Preview results kept?** They name people. (9.2) 24 hours, or until the next Preview of the same record.
 - **Q4: What does an update do about a running job?** (7.1) It lets nothing new start, waits for the runs under way, and goes on at once when they have ended. It waits for 1 hour at most, which is a setting. Its bounds, 10 minutes and 2 hours, are *Proposed*. See [During an update](spec.md#during-an-update).
+- **Q5: What becomes of a job that crashes again and again?** (7a) After three crashes in a row it is paused, with an alert, until a person turns it back on. *Proposed:* what counts as a crash, above all that a failure which the job itself reports doesn't, and what a pause stops. See [Paused after three crashes](spec.md#paused-after-three-crashes).
 
 ## Open questions
 

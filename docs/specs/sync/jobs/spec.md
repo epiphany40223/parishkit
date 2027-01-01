@@ -175,6 +175,69 @@ mail the first time.** So a job that sends mail or makes another change that
 can't be repeated notes it in `ctx.state` as it does it, and looks there
 first ([Module API](#module-api)).
 
+### Paused after three crashes
+
+Decided by the Administrator on 2027-01-01
+([Q5](tasks.md#decided-questions)): **a job that crashes three times in a row is
+paused, with an alert to the administrators, until a person turns it back on.**
+All the rest of this section is *Proposed*.
+
+**Paused works like off, but a person can still run the job by hand**, to see
+whether what made it crash is gone.
+
+| How the job's step ended | Counts as a crash |
+|---|---|
+| An exception that the job didn't catch, also one of the system's (`OSError`) | yes |
+| Killed, too much output, or no proper result | yes |
+| The total or the stall timeout passed | yes |
+| It [could not be stopped](#never-twice-at-once) | yes, once, when that is found |
+| Sync crashed, or the server went down, while it ran | yes |
+| A failure that the job reported itself (`StepFailed`, or a group of nothing else) | no |
+| Sync's normal stop, an update or a person stopped it | no |
+| It was skipped or never started, or Sync's own code failed, as on a full disk or a locked database before the job's function began or after it ended | no |
+| A Preview, however it ended | no |
+
+- **A failure that the job reports is no crash:** the job works, and is right
+  again once the other side is. If it counted, an outage of 90 minutes at night
+  would pause a job that runs every 30 minutes.
+- **A crash of Sync counts for each step that was running**, as any of them may
+  have brought it down, for its memory for example. The file with the
+  scheduler's lock tells a crash from a normal stop, and goes on doing so until
+  the crash is counted. A stop that took too long, so that the container was
+  killed, looks like a crash.
+- **Only a success ends the row**, or a person who turns the job back on. A
+  reported failure, a stop or a skip between two crashes changes nothing. Runs
+  by hand count both ways, as scheduled ones do.
+- **The count changes in the transaction that records the step's end.** After a
+  crash of Sync that comes before the first tick, so a job that is paused by it
+  isn't [caught up](#missed-times).
+
+While the job is paused:
+
+- Nothing is due. What waits of it in the queue is skipped as the pause begins,
+  so that Run now works at once and nothing old starts once it is turned back on.
+  Only what a person asked for, with Run now or a Preview, stays.
+- **Run now works, and its end changes nothing:** a success doesn't turn the job
+  on, and another crash sends no second alert of a pause.
+- **Jobs that need its data are skipped** and say that it "is paused, as it
+  crashed three times in a row". Run now is refused for them with the same
+  words. These skips don't count toward the three in a row
+  ([Datasets](#datasets)), as the pause has raised its own alert.
+- A Preview runs, also with its data.
+- A restart or an update leaves it paused, and so does turning its module off
+  and on.
+
+**The alert** takes the place of the third crash's own. It says why the last run
+ended, which jobs wait for the data, and that a person turns the job back on, on
+the Runs page. A step that can't be stopped sends its own alert as well. After a
+crash of Sync that pauses a job both notices come: this one, and the one about
+what was running, which says that the job is paused and not when it runs next. The
+pause is in the audit trail, as the scheduler's (`schedule`), and so is the
+turning on, as the person's.
+
+**Turned back on, it starts afresh**, as a job that was off: with no crashes
+counted, and it missed nothing. It runs at its next time.
+
 ## Datasets
 
 - Manifests declare datasets they **produce** and **consume** (for example
@@ -375,6 +438,12 @@ reads. It is no `Exception`, so an `except Exception` around one record can't
 swallow it. A missing credential, or mail that isn't set up, ends the step
 this way, as every record would fail.
 
+**A service that can't be reached, or answers with an error, must end in
+`StepFailed` too.** Left as an exception it is a crash, and an outage would
+[pause the job](#paused-after-three-crashes). Each module's tests show that it
+doesn't. Each request has a time limit shorter than the job's stall timeout,
+retries included, or a service that hangs would count as a job that does.
+
 **What concerns one record only** is an ordinary exception, such as one
 message that can't be sent. A job may catch it, count it as an error and go
 on.
@@ -440,7 +509,7 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 | `counts` | `added`, `removed`, `updated`, `unchanged`, `errors` |
 | `heartbeat` | — |
 | `change` | `what`, `whom`, `why`, for a Preview's list |
-| `result` | `status`, `summary`, `reason`, `where` (the place in Sync's code of an unexpected exception) |
+| `result` | `status`, `summary`, `reason`, `where` (the place in Sync's code of an unexpected exception), `crashed` (whether there was one; without it, no) |
 
 A heartbeat is sent by working code (a page fetched, a request answered),
 never by a timer, which would hide a hung call from the stall timeout. A step

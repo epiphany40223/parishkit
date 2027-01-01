@@ -23,10 +23,12 @@ was given: those are taken out of both.
 
 import argparse
 import ctypes
+import errno
 import io
 import logging
 import os
 import signal
+import sqlite3
 import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
@@ -258,35 +260,87 @@ class Pipe:
 
 def run(number: int, pipe: Pipe, term: Term) -> int:
     """Run step ``number`` and send its result; return the exit status."""
-    from parishkit.sync.jobs.context import Outbox, StepFailed
+    from parishkit.sync.jobs.context import Outbox
     from parishkit.sync.jobs.protocol import FAILED as SAYS_FAILED
     from parishkit.sync.jobs.protocol import SUCCEEDED, Result
 
     outbox = Outbox(pipe.write, term.check)
     status, summary, reason, place = SAYS_FAILED, "", "", ""
+    crashed = False
     with logging_to(outbox), printing_to(outbox):
         try:
             try:
                 summary = perform(number, outbox)
                 status = SUCCEEDED
-            except StepFailed as failure:
-                reason = failure.reason
             # Whatever it is: ``sys.exit``, a cancelled task, a group.
             except BaseException as error:
-                reason = f"The job stopped with an error ({type(error).__name__})."
-                place = where(error)
+                failures = reported(error)
+                if failures:
+                    reason = " ".join(dict.fromkeys(each.reason for each in failures))
+                    if cause := failures[0].__cause__:
+                        place = where(cause)
+                else:
+                    reason = f"The job stopped with an error ({type(error).__name__})."
+                    place, crashed = where(error), True
             if term.came:
                 # Also when the job caught ``Stopped``, or ended meanwhile.
                 raise Stopped
             outbox.flush()
             outbox.send(
-                Result, status=status, summary=summary, reason=reason, where=place
+                Result,
+                status=status,
+                summary=summary,
+                reason=reason,
+                where=place,
+                crashed=crashed,
             )
         except Stopped:
             # The run's page shows how far it came.
             outbox.flush()
             raise
     return 0 if status == SUCCEEDED else FAILED
+
+
+def reported(error: BaseException) -> list:
+    """The ``StepFailed``s that ``error`` is, or a group of nothing else, as a
+    job's task group makes of one; else nothing."""
+    from parishkit.sync.jobs.context import StepFailed
+
+    if isinstance(error, StepFailed):
+        return [error]
+    if not isinstance(error, BaseExceptionGroup):
+        return []
+    inside = [reported(each) for each in error.exceptions]
+    return sum(inside, []) if all(inside) else []
+
+
+@contextmanager
+def own_work() -> Iterator[None]:
+    """What Sync does in the step for itself, before and after the job. Its
+    trouble there is no crash of the job's, so it is said as a failure."""
+    from parishkit.sync.jobs.context import StepFailed
+
+    try:
+        yield
+    except Exception as error:
+        raise StepFailed(trouble(error)) from error
+
+
+def trouble(error: Exception) -> str:
+    """Why Sync's own work failed, in plain words."""
+    from django.db import DatabaseError
+
+    if isinstance(error, DatabaseError):
+        code = getattr(error.__cause__, "sqlite_errorcode", 0) & 0xFF
+        if code == sqlite3.SQLITE_BUSY:
+            return "Sync's database was busy for too long."
+        if code != sqlite3.SQLITE_FULL:
+            return "Sync can't use its database."
+    elif not isinstance(error, OSError):
+        return f"Sync itself failed ({type(error).__name__}), not the job."
+    elif error.errno not in (errno.ENOSPC, errno.EDQUOT):
+        return f"Sync can't use its files: {error.strerror or type(error).__name__}."
+    return "The server's disk is full."
 
 
 def perform(number: int, outbox) -> str:
@@ -297,18 +351,21 @@ def perform(number: int, outbox) -> str:
     from parishkit.sync.jobs.context import StepFailed, context_for
     from parishkit.sync.jobs.models import State, Step
 
-    # The scheduler writes the row before it starts the process.
-    step = Step.objects.filter(pk=number, state=State.RUNNING, stuck=False).first()
-    if step is None:
-        raise StepFailed("There is no such step to run.")
-    context = context_for(step, outbox)
-    job = catalog.declared(step.module, step.job)
+    with own_work():
+        # The scheduler writes the row before it starts the process.
+        running = Step.objects.filter(state=State.RUNNING, stuck=False)
+        step = running.filter(pk=number).first()
+        if step is None:
+            raise StepFailed("There is no such step to run.")
+        context = context_for(step, outbox)
+        job = catalog.declared(step.module, step.job)
     if job is None:
         raise StepFailed("This job is no longer part of Sync.")
     summary = import_string(job.run)(context)
     if not (summary is None or isinstance(summary, str)):
         raise TypeError("a job returns its summary, or nothing")
-    context.datasets.publish()
+    with own_work():
+        context.datasets.publish()
     return summary or ""
 
 
