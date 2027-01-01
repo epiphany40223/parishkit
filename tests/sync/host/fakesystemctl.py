@@ -216,10 +216,11 @@ class FakeSystemctl:
         raise AssertionError(f"the fake systemctl does not model: {argv}")
 
     def _waited(self, left):
-        """The end of a wait that still waits for the services ``left``."""
+        """The end of a wait that still waits for the services ``left``, and in
+        which a program it asked complained."""
         if not left:
             return Outcome(0)
-        said = f"Waiting for {' '.join(left)}\n".encode()
+        said = f"Waiting for {' '.join(left)}\nA warning.\n".encode()
         return Outcome(-15, said, timed_out=True)
 
     def _idle(self, services):
@@ -230,14 +231,14 @@ class FakeSystemctl:
     def _down(self, services):
         """Not active, and no container of theirs runs."""
         running = self.podman.containers
-        return self._waited(
-            [
-                each
-                for each in services
-                if each in self.active | self.looping
-                or each.removesuffix(".service") in running
-            ]
-        )
+        left = []
+        for each in services:
+            name = each.removesuffix(".service")
+            if each in self.active | self.looping:
+                left.append(each)
+            elif name in running:
+                left.append(f"{each}={name}")
+        return self._waited(left)
 
     def _up(self, services):
         """Active."""

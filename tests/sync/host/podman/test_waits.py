@@ -16,7 +16,8 @@ Podman 4.9.3's generator reads the units of ``/etc/containers/systemd`` and
 own, a network or a container, in the first, by a name of this test's alone. It
 fails if a file of that name is there already. Afterwards it stops that unit and
 removes exactly it, and the network. The directory stays. It sends no signal
-itself (the conftest refuses each): systemd and Podman stop the container.
+itself (the conftest refuses each): systemd and Podman stop the container, and
+``timeout`` ends a wait that would go on.
 """
 
 from ..tiers import require
@@ -65,14 +66,24 @@ def unit():
         return name, service
 
     yield install
-    failed = []
+    steps = []
     for path, service in made:
-        failed.append(call(SYSTEMCTL, "stop", service))
-        path.unlink()
-        if path.suffix == ".network":
-            failed.append(call(PODMAN, "network", "rm", name))
-    failed.append(call(SYSTEMCTL, "daemon-reload"))
-    assert not [each for each in failed if each[0] != 0], failed
+        remove = ("network", "rm") if path.suffix == ".network" else ("rm", "--ignore")
+        steps += [
+            lambda service=service: done(SYSTEMCTL, "stop", service),
+            path.unlink,
+            lambda remove=remove: done(PODMAN, *remove, "--force", name),
+        ]
+    each_of([*steps, lambda: done(SYSTEMCTL, "daemon-reload")])
+
+
+def each_of(steps):
+    """Take every step, also after one that failed or hung; then fail."""
+    if steps:
+        try:
+            steps[0]()
+        finally:
+            each_of(steps[1:])
 
 
 def waited(name, service, hold="/nonexistent"):
@@ -126,6 +137,14 @@ def test_the_waits_read_a_real_container_from_held_to_healthy_to_down(
     done(SYSTEMCTL, "--no-block", "stop", service)
     assert waited("down", service)[0] == 0
     assert done(PODMAN, *filters) == ""
+    # A container of that name with no service: the wait goes on, and names it.
+    run = ("run", "--detach", "--pull=never", "--stop-timeout=1", "--name", name)
+    done(PODMAN, *run, IMAGE, "sleep", "600")
+    argv = (*oneoff.WAITS["down"][:-1], str(hold), service)
+    status, output, errors = call("/usr/bin/timeout", "6", *argv)
+    assert (status, output) == (124, f"Waiting for {service}={name}\n"), errors
+    done(PODMAN, "rm", "--force", name)
+    assert waited("down", service) == (0, "")
 
 
 def shown(service):

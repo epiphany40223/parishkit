@@ -180,17 +180,27 @@ done"""
 IDLE = "      *) ;;"
 # They are down, and no container of theirs has a process: one may outlive its
 # service, also paused or stopping, which Podman 4.9's ``ps`` leaves out without
-# ``--all`` (and "stopping" is no status that it can filter on). Podman's units
-# name a container after the unit, or else with "systemd-" first.
+# ``--all`` (and "stopping" is no status that it can filter on). ``--sync`` has it
+# look again at a state that it saved: one that a ``podman rm`` left behind when
+# it was cut off would otherwise stay. It is asked twice, since it also fails if
+# a container goes while it looks. A container that is left of a service that is
+# down is said as SERVICE=CONTAINER. Podman's units name a container after the
+# unit, or else with "systemd-" first.
 DOWN = r"""      *ActiveState=inactive*|*ActiveState=failed*)
-        left=$("$2" ps --all --format "{{.State}}" --filter "name=^(systemd-)?$name\$")
-        [ $? = 0 ] || exit 1
-        for state in $left; do
+        left=$(
+          for try in 1 2; do
+            "$2" ps --all --sync --format "{{.State}} {{.Names}}" \
+              --filter "name=^(systemd-)?$name\$" && exit
+            sleep 1
+          done
+          exit 1
+        ) || exit 1
+        while read -r state container; do
           case $state in
-            created|stopped|exited|removing) ;;
-            *) waiting="$waiting $unit"; break ;;
+            ""|created|stopped|exited|removing) ;;
+            *) waiting="$waiting $unit=$container" ;;
           esac
-        done ;;
+        done <<<"$left" ;;
       *) waiting="$waiting $unit" ;;"""
 # They are up: a unit that systemd restarted, or is about to, has failed.
 FAILED_START = """      *NRestarts=[1-9]*|*SubState=auto-restart*)

@@ -82,7 +82,7 @@ def installed(log_dir=True):
     if log_dir:
         host.plant_dir(paths.LOG_DIR, mode=0o700)
     statefiles.write_state(host.durable(), paths.FILES, FIELDS)
-    host.plant(paths.FILES.answers, b'{"answers": {}}\n')
+    host.plant(paths.FILES.answers, b'{"format": 1, "answers": {}}\n')
     host.podman.images.add(IMAGE)
     return host
 
@@ -743,7 +743,8 @@ def test_without_an_installation_nothing_is_run(host):
     assert (status, host.calls) == (1, [])
     assert tool.NOT_INSTALLED in out
     # Nor beside a first install that began and has not finished.
-    mark = {"install": {"id": "0", "began": "sync-v1.2.3", "release": "sync-v1.2.3"}}
+    mark = {"id": "0", "began": "sync-v1.2.3", "release": "sync-v1.2.3"}
+    mark = {"format": 1, "answers": {}, "install": mark}
     host.plant(paths.FILES.answers, json.dumps(mark).encode() + b"\n")
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])

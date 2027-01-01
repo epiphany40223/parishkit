@@ -1547,7 +1547,10 @@ updater still refuses, so a host that took it over stays as it was.
   lifts the hold and starts the old pair, as an abandoned run needs); `quiesce`
   ([the drain](#the-drain-and-the-shared-time-limits), one-offs looked for
   again, the hold, then the stop); `backup` (`snapshot`, new: space counted
-  again, the one-off's copy, root's own, the swap). The remaining hooks still
+  again, the one-off's copy, root's own, the swap). **To decide here:** what "as
+  before the barrier" means for a Sync that was in a crash loop before it. As
+  12.3 has it, `units.start`, and so `barrier_off`, then fails with "stopped
+  again after it was started", though Sync is as it was. The remaining hooks still
   refuse, and above them all stays **the one refusal**: a constant that
   `preflight` asks first, held by a test, which only 15.7 lifts.
   **`preflight` also looks at `sync.yaml`**, so that a file that would fail the

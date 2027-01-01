@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.hosttools import hooks, statefiles
+from parishkit.hosttools import hooks, questions, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Interrupted
 from parishkit.sync.host import calls, hostfiles, oneoff, paths, release, state, units
@@ -35,6 +35,7 @@ SYNC, FRONT = "parishkit-sync.service", "parishkit-sync-caddy.service"
 NETWORK = "parishkit-sync-network.service"
 PAIR = {SYNC, FRONT}
 MINE = paths.QUADLET_DIR / "parishkit-sync-mine.container"
+ANSWERS = b'{"format": 1, "answers": {}}\n'
 YAML = b"trusted_proxies: [10.89.0.0/24]\n"
 
 
@@ -65,7 +66,7 @@ def installed(target=ONE, kind=SyncHost, recorded=True):
     fields = {"release": ONE.tag, "version": ONE.version, "sync_image": ONE.image}
     if recorded:
         host.plant(paths.STATE, json.dumps(fields).encode() + b"\n")
-        host.plant(paths.FILES.answers, b'{"answers": {}}\n')
+        host.plant(paths.FILES.answers, ANSWERS)
     host.podman.images |= {IMAGE, NEXT, CADDY}
     host.systemctl.boot()
     return host
@@ -170,11 +171,23 @@ def test_a_unit_that_is_not_syncs_is_stopped_too_and_named_if_it_does_not(host):
     assert "may use Sync's data" in said
 
 
-def test_a_container_that_outlives_its_service_is_not_down(host):
-    host.systemctl.active.discard(SYNC)
-    host.systemctl.stubborn = {SYNC}
-    with pytest.raises(HookFailed, match=f"{SYNC} did not stop"):
+@pytest.mark.parametrize("left", [{SYNC}, PAIR])
+def test_a_container_that_outlives_its_service_is_not_down(host, left):
+    host.systemctl.active -= left
+    host.systemctl.stubborn = left
+    with pytest.raises(HookFailed, match=f"{SYNC} did not stop within 90 s") as no:
         units.hold_and_stop(Hook(host))
+    advice = str(no.value).partition("is still there. Remove it: ")[2]
+    each = advice.partition(". ")[0].removesuffix(".").split(" && ")
+    names = [name.removesuffix(".service") for name in left]
+    assert sorted(each) == sorted(f"sudo podman rm --force {name}" for name in names)
+
+
+def test_a_service_that_is_up_is_not_to_lose_its_container(host):
+    host.systemctl.stubborn = {SYNC}
+    with pytest.raises(HookFailed) as no:
+        units.hold_and_stop(Hook(host))
+    assert "podman rm" not in str(no.value)
 
 
 def test_a_unit_that_systemd_never_read_is_down(host):
@@ -304,6 +317,10 @@ def test_a_good_release_starts_though_the_last_one_was_in_a_crash_loop(host):
     put(host, TWO)
     state.record_pending(host.durable(), ["daemon-reload"])
     started(host)
+    # Reset before the start, not after: a real start may fail at once, and that
+    # restart must count.
+    verbs = [call.argv[-2] for call in host.calls]
+    assert verbs.index("reset-failed") < verbs.index("start")
     assert NEXT in {made.image for made in host.podman.containers.values()}
 
 
@@ -444,7 +461,11 @@ def record(**fields):
 
 
 CUT, FAILED = record(), record(failed=True)
-MARK = {"install": {"id": "0", "began": ONE.tag, "release": ONE.tag}}
+MARK = {
+    "format": 1,
+    "answers": {},
+    "install": {"id": "0", "began": ONE.tag, "release": ONE.tag},
+}
 
 
 def on_an_update(kind):
@@ -611,7 +632,12 @@ def test_a_change_that_finished_is_settled_whatever_its_mark_says(host):
 
 @pytest.mark.parametrize("held", [paths.HOLD, paths.PENDING])
 @pytest.mark.parametrize(
-    ("answers", "why"), [(None, "is not there"), (b"[]\n", "it is not a JSON object")]
+    ("answers", "why"),
+    [
+        (None, "is not there"),
+        (b"[]\n", "it is not a JSON object"),
+        (b"{}\n", "format is not 1"),
+    ],
 )
 def test_without_its_saved_answers_the_installer_is_not_the_way(
     host, held, answers, why
@@ -625,6 +651,7 @@ def test_without_its_saved_answers_the_installer_is_not_the_way(
     assert "has not finished" in what
     assert f"{paths.FILES.answers} " in way and why in way
     assert f"ask for help: {state.HELP}" in way and "put it back" in way
+    assert questions.UNCHANGED not in way  # The installer's own words, left out.
 
 
 def test_a_host_with_nothing_unfinished_is_told_nothing(host):

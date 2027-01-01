@@ -1335,7 +1335,10 @@ narrower check (`command.flow_holds`).
   its output, so a wait that passes its limit names it:
   - `idle`: no job;
   - `down`: inactive or failed, and no container of its name has a process
-    (running, paused or stopping), since one may outlive its service;
+    (running, paused or stopping), since one may outlive its service. Podman is
+    asked with `--sync`, so that it looks again at a state that it saved. A
+    container that is still there at the limit, its service down, is named with
+    the command that removes it;
   - `up`: active; a service that systemd restarted since the start has failed;
   - `healthy`: as `up`, with the hold gone and Podman calling the container
     `healthy`. `starting` is "not yet", and anything else has failed.
@@ -1399,7 +1402,7 @@ the host command alike, by what is there, the first that applies:
 | a `changing` record marked failed, whose new release `state.json` does not name | `sudo parishkit-sync-update --resume` |
 | any other `changing` record | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
 | the hold, or a pending list | The installer of the release that `state.json` names |
-| the same, with `answers.json` lost or damaged | A copy of that file put back, and then that installer, which refuses without it; with no copy, help |
+| the same, with an `answers.json` that is lost, or that the installer would refuse (`questions.load`) | A copy of that file put back, and then that installer, which refuses without it; with no copy, help |
 
 The `changing` record comes before the hold and the pending list because an
 update starts its new release before `state.json` names it: killed there, it

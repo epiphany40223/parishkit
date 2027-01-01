@@ -28,6 +28,7 @@ ONE, TWO = "parishkit-sync.service", "parishkit-sync-caddy.service"
 ANSWERS = """#!/bin/sh
 for name; do :; done
 where={where}/$name
+[ -e {where}/fails ] && rm {where}/fails && exit 125
 read -r at <"$where.at" || at=0
 [ -e "$where.$((at + 1))" ] && at=$((at + 1))
 echo "$at" >"$where.at"
@@ -41,6 +42,7 @@ STARTING = "ActiveState=activating\nSubState=start\nNRestarts=0\n"
 CRASHED = "ActiveState=activating\nSubState=auto-restart\nNRestarts=0\n"
 AGAIN = "ActiveState=active\nSubState=running\nNRestarts=1\n"
 FAILED = "ActiveState=failed\nSubState=failed\nNRestarts=0\n"
+LEFT = f"Waiting for {ONE}=parishkit-sync"
 SYNC = "name=^(systemd-)?parishkit-sync$"
 
 
@@ -73,6 +75,7 @@ def wait(tmp_path, machine, output):
         return result, read(output)
 
     ended.call, ended.hold = waiting, tmp_path / "hold"
+    ended.answers = tmp_path / "podman.answers"
     return ended
 
 
@@ -89,15 +92,15 @@ NONE = {SYNC: [""], "name=^(systemd-)?parishkit-sync-caddy$": [""]}
         ("down", [FAILED], NONE, ""),
         ("down", [UP, DOWN], NONE, f"Waiting for {ONE}\n"),
         # Its container outlives its service, in any state that has a process.
-        ("down", [DOWN], NONE | {SYNC: ["running\n", ""]}, f"Waiting for {ONE}\n"),
-        ("down", [DOWN], NONE | {SYNC: ["paused\n", ""]}, f"Waiting for {ONE}\n"),
+        ("down", [DOWN], NONE | {SYNC: ["running parishkit-sync\n", ""]}, f"{LEFT}\n"),
+        ("down", [DOWN], NONE | {SYNC: ["paused parishkit-sync\n", ""]}, f"{LEFT}\n"),
         (
             *("down", [DOWN]),
-            NONE | {SYNC: ["exited\nstopping\n", "exited\n"]},
-            f"Waiting for {ONE}\n",
+            NONE | {SYNC: ["exited a\nstopping parishkit-sync\n", "exited a\n"]},
+            f"{LEFT}\n",
         ),
         # One that only its record is left of is down.
-        ("down", [DOWN], NONE | {SYNC: ["exited\nstopped\ncreated\n"]}, ""),
+        ("down", [DOWN], NONE | {SYNC: ["exited a\nstopped b\ncreated c\n"]}, ""),
         ("up", [UP], {}, ""),
         # What systemd says while it has a job for it is from before: a restart
         # counted then is none of this start's.
@@ -115,6 +118,18 @@ def test_a_wait_ends_well_once_every_service_is_right(wait, name, first, podman,
     other = DOWN if name == "down" else UP
     result, wrote = wait(name, {ONE: first, TWO: [other]}, podman)
     assert (result.status, wrote) == (0, said)
+    if name == "down":
+        # As Podman is to be asked: of every state, and looked at again.
+        asked = (wait.answers / "asked").read_text().splitlines()
+        assert all(line.startswith("ps --all --sync ") for line in asked)
+
+
+def test_a_look_that_fails_once_is_asked_again(wait):
+    # A container that goes while ``ps --sync`` looks at it makes that fail.
+    wait.answers.mkdir(exist_ok=True)
+    (wait.answers / "fails").touch()
+    result, _ = wait("down", {ONE: [DOWN]}, NONE)
+    assert result.status == 0 and not (wait.answers / "fails").exists()
 
 
 @pytest.mark.parametrize(

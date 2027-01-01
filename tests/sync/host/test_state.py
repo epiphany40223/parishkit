@@ -47,7 +47,7 @@ UPGRADE = statefiles.changing_record("run-1", BEFORE, AFTER, "2026-12-19T03:00:0
 # install is unfinished, and without it.
 RELEASE = "sync-v1.2.3"
 UNFINISHED = {"install": {"id": "0" * 16, "began": RELEASE, "release": RELEASE}}
-ANSWERS = {"answers": {"host": "sync.example.org"}}
+ANSWERS = {"format": 1, "answers": {"host": "sync.example.org"}}
 
 
 def write_state(store, fields):
@@ -749,7 +749,7 @@ def test_what_a_first_install_never_makes_still_marks_an_installation(
         state.installed_state(store)
 
 
-@pytest.mark.parametrize("content", [b"", b"{", b"[]\n"])
+@pytest.mark.parametrize("content", [b"", b"{", b"[]\n", b"{}\n"])
 def test_saved_answers_that_cannot_be_read_are_never_taken_for_either(content):
     host, store = machine()
     host.plant(paths.FILES.answers, content)

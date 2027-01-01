@@ -38,7 +38,7 @@ follows.
 import re
 import stat
 
-from parishkit.hosttools import statefiles
+from parishkit.hosttools import questions, statefiles
 from parishkit.hosttools.durable import leftover_of
 from parishkit.hosttools.output import reason
 from parishkit.hosttools.records import load, present, whole
@@ -222,27 +222,25 @@ def installed_units(store):
     return [paths.QUADLET_DIR / name for name in names if UNIT.fullmatch(name)]
 
 
-def _an_object(fields):
-    """What is wrong with saved answers that are no JSON object."""
-    return None if isinstance(fields, dict) else "it is not a JSON object"
+def _reason(refused):
+    """Why the shared installer cannot use its saved answers (``questions.load``),
+    without its ways on, which are not those here."""
+    return str(refused).partition(f". {questions.UNCHANGED}")[0]
 
 
 def began(store):
     """Whether a first install began here and is not recorded yet: the
     shared installer's mark in its saved answers, which it takes out once
-    ``state.json`` is written. Answers that cannot be read are refused."""
-
+    ``state.json`` is written. Answers that it cannot use are refused."""
     try:
-        return BEGAN in load(store, paths.FILES.answers, _an_object)
-    except FileNotFoundError:
-        return False
-    except ValueError as error:
+        saved = questions.load(store, paths.FILES)
+    except questions.Refused as refused:
         raise OwnWays(
-            f"{paths.FILES.answers} cannot be used: {error}, and {paths.STATE} "
-            "is missing, so nothing on this host says whether Sync's "
-            "installation finished. Nothing was changed. Stop here and ask for "
-            f"help: {HELP}"
+            f"{_reason(refused)}, and {paths.STATE} is missing, so nothing on this "
+            "host says whether Sync's installation finished. Nothing was changed. "
+            f"Stop here and ask for help: {HELP}"
         ) from None
+    return saved is not None and BEGAN in saved
 
 
 def installed_state(store, marks=(), found=()):
@@ -348,7 +346,7 @@ def unfinished(store):
     # saved answers (``install.Installer.look``).
     if why := _unusable_answers(store):
         return what, (
-            f"The installer cannot repair this host: {paths.FILES.answers} {why}. "
+            f"The installer cannot repair this host: {why}. "
             f"With no copy of that file, stop here and ask for help: {HELP}. With "
             "one, put it back (root's, mode 0600), and run the installer of "
             f"{release} again."
@@ -359,12 +357,10 @@ def unfinished(store):
 def _unusable_answers(store):
     """Why the shared installer cannot use its saved answers, or nothing."""
     try:
-        load(store, paths.FILES.answers, _an_object)
-    except FileNotFoundError:
-        return "is not there"
-    except ValueError as error:
-        return f"cannot be used: {error}"
-    return ""
+        found = questions.load(store, paths.FILES)
+    except questions.Refused as refused:
+        return _reason(refused)
+    return f"{paths.FILES.answers} is not there" if found is None else ""
 
 
 def read_record(store):

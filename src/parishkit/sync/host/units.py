@@ -99,12 +99,22 @@ def wait(context, name, what, services):
     if status(ended) == 0:
         return ""
     wrote = (ended.output or b"").decode("utf-8", "replace").strip()
-    line = wrote.rpartition("\n")[2]  # What it still waited for, or why it gave up.
     if not ended.ended.timed_out:
+        line = wrote.rpartition("\n")[2]  # Why it gave up.
         return shown(line, 600) if line else said(ended, "the wait")
-    slow = line.removeprefix(WAITING) if line.startswith(WAITING) else ""
-    slow = shown(slow or " ".join(services), 600)
-    return f"{slow} {what} within {calls.limit(name):.0f} s"
+    lines = [line for line in wrote.splitlines() if line.startswith(WAITING)]
+    slow = lines[-1].removeprefix(WAITING).split() if lines else services
+    # SERVICE=CONTAINER is a service that is down (``oneoff.DOWN``).
+    left = [each.partition("=")[2] for each in slow if "=" in each]
+    slow = shown(" ".join(each.partition("=")[0] for each in slow), 600)
+    why = f"{slow} {what} within {calls.limit(name):.0f} s"
+    if left:
+        why += (
+            ". systemd has stopped the service, but Podman says that its container "
+            f"is still there. Remove it: sudo podman rm --force {shown(left[0])}"
+        )
+        why += "".join(f" && sudo podman rm --force {shown(each)}" for each in left[1:])
+    return why
 
 
 def must(context, name, what, services):
