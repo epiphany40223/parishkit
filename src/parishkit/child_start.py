@@ -75,12 +75,13 @@ except OSError:
 _RESTORED = {signal.SIGPIPE, signal.SIGXFSZ}
 
 
-def _default_sigchld():
+def default_sigchld():
     """Put an ignored ``SIGCHLD`` back to its default before any child starts.
 
     Only the main thread can change a disposition in Python; elsewhere an
     ignored ``SIGCHLD`` is refused, since children would then be reaped by
-    the kernel and their PIDs could be reused (PS-R-003).
+    the kernel and their PIDs could be reused (PS-R-003). So a process that
+    starts children from its threads calls this once on its main thread.
     """
     if signal.getsignal(signal.SIGCHLD) != signal.SIG_IGN:
         return
@@ -110,7 +111,7 @@ def start_child(args, **options):
     """
     if options.get("shell") or options.get("executable") is not None:
         raise ValueError("start_child takes an argument list, not a shell.")
-    _default_sigchld()
+    default_sigchld()
     # A lone string or path names the program, as it does for Popen.
     args = [args] if isinstance(args, (str, bytes, os.PathLike)) else list(args)
     if not args:

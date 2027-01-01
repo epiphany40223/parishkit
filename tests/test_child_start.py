@@ -195,6 +195,19 @@ def test_a_leak_starts_the_command_through_the_wrapper(
     assert started(["prog", "-x"], **options) == (wrapped(["prog", "-x"]), options)
 
 
+@pytest.mark.parametrize("ignored", [False, True])
+def test_default_sigchld_resets_only_an_ignored_one(state, monkeypatch, ignored):
+    """PS-R-003: a process calls it on its main thread before its other
+    threads, which cannot reset the signal, start children."""
+    changes = []
+    monkeypatch.setattr(
+        child_start.signal, "signal", lambda *args: changes.append(args)
+    )
+    state["ignored"] = {signal.SIGCHLD} if ignored else set()
+    child_start.default_sigchld()
+    assert changes == ([(signal.SIGCHLD, signal.SIG_DFL)] if ignored else [])
+
+
 @pytest.mark.parametrize("options", [{"shell": True}, {"executable": "/bin/sh"}])
 def test_shell_and_executable_are_refused(state, options):
     """The wrapper cannot carry them, so they are refused before any start."""

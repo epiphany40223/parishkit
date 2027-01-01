@@ -413,7 +413,8 @@ reaps a job on its own and a recorded group number cannot be reused
 at import; previous handlers (and `SIGCHLD`) are restored on exit.
 
 A library caller that uses `run_job` without `_signal_handlers` (Sync's job
-runner, for example) must keep `SIGCHLD` at its default itself, and nothing else
+runner, for example) must keep `SIGCHLD` at its default itself
+(`child_start.default_sigchld()`, on the main thread), and nothing else
 in its process may reap the runner's children: no `waitpid(-1)`, no `os.wait()`,
 no `SIGCHLD` handler that reaps. `run_job` refuses to start a job unless
 `SIGCHLD` is at its default, but it cannot detect a foreign reaper. A child
