@@ -58,7 +58,12 @@ WORK=$(mktemp -d)
 # Every container this run starts, so cleanup removes each one, even a
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
-    "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap")
+    "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
+    "$TAG-first-key" "$TAG-first-key-host")
+# A shell command as the root of a container (the runtime may itself run without
+# root), on the directory in which the first key is made.
+AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
+    --entrypoint sh -v "$WORK/first:/first" "$IMAGE" -c)
 # Every volume it creates (named $TAG-<name>).
 VOLUMES=(data static keys caddy-data caddy-config)
 
@@ -173,6 +178,11 @@ cleanup() {
     for name in "${VOLUMES[@]}"; do
         quietly "removing volume $TAG-$name" "$CALL_LIMIT" "$RT" volume rm "$TAG-$name" || true
     done
+    # It belongs to the image's user, so this process cannot empty it.
+    if [ -e "$WORK/first/new" ]; then
+        quietly "removing the first key" "$CALL_LIMIT" \
+            "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new' || true
+    fi
     rm -rf "$WORK"
     exit $status
 }
@@ -241,14 +251,16 @@ SYNC_MOUNTS=(
 )
 # What an update asks the image: asked CALL [FIELD=VALUE]... sets WORDS to the
 # words that the installer's and updater's own table of calls has for it
-# (parishkit.sync.host.calls, standard library alone), so the two never differ.
+# (parishkit.sync.host.calls, standard library alone), or the installer's own for
+# the first key has for it, so the two never differ.
 WORDS=()
 asked() {
     PYTHONPATH="$HERE/../../src" PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import sys
-from parishkit.sync.host import calls
+from parishkit.sync.host import calls, install_config
 fields = dict(pair.split("=", 1) for pair in sys.argv[2:])
-print(*calls.inside(sys.argv[1], **fields), sep="\n")' "$@" >"$WORK/words" ||
+table = {**calls.CALLS, **install_config.CALLS}
+print(*calls.inside(sys.argv[1], table=table, **fields), sep="\n")' "$@" >"$WORK/words" ||
         fail "the hooks' table of calls does not give '$*'"
     mapfile -t WORDS <"$WORK/words"
 }
@@ -275,6 +287,25 @@ case "$got" in
 *) fail "bootstrap answered '$got', expected it to trust $SUBNET" ;;
 esac
 log "ok: create-key, bootstrap, and migrate and collectstatic twice"
+
+# The first key as the installer makes it: into a new directory of the host's
+# that belongs to the image's user, mounted at the keyring's path on the host.
+# The key is never read: only names, kinds, owners, modes and its size are.
+mkdir "$WORK/first"
+limited "making the first key's directory" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'mkdir -m 0700 /first/new && chown 10001:10001 /first/new'
+asked "create key"
+limited "making the first key" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-first-key" \
+    --network none "${HARDENED[@]}" -v "$WORK/first/new:${WORDS[1]}:rw" \
+    "$IMAGE" "${WORDS[@]}" >/dev/null
+# shellcheck disable=SC2016
+got=$(limited "looking at the first key" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'cd /first/new && stat -c "%F %u:%g %a" . &&
+    ls -A | while read -r name; do stat -c "%n %F %u:%g %a %s" "$name"; done')
+expected=$'^directory 10001:10001 700\nsync-[0-9]{8}T[0-9]{6}Z\\.key regular file 10001:10001 400 45$'
+[[ $got =~ $expected ]] || fail "the first key is not as the installer needs it: $got"
+limited "removing the first key" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new'
+log "ok: the installer's first key"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \

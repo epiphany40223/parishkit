@@ -76,9 +76,9 @@ _MOUNTS = (
 )
 
 
-def _one_off(*arguments, options=(), mounts=_MOUNTS):
+def one_off_call(*arguments, options=(), mounts=_MOUNTS):
     """A one-off of Sync's image, hardened as every one is, with no network
-    and the ``mounts``: none of these commands needs the keyring (R-OTH-4)."""
+    and the ``mounts``: no command of ``CALLS`` needs the keyring (R-OTH-4)."""
     return (
         *(_PODMAN, "run", *oneoff.REQUIRED["run"], "--name", "<name>"),
         *(*oneoff.HARDENED, *options, "--network", "none"),
@@ -101,7 +101,7 @@ CALLS = {
     # removed while the container is stopped.
     "maintenance on": (*_INSIDE, "parishkit-sync", "maintenance", "on", "<reason>"),
     "maintenance off": (*_INSIDE, "parishkit-sync", "maintenance", "off"),
-    "maintenance off stopped": _one_off("maintenance", "off"),
+    "maintenance off stopped": one_off_call("maintenance", "off"),
     "health": (*_HEALTH, "--json"),
     "idle": (*_HEALTH, "--idle"),
     # By digest alone. Quiet, since its progress is no answer.
@@ -134,17 +134,17 @@ CALLS = {
     "not active": (*oneoff.NOT_ACTIVE, "<services>"),
     "network": (_PODMAN, "network", "inspect", oneoff.NETWORK),
     # It reads the one file it is given, so it has no volume.
-    "bootstrap": _one_off(
+    "bootstrap": one_off_call(
         "bootstrap", mounts=("--volume", f"<yaml>:{paths.IMAGE_SYNC_YAML}:ro")
     ),
-    "migrate": _one_off("migrate"),
+    "migrate": one_off_call("migrate"),
     # Without --noinput Django asks before it writes into a directory that is
     # not empty, as it is at every update, and a held call has no input.
-    "collectstatic": _one_off("collectstatic", "--noinput"),
+    "collectstatic": one_off_call("collectstatic", "--noinput"),
     # The event is in ``paths.EVENT``, which bash opens as its input.
     "host event": (
         *(*oneoff.READING, str(paths.EVENT)),
-        *_one_off("host-event", options=("--interactive",)),
+        *one_off_call("host-event", options=("--interactive",)),
     ),
     "one-offs": (
         *(_PODMAN, "ps", "--all", "--filter", f"name=^{oneoff.PREFIX}"),
@@ -215,16 +215,18 @@ def filled(name, arguments, fields):
     )
 
 
-def argv(name, /, **fields):
-    """The call ``name`` with its ``fields`` filled in (``filled``)."""
-    return filled(name, CALLS[name], fields)
+def argv(name, /, table=None, **fields):
+    """The call ``name`` of ``table`` (``CALLS``, unless a tool has one of its own
+    beside it) with its ``fields`` filled in (``filled``)."""
+    return filled(name, (CALLS if table is None else table)[name], fields)
 
 
-def inside(name, /, **fields):
-    """What the call ``name`` runs in the container, or gives the image's
-    entry point: the smoke test (``deploy/sync/smoke.sh``) takes it from
-    here, so it tries what the hooks ask."""
-    arguments = CALLS[name]
+def inside(name, /, table=None, **fields):
+    """What the call ``name`` of ``table`` (as for ``argv``) runs in the
+    container, or gives the image's entry point: the smoke test
+    (``deploy/sync/smoke.sh``) takes it from here, so it tries what the hooks
+    ask."""
+    arguments = (CALLS if table is None else table)[name]
     start = CONTAINER if CONTAINER in arguments else "<image>"
     return filled(name, arguments[arguments.index(start) + 1 :], fields)
 
