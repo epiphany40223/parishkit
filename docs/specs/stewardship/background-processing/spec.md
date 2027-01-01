@@ -4390,7 +4390,14 @@ sign-ins, so `family_abuse` can be the parish's own Families. The words of `limi
 `family_abuse` and `storage_integrity` (titled "Report figures did not verify", as
 on Home) say that nothing needs to be done, and what would change that. An
 alert names a guide by its title and section, never a command, since the
-command needs the names of the site.
+command needs the names of the site. An alert calls the one who can help what its
+page, or that page's help, does: the alerts about mail that couldn't be prepared
+(`mail_preparation_failed`) and about emails of a send that failed
+(`send_emails_failed`) say "your IT person", as Production activation and Sent
+mail's help do ([#4493](https://github.com/epiphany40223/parishkit/issues/4493)).
+So does the alert about a failed task (`task_failed`), whose pages name nobody.
+Where the page says "server operator", as System health does of backups and the
+clock, the alert says "server operator".
 
 Any other kind says
 "Administrator attention is required. Open … for details.", and at its end "This
@@ -4405,8 +4412,8 @@ and after a migration the way back is a
 [database restore](../../../guides/stewardship-deployment-runbook.md#rollback).
 As a second safeguard, `stewardship_ops_render_matches_v1` also takes the texts
 that frozen migrations `0297_alert_words.sql`, `0299_alerts_cure.sql`,
-`0305_resolved_words.sql`, `0306_clock_and_alert.sql` and
-`0309_cleanup_alert.sql` replaced, for the same notice and facts, and
+`0305_resolved_words.sql`, `0306_clock_and_alert.sql`, `0309_cleanup_alert.sql` and
+`0310_it_person.sql` replaced, for the same notice and facts, and
 `stewardship_security_render_matches_v1` those of a security notice before 0299.
 Slack messages are not compared.
 

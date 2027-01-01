@@ -962,6 +962,9 @@ FROZEN = {
     "0309_cleanup_alert.sql": (
         "0b3041c02646b62538ca17c9f2da00b42390c9bf2a1b00dd53aa72ed676cf700"
     ),
+    "0310_it_person.sql": (
+        "3f7b727a4eaf9c03d2534f08ebc294823a4ee074fccaec3b4d5a75686a33ee85"
+    ),
 }
 
 

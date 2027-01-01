@@ -584,3 +584,9 @@ number = 309
 issue = 4488
 branch = "pr/cleanup-alert-words"
 status = "reserved"
+
+[[reservation]]
+number = 310
+issue = 4493
+branch = "pr/go-live-messages"
+status = "reserved"

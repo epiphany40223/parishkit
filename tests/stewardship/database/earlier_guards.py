@@ -121,9 +121,9 @@ CURED = ("scheduler_lag", "limiter_unavailable", "limiter_state_lost")
 CURED += ("admin_abuse", "family_abuse", "storage_integrity")
 
 
-def words_before_0309():
+def words_before_0310():
     """The alerts' TITLES, INSTRUCTIONS and RESOLVED_INSTRUCTIONS as the release before
-    0309 (#4488), which has 0306's, for a test in which that release's code makes the
+    0310 (#4493), which has 0309's, for a test in which that release's code makes the
     alerts, or SQL has its words.
 
     A later migration that changes an alert's words must put the older ones here too,
@@ -136,10 +136,29 @@ def words_before_0309():
         IncidentKind,
     )
 
+    older = {
+        kind: INSTRUCTIONS[kind].replace(
+            "ask your IT person.", "ask your server operator."
+        )
+        for kind in (
+            IncidentKind.MAIL_PREPARATION_FAILED,
+            IncidentKind.SEND_EMAILS_FAILED,
+            IncidentKind.TASK_FAILED,
+        )
+    }
+    assert all(words != INSTRUCTIONS[kind] for kind, words in older.items())
+    return TITLES, INSTRUCTIONS | older, RESOLVED_INSTRUCTIONS
+
+
+def words_before_0309():
+    """The same three as the release before 0309 (#4488), which has 0306's."""
+    from parishkit.stewardship.jobs.operational_content import IncidentKind
+
+    titles, instructions, endings = words_before_0310()
     # It had no text of its own, so the code makes the general sentence.
-    instructions = dict(INSTRUCTIONS)
+    instructions = dict(instructions)
     del instructions[IncidentKind.PRODUCTION_CLEANUP_FAILED]
-    return TITLES, instructions, RESOLVED_INSTRUCTIONS
+    return titles, instructions, endings
 
 
 def words_before_0306():
