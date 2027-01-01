@@ -1172,10 +1172,9 @@ def test_a_credential_made_of_itself_is_passed_on(monkeypatch):
 # ---- What the source must not do ---------------------------------------------
 
 
-def test_nothing_starts_the_worker():
-    """Nothing in Sync names it but a step's thread, which nothing starts
-    until #2214's task 6 (``test_nothing_starts``), and nothing passes the
-    ``bind`` that is there for these tests."""
+def test_only_a_steps_thread_starts_the_worker():
+    """Nothing else in Sync names it, and nothing passes the ``bind`` that is
+    there for these tests."""
     for path in SOURCE.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         if path == SOURCE / "jobs" / "supervise.py":

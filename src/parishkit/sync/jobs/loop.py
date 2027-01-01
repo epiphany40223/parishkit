@@ -1,9 +1,8 @@
 """The scheduler's thread: it queues what is due, starts each step in a thread
 of its own (``supervise``) and records how it went (jobs spec, Supervision).
 
-Nothing starts it yet: ``parishkit.sync.scheduler.start`` will, once what has
-to hold around it is there (#2214, tasks 6.1 and 6.4). That only one runs is
-its caller's part.
+``parishkit.sync.scheduler`` starts it as the web worker starts, and sees to it
+that only one runs.
 
 Only this thread writes what became of a step, as its own thread never uses
 the database. While that is locked, damaged or can't be read or written,

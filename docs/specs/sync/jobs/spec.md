@@ -737,10 +737,11 @@ worker faults prove common in production.
   declared job only (see [Preview runs](#preview-runs)).
 - **Cancel** for a running step or a queued run. A queued run is removed from
   the queue, with nothing to signal.
-  - The request is saved on the run first, and then passed to the running
-    step's thread. The scheduler reads it again right after it registers a
-    step's thread, and in the transaction that starts each step. So a cancel
-    that falls between two steps, or before a thread exists, is not lost.
+  - The request is saved on the run first, with its audit record, and then the
+    scheduler is woken. It reads the request from the database in each pass,
+    and passes it to the running step's thread; and it reads it in the
+    transaction that starts each step. So a cancel that falls between two
+    steps, or before a thread exists, is not lost.
   - Steps that finished keep their result; no later step starts.
 - **Timeouts:** a total timeout and a separate **stall timeout** per job, with
   manifest defaults the administrator can change. *Proposed:* what shows that a

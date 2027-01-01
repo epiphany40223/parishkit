@@ -9,6 +9,10 @@ file, so ``parishkit.sync.cli.SyncApplication`` sets ``bind`` when it loads
 this module.
 """
 
+import os
+
+from gunicorn.errors import HaltServer
+
 from parishkit import child_start
 from parishkit.sync import scheduler
 
@@ -39,7 +43,8 @@ def post_worker_init(worker):
     """Start the scheduler, re-encrypt credentials still on an older master
     key (after a rotation) and start log retention, in the background, once
     the single worker has loaded the app. Re-encryption and retention each
-    take a database lease, so a second worker could not run them twice.
+    take a database lease, so a second worker could not run them twice. The
+    scheduler comes first: without its lock, the worker ends here.
 
     This runs on the worker's main thread, the only one that can put an
     ignored ``SIGCHLD`` back to its default, without which the scheduler's
@@ -48,6 +53,29 @@ def post_worker_init(worker):
     from parishkit.sync.secrets import reencrypt
 
     child_start.default_sigchld()
-    scheduler.start()
+    scheduler.start(worker)
     reencrypt.start()
     retention.start()
+
+
+def pre_fork(server, worker):
+    """Let gunicorn fork one worker, ever. Any other fork ends gunicorn: after
+    a worker that crashed, was killed or hung, and for a reload or an added
+    worker (HUP, TTIN). gunicorn is the container's first process, so every
+    job ends with it, and systemd starts a new container. Otherwise a second
+    scheduler could meet the first one's jobs (jobs spec, How a step dies with
+    its supervisor)."""
+    if worker.age > 1:
+        raise HaltServer("Sync's web worker is never replaced: the container ends.")
+
+
+def pre_exec(server):
+    """End the copy of gunicorn that USR2 makes, before it becomes a second
+    gunicorn. The real one goes on."""
+    os._exit(0)
+
+
+def worker_exit(server, worker):
+    """Wait for the scheduler, which records how the last steps ended. gunicorn
+    can call this in its own process too, where no scheduler is."""
+    scheduler.stop()

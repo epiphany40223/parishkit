@@ -25,7 +25,7 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 5 | `pr/sync-jobs-supervise` | One step's thread: both timeouts, every stop, stuck groups | 4, 5.0 | none | yes | 1,100 |
 | 6.0 | `pr/sync-jobs-missed` | Missed times and settling, in the queue | 5 | none | no | 1,100 |
 | 6a | `pr/sync-jobs-scheduler` | The scheduler's thread, which nothing starts yet: restart, ticks, starting, recording, shutdown | 6.0 | none | no | 1,400 |
-| 6 | `pr/sync-jobs-life` | One worker per container, the lock, Cancel, and the scheduler starts | 6a | none | yes | 1,300 |
+| 6 | `pr/sync-jobs-start` | One worker per container, the lock, Cancel, and the scheduler starts | 6a | none | yes | 1,300 |
 | 7 | `pr/sync-jobs-drain` | The update drain; PS-R citations in Sync's tests | 6 | none | no | 500 |
 | 8 | `pr/sync-jobs-live` | Run now, Cancel, the live view | 6, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,500 |
 | 9 | `pr/sync-jobs-preview` | Preview | 8 | the Preview include (4.3) | no | 1,200 |
@@ -33,8 +33,7 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
 
 Pull request 1 needs nothing from the modules work and can start now. No job
-runs until 6 replaces `scheduler.start()`'s empty body, and by then every
-timeout and stop exists. A test in 5 pins that it still starts nothing.
+runs until 6 starts the scheduler, and by then every timeout and stop exists.
 
 **7 lands before the first module is installed**, which is a dependency of
 [#2219](https://github.com/epiphany40223/parishkit/issues/2219) and of every
@@ -60,7 +59,7 @@ fake module.
 | `jobs/errors.py` | `StepFailed`, which `context` and `datasets` share |
 | `jobs/supervise.py` | One step's thread: start, watch, stop, report |
 | `jobs/loop.py` | The scheduler's thread, which also records |
-| `scheduler.py` | The existing seam, which will start it. It is imported before Django is ready, and so holds no more |
+| `scheduler.py` | Its start, with the checks and the lock, and its end. It is imported before Django is ready, and so holds no more |
 | `worker.py` | The child: `python -m parishkit.sync.worker` |
 | `jobs/views.py`, `jobs/urls.py`, templates | Pages (from pull request 8) |
 
@@ -71,10 +70,9 @@ fake module.
 - **Tests that start or signal a process** are in files marked
   `container_only` and listed in `tests/conftest.py`'s
   `ContainerOnlyGate.FILES` (PS-R-017, PS-R-018). They run in `sync-tests`.
-- **Tests that need to be process 1, or need Podman,** are in
-  `tests/sync/host/podman/`, which the `sync-podman` job runs as root on a
-  throwaway machine with Ubuntu 24.04's Podman. There
-  `unshare --pid --fork --mount-proc` gives a PID namespace.
+- **Tests that need Sync as process 1 of a container** are in
+  `tests/sync/image/`, which the `sync-image` job runs with the built image
+  and Ubuntu 24.04's Podman, without root.
 - A test that enforces a PS rule cites its ID in its docstring.
 
 ## Checked, and to verify
@@ -194,7 +192,7 @@ Only a Linux test can show these:
     - There too, the real worker started by `run_job`, which 3.4 could not do: its arguments, its environment, its pipe, what it prints, the output limit, a cancel and the death signal.
     - A shutdown's times are added up and compared with gunicorn's, Podman's and systemd's limits, from the files that set them. So `graceful_timeout` and `--stop-timeout` came with this task and not with 6.1.
 
-- [~] **6** The scheduler and its life. Its thread is `jobs/loop.py`, which nothing starts until the last commit of `pr/sync-jobs-life` (`pr/sync-jobs-missed`, then `pr/sync-jobs-scheduler` and `pr/sync-jobs-life`, Refs #2214)
+- [x] **6** The scheduler and its life. Its thread is `jobs/loop.py`, which `scheduler.py` starts (`pr/sync-jobs-missed`, then `pr/sync-jobs-scheduler` and `pr/sync-jobs-start`, Refs #2214)
   - [x] **6.0** Missed times in the queue, with no thread and no caller yet (`pr/sync-jobs-missed`; [the rule](spec.md#missed-times)). In a `queue.tick`, a time seen more than 5 minutes late is missed, and then the job runs only if its next time is more than 2 hours away (`queue.take_turn`). Two new columns carry the rule over a restart. The migration gives every row that is there "no" for both:
     - `Step.catch_up`, set as the step is made, when the job missed a time or was interrupted. A job that is due on time in the same run doesn't get it, nor does a producer's own step;
     - `JobClock.interrupted`: no, yes, or "its catch-up is used up". It is set in the transaction that records the end of a scheduled run's step as `interrupted`, the settling included. It is the third for a step with `catch_up` if that step or one of a producer it needs was `running` as the run was cut off, or if none was, so `queue.note_interruption` looks at the whole run before any step of it ends. It is not set for a stuck step or in a run with a cancel saved. "Yes" counts as a missed time; the third waits, unless the job has missed another time since. The decision, a start of the job and another schedule clear it.
@@ -218,11 +216,11 @@ Only a Linux test can show these:
     - what the history shows for a time let go, and that three in a row raise no alert;
     - what `queue.settle` ends and what it leaves, and that it changes nothing when it fails.
     _Spec: spec.md#missed-times, spec.md#after-a-restart_
-  - [ ] **6.1** `gunicorn_conf.py`: `pre_fork` raises `HaltServer` after the first fork, saying why; `pre_exec` ends the forked copy with `os._exit`; `worker_exit` waits for the scheduler (`Loop.join`) until 17 s after the worker was told to stop: the scheduler's 14 s count from when it has seen that, up to 2.25 s later. `graceful_timeout = 20` and the unit's `PodmanArgs=--stop-timeout=30` are there since 5.5.
+  - [x] **6.1** `gunicorn_conf.py`: `pre_fork` raises `HaltServer` after the first fork, saying why; `pre_exec` ends the forked copy with `os._exit`; `worker_exit` waits for the scheduler (`Loop.join`) until 17 s after the worker was told to stop: the scheduler's 14 s count from when it has seen that, up to 2.25 s later. `graceful_timeout = 20` and the unit's `PodmanArgs=--stop-timeout=30` are there since 5.5.
     _Spec: spec.md#how-a-step-dies-with-its-supervisor, spec.md#what-happens-when_
-  - [~] **6.2** The scheduler, in this order (`jobs/loop.py` has all but the first two):
-    - checks for Linux with gunicorn as process 1, and otherwise starts nothing and says so;
-    - takes the `flock` in the data volume, or refuses to start the worker. No child inherits the lock;
+  - [x] **6.2** The scheduler, in this order (`scheduler.py` has the first two, `jobs/loop.py` the rest):
+    - checks for Linux with gunicorn as process 1, and otherwise starts nothing and says so in the log. The Dashboard says it from 10.2 on;
+    - takes the `flock` in the data volume (`scheduler.lock`), or refuses to start the worker. No child inherits the lock;
     - settles what the last container left **before its first `queue.tick` or `queue.start_next`**, with `queue.settle` (6.0), and has the first tick before the first start, as a step that still waits stands for the times its job missed. Until then a step left `running` holds a slot, but with a limit above 1 `start_next` would start other steps, even later ones of the same run, whose datasets are gone; and where Sync ended between two steps, no step holds the slot, so it would with a limit of 1 too. It tries again for as long as the database is locked or failing, which is never a failure of its own;
     - once that has committed, and before the first step starts, calls `datasets.sweep()`, which then deletes every dataset there is. If it raises, as the database is locked or failing, the scheduler waits and tries again, as for the settling, and this is no failure of its own either. If it returns false, a directory can't be deleted: the scheduler goes on, as no job might ever run otherwise, and tries again in each pass (6.3);
     - ticks. While the maintenance barrier is up it makes no run and starts none, but a run that has started goes on to its last step. `queue.start_next` needs an argument for that. The limit on it comes with 7.1;
@@ -230,19 +228,19 @@ Only a Linux test can show these:
 
     The notification about interrupted steps goes out after the first pass, as its tick decides which jobs run again now, and when the others do. With the barrier up, it says that this is decided once the update has ended.
 
-    If it fails, it ends the worker (5.4). `scheduler.steps`, which `/health` reports, counts the steps that run and those that are stuck in this same task: it is the constant 0 until then, and the updater stops Sync by it. A step counts as running before the last look at the barrier that lets it start: otherwise the updater, which raises the barrier and then asks, could be told 0 just before the step starts. So it can be 1 for a moment when nothing starts. `Loop.steps` counts so; `scheduler.steps` gives its numbers from the day `start` starts it. `test_the_steps_are_counted_from_the_day_one_can_run` fails if `start` does something while `steps` is still constant.
+    If it fails, it ends the worker (5.4). `scheduler.steps`, which `/health` reports, counts the steps that run and those that are stuck in this same task, as the updater stops Sync by it. A step counts as running before the last look at the barrier that lets it start: otherwise the updater, which raises the barrier and then asks, could be told 0 just before the step starts. So it can be 1 for a moment when nothing starts. `Loop.steps` counts so, and `scheduler.steps` gives its numbers.
     _Spec: spec.md#after-a-restart, spec.md#never-twice-at-once_
-  - [x] **6.3** Recording, all on the scheduler's thread and a connection with a 2 s lock wait: a step's row before its thread starts, progress at most every 2 s, and results, kept and tried again until written. A damaged database file is tried again too, as a restart doesn't repair it. Trouble that lasts 10 minutes is told once, and its end too (`Loop.failing`, which the pages pass to `queue.line`). Logs carry the run, step and source `job`. A crash's `where`, which comes with the `result`, is logged with its reason. A failed, timed out or interrupted step notifies through `notify.send`, which must stay quick when #2468 makes it a network call.
+  - [x] **6.3** Recording, all on the scheduler's thread and a connection with a 2 s lock wait: a step's row before its thread starts, progress at most every 2 s, and results, kept and tried again until written. A damaged database file is tried again too, as a restart doesn't repair it. Left as it is: `serve` refuses to start if the modules' config upgrades meet a database error, so Sync that is restarted with a damaged file can still restart again and again. Trouble that lasts 10 minutes is told once, and its end too (`Loop.failing`, which the pages pass to `queue.line`). Logs carry the run, step and source `job`. A crash's `where`, which comes with the `result`, is logged with its reason. A failed, timed out or interrupted step notifies through `notify.send`, which must stay quick when #2468 makes it a network call.
     - **A shutdown doesn't wait for `worker_exit`.** gunicorn calls that only after the requests that still run, and ones that hang can use up all its 20 s. So the scheduler sees `worker.alive` by itself, and has recorded the ends by 14 s on its own thread, whether `worker_exit` was called or not. A test has a request hang through a stop.
     - **Deleting datasets.** Each pass calls `datasets.sweep()`, on the scheduler's own thread and outside any transaction, after the ends are recorded. With nothing to delete that is one look at a directory and one query. So one that raises (the database) or returns false (a directory that can't be deleted, which it logs once) is tried again at the next pass, even if nothing ends in it, and every way a run can end is covered. So one failed query doesn't leave personal data lying until another run ends. Neither undoes or delays a recording, or ends the worker. A step's thread (5.1) never calls it, as it reads the database. Tests: a sweep that raises once and one that returns false once, each followed by a pass in which nothing ends.
     _Spec: spec.md#stopping-never-waits-for-the-database, ../logging/spec.md_
-  - [ ] **6.4** `scheduler.cancel(run, actor)` calls `queue.cancel`, which saves the request and ends what no later result would, and adds the audit record in the same transaction. That transaction is `queue.flushed`: undone by a power cut, the job would be caught up against the person's wish. A running step's thread is told, in memory, after that commits: through a method of `Loop`'s own, as only its thread may touch the steps it holds. The scheduler reads the request again after it registers a thread, and in the transaction that writes each step's `running` row. A stuck step is recorded through `queue.stick`, with the state that says why it was being stopped: it stays `running` and marked, its job locked, its concurrency slot freed, its consumers skipped, and in a cancelled run every queued step ended. A step that reported success but left a group that KILL did not empty is passed as `succeeded`, and is recorded as failed because something it started could not be stopped. An alert says that a restart may need a reboot.
+  - [x] **6.4** `Loop.cancel(run, actor)` calls `queue.cancel`, which saves the request and ends what no later result would, and adds the audit record in the same transaction. That transaction is `queue.flushed`: undone by a power cut, the job would be caught up against the person's wish. Then it wakes the scheduler's thread, as only that one may touch the steps it holds. Each pass reads the request from the database and tells the running step's thread, so no moment is too early for it, also before that thread exists. The request is read in the transaction that writes each step's `running` row too. The pages reach it from 8 on. A stuck step is recorded through `queue.stick`, with the state that says why it was being stopped: it stays `running` and marked, its job locked, its concurrency slot freed, its consumers skipped, and in a cancelled run every queued step ended. A step that reported success but left a group that KILL did not empty is passed as `succeeded`, and is recorded as failed because something it started could not be stopped. An alert says that a restart may need a reboot.
     _Spec: spec.md#job-control, spec.md#never-twice-at-once_
-  - [~] **6.5** Tests, any machine, `test_jobs_scheduler.py` (there, but for the forks, the start checks, the cancels and `/health`): every row of [After a restart](spec.md#after-a-restart), with a `killpg` that fails the test if called; with a limit of 2 and a database that refuses the settling at first, no step starts before it has succeeded; each limit smaller than the one around it; a second fork and a re-exec refused; the two start checks in order; a cancel after the `running` row is written but before the thread is registered; a cancel after a step has ended but before its result is recorded, where the next step never starts; the database locked by another connection at start-up, and while a step starts, runs, ends and is stopped by a shutdown; `/health` asked while a real step runs (`steps_running` 1, `steps_stuck` 0), after it has ended (both 0), and while one is stuck (0 and 1), since the guard of today (6.2) only reads the code; a barrier raised as a step is about to start, where `/health` counts the step or it never starts; and, until 7 lands, that the production settings install no module.
-  - [ ] **6.6** Tests in `tests/sync/host/podman/test_job_lifetime.py`, with `serve` as process 1 and a fake module:
+  - [x] **6.5** Tests, any machine, `test_jobs_scheduler.py`, and `test_scheduler.py` for the forks, the start checks and `/health`: every row of [After a restart](spec.md#after-a-restart), with a `killpg` that fails the test if called; with a limit of 2 and a database that refuses the settling at first, no step starts before it has succeeded; each limit smaller than the one around it; a second fork and a re-exec refused; the two start checks in order; a cancel after the `running` row is written but before the thread is registered; a cancel after a step has ended but before its result is recorded, where the next step never starts; the database locked by another connection at start-up, and while a step starts, runs, ends and is stopped by a shutdown; `/health` asked while a real step runs (`steps_running` 1, `steps_stuck` 0), after it has ended (both 0), and while one is stuck (0 and 1), since the guard of today (6.2) only reads the code; a barrier raised as a step is about to start, where `/health` counts the step or it never starts; and, until 7 lands, that the production settings install no module.
+  - [x] **6.6** Tests in `tests/sync/image/test_job_lifetime.py`, with `serve` as process 1 and a fake module. They are in the `sync-image` job, as `sync-podman` has no image of Sync's and would have to build one:
     - a step starts a grandchild in a session of its own; killing the worker ends them all, and the next start marks the step `interrupted` (V1);
     - Podman's stop timeout (V3), also with the database locked throughout (V9);
-    - `oom_score_adj` and a step killed for memory (V4);
+    - `oom_score_adj`, and a step that gets the same SIGKILL as from the kernel for its memory (V4). The job's Podman has no root, and may not be able to limit a container's memory;
     - the lock between two containers (V5);
     - USR2 (V8).
 
