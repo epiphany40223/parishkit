@@ -154,6 +154,26 @@ class JobClock(models.Model):
         ]
 
 
+class JobCrashes(models.Model):
+    """How often in a row a job has crashed, and since when it is paused for
+    that (``queue.count_crash``). A job without a row has not crashed since it
+    last succeeded.
+
+    Apart from its clock, as a job that makes a dataset has none and a paused
+    one loses its own, and from the administrator's settings.
+    """
+
+    module = models.CharField(max_length=NAME_LENGTH)
+    job = models.CharField(max_length=NAME_LENGTH)
+    crashes = models.PositiveIntegerField(default=0)
+    paused_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["module", "job"], name="sync_job_crashes")
+        ]
+
+
 class Run(models.Model):
     """One tick of the scheduler that had work, or one request by a person.
 

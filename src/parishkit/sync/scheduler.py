@@ -60,14 +60,19 @@ def start(worker) -> None:
 
     paths = runtime.current()
     _lock = take_lock(paths.data_dir / LOCK_FILE)
-    if os.fstat(_lock).st_size:
+    crashed = bool(os.fstat(_lock).st_size)
+    if crashed:
         LOGGER.warning(
             "Sync did not end in the normal way the last time: it crashed, was "
             "killed or took too long to stop, or the server went down."
         )
     with suppress(OSError):  # A full disk is no reason not to start.
         os.pwrite(_lock, b"1", 0)
-    loop = Loop(paths, alive=lambda: worker.alive and not _ending.is_set())
+    loop = Loop(
+        paths,
+        alive=lambda: worker.alive and not _ending.is_set(),
+        after_a_crash=crashed,
+    )
     loop.start()
     _loop = loop
 

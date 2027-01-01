@@ -1,7 +1,7 @@
 """Every installed job with the values in force: its manifest's, or the
 administrator's where one was set (jobs spec, Scheduling and Job control)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from parishkit.sync.modules import registry
 from parishkit.sync.modules.manifest import Job
@@ -9,19 +9,21 @@ from parishkit.sync.modules.models import ModuleState
 
 from . import schedule
 from .graph import JobKey
-from .models import JobSetting
+from .models import JobCrashes, JobSetting
 
 
 @dataclass(frozen=True)
 class Entry:
     """One job as it runs now. ``on`` needs its module on as well, and
-    ``schedule`` is None for a job that makes a dataset."""
+    ``schedule`` is None for a job that makes a dataset. A ``paused`` job has
+    crashed too often and runs only by hand."""
 
     title: str
     on: bool
     schedule: schedule.Schedule | None
     timeout: int
     stall_timeout: int
+    paused: bool = False
 
 
 def declared(module: str, job: str) -> Job | None:
@@ -42,9 +44,12 @@ def entries() -> dict[JobKey, Entry]:
         ModuleState.objects.filter(enabled=True).values_list("module", flat=True)
     )
     settings = {JobKey(s.module, s.job): s for s in JobSetting.objects.all()}
+    stopped = JobCrashes.objects.filter(paused_at__isnull=False)
+    paused = {JobKey(*names) for names in stopped.values_list("module", "job")}
     return {
-        (key := JobKey(manifest.name, job.name)): in_force(
-            job, settings.get(key), manifest.name in enabled
+        (key := JobKey(manifest.name, job.name)): replace(
+            in_force(job, settings.get(key), manifest.name in enabled),
+            paused=key in paused,
         )
         for manifest in registry.all()
         for job in manifest.jobs

@@ -264,6 +264,7 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
 
     outbox = Outbox(pipe.write, term.check)
     status, summary, reason, place = SAYS_FAILED, "", "", ""
+    crashed = False
     with logging_to(outbox), printing_to(outbox):
         try:
             try:
@@ -274,13 +275,18 @@ def run(number: int, pipe: Pipe, term: Term) -> int:
             # Whatever it is: ``sys.exit``, a cancelled task, a group.
             except BaseException as error:
                 reason = f"The job stopped with an error ({type(error).__name__})."
-                place = where(error)
+                place, crashed = where(error), True
             if term.came:
                 # Also when the job caught ``Stopped``, or ended meanwhile.
                 raise Stopped
             outbox.flush()
             outbox.send(
-                Result, status=status, summary=summary, reason=reason, where=place
+                Result,
+                status=status,
+                summary=summary,
+                reason=reason,
+                where=place,
+                crashed=crashed,
             )
         except Stopped:
             # The run's page shows how far it came.

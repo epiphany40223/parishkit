@@ -90,8 +90,9 @@ class Active:
 
 class Loop:
     """The scheduler. ``alive`` says whether Sync's web worker goes on, and
-    ``paths`` is where its files are, for the steps. The arguments after
-    ``limit`` are for tests.
+    ``paths`` is where its files are, for the steps. ``after_a_crash`` if the
+    last one did not end in the normal way. The arguments after ``limit`` are
+    for tests.
 
     The thread that runs ``run`` owns everything here. Others may call
     ``wake``, ``cancel``, ``steps``, ``failing``, ``unsure``, ``drain_limit``
@@ -103,6 +104,7 @@ class Loop:
         paths: runtime.Bootstrap,
         *,
         alive: Callable[[], bool],
+        after_a_crash: bool = False,
         limit: int = CONCURRENCY,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
@@ -115,6 +117,7 @@ class Loop:
         )
         self._paths = paths
         self._alive = alive
+        self._after_a_crash = after_a_crash
         self._limit = limit
         self._step_thread = step_thread
         self._clock = clock
@@ -429,7 +432,7 @@ class Loop:
     def _settle(self) -> None:
         """End what the last container left, with a record for each step that
         was running. Those processes are gone, so nothing is signalled."""
-        self._left = queue.settle(self._now())
+        self._left = queue.settle(self._now(), crashed=self._after_a_crash)
         self._settled = True
         for step in self._left:
             with tagged(step):
@@ -578,7 +581,7 @@ class Loop:
                 self._ended(active, active.thread.outcome)
             try:
                 self._be_patient()
-                self._record(active)
+                paused = self._record(active)
             except DatabaseError as error:
                 if not is_the_databases(error):
                     raise
@@ -587,17 +590,23 @@ class Loop:
             del self._active[active.step.pk]
             if active.outcome.stuck:
                 self._stuck.add(active.step.pk)
-            self._tell_of(active)
+            # That a job is paused is told with its last end. What a stuck step
+            # asks for is told as well.
+            if active.outcome.stuck or not paused:
+                self._tell_of(active)
         return failure
 
-    def _record(self, active: Active) -> None:
-        """Write one end, and what follows from it for its run."""
+    def _record(self, active: Active) -> bool:
+        """Write one end, and what follows from it for its run and its job.
+        Whether the job is paused by it."""
         outcome, step = active.outcome, active.step
         with transaction.atomic():
             values = kept(outcome.live) | {"summary": outcome.summary}
             Step.objects.filter(pk=step.pk).update(**values)
-            write = queue.stick if outcome.stuck else queue.finish
-            write(step, outcome.state, active.ended_at, reason=outcome.reason)
+            end = (step, outcome.state, active.ended_at)
+            if outcome.stuck:
+                return queue.stick(*end, reason=outcome.reason)
+            return queue.finish(*end, reason=outcome.reason, crashed=outcome.crashed)
 
     def _tell_of(self, active: Active) -> None:
         """Tell the administrators of a bad end. Whoever asked for a Preview

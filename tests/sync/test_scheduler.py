@@ -27,8 +27,9 @@ class Loop:
 
     made: list = []
 
-    def __init__(self, paths, *, alive):
+    def __init__(self, paths, *, alive, after_a_crash):
         self.paths, self.alive, self.calls = paths, alive, []
+        self.after_a_crash = after_a_crash
         Loop.made.append(self)
 
     def start(self):
@@ -161,7 +162,7 @@ def test_the_end_of_the_worker_waits_for_it(container):
     ],
 )
 def test_a_start_after_a_crash_says_so(container, caplog, how, crashed):
-    """In the log, and only then. The first start ever is none."""
+    """In the log and to the loop, and only then. The first start ever is none."""
     said = "did not end in the normal way"
     scheduler.start(container)
     assert said not in caplog.text
@@ -174,6 +175,7 @@ def test_a_start_after_a_crash_says_so(container, caplog, how, crashed):
     scheduler._lock = None
     scheduler.start(container)
     assert (said in caplog.text) is crashed
+    assert [made.after_a_crash for made in Loop.made] == [False, crashed]
 
 
 def test_gunicorn_waits_longer_than_the_scheduler_needs():

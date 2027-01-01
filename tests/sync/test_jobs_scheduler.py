@@ -117,13 +117,14 @@ class Thread:
 class Stage:
     """A loop, and what it deals with."""
 
-    def __init__(self, limit=1):
+    def __init__(self, limit=1, after_a_crash=False):
         self.up, self.seconds, self.start = True, 1_000_000.0, NOW
         self.threads, self.given_up, self.no_thread = [], [], False
         self.loop = loop.Loop(
             PATHS,
             alive=lambda: self.up,
             limit=limit,
+            after_a_crash=after_a_crash,
             step_thread=self.thread,
             clock=lambda: self.seconds,
             now=self.now,
@@ -1351,6 +1352,49 @@ def test_the_administrators_are_told_of_bad_ends(stage, sent, state, words):
     play.look()
     told = [(f"Calendars sync {words}", f"Run {play.threads[0].order.run}: Why.")]
     assert sent == (told if words else [])
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_the_crash_that_pauses_a_job_has_one_notice(
+    stage, sent, stuck, django_capture_on_commit_callbacks
+):
+    """The pause's, in place of its own. A stuck step has its own as well, as
+    it may ask for a restart."""
+    turn_on(CALENDARS)
+    play = stage()
+    for turn in range(3):
+        queue.run_now(CALENDARS, PAT, NOW)
+        play.look(loop.EVERY)
+        last = stuck and turn == 2
+        play.threads[-1].end(State.STALLED, reason="Why.", crashed=True, stuck=last)
+        with django_capture_on_commit_callbacks(execute=True):
+            play.look()
+    subjects = [subject for subject, _ in sent]
+    assert sorted(subjects) == [
+        *["Calendars sync could not be stopped"] * stuck,
+        "Calendars sync is paused",
+        *["Calendars sync stopped responding and was stopped"] * 2,
+    ]
+    assert catalog.entries()[CALENDARS].paused
+
+
+@pytest.mark.parametrize("crashed", [True, False])
+def test_a_start_after_a_crash_counts_it_before_the_first_tick(stage, sent, crashed):
+    """So the job that brought Sync down twice before isn't caught up, and the
+    notice says so. After a normal stop it is."""
+    turn_on(CALENDARS, schedule="daily 08:00")
+    for _ in range(2):
+        queue.finish(planted(CALENDARS), State.FAILED, NOW, crashed=True)
+    queue.tick(NOW)
+    queue.tick(NOW + HOUR)
+    queue.start_next(NOW + HOUR, 1)
+    play = stage(after_a_crash=crashed)
+    play.start = NOW + 2 * HOUR
+    play.look()
+    assert len(play.threads) == (not crashed)
+    assert catalog.entries()[CALENDARS].paused is crashed
+    ((_, body),) = sent
+    assert ("Sync runs no job again before its next time." in body) is crashed
 
 
 def test_a_notification_that_fails_changes_nothing(stage, monkeypatch, caplog):

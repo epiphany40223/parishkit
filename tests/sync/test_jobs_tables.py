@@ -10,6 +10,7 @@ from django.db.migrations.executor import MigrationExecutor
 from parishkit.sync.jobs import catalog, graph
 from parishkit.sync.jobs.models import (
     JobClock,
+    JobCrashes,
     JobSetting,
     Kind,
     PreviewDocument,
@@ -90,7 +91,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
     column has to be added here, and its name thought about."""
     columns = {
         model.__name__: {field.column for field in model._meta.concrete_fields}
-        for model in (JobSetting, JobClock, Run, Step, PreviewDocument)
+        for model in (JobSetting, JobClock, JobCrashes, Run, Step, PreviewDocument)
     }
     assert columns == {
         "JobSetting": {
@@ -113,6 +114,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "unreported",
             "interrupted",
         },
+        "JobCrashes": {"id", "module", "job", "crashes", "paused_at"},
         "Run": {
             "id",
             "kind",

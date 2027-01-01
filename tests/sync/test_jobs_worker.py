@@ -195,7 +195,7 @@ def test_a_preview_of_the_modules_own_settings_has_no_record():
 
 
 def test_a_reason_the_job_gives():
-    """``StepFailed``'s text is the reason."""
+    """``StepFailed``'s text is the reason, and it is no crash."""
     configure({**CHOIR, "name": "gone"})
     status, _, result = run(started())
     assert status == 1
@@ -236,7 +236,7 @@ def test_any_other_exception_shows_only_its_type(monkeypatch, capfd, error):
     step = started()
     status, events, result = run(step)
     name = type(error).__name__
-    assert status == 1 and events == [result]
+    assert status == 1 and events == [result] and result.crashed
     assert result.reason == f"The job stopped with an error ({name})."
     # The made-up job is no code of Sync's.
     assert result.where.startswith("parishkit/sync/worker.py:")

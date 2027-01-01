@@ -94,6 +94,10 @@ def test_every_event_arrives_as_it_was_sent(reader, told):
         line(event="result", status="fine", summary="", reason=""),
         line(event="result", status=[], summary="", reason=""),
         *(
+            line(event="result", status="failed", summary="", reason="", crashed=bad)
+            for bad in (1, "yes", None)
+        ),
+        *(
             line(event="progress", phase="", done=done, total=1, unit="", message="")
             for done in (-1, 1.0, "1", None, 2**53 + 1)
         ),
@@ -183,7 +187,7 @@ def test_logs_are_bounded_by_size_too(reader, told):
     most = protocol.MOST_LOG_BYTES // (len(big) - 1)
     assert len(reader.feed(big * (most + 5))) == most
     assert reader.feed(big) == []
-    crashed = Result("failed", "", "No.", "sync/worker.py:1 in run")
+    crashed = Result("failed", "", "No.", "sync/worker.py:1 in run", crashed=True)
     assert reader.feed(encode(crashed)) == [crashed] and reader.result == crashed
     reader.close()
     assert told == ["Dropped 6 log events: the job sent too many."]

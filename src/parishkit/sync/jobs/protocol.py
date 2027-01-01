@@ -88,6 +88,10 @@ def check(name: str, value: Any) -> Any:
         if value not in (SUCCEEDED, FAILED):
             raise Malformed("status must be succeeded or failed")
         return value
+    if name == "crashed":
+        if type(value) is not bool:
+            raise Malformed("crashed must be true or false")
+        return value
     if name == "fields":
         if not isinstance(value, dict) or too_deep(value):
             raise Malformed("fields must be an object, not nested too deeply")
@@ -186,12 +190,14 @@ class Result(Event):
 
     ``where`` says where in Sync's code an unexpected exception came from, for
     the log. It is here and not in a log event, as those can be dropped.
+    ``crashed`` tells such a failure from one that the job reported itself.
     """
 
     status: str
     summary: str
     reason: str
     where: str = ""
+    crashed: bool = False
 
 
 EVENTS: dict[str, type[Event]] = {
