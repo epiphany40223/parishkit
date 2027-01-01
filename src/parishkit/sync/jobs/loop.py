@@ -95,8 +95,8 @@ class Loop:
     for tests.
 
     The thread that runs ``run`` owns everything here. Others may call
-    ``wake``, ``cancel``, ``steps``, ``failing``, ``unsure``, ``drain_limit``
-    and ``join``.
+    ``wake``, ``cancel``, ``steps``, ``failing``, ``unsure``, ``owes_a_crash``,
+    ``drain_limit`` and ``join``.
     """
 
     def __init__(
@@ -202,6 +202,11 @@ class Loop:
         say what runs: 0 while they do, and at least 1 otherwise."""
         since = self._failing_since
         return 0 if since is None else max(1, int(self._clock() - since))
+
+    def owes_a_crash(self) -> bool:
+        """Whether Sync crashed before this start, and what it left isn't
+        settled, so that the crash doesn't count yet."""
+        return self._after_a_crash and not self._settled
 
     def drain_limit(self) -> int | None:
         """How long the update under way waits for the steps that run, in
@@ -458,6 +463,13 @@ class Loop:
             f"- {queue.title(queue.key_of(step), entries)} (run {step.run_id})"
             for step in self._left
         ]
+        keys = dict.fromkeys(queue.key_of(step) for step in self._left)
+        paused = [
+            f"{entries[key].title} {queue.PAUSED}"
+            for key in keys
+            if key in entries and entries[key].paused
+        ]
+        lines += paused
         if not self._ticked:
             lines.append(
                 "An update is under way. Once it has ended, Sync decides which jobs "
@@ -475,7 +487,8 @@ class Loop:
                     f"{', '.join(names)}."
                 )
             else:
-                lines.append("Sync runs no job again before its next time.")
+                other = "other " if paused else ""
+                lines.append(f"Sync runs no {other}job again before its next time.")
             lines += [
                 f"{queue.title(queue.key_of(step), entries)}: {step.reason}"
                 for step in waits

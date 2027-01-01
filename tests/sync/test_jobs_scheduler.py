@@ -1394,7 +1394,24 @@ def test_a_start_after_a_crash_counts_it_before_the_first_tick(stage, sent, cras
     assert len(play.threads) == (not crashed)
     assert catalog.entries()[CALENDARS].paused is crashed
     ((_, body),) = sent
-    assert ("Sync runs no job again before its next time." in body) is crashed
+    assert body.endswith(
+        "Calendars sync is paused, as it crashed three times in a row.\n"
+        "Sync runs no other job again before its next time."
+        if crashed
+        else "interrupted or missed: Calendars sync."
+    )
+
+
+def test_a_crash_is_owed_until_what_was_left_is_settled(stage, monkeypatch):
+    """Or a stop in between would have the next start forget it."""
+    play = stage(after_a_crash=True)
+    with monkeypatch.context() as patch:
+        failing(patch, queue, "settle")
+        play.look()
+        assert play.loop.owes_a_crash()
+    play.look(loop.EVERY)
+    assert not play.loop.owes_a_crash()
+    assert not stage().loop.owes_a_crash()
 
 
 def test_a_notification_that_fails_changes_nothing(stage, monkeypatch, caplog):

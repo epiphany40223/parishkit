@@ -6,6 +6,7 @@
 
 import ast
 import asyncio
+import errno
 import io
 import json
 import logging
@@ -27,6 +28,7 @@ from parishkit.sync import runtime, worker
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import context, protocol, queue, traces
 from parishkit.sync.jobs.context import Outbox, StepFailed, context_for
+from parishkit.sync.jobs.datasets import Datasets
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State, Step
 from parishkit.sync.jobs.protocol import (
@@ -200,6 +202,77 @@ def test_a_reason_the_job_gives():
     status, _, result = run(started())
     assert status == 1
     assert result == Result("failed", "", "The list with the id r1 doesn't exist.")
+
+
+def database_error(code):
+    """Django's error for one of SQLite's, as its wrapper raises it."""
+    cause = sqlite3.OperationalError(ZOE)
+    cause.sqlite_errorcode = code
+    error = OperationalError(ZOE)
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (OSError(errno.ENOSPC, "No space"), "The server's disk is full."),
+        (OSError(errno.EIO, "I/O error"), "Sync can't use its files: I/O error."),
+        (database_error(sqlite3.SQLITE_FULL), "The server's disk is full."),
+        (
+            # An extended code, whose lowest byte is the plain one.
+            database_error(sqlite3.SQLITE_BUSY_SNAPSHOT),
+            "Sync's database was busy for too long.",
+        ),
+        (database_error(sqlite3.SQLITE_CORRUPT), "Sync can't use its database."),
+        (OperationalError(ZOE), "Sync can't use its database."),
+        (KeyError(ZOE), "Sync itself failed (KeyError), not the job."),
+    ],
+)
+def test_trouble_of_syncs_own_is_no_crash(monkeypatch, when, error, words):
+    """Before the job's function or after it. The log gets the place."""
+
+    def broken(*args):
+        """Fail as Sync's own code would."""
+        raise error
+
+    if when == "before":
+        monkeypatch.setattr(context, "context_for", broken)
+    else:
+        monkeypatch.setattr(Datasets, "publish", broken)
+    status, _, result = run(started())
+    assert (status, result.reason, result.crashed) == (1, words, False)
+    assert "in perform" in result.where
+    assert ZOE not in str(result)
+
+
+def test_an_error_of_the_systems_in_the_job_itself_is_a_crash(monkeypatch):
+    """As any other that the job didn't catch."""
+
+    def broken(ctx):
+        """Write to a full disk."""
+        raise OSError(errno.ENOSPC, "No space")
+
+    monkeypatch.setattr(working, "sync_lists", broken)
+    assert run(started())[2].crashed
+
+
+def test_a_group_of_reported_failures_is_one(monkeypatch):
+    """As of a job's task group, also one in another, each reason once. One
+    other exception in it makes it a crash."""
+    gone, cut = StepFailed("It is gone."), StepFailed("It was cut.")
+    groups = [
+        BaseExceptionGroup(ZOE, [gone, BaseExceptionGroup(ZOE, [cut, gone])]),
+        BaseExceptionGroup(ZOE, [gone, ValueError(ZOE)]),
+    ]
+    monkeypatch.setattr(
+        working, "sync_lists", lambda ctx: (_ for _ in ()).throw(groups.pop(0))
+    )
+    step = started()
+    first, second = run(step)[2], run(step)[2]
+    assert (first.reason, first.crashed) == ("It is gone. It was cut.", False)
+    assert second.crashed and "BaseExceptionGroup" in second.reason
 
 
 class Unspeakable(Exception):

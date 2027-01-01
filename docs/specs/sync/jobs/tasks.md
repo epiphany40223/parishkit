@@ -266,7 +266,7 @@ Only a Linux test can show these:
 
 - [x] **7a** A job that crashes three times in a row is paused (`pr/sync-jobs-pause`, Refs #2214)
   - [x] **7a.1** What counts: the child's `result` says whether an exception that the job didn't foresee ended it (`crashed`), `supervise.Outcome` has the verdict on every end, and `scheduler.start` tells the loop whether the last Sync crashed, for `queue.settle`.
-  - [x] **7a.2** The count and the pause, in a table of their own (`JobCrashes`), as a job that is off or makes a dataset has no `JobClock`: `queue.count_crash`, in the transaction that records the end, with the alert and the audit record (`job.pause`). `due_jobs`, `weigh`, `hold_on` and `count_skip` know a paused job (`catalog.Entry.paused`).
+  - [x] **7a.2** The count and the pause, in a table of their own (`JobCrashes`), as a job that is off or makes a dataset has no `JobClock`: `queue.count_crash`, in the transaction that records the end, with the alert and the audit record (`job.pause`). What waits of the job is skipped with it. `due_jobs`, `weigh` and `count_skip` know a paused job (`catalog.Entry.paused`).
   - [x] **7a.3** `queue.turn_on(job, actor)`, with its audit record (`job.turn_on`). Its button comes with 8.2, and the Dashboard's notice with 10.2.
   - [x] **7a.4** Tests (any machine), in `test_jobs_pause.py`, and beside each file's own.
     _Spec: spec.md#paused-after-three-crashes_

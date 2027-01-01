@@ -68,6 +68,8 @@ def start(worker) -> None:
         )
     with suppress(OSError):  # A full disk is no reason not to start.
         os.pwrite(_lock, b"1", 0)
+        # Or a server that goes down may forget it.
+        os.fsync(_lock)
     loop = Loop(
         paths,
         alive=lambda: worker.alive and not _ending.is_set(),
@@ -80,13 +82,14 @@ def start(worker) -> None:
 def stop(*, normal: bool) -> None:
     """Have the scheduler end with the worker, and wait for it. It has seen a
     stop of Sync by itself long before, if requests held up the worker's end.
-    After one that isn't ``normal``, the next start says so."""
+    After one that isn't ``normal``, the next start says so. So it does if the
+    crash before this start hasn't been counted yet."""
     if _loop is None:
         return
     _ending.set()
     _loop.wake()
     _loop.join(STOP_WAIT)
-    if normal:
+    if normal and not _loop.owes_a_crash():
         with suppress(OSError):
             os.ftruncate(_lock, 0)
 

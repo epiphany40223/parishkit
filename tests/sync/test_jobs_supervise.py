@@ -538,6 +538,7 @@ def test_a_stuck_step(stage, monkeypatch):
     outcome = stage(sends(DONE), finished=False, returncode=1).outcome()
     assert outcome.stuck and outcome.state == State.FAILED
     assert outcome.reason == f"Nobody can tell how it ended. {supervise.TAKEN}"
+    assert outcome.crashed
 
 
 @pytest.mark.parametrize(

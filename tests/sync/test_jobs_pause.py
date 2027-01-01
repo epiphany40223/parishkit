@@ -91,7 +91,11 @@ def test_the_third_crash_in_a_row_pauses_the_job(sent):
     ((subject, body),) = sent
     run = Run.objects.latest("id")
     assert subject == "ParishSoft download sync is paused"
-    assert body.startswith(f"Run {run.pk}: It broke. It has now crashed three times")
+    assert body.startswith(
+        f"Run {run.pk}: It broke. It has now crashed, or Sync went down while it "
+        "ran, three times in a row. "
+    )
+    assert JobCrashes.objects.get().paused_at == NOW
     assert "until you turn it back on, on the Runs page" in body
     assert body.endswith("until then: Google Groups sync, Ministry rosters sync.")
     assert [key for key, entry in catalog.entries().items() if entry.paused] == [
@@ -249,31 +253,75 @@ def test_jobs_that_need_its_data_are_skipped_and_say_why(settings):
 
 
 def test_a_step_that_waits_as_its_job_is_paused():
-    """A scheduled one is skipped when its turn comes, and so is one that is
-    there only for its data. What a person asked for runs."""
+    """A scheduled one is skipped at once, and so is one that is there only for
+    its data, each with the steps that need it. What a person asked for runs,
+    and so do the other jobs of those runs."""
     turn_on(DOWNLOAD, GROUPS, CALENDARS, ROSTERS)
     by_hand = queue.run_now(ROSTERS, PAT, NOW)
     queue.finish(queue.start_next(NOW, 1), State.SUCCEEDED, NOW)
     queue.tick(NOW)
     due = queue.tick(NOW + HOUR)
-    for key in (CALENDARS, DOWNLOAD, ROSTERS):
-        pause(key)
-    line = queue.line(due, 1).reasons
-    assert set(line.values()) >= {words(CALENDARS), words(DOWNLOAD)}
+    pause(ROSTERS)
+    assert dict(states(due)) == {
+        DOWNLOAD: "queued",
+        GROUPS: "queued",
+        # Skipped before, as the person's run of it was in line.
+        ROSTERS: "skipped",
+        CALENDARS: "queued",
+    }
+    pause(DOWNLOAD)
+    due.refresh_from_db()
+    assert dict(states(due))[GROUPS] == "skipped" and due.ended_at is None
+    assert due.steps.get(module="parishsoft").reason == words(DOWNLOAD)
+    pause(CALENDARS)
+    due.refresh_from_db()
+    assert (due.ended_at, due.outcome) == (NOW, "skipped")
     step = queue.start_next(NOW, 1)
     assert (step.run_id, queue.key_of(step)) == (by_hand.pk, ROSTERS)
     queue.finish(step, State.SUCCEEDED, NOW)
     assert queue.start_next(NOW, 1) is None
-    assert {state for _, state in states(due)} == {"skipped"}
+
+
+def test_nothing_that_waited_holds_up_a_person_after_the_pause():
+    """Run now works at once. Turned back on instead, the job starts at its
+    next time, and not with a step from before."""
+    turn_on(CALENDARS)
+    queue.tick(NOW)
+    queue.tick(NOW + HOUR)
+    pause(CALENDARS)
+    queue.cancel(queue.run_now(CALENDARS, PAT, NOW), PAT, NOW)
+    queue.turn_on(CALENDARS, PAT)
+    assert queue.start_next(NOW + HOUR, 1) is None
 
 
 def test_a_run_by_hand_that_needs_the_data_of_a_paused_job():
-    """Asked for before the pause: the person didn't ask for the download."""
+    """Asked for before the pause: the person didn't ask for the download. A
+    Preview that waits does run."""
     turn_on(DOWNLOAD, GROUPS)
     run = queue.run_now(GROUPS, PAT, NOW)
+    preview = queue.add(Kind.PREVIEW, [GROUPS], [DOWNLOAD, GROUPS], NOW, actor=PAT)
     pause(DOWNLOAD)
-    assert queue.start_next(NOW, 1) is None
     assert states(run) == [(DOWNLOAD, "skipped"), (GROUPS, "skipped")]
+    assert queue.start_next(NOW, 1).run_id == preview.pk
+
+
+@pytest.mark.parametrize("last", ["finish", "stick"])
+def test_the_crash_that_pauses_a_job_counts_no_skip(last):
+    """The steps that its own run skips for it, whichever way it ends: the
+    pause is noted first."""
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(NOW)
+    end(DOWNLOAD)
+    end(DOWNLOAD)
+    run = queue.tick(NOW + HOUR)
+    step, later = queue.start_next(NOW, 1), NOW + HOUR
+    if last == "finish":
+        assert queue.finish(step, State.FAILED, later, reason="Why.", crashed=True)
+    else:
+        assert queue.stick(step, State.FAILED, later)
+    assert JobCrashes.objects.get().paused_at == later
+    assert dict(states(run))[GROUPS] == "skipped"
+    assert JobClock.objects.get(module=GROUPS.module).skips == 0
 
 
 def test_a_preview_runs_all_the_same():

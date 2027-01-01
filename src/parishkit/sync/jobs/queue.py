@@ -532,9 +532,6 @@ def hold_on(
     name = entries[key].title
     if not step.preview and not entries[key].on:
         return Hold(f"{name} was turned off before it started.", final=True)
-    by_hand = step.preview or (step.asked and step.run.kind == Kind.MANUAL)
-    if entries[key].paused and not by_hand:
-        return Hold(f"{name} {PAUSED}", final=True)
     others = {key_of(other): other for other in step.run.steps.all()}
     for producer in graph.producers(key):
         other = others.get(producer)
@@ -800,7 +797,9 @@ def crashes_of(key: JobKey) -> QuerySet[JobCrashes]:
 def count_crash(step: Step, now: datetime) -> bool:
     """Count a crash of a step's job, in the transaction that records its end.
     The third in a row pauses the job, with an alert and an audit record, and
-    this returns True.
+    this returns True. What waits of the job then is skipped at once, but for
+    what a person asked for: it would hold up their Run now, or start late
+    once they turn the job back on.
 
     Only a success ends the row: a failure that the job reports itself, a
     stop or a skip says nothing about it. Runs by hand count both ways, but
@@ -826,10 +825,18 @@ def count_crash(step: Step, now: datetime) -> bool:
         details={"run": step.run_id, "crashes": row.crashes},
     )
     entries = catalog.entries()
+    waits = Step.objects.filter(
+        module=key.module, job=key.job, state=State.QUEUED, preview=False
+    )
+    for other in waits.exclude(asked=True, run__kind=Kind.MANUAL):
+        skip(other, f"{title(key, entries)} {PAUSED}", now)
+        skip_consumers(other, entries, now)
+        end_if_done(other.run, now)
     body = (
-        f"Run {step.run_id}: {step.reason} It has now crashed three times in a row. "
-        "Sync doesn't run it by itself any more, until you turn it back on, on the "
-        "Runs page. You can still run it there by hand, to see whether it works again."
+        f"Run {step.run_id}: {step.reason} It has now crashed, or Sync went down "
+        "while it ran, three times in a row. Sync doesn't run it by itself any more, "
+        "until you turn it back on, on the Runs page. You can still run it there by "
+        "hand, to see whether it works again."
     )
     waiting = [
         entry.title

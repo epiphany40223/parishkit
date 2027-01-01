@@ -26,6 +26,7 @@ class Loop:
     """In place of the real one: what the scheduler does with it."""
 
     made: list = []
+    owes = False
 
     def __init__(self, paths, *, alive, after_a_crash):
         self.paths, self.alive, self.calls = paths, alive, []
@@ -47,6 +48,10 @@ class Loop:
     def steps(self):
         """Some numbers."""
         return 2, 1
+
+    def owes_a_crash(self):
+        """A test says so."""
+        return self.owes
 
 
 @pytest.fixture
@@ -176,6 +181,29 @@ def test_a_start_after_a_crash_says_so(container, caplog, how, crashed):
     scheduler.start(container)
     assert (said in caplog.text) is crashed
     assert [made.after_a_crash for made in Loop.made] == [False, crashed]
+
+
+def test_a_crash_that_is_not_counted_yet_is_kept_for_the_next_start(
+    container, monkeypatch, tmp_path
+):
+    """A normal stop forgets one only once what it left is settled. That a
+    scheduler runs is on the disk before it starts anything."""
+    synced = []
+
+    def fsync(number):
+        """Note what the file holds by then, and whether a loop was made."""
+        synced.append((os.fstat(number).st_size, len(Loop.made)))
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    scheduler.start(container)
+    assert synced == [(1, 0)]
+    monkeypatch.setattr(Loop, "owes", True)
+    scheduler.stop(normal=True)
+    path = tmp_path / scheduler.LOCK_FILE
+    assert path.stat().st_size == 1
+    monkeypatch.setattr(Loop, "owes", False)
+    scheduler.stop(normal=True)
+    assert path.stat().st_size == 0
 
 
 def test_gunicorn_waits_longer_than_the_scheduler_needs():

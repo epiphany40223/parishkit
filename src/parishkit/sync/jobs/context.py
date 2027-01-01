@@ -43,6 +43,15 @@ It runs in a process of its own, which ends with it. What it must keep to:
   It is no ``Exception``, so an ``except Exception`` around one record doesn't
   swallow it. Any other exception fails the job too, but only its type and
   its place in Sync's code are shown, as its text could hold anything.
+* **Three crashes in a row pause the job** until a person turns it back on. Any
+  exception but ``StepFailed`` is a crash, an ``OSError`` too, and so is a step
+  that took too long, went silent or was killed. So whatever can go wrong
+  outside the job, such as a service that can't be reached or answers with an
+  error, is caught and raised as ``StepFailed``. A group of nothing but
+  ``StepFailed`` counts as one.
+* **Each request to a service has a time limit** shorter than the job's stall
+  timeout, retries included, or a service that hangs looks like a job that
+  does, and counts as a crash.
 * **A failure of one record is the job's to handle.** It is an ordinary
   exception, such as one message that can't be sent: catch it, count it with
   ``ctx.count(errors=1)`` and go on. A missing credential, or mail that isn't
