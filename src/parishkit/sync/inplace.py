@@ -12,6 +12,8 @@ need to take part:
 * ``is_passive(request)``: whether a request is a passive read (the state
   re-check), which must never renew the session (the idle timeout that
   sign-in adds consults it);
+* ``account_mark(request)``: an opaque mark of the signed-in account, so a
+  page can tell that the browser is signed in differently since;
 * ``refuse(...)``: a JSON refusal only script requests receive (UI-R-003,
   "only script requests get JSON answers");
 * ``fingerprint(value)``: the version a form carries of what it showed as
@@ -19,7 +21,8 @@ need to take part:
   (UI-R-004); the setup wizard's steps use it too;
 * ``LoginRequiredMiddleware``: Django's, except that a script request
   without a session gets HTTP 401 ``{"error": "signed_out"}`` instead of a
-  redirect, so the page can say so in place.
+  redirect, so the page can say so in place, and one with a session gets
+  its account's mark with the answer.
 
 The headers are the contract listed at the top of ``sync.js``.
 """
@@ -31,13 +34,16 @@ from urllib.parse import quote
 from django.contrib.auth import middleware as auth_middleware
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.utils.crypto import salted_hmac
 
 INPLACE_HEADER = "X-ParishKit-Inplace"
 REGION_HEADER = "X-ParishKit-Region"
 READ_HEADER = "X-ParishKit-Read"
 STATUS_HEADER = "X-ParishKit-Status"
+ACCOUNT_HEADER = "X-ParishKit-Account"
 
 SIGNED_OUT = "Your session ended. Sign in again to continue."
+OTHER_ACCOUNT = "You are signed in differently now. Reload this page."
 
 
 def region(request) -> str | None:
@@ -54,6 +60,21 @@ def is_passive(request) -> bool:
     return request.method in ("GET", "HEAD") and (
         request.headers.get(READ_HEADER) == "passive"
     )
+
+
+def account_mark(request) -> str:
+    """An opaque mark of the signed-in administrator's account.
+
+    A page carries the mark of the account it was made for (``base.html``),
+    and every answer to the helper that of the account it was made for
+    (``LoginRequiredMiddleware``), so that a page never goes on as, or
+    shows the content of, whoever signed in since in the same browser.
+    Keyed with the site's secret, so it can't be guessed and says nothing
+    about the person. Only for a request known to be signed in.
+    """
+    return salted_hmac(
+        "parishkit.sync.account_mark", str(request.user.pk), algorithm="sha256"
+    ).hexdigest()
 
 
 def is_script_request(request) -> bool:
@@ -117,6 +138,16 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
     A page's re-check or save after the session ended must not be redirected
     to the sign-in page (UI-S-003): the helper pins the "Your session ended"
     warning without losing edits.
+
+    Every view's answer to a script request also leaves here with the mark
+    of the account it was made for (``account_mark``), so no view can forget
+    it. It is taken before the view runs, since the view may end or change
+    the session. A script's POST names the account of its page in turn, and
+    is refused here when that is another one, before the view does anything.
+    A sign-in changes the CSRF token, which stops most such saves, but the
+    browser can still hold the old one: an answer that was on its way, such
+    as the one to Firefox's request for the page's icon, sets its cookie
+    again.
     """
 
     def process_view(self, request, view_func, view_args, view_kwargs):
@@ -125,7 +156,19 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         the session such a view must never touch."""
         if getattr(view_func, "session_exempt", False):
             return None
+        if is_script_request(request) and request.user.is_authenticated:
+            mark = request.sync_account_mark = account_mark(request)
+            page = request.headers.get(ACCOUNT_HEADER, mark)
+            if request.method == "POST" and page != mark:
+                return refuse(request, 409, "other_account", OTHER_ACCOUNT)
         return super().process_view(request, view_func, view_args, view_kwargs)
+
+    def process_response(self, request, response):
+        """Mark the answer to a script request (see the class)."""
+        mark = getattr(request, "sync_account_mark", None)
+        if mark:
+            response[ACCOUNT_HEADER] = mark
+        return response
 
     def handle_no_permission(self, request, view_func):
         """Answer 401 ``signed_out`` to the helper, a redirect to a person."""

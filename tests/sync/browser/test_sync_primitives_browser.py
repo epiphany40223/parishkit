@@ -10,7 +10,7 @@ tests check each in use.
 
 import pytest
 
-from .conftest import ENGINES, description, line_html, visit
+from .conftest import ENGINES, description, line_html, marked, visit
 from .test_modules_browser import until
 
 pytestmark = [
@@ -69,7 +69,7 @@ def test_a_request_made_for_an_actor_shows_it_working(page, app):
     assert actor.locator(".spinner").count() == 1
     assert page.locator("#pl").text_content() == "Turning on…"
     assert description(page, "#pact") == ["Turning on…"]
-    held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
+    held[0].fulfill(status=204, headers=marked(page, **{"X-ParishKit-Status": "Done."}))
     until(page, lambda: actor.get_attribute("aria-busy") is None)
     assert actor.get_attribute("data-unavailable") is None
     assert actor.get_attribute("aria-disabled") is None
@@ -127,11 +127,13 @@ def test_a_page_that_owns_focus_gets_the_target_instead(page, app, owned):
     owner to honour. Elsewhere sync.js focuses it, as before."""
     visit(page, app.url(MODULE))
     page.evaluate(FOCUSING, owned)
+    headers = {"Content-Type": "text/html", "X-ParishKit-Region": "probe"}
+    headers = marked(page, **headers)
     page.route(
         "**/probe-focus/**",
         lambda route: route.fulfill(
             status=200,
-            headers={"Content-Type": "text/html", "X-ParishKit-Region": "probe"},
+            headers=headers,
             body=ANSWER,
         ),
     )
@@ -230,7 +232,7 @@ def test_a_dialog_waits_for_its_request_with_cancel_saying_why(page, app):
     page.evaluate("document.getElementById('pd').close()")
     # "close" is queued as a task: the dialog opens again from it.
     until(page, lambda: page.evaluate("document.getElementById('pd').open"))
-    held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Kept."})
+    held[0].fulfill(status=204, headers=marked(page, **{"X-ParishKit-Status": "Kept."}))
     until(page, lambda: cancel.get_attribute("aria-disabled") is None)
     assert cancel.get_attribute("aria-describedby") is None
     assert description(page, "#pdg") == []
@@ -304,7 +306,7 @@ def test_a_request_out_when_the_page_comes_back_ends_unanswered(page, app):
     assert page.locator("#pl").text_content().startswith("This didn't finish")
     assert page.evaluate("window.ended") == [False]
     assert page.evaluate("document.activeElement.id") == "pact"
-    held[0].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
+    held[0].fulfill(status=204, headers=marked(page, **{"X-ParishKit-Status": "Done."}))
     page.wait_for_timeout(200)
     assert page.locator("#pl").text_content().startswith("This didn't finish")
     assert page.evaluate("window.ended") == [False]
@@ -391,7 +393,9 @@ def test_a_late_answer_after_the_page_came_back_leaves_a_newer_request(page, app
     elif late == "text":
         held[0].fulfill(
             status=200,
-            headers={"Content-Type": "text/html", "X-ParishKit-Region": "probe"},
+            headers=marked(
+                page, **{"Content-Type": "text/html", "X-ParishKit-Region": "probe"}
+            ),
             body="<p id='swapped'>Swapped.</p>",
         )
     if late != "network":
@@ -412,7 +416,7 @@ def test_a_late_answer_after_the_page_came_back_leaves_a_newer_request(page, app
     assert page.locator("#pl").text_content() == "Turning on…"
     assert page.locator("#swapped").count() == 0
     assert page.evaluate("window.ended") == [False]
-    held[1].fulfill(status=204, headers={"X-ParishKit-Status": "Done."})
+    held[1].fulfill(status=204, headers=marked(page, **{"X-ParishKit-Status": "Done."}))
     until(page, lambda: page.locator("#pl").text_content() == "Done.")
     assert page.evaluate("window.ended") == [False, False]
 
@@ -457,7 +461,7 @@ def test_a_token_refresh_after_the_page_came_back_sends_nothing(
     if refresh == "token":
         refreshes[0].fulfill(
             status=200,
-            headers={"Content-Type": "application/json"},
+            headers=marked(page, **{"Content-Type": "application/json"}),
             body='{"token": "fresh"}',
         )
     else:

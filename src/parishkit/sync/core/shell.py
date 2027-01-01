@@ -13,6 +13,8 @@ from django.db import DatabaseError
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from parishkit.sync.inplace import account_mark
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -125,7 +127,8 @@ def previous_page(request) -> str:
 def context(request) -> dict:
     """Template context for the shell.
 
-    ``signed_in`` says whether the page is rendered for an administrator;
+    ``signed_in`` says whether the page is rendered for an administrator,
+    and ``account_mark`` for which one (``inplace.account_mark``);
     ``nav_groups`` is the sidebar's navigation, present only then (a
     signed-out page such as sign-in or a not-found page has no sidebar, and
     carries no session addresses for the script); ``sign_in_url`` is where
@@ -143,6 +146,7 @@ def context(request) -> dict:
     authenticated = signed_in(request)
     return {
         "signed_in": authenticated,
+        "account_mark": account_mark(request) if authenticated else "",
         "nav_groups": nav_groups() if authenticated else None,
         "sign_in_url": reverse("sync:sign-in"),
         "escrow_keys": escrow.pending,

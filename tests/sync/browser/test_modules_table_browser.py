@@ -23,6 +23,7 @@ from .conftest import (
     PAGESHOW,
     axe_violations,
     description,
+    marked,
     visit,
     where,
 )
@@ -1974,9 +1975,10 @@ def test_a_page_back_from_the_cache_ends_what_was_out(page, app, kind):
     assert page.evaluate("document.activeElement.id") == "f-retries"
     assert where(page, still) == before
     sent = len(reads)
+    late = marked(page, **{"X-ParishKit-Status": "Late."})
     for route in posts + reads:
         with suppress(Error):
-            route.fulfill(status=204, headers={"X-ParishKit-Status": "Late."})
+            route.fulfill(status=204, headers=late)
     page.wait_for_timeout(300)
     assert len(reads) == sent
     expect(page.locator(line)).to_contain_text(LOST)
