@@ -1160,9 +1160,14 @@
    * UTC. "compact" (table cells) adds the year only when it is not this
    * year; "full" always has it; "seconds" is "compact" with the seconds
    * (the Logs and Audit pages). Run on load and after every swap.
+   *
+   * Making a formatter is slow, so one serves every time of a run that has
+   * the same options. None is kept for the next run: it would go on in the
+   * zone and locale it was made for, should the browser's change meanwhile.
    */
   function localTimes(root) {
     var now = new Date();
+    var formats = {};
     root.querySelectorAll("time[data-local-time]").forEach(function (el) {
       var when = new Date(el.getAttribute("datetime"));
       if (isNaN(when.getTime())) {
@@ -1175,7 +1180,9 @@
       if (el.getAttribute("data-local-time") === "seconds") {
         options.second = "2-digit";
       }
-      el.textContent = new Intl.DateTimeFormat(undefined, options).format(when);
+      var key = Object.keys(options).join();
+      formats[key] = formats[key] || new Intl.DateTimeFormat(undefined, options);
+      el.textContent = formats[key].format(when);
     });
   }
 

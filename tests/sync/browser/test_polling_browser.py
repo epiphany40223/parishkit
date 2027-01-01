@@ -1237,6 +1237,42 @@ def test_the_same_answer_again_is_no_news(polled, page, extra):
         assert page.evaluate(MARK) == "kept"
 
 
+def test_times_of_all_shapes_share_their_formatters(polled, page):
+    """UI-R-018: each time of an answer has its own shape (the seconds, the
+    year), and the many rows of a region make one formatter per shape, not
+    one per time: making one is slow."""
+    shape = '<time data-local-time="{}" datetime="{}-06-15T17:30:05Z"></time>'
+    kinds = [("compact", 2026), ("compact", 2025), ("full", 2026), ("seconds", 2026)]
+    times = "".join(shape.format(*kind) for kind in kinds * 5)
+    polled.open()
+    page.evaluate(
+        """() => {
+          const Real = Intl.DateTimeFormat;
+          window.pkFormat = (at, more) => new Real(undefined, {
+            month: "short", day: "numeric", hour: "numeric", minute: "2-digit", ...more,
+          }).format(new Date(at));
+          window.pkMade = 0;
+          Intl.DateTimeFormat = function (...options) {
+            window.pkMade += 1;
+            return new Real(...options);
+          };
+        }"""
+    )
+    polled.answer(polled.read(2000), times)
+    expected = page.evaluate(
+        """() => [
+          pkFormat("2026-06-15T17:30:05Z", {}),
+          pkFormat("2025-06-15T17:30:05Z", { year: "numeric" }),
+          pkFormat("2026-06-15T17:30:05Z", { year: "numeric" }),
+          pkFormat("2026-06-15T17:30:05Z", { second: "2-digit" }),
+        ]"""
+    )
+    assert len(set(expected)) == 4
+    shown = "[...document.querySelectorAll('#live time')].map((el) => el.textContent)"
+    assert page.evaluate(shown) == expected * 5
+    assert page.evaluate("window.pkMade") == 3
+
+
 def test_a_region_that_may_not_shrink_keeps_its_height(polled, page):
     """A shorter answer moves nothing below a data-inplace-hold region."""
     polled.open(value("one") + '<div class="tall"></div>')
