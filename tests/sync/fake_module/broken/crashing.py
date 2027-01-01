@@ -5,6 +5,8 @@ from pydantic import Field
 from parishkit.sync.modules.manifest import Manifest
 from parishkit.sync.modules.schema import ConfigModel
 
+from .. import SYNC_JOB
+
 
 def crash() -> str:
     """A default factory that fails (its text must never be shown)."""
@@ -23,4 +25,5 @@ MANIFEST = Manifest(
     version="1.0.0",
     description="Its defaults crash.",
     config_model=Crashing,
+    jobs=(SYNC_JOB,),
 )

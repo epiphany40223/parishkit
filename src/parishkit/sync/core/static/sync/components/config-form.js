@@ -4,9 +4,9 @@
  * reverting go through sync.js's in-place helper (UI-R-010); this script
  * adds what the pages need beyond it:
  *
- * - the Settings and History tabs (ARIA tabs; the address keeps the chosen
- *   one), and, after any region is swapped in, the address and title the
- *   new content names (its data-url and data-title);
+ * - the Settings, Schedule and History tabs (ARIA tabs; the address keeps
+ *   the chosen one), and, after any region is swapped in, the address and
+ *   title the new content names (its data-url and data-title);
  * - Save is unavailable with "No changes to save" until the form has
  *   changes (UI-R-013), and a field's mark clears when it is edited
  *   (UI-R-015); while a save is out everything its answer replaces (the
@@ -611,13 +611,20 @@
    */
   function keepTab(url) {
     var next = new URL(url, window.location.href);
-    var tab = document.getElementById("tab-history");
-    if (tab && tab.getAttribute("aria-selected") !== "true") {
-      next.searchParams.delete("tab");
-    } else {
-      next.searchParams.set("tab", "history");
-    }
+    var tab = document.querySelector("[data-tabs] [role=tab][aria-selected=true]");
+    nameTab(next, tab);
     return next.pathname + next.search;
+  }
+
+  /** Puts a tab's name in ``url`` (tab-history is "history"); Settings,
+      the first, has none. */
+  function nameTab(url, tab) {
+    var name = tab ? tab.id.replace(/^tab-/, "") : "history";
+    if (name === "settings") {
+      url.searchParams.delete("tab");
+    } else {
+      url.searchParams.set("tab", name);
+    }
   }
 
   /* ---- The switch (UI-R-016) --------------------------------------------- */
@@ -745,11 +752,7 @@
       tab.focus();
     }
     var url = new URL(window.location.href);
-    if (tab.id === "tab-history") {
-      url.searchParams.set("tab", "history");
-    } else {
-      url.searchParams.delete("tab");
-    }
+    nameTab(url, tab);
     window.history.replaceState(null, "", url.pathname + url.search);
   }
 

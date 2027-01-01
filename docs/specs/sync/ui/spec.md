@@ -491,6 +491,13 @@ its module's schema. The example's fields are illustrative; the
     beside it, else to Add;
   - multi-references as chips that open the [entity picker](#entity-picker);
   - nested option groups.
+- **Credentials:** a module that needs any lists them on its Settings tab,
+  each with its state in the [Credentials page](#credentials)'s words, its
+  credential's label, and a link that opens that page at its slot. Sync's
+  own slots that the module uses come first.
+- **Schedule tab** (a module's page only): its jobs, each with Run now.
+  Until [#2214](https://github.com/epiphany40223/parishkit/issues/2214) Run
+  now is unavailable, and the tab says that nothing runs yet.
 - **Actions:** Save, Preview this change, and a link back to the module,
   above a reserved status line. Save is unavailable with "No changes to
   save" until something changes.

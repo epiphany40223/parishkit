@@ -19,13 +19,13 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 |---|---|---|---|---|---|---|
 | 1 | `pr/runner-cancel` | `run_job` for a caller that cancels (Closes #2723) | — | none | yes | 1,300 |
 | 2 | `pr/sync-jobs-storage` | Tables, schedules, the dataset graph, the queue | 4.3 | `Job.run`, the producer check and timeout bounds (4.3) | no | 1,300 |
-| 3 | `pr/sync-jobs-worker` | The child process, progress protocol, `ctx` | 1, 2 | `storage.current()` and `Damaged` (4.3); `Manifest.credentials` (4.2) | yes | 1,400 |
+| 3 | `pr/sync-jobs-worker` | The child process, progress protocol, `ctx` | 1, 2 | `storage.current()` and `Damaged` (4.3); `Manifest.credentials` and `core_credentials` (4.2) | yes | 1,400 |
 | 4 | `pr/sync-jobs-datasets` | Datasets | 3 | `consumes` and `produces` (4.3) | no | 600 |
 | 5 | `pr/sync-jobs-supervise` | One step's thread: both timeouts, every stop, stuck groups | 4 | none | yes | 1,100 |
 | 6 | `pr/sync-jobs-scheduler` | The scheduler thread, one worker per container, recording, Cancel, restart | 5 | none | yes | 1,400 |
 | 7 | `pr/sync-jobs-drain` | The update drain; PS-R citations in Sync's tests | 6 | none | no | 500 |
 | 8 | `pr/sync-jobs-live` | Run now, Cancel, the live view | 6, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,500 |
-| 9 | `pr/sync-jobs-preview` | Preview | 8 | `preview_document()` and the Preview include (4.3) | no | 1,200 |
+| 9 | `pr/sync-jobs-preview` | Preview | 8 | the Preview include (4.3) | no | 1,200 |
 | 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8 | `broken(record)` (4.1) | no | 1,300 |
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
 
@@ -135,7 +135,7 @@ Only a Linux test can show these:
     - `JobSetting` (module, job, enabled, schedule, timeout, stall timeout; each empty until an administrator changes it from the manifest's);
     - `Run` (kind: schedule, manual or preview; who; queued, started and ended times; who asked to cancel, and when; outcome);
     - `Step` (run, order, module, job, state, reason, config revision, times, counts, peak memory, last progress, and whether its group is stuck);
-    - `PreviewDocument` (run, module, document).
+    - `PreviewDocument` (run, module, the previewed record's id or none, document).
 
     A unique index allows one running non-Preview step per job. No process ID is stored.
     _Spec: spec.md#model, spec.md#never-twice-at-once_
@@ -153,8 +153,9 @@ Only a Linux test can show these:
   - [ ] **3.2** `worker.py`, in this order: `PR_SET_PDEATHSIG` with SIGKILL, then exit unless its parent's number is the one in its arguments; raise `oom_score_adj` by 500; start Django; read the step; run the job's function; send `result`. TERM raises in the main thread, so `finally` blocks run. Its arguments are the step, the bootstrap paths, its parent's number and its pipe's, never a secret.
     _Spec: spec.md#child-processes, spec.md#how-a-step-dies-with-its-supervisor_
   - [ ] **3.3** `jobs/context.py`: everything in [Module API](spec.md#module-api) but datasets.
-    - `ctx.config` comes from `storage.current()`; its `Damaged` refusal is a failed step with that reason.
-    - `ctx.credentials` comes from `Manifest.credentials` and `secrets.slots`.
+    - `ctx.config` comes from `storage.current()`, or in a Preview of the step's module from its `PreviewDocument`; `storage.current()`'s `Damaged` refusal is a failed step with that reason.
+    - `ctx.preview_record` comes from the run's `PreviewDocument`, in a step of its module; otherwise `None`.
+    - `ctx.credentials` comes from `Manifest.credentials` and `Manifest.core_credentials`, through `secrets.slots` (the latter as the owner `core`'s slots).
     - `ctx.mail` records in a Preview. A real send fails with a plain reason until [#2468](https://github.com/epiphany40223/parishkit/issues/2468) adds the mail settings.
     - `ctx.heartbeat()` is called by working code, never by a timer. ParishSoft's paging reports through a callback.
   - [ ] **3.4** Tests, any machine: the protocol with cut, huge and hostile lines; `ctx` in-process against the fake module; a structural test that no module starts a process of its own or a new session. Container only, `test_jobs_worker_process.py`: a real step; TERM runs its clean-up; the environment holds nothing unexpected (PS-R-002), nor do the arguments (Sync's own rule); the parent-death signal (V2).
@@ -214,7 +215,15 @@ Only a Linux test can show these:
   - [ ] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype.
 
 - [ ] **9** Preview (`pr/sync-jobs-preview`, Refs #2214)
-  - [ ] **9.1** `preview_document(name, document)` stores the edits as a `PreviewDocument`, checked as a save would be, and queues a run with its own producers. The document is deleted when the run ends and at start-up.
+  - [ ] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:
+    - the URLs and views to start one from a module's settings, a record's page and the Add page, and to read its state;
+    - reading the form, with `forms.parse` against the revision the page showed, as Save does;
+    - merging the edits into the newest document and checking the result, without saving. Today only `storage`'s save functions do that, inside a write, so the merge has to come out of them;
+    - a function that takes the module, the job (always the first declared), the record's id or none, the whole edited document and the actor, stores the record's id and the document as a `PreviewDocument`, and queues a run by that actor with its own producers. The child gives the id to the job as `ctx.preview_record` (3.3);
+    - on an Add page, one id for the unsaved record: made when the page is opened, sent with every Preview of it, and refused if a stored record has it. A Preview replaces the last one of the same id;
+    - refusals in the form's own words (invalid, out of date, damaged, an update), and an audit record.
+
+    The document is deleted when the run ends and at start-up.
     _Spec: spec.md#preview-runs_
   - [ ] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. Results are kept as [Q3](#open-questions) decides.
     _Spec: ../ui/spec.md#configuration-form_

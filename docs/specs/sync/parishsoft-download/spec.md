@@ -30,4 +30,6 @@ parish of about 1,300 families; the serialized dataset was 7.4 MB (see
 ## Config
 
 None beyond core settings (ParishSoft credential slot and expected
-organization).
+organization). Its manifest names that slot, Sync's own `parishsoft`, in
+`core_credentials` (see
+[credentials](../credential-store/spec.md#slots-and-binding)).

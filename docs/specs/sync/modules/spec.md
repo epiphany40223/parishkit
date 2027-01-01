@@ -12,12 +12,33 @@ Each module declares:
 - `config_model` — a Pydantic model (see [Config schema](#config-schema)).
 - `config_version` plus upgrade functions from each older version.
 - `credentials` — named slots (see
-  [credentials](../credential-store/spec.md#slots-and-binding)).
-- `consumes` and `produces` — dataset names (see
+  [credentials](../credential-store/spec.md#slots-and-binding)). A slot's
+  name is lowercase words, with dots between them if it has several
+  (`google.directory`).
+- `core_credentials` — the names of [Sync's own
+  slots](../credential-store/spec.md#slots-and-binding) that its jobs use
+  as well: the ParishSoft download uses `parishsoft`. Registration refuses a
+  name Sync has no slot for, and one the module's own slots use too, because
+  a job asks for either by its name alone.
+- `consumes` and `produces` — dataset names, in the same form (see
   [jobs](../jobs/spec.md#datasets)).
 - `jobs` — one or more entry points, each with a default schedule, total
   timeout and stall timeout (for example, the Constant Contact module has a
-  frequent sync job and a weekly report job).
+  frequent sync job and a weekly report job). The first is the one Preview
+  runs, so a module lists its main job first.
+  - `run` is the dotted path of the job's function. Registration checks its
+    form only: the job's own process alone imports it, so the portal never
+    loads a module's client libraries.
+  - **Each module has a test that imports every `run` path it declares** and
+    finds a function there. Nothing else would show a misspelled path
+    before the job's first run.
+  - Timeouts are whole seconds from 1 to 86,400, and the stall timeout is
+    not above the total.
+
+Registration also checks the installed modules together: each dataset has
+exactly one producing module, which has exactly one job; every dataset a
+module consumes has an installed producer; and no modules wait for each
+other's datasets in a loop.
 
 Modules can be enabled, disabled and scheduled per job. A disabled module
 keeps its config.
@@ -263,10 +284,12 @@ renderer instead.
   Save validates the schema and the next run uses the new config, as
   [UI-R-016](../../ui-conventions/spec.md#controls-and-saving) lets a
   product decide (Administrator decision, 2026-10-25).
-- **Preview this change** runs the module's job as a dry run against the
+- **Preview this change** runs the module's first job as a dry run against the
   unsaved edits and shows the planned changes (for example "adds 14 members
-  to the group"). How the edits reach the child, and how Preview queues, is
-  in [Preview runs](../jobs/spec.md#preview-runs).
+  to the group"). What it is asked with, how the edits reach the child, and
+  how Preview queues, is in [Preview runs](../jobs/spec.md#preview-runs).
+  Preview and Run now are unavailable with their reason until
+  [#2214](https://github.com/epiphany40223/parishkit/issues/2214).
 - Each save creates a **revision**: who, when, the `config_version` it was
   written in, and the full document. The UI shows diffs between revisions
   and can **revert** to any one. A revert runs the upgrade functions from the

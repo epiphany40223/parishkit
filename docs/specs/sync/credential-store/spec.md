@@ -123,19 +123,25 @@ Overview: [Sync spec](../spec.md).
 ## Slots and binding
 
 - Modules declare named **credential slots** in their manifest (for example
-  `parishsoft`, `google.directory`, `constant_contact`); see
+  `google.directory`, `constant_contact`); see
   [modules](../modules/spec.md#manifest).
 - Sync itself owns slots too, under the owner name `core`, which no module
   may take: today one, `parishsoft` (API key), the ParishSoft connection.
   They are declared by the credential store, not a manifest, and the core
   is always on.
+  - A module whose jobs use one names it in its manifest's
+    `core_credentials`. Its page then shows that slot's state with its own
+    slots', and links to the core's slot, which is filled once for all. Its
+    jobs get the value with their own, in `ctx.credentials`
+    ([jobs](../jobs/spec.md#module-api)).
 - The administrator binds each slot to a stored credential. One credential
   can serve several slots (for example one Google service account).
 - Config never contains secrets.
 - The API, in `parishkit.sync.secrets.slots` (agreed with
   [#2216](https://github.com/epiphany40223/parishkit/issues/2216)):
   - Manifests declare `credentials = {"name": Slot(kinds, label,
-    required)}`; a slot names the kinds that can fill it.
+    required)}`; a slot names the kinds that can fill it. Registration
+    refuses a slot without a plain lowercase name or a label.
   - `status(module, slot)` gives a module page the slot's state, the bound
     credential's label, its expiry and whether a provider check has passed,
     never a value. The state is one of:

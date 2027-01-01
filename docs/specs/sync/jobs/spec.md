@@ -71,8 +71,8 @@ drain limit passed).
   can be killed, and a crashing module cannot take down the web UI.
 - The child reads its step context from the database: module, job, config
   revision (or preview document, below), credential bindings, input dataset
-  paths, Preview flag. Its environment is built for it and holds no secret
-  (PS-R-002). Sync adds a rule of its own: neither do its arguments, which
+  paths, Preview flag and the record a Preview is of. Its environment is
+  built for it and holds no secret (PS-R-002). Sync adds a rule of its own: neither do its arguments, which
   are only the step, the bootstrap paths, its parent's number and its pipe's.
 - The child leads a process group of its own, so its whole tree can be
   stopped (PS-R-004). It starts with default signals (PS-R-003) and no
@@ -97,6 +97,18 @@ drain limit passed).
 - **Preview this change** stores the unsaved edits as a transient **preview
   document** (never a revision) and starts a run whose step reads it instead
   of a saved revision. The document is deleted when the run ends.
+- **It is asked with five things:**
+  - the module;
+  - the job, which is always the first one the module declares;
+  - the record being edited, by its id, or none for the module's own
+    settings. It is stored with the preview document, and the job gets it as
+    `ctx.preview_record`, so the module can limit the dry run to it. The
+    results are kept as that record's. An Add page has one id for its
+    unsaved record, made when the page is opened and sent with each Preview,
+    so the next Preview of it replaces the last;
+  - the whole document with the edits in it: the newest revision's, with the
+    edited part replaced, checked as a save checks it;
+  - the administrator who asked, for the audit trail.
 - A Preview run includes the producers its job consumes (for example the
   ParishSoft download, about 77 s), like any run, and always produces its
   own datasets. It never borrows another run's datasets, which are deleted
@@ -104,14 +116,17 @@ drain limit passed).
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue.
 - *Proposed ([Q3](tasks.md#open-questions)):* its results, which name people,
-  are kept for 24 hours or until the next Preview of the same rule.
+  are kept for 24 hours or until the next Preview of the same record (or of
+  the same module's own settings).
 
 ### Module API
 
 Modules receive a context object:
 
 - `ctx.config` — the typed config (see [modules](../modules/spec.md)).
-- `ctx.credentials` — resolved credential slots.
+- `ctx.credentials` — resolved credential slots, by name: the module's own,
+  and those of Sync's own that its manifest names in `core_credentials`
+  (see [modules](../modules/spec.md#manifest)).
 - `ctx.datasets` — readers for consumed datasets and writers for produced
   ones.
 - `ctx.state` — the module's key-value state store.
@@ -119,6 +134,9 @@ Modules receive a context object:
   back-end (see [providers](../providers/spec.md#mail)); in a Preview it
   records what would be sent instead of sending.
 - `ctx.preview` — true for a dry run; modules must not write upstream.
+- `ctx.preview_record` — the id of the record a Preview is of, which
+  `ctx.config` holds with its edits. It is `None` for a Preview of the
+  module's own settings, in a producer's step, and outside a Preview.
 - `ctx.log` — the structured logger.
 - `ctx.phase(name, total=..., unit=...)` — a progress phase with
   `advance(n)`.
@@ -328,7 +346,8 @@ worker faults prove common in production.
 
 ## Job control
 
-- **Run now** and **Preview** for any enabled job.
+- **Run now** for any enabled job. **Preview** runs the module's first
+  declared job only (see [Preview runs](#preview-runs)).
 - **Cancel** for a running step or a queued run. A queued run is removed from
   the queue, with nothing to signal.
   - The request is saved on the run first, and then passed to the running

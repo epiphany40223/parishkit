@@ -37,9 +37,11 @@ from django.views.decorators.http import (
 
 from parishkit.sync import inplace, maintenance
 from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.core import credentials_page
 from parishkit.sync.core.shell import previous_page
+from parishkit.sync.secrets import slots
 
-from . import forms, registry, schema, storage, table
+from . import forms, registry, runs, schema, storage, table
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
 from .table import number
@@ -208,7 +210,7 @@ class Paging:
             "compare": self.compare,
         }
         values.update(changes)
-        defaults = {"rows": "25", "page": 1}
+        defaults = {"tab": "settings", "rows": "25", "page": 1}
         kept = {
             key: value
             for key, value in values.items()
@@ -421,6 +423,7 @@ def form(
         "stale": {"who": who(stale.who), "when": stale.when} if stale else None,
         "locked": locked,
         "new": new,
+        "preview": runs.PREVIEWS,
     }
 
 
@@ -559,10 +562,46 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         )
         if loaded.damage
         else None,
+        # Only the whole page shows them: a table's read and History's paging
+        # don't read the slots' states (each one opens its credential).
+        "credentials": credential_rows(loaded.manifest)
+        if regions(name).get(inplace.region(request), REGION) == REGION
+        else [],
         "tables": tables,
+        "jobs": loaded.manifest.jobs,
+        "runs": runs.RUNS,
         "tab": tab,
         **page,
     }
+
+
+def credential_rows(manifest: Manifest) -> list[dict]:
+    """The module page's Credentials section: each slot it uses, Sync's own
+    (``Manifest.core_credentials``) first, with its state, in the
+    Credentials page's words, and the address that fills it. Never a value.
+    A slot not set says what a module that is on would do without it, so
+    the words hold whichever way the switch is turned meanwhile."""
+    used = [
+        slots.Owned(slots.CORE, slots.CORE_LABEL, True, name, slots.CORE_SLOTS[name])
+        for name in sorted(manifest.core_credentials)
+    ]
+    used += [
+        slots.Owned(manifest.name, manifest.title, True, name, slot)
+        for name, slot in sorted(manifest.credentials.items())
+    ]
+    found = []
+    for owned in used:
+        status = slots.status(owned.owner, owned.name)
+        found.append(
+            {
+                "label": owned.slot.label,
+                "credential": status.credential,
+                "badge": credentials_page.status_badge(status),
+                "notes": credentials_page.status_notes(owned, status),
+                "url": slots.binding_url(owned.owner, owned.name),
+            }
+        )
+    return found
 
 
 # Why a page can't act on a module's settings once a read found them
@@ -603,7 +642,6 @@ def page_state(request, loaded: Loaded, *, tab: str, keep: str) -> dict:
     read = request.method == "GET" and asked.startswith("ct-")
     shown = request.GET.get("shown") if read else None
     paging = Paging.of(request)
-    history_tab = "history" if tab == "history" else None
     return {
         "module": module_row(loaded.manifest),
         "repair": repair(loaded),
@@ -611,7 +649,7 @@ def page_state(request, loaded: Loaded, *, tab: str, keep: str) -> dict:
         "state": code,
         "reload": STATE_RELOAD if shown and shown != code else "",
         "history": history(path, loaded, paging, keep=keep),
-        "url": address(path, paging.query(history_tab)[1:], keep),
+        "url": address(path, paging.query(tab)[1:], keep),
         "revert": {
             "action": reverse("sync:module-revert", args=[name]),
             "base": loaded.revision.number,
@@ -847,7 +885,7 @@ def record_context(
         "unavailable": locked,
         "history": history(url, loaded, paging, (collection, record_id)),
         "tab": tab,
-        "url": url + paging.query("history" if tab == "history" else None),
+        "url": url + paging.query(tab),
         "duplicate": reverse("sync:record-new", args=[name, collection])
         + "?"
         + urlencode({"from": record_id}),
@@ -934,9 +972,11 @@ def answer(request, loaded, context, *, status=200, status_text=None):
     )
 
 
-def tab_of(request) -> str:
-    """The tab the address asks for."""
-    return "history" if request.GET.get("tab") == "history" else "settings"
+def tab_of(request, tabs: tuple = ("history",)) -> str:
+    """The tab the address asks for: one of the page's ``tabs``, else its
+    first, Settings."""
+    wanted = request.GET.get("tab")
+    return wanted if wanted in tabs else "settings"
 
 
 def saved_words(revision, verb="Saved") -> str:
@@ -1014,7 +1054,8 @@ def module_page(request, name):
     """A module's page; a POST saves its module-level settings."""
     loaded = load(name)
     if request.method != "POST":
-        context = module_context(request, loaded, tab=tab_of(request))
+        tab = tab_of(request, ("schedule", "history"))
+        context = module_context(request, loaded, tab=tab)
         wanted = inplace.region(request)
         status = None
         if wanted == "history-region":

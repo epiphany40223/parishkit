@@ -1,10 +1,10 @@
 """Credential kinds, module credentials and slots (#2213, the API #2216 uses).
 
-The module framework (#2216) is not here yet, so ``modules`` stands in a
-small registry and storage with the shapes agreed with it:
-``registry.get(name)`` returns a manifest whose ``credentials`` maps slot
-names to ``Slot`` (or raises a ``LookupError``), and
-``storage.is_enabled(name)`` says whether a module is on.
+``modules`` stands in for the module framework (#2216) with a small
+registry and storage of the same shapes: ``registry.get(name)`` returns a
+manifest whose ``credentials`` maps slot names to ``Slot`` (or raises a
+``LookupError``), and ``storage.is_enabled(name)`` says whether a module is
+on. The tests with real manifests list ``fake_module.slots``.
 """
 
 import dataclasses
@@ -58,8 +58,8 @@ def modules(monkeypatch):
                 "groups": Slot(("google_service_account",), "Google groups", False),
             }
         ),
-        # A manifest from before #2216 adds ``credentials``.
-        "plain": types.SimpleNamespace(),
+        # ``Manifest.credentials``'s default: a module that needs none.
+        "plain": types.SimpleNamespace(credentials={}),
     }
     enabled = {"parishsoft": True, "google": True, "plain": True}
 
@@ -351,7 +351,7 @@ def test_a_slot_names_real_kinds():
 
 def test_unknown_modules_and_slots_are_lookup_errors(modules):
     """The registry's error for a module; UnknownSlot for a slot, including
-    every slot of a manifest without ``credentials``."""
+    every slot of a manifest that declares none."""
     with pytest.raises(LookupError):
         slots.status("nope", "api")
     with pytest.raises(UnknownSlot):
@@ -560,6 +560,19 @@ def test_no_module_may_take_the_cores_name():
     from parishkit.sync.modules.manifest import RESERVED
 
     assert slots.CORE in RESERVED
+
+
+def test_a_manifests_slots_come_back_through_declared(settings, fake_module):
+    """What a real, registered manifest declares is what the store reads;
+    a module that declares no slot has none."""
+    from .fake_module.slots import GROUPS, PATHS
+
+    settings.SYNC_MODULES = [*settings.SYNC_MODULES, *PATHS]
+    assert GROUPS.credentials
+    for name, slot in GROUPS.credentials.items():
+        assert slots.declared("groups", name) is slot
+    with pytest.raises(UnknownSlot):
+        slots.declared("fake-module", "api")
 
 
 def test_all_slots_lists_the_core_first_then_modules_by_name(settings):
