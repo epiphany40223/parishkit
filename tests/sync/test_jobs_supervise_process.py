@@ -17,6 +17,7 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
         "(a test container or CI; PS-R-018, tests/conftest.py)"
     )
 
+import contextlib
 import json
 import logging
 import signal
@@ -148,6 +149,16 @@ def ending(step):
     return step.outcome
 
 
+def open_files(pid):
+    """What a process has open, without what it closes meanwhile, as one that
+    is starting does all the time."""
+    held = set()
+    for each in Path(f"/proc/{pid}/fd").iterdir():
+        with contextlib.suppress(FileNotFoundError):
+            held.add(os.readlink(each))
+    return held
+
+
 # ---- Stops against children that ignore TERM ---------------------------------
 
 
@@ -212,7 +223,7 @@ def test_two_steps_know_nothing_of_each_other(start, deaf):
         assert time.monotonic() < end
         time.sleep(0.02)
     for step, other in ((first, second), (second, first)):
-        held = {os.readlink(each) for each in Path(f"/proc/{step._pid}/fd").iterdir()}
+        held = open_files(step._pid)
         inode = os.fstat(other._pipe._out).st_ino
         assert f"pipe:[{os.fstat(step._pipe._out).st_ino}]" in held
         assert f"pipe:[{inode}]" not in held
