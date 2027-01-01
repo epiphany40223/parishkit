@@ -169,6 +169,24 @@ def crash(ctx: Context) -> None:
     raise asyncio.CancelledError(key)
 
 
+def chatty(ctx: Context) -> None:
+    """Print the key, which has no place in the log: in the middle, in two
+    pieces, and where the log's 8,000 characters begin."""
+    key = ctx.credentials["lists"]
+    print(key[:9], end="")
+    print(key[9:], "in two pieces")
+    sys.stdout.buffer.write(f"{key} as bytes\n".encode())
+    print(f"{key} as an error", file=sys.stderr)
+    # This leaves room for 5 characters of the key, or of what stands for it.
+    print(key + "." * 7995)
+
+
+def flood(ctx: Context) -> None:
+    """Print without end."""
+    while True:
+        print("x" * 1000)
+
+
 PROBE = Manifest(
     name="probe",
     title="Probe",
@@ -177,7 +195,7 @@ PROBE = Manifest(
     config_model=ProbeConfig,
     jobs=tuple(
         Job(name, name.title(), "every 1h", 600, 120, f"{HERE}.{name}")
-        for name in ("surroundings", "wait", "store", "crash")
+        for name in ("surroundings", "wait", "store", "crash", "chatty", "flood")
     ),
     credentials={"lists": Slot(("api_key",), "Mailing list service")},
 )

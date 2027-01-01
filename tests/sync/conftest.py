@@ -14,6 +14,9 @@ from parishkit.sync.accounts import signin
 
 from .oidc import FakeProvider
 
+# Fixtures of the tests that run real steps.
+from .worker_site import installed, site  # noqa: F401
+
 BROWSER_TESTS = Path(__file__).parent / "browser"
 IMAGE_TESTS = Path(__file__).parent / "image"
 
