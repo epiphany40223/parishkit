@@ -349,7 +349,9 @@
     var line = lineOf(root, one ? "one" : "list");
     if (how === "running") {
       sync.say(line, words, "working");
-      leave(root); // the list that was there is gone
+      if (!one) {
+        leave(root); // the list that was there is gone
+      } // else it is still there, and the person may just have scrolled it
       return;
     }
     if (one) {

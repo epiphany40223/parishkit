@@ -320,6 +320,26 @@ def test_a_late_answer_leaves_the_list_where_it_was_scrolled_to(page, app, begun
     assert hidden_by_the_list(page, "Other") < 1
 
 
+def test_a_scroll_just_before_still_looking_counts(page, app, begun):
+    """The browser tells of a scroll only with its next frame. If "still
+    looking" is drawn before that, it is the person's scroll all the same."""
+    visit(page, app.url(address(building())))
+    opened(page, begun)
+    look_up(page)
+    reads = page.locator(f"{MAIN}-one [data-poll]")
+    expect(reads.locator('[data-picker-state="running"]')).to_have_count(1)
+    reads.evaluate(
+        """(reads) => {
+          reads.closest(".picker-scroll").scrollTop = 120;
+          reads.dispatchEvent(new CustomEvent("parishkit:drawn", {bubbles: true}));
+        }"""
+    )
+    before = place(page, "Library")
+    answer(begun, 1, VISITS)
+    expect(page.locator(f"{MAIN}-one-status-outcome")).to_have_text(ABOVE)
+    assert place(page, "Library") == pytest.approx(before, abs=1)
+
+
 @pytest.mark.parametrize("how", ["same", "gone", "lost"])
 def test_focus_stays_when_the_list_is_drawn_again(page, app, begun, how):
     """The list of the last time stands there until the new one comes: what
