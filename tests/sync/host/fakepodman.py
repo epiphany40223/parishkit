@@ -6,6 +6,7 @@ Python object with state, answering as the real program does, its
 (their names, images and whether they run) and the images there are, and
 answers the calls the tools make, as Podman 4.9 does:
 
+- ``version --format {{.Client.Version}}``: 0 and ``version``;
 - ``container exists NAME``: 0 if it exists, 1 if not;
 - ``volume exists NAME``: 0 if the volume exists, 1 if not;
 - ``image exists IMAGE``: 0 if the image is there, 1 if not;
@@ -23,6 +24,12 @@ answers the calls the tools make, as Podman 4.9 does:
   next run's to remove, whatever a power cut left of it;
 - ``ps --all --filter name=REGEX --format {{.Names}}``: each name the
   pattern finds (a search, as Podman's), one a line;
+- ``ps --sync --filter name=REGEX --format {{.Image}}``: the image of each
+  container that runs and that the pattern finds, one a line, as its unit
+  names it, but without a tag that stands beside a digest;
+- ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
+  minds the container (``minder``), 0 for one that does not run; 125 if it is
+  not there;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
   container", for a name that is not there;
 - ``run`` with the options the tools use: 125 if the name is taken (in
@@ -84,10 +91,11 @@ SWITCHES = frozenset({"--rm", "--pull=never", "--read-only", "--interactive", "-
 
 @dataclass
 class Container:
-    """A container: its image, and whether it still runs."""
+    """A container: its image, whether it still runs, and its conmon."""
 
     image: str
     running: bool = True
+    minder: int = 0
 
 
 @dataclass
@@ -113,6 +121,7 @@ class FakePodman:
     scripted: dict = field(default_factory=dict)
     calls: list = field(default_factory=list)
     started: list = field(default_factory=list)
+    version: str = "4.9.3"
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is Podman's own argument list,
@@ -122,9 +131,14 @@ class FakePodman:
         command = arguments[0] if arguments else ""
         if self.scripted.get(command):
             return ended(self.scripted[command].pop(0), call)
+        if arguments == ("version", "--format", "{{.Client.Version}}"):
+            return ended(Outcome(0, f"{self.version}\n".encode()), call)
         if arguments[:2] == ("container", "exists") and len(arguments) == 3:
             found = arguments[2] in self.containers
             return ended(Outcome(0 if found else ABSENT), call)
+        minder = ("container", "inspect", "--format", "{{.State.ConmonPid}}")
+        if arguments[:4] == minder and len(arguments) == 5:
+            return ended(self._minder(arguments[4]), call)
         if arguments[:2] == ("volume", "exists") and len(arguments) == 3:
             found = arguments[2] in self.volumes
             return ended(Outcome(0 if found else ABSENT), call)
@@ -155,16 +169,35 @@ class FakePodman:
         self.containers[name] = Container(image)
 
     def _ps(self, arguments, call):
-        """List every container whose name the filter's pattern finds."""
-        prefix = ("ps", "--all", "--filter")
-        if arguments[:3] != prefix or arguments[4:] != ("--format", "{{.Names}}"):
+        """List every container, or every one that runs, whose name the
+        filter's pattern finds."""
+        every = (("ps", "--all", "--filter"), ("--format", "{{.Names}}"))
+        images = (("ps", "--sync", "--filter"), ("--format", "{{.Image}}"))
+        asked = (arguments[:3], arguments[4:])
+        if asked not in (every, images):
             raise AssertionError(f"the fake Podman does not model: podman {arguments}")
         kind, _, pattern = arguments[3].partition("=")
         if kind != "name":
             raise AssertionError(f"the fake Podman does not model: {arguments[3]}")
-        names = [name for name in self.containers if re.search(pattern, name)]
-        listed = "".join(f"{name}\n" for name in sorted(names))
-        return ended(Outcome(0, listed.encode()), call)
+        found = {name: self.containers[name] for name in sorted(self.containers)}
+        found = {name: each for name, each in found.items() if re.search(pattern, name)}
+        if asked == images:
+            found = [
+                re.sub(r":[\w.-]+@", "@", each.image)
+                for each in found.values()
+                if each.running
+            ]
+        said = "".join(f"{each}\n" for each in found)
+        return ended(Outcome(0, said.encode()), call)
+
+    def _minder(self, name):
+        """The process of the conmon that minds a container."""
+        if name not in self.containers:
+            said = f'[]\nError: no such container "{name}"\n'
+            return Outcome(FAILED, said.encode())
+        container = self.containers[name]
+        pid = container.minder if container.running else 0
+        return Outcome(0, f"{pid}\n".encode())
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""

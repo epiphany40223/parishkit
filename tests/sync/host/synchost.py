@@ -9,7 +9,11 @@ fake programs, each arriving with the flows that first run it (Podman,
 cosign, the shared ``fakecosign``, with the release's; the quadlet
 generator, ``fakequadlet``, with the host files), beside the
 shared fake's curl. ``HARNESS_ONLY`` adds their names to the shared
-fake's.
+fake's. Two that only answer are methods here: ``ss -Hltnp``, as iproute2
+writes it, from ``listens``, each an address and port with the programs that hold
+it (name and process ID); and ``systemd-detect-virt --container``, from
+``virtual``, the container's kind or "none". ``odd`` makes the next call of one,
+by its path, answer an ``Outcome`` of the test's.
 
 A reboot keeps what Podman keeps on disk: its containers,
 images and volumes, as a real host keeps them in ``/var/lib/containers``
@@ -25,6 +29,7 @@ rules.
 from hosttools.fakecosign import FakeCosign
 from hosttools.fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
 from hosttools.fakehost import FakeHost
+from hosttools.fakeprogram import Outcome, ended
 
 from parishkit.sync.host import oneoff, paths, state
 
@@ -35,7 +40,7 @@ from .fakesystemctl import FakeSystemctl
 
 # The shared fake's harness names, and those of Sync's fake programs.
 HARNESS_ONLY = SHARED_HARNESS_ONLY | {"podman", "getent", "systemctl", "cosign"}
-HARNESS_ONLY |= {"quadlet"}
+HARNESS_ONLY |= {"quadlet", "listens", "virtual", "odd"}
 
 
 class SyncHost(FakeHost):
@@ -53,8 +58,11 @@ class SyncHost(FakeHost):
             podman=self.podman,
         )
         self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
+        self.listens, self.virtual, self.odd = [], "none", {}
         self.programs.update(
             {
+                str(paths.SS): self._ss,
+                str(paths.DETECT_VIRT): self._detect_virt,
                 str(paths.PODMAN): self.podman,
                 str(paths.GETENT): self.getent,
                 str(paths.SYSTEMCTL): self.systemctl,
@@ -62,6 +70,28 @@ class SyncHost(FakeHost):
                 str(paths.BASH): self._bash,
             }
         )
+
+    def _ss(self, argv, call):
+        """What listens on TCP, a line a socket."""
+        lines = []
+        for address, programs in self.listens:
+            other = "[::]:*" if address.startswith("[") else "0.0.0.0:*"
+            users = ",".join(f'("{name}",pid={pid},fd=6)' for name, pid in programs)
+            users = f" users:({users})" if users else ""
+            lines.append(f"LISTEN 0      4096   {address:>18} {other:>13}{users}\n")
+        said = Outcome(0, "".join(lines).encode())
+        return self._only(argv, call, ("-Hltnp",), said)
+
+    def _detect_virt(self, argv, call):
+        """The kind of container this is: status 1 with "none"."""
+        said = Outcome(int(self.virtual == "none"), f"{self.virtual}\n".encode())
+        return self._only(argv, call, ("--container",), said)
+
+    def _only(self, argv, call, known, said):
+        """End a call that must have the arguments ``known``: as ``said``."""
+        if tuple(argv[1:]) != known:
+            raise AssertionError(f"the fake host does not model: {argv}")
+        return ended(self.odd.pop(argv[0], said), call)
 
     def _bash(self, argv, call):
         """Bash, which becomes the quadlet generator, or asks systemctl."""

@@ -96,6 +96,11 @@ INSTALL_SOURCE = resolve.Source(product=PRODUCT, pinned=PINNED, report=REPORT)
 Refused = cosign.Refused
 
 
+def is_image(image):
+    """Whether ``image`` is named as a release's Sync image is."""
+    return SYNC_IMAGE.fullmatch(image) is not None
+
+
 def pin(machine):
     """cosign's name in sigstore's release and its sha256 for this kind of
     machine (``resolve.Downloads``'s ``pin``), or a refusal."""

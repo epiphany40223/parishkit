@@ -151,6 +151,12 @@ CALLS = {
         *("--format", "{{.Names}}"),
     ),
     "remove": (_PODMAN, "rm", "--force", "<name>"),
+    # The image of Sync's own container, if it runs, as its unit names it. Podman
+    # leaves out a tag beside a digest: Sync's image has none, but Caddy's may.
+    "running": (
+        *(_PODMAN, "ps", "--sync", "--filter", f"name=^{CONTAINER}$"),
+        *("--format", "{{.Image}}"),
+    ),
 }
 # Each call's limit in seconds, if not a short call's: the deployment plan's
 # "The time limits of the hooks that wait" adds them up.

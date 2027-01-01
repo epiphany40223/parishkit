@@ -1,12 +1,13 @@
 """The real host's own looks at the machine (tier P, task 7.1d).
 
-``Host.sockets`` against the kernel's real tables of TCP sockets, read
-by ``preflight.listening`` as the installer's port check reads them
-(B-19): sockets the test itself listens on, in the container's own
+``Host.sockets`` against the kernel's real tables of TCP sockets:
+sockets the test itself listens on, in the container's own
 network namespace, as root (ports 80 and 443 need it). Nothing here
-starts a program; ``systemctl is-active`` needs a running systemd, and
-is task 8.1's to prove. And ``Host.swaps`` against the kernel's real
-table of the swap in use, read by ``preflight.swaps`` (task 7.1d2a).
+starts a program. The installer's own check of the ports asks ``ss`` and a
+running systemd, which a container has not: the Podman tests have it. And
+``Host.swaps`` against the kernel's real
+table of the swap in use, read by ``preflight.swaps`` (task 7.1d2a); and the
+kernel's files as the installer reads them, through ``durable``.
 """
 
 from ..tiers import require
@@ -20,8 +21,12 @@ import socket  # noqa: E402
 import pytest  # noqa: E402
 
 from parishkit.hosttools import host as real  # noqa: E402
-from parishkit.hosttools.supervise import Ended, Result  # noqa: E402
-from parishkit.sync.host import oneoff, preflight  # noqa: E402
+from parishkit.sync.host import (  # noqa: E402
+    install_host,
+    oneoff,
+    paths,
+    preflight,
+)
 
 FOUR_MIB = 4194304
 
@@ -43,32 +48,23 @@ def listener(family, address, port=0):
 
 
 def listening(family):
-    """The ports the kernel's table of ``family`` shows listeners on."""
-    return preflight.listening(
-        real.Host(oneoff.check).sockets(family, FOUR_MIB), family
-    )
-
-
-def inactive(call):
-    """systemd's answer for a unit that is not active."""
-    return Result(Ended(3, 0.1), b"")
+    """The ports the kernel's table of ``family`` shows listeners on: its state
+    (the fourth field) is 0A."""
+    _, *lines = real.Host(oneoff.check).sockets(family, FOUR_MIB).splitlines()
+    rows = [line.split() for line in lines]
+    return {int(row[1].rpartition(b":")[2], 16) for row in rows if row[3] == b"0A"}
 
 
 def test_the_kernels_table_lists_what_listens_on_80_and_443_and_no_more():
     assert not {80, 443} & listening("tcp")
-    preflight.ports(None, real.Host(oneoff.check).sockets)
     with listener(socket.AF_INET, "127.0.0.1", 80) as local:
         with listener(socket.AF_INET, "0.0.0.0", 443):  # noqa: S104
             assert {80, 443} <= listening("tcp")
-            with pytest.raises(preflight.Refused, match="on port 80 and port 443 "):
-                preflight.ports(inactive, real.Host(oneoff.check).sockets)
         # A connected socket's port is not one that listens.
         with socket.create_connection(("127.0.0.1", 80)) as client:
             connected, _ = local.accept()
             with connected:
                 assert client.getsockname()[1] not in listening("tcp")
-        with pytest.raises(preflight.Refused, match="listens on port 80 [(]"):
-            preflight.ports(inactive, real.Host(oneoff.check).sockets)
     assert not {80, 443} & listening("tcp")
 
 
@@ -92,7 +88,6 @@ def test_a_table_longer_than_one_read_is_read_whole_and_bounded():
 def test_a_table_the_kernel_does_not_have_is_none(monkeypatch):
     monkeypatch.setitem(real.SOCKETS, "tcp6", "/proc/net/tcp6-of-no-kernel")
     assert real.Host(oneoff.check).sockets("tcp6", FOUR_MIB) is None
-    preflight.ports(None, real.Host(oneoff.check).sockets)
 
 
 def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
@@ -121,8 +116,6 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
         assert 80 in listening("tcp6") and 80 not in listening("tcp")
         table = real.Host(oneoff.check).sockets("tcp6", FOUR_MIB)
         assert b" 00000000000000000000000000000000:0050 " in table
-        with pytest.raises(preflight.Refused, match="listens on port 80 [(]"):
-            preflight.ports(inactive, real.Host(oneoff.check).sockets)
     assert 80 not in listening("tcp6")
     try:
         sock = listener(socket.AF_INET6, "::1", 443)
@@ -135,6 +128,19 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
         table = real.Host(oneoff.check).sockets("tcp6", FOUR_MIB)
         assert b" 00000000000000000000000001000000:01BB " in table
     assert 443 not in listening("tcp6")
+
+
+def test_the_kernels_files_are_read_as_the_installer_reads_them():
+    # They report no size, and are read by their path through the store.
+    store = real.Host(oneoff.check).durable()
+    with open("/proc/swaps", "rb") as table:
+        independent = table.read()
+    assert names(install_host.table(store, paths.SWAPS)(65536)) == names(independent)
+    notes = []
+    preflight.memory(install_host.table(store, paths.MEMORY), notes.append)
+    assert notes == []  # Any machine that runs this has more than 900 MiB.
+    assert install_host.table(store, paths.ROOT / "proc/no-such")(9) is None
+    preflight.null(store)
 
 
 def names(table):

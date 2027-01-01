@@ -40,7 +40,7 @@ import stat
 
 from parishkit.hosttools import questions, statefiles
 from parishkit.hosttools.durable import leftover_of
-from parishkit.hosttools.output import reason
+from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.records import load, present, whole
 
 from . import paths
@@ -131,7 +131,13 @@ class Refused(Exception):
 
 class OwnWays(Refused):
     """``state.json`` or the record itself refused, lost or damaged: the
-    message names every way out, so the installer adds none (R-REF-13)."""
+    message names every way out, so the installer adds none (R-REF-13).
+    ``why`` and ``advice`` are its two parts, for a hook's refusal, in which the
+    installer says between them that nothing was changed."""
+
+    def __init__(self, why, advice):
+        super().__init__(f"{why}. Nothing was changed. {advice}")
+        self.why, self.advice = why, advice
 
 
 class Unlisted(Exception):
@@ -201,9 +207,9 @@ def read_state(store):
     except ValueError as error:
         raise OwnWays(
             f"{paths.STATE} cannot be used: {error}. It says which release "
-            "Sync's database is, so nothing was changed. Put back the copy "
-            "of it you keep with your backups (root's, mode 0600), then run "
-            "this again."
+            "Sync's database is",
+            "Put back the copy of it you keep with your backups (root's, mode "
+            "0600), then run this again.",
         ) from None
 
 
@@ -237,8 +243,8 @@ def began(store):
     except questions.Refused as refused:
         raise OwnWays(
             f"{_reason(refused)}, and {paths.STATE} is missing, so nothing on this "
-            "host says whether Sync's installation finished. Nothing was changed. "
-            f"Stop here and ask for help: {HELP}"
+            "host says whether Sync's installation finished",
+            f"Stop here and ask for help: {HELP}",
         ) from None
     return saved is not None and BEGAN in saved
 
@@ -249,13 +255,36 @@ def installed_state(store, marks=(), found=()):
     None includes a first install that began and never finished
     (``began``), which that installer, run again, goes on with: the units,
     the volume, the hold and the pending list are its own work.
-
     Otherwise a missing ``state.json`` on a host that holds an
-    installation is refused, never taken for a first install (R-REF-2), as
-    the shared installer refuses it (``install.Installer.unrecorded``): one
-    held (the hold is there) says to stop and ask for help (#2579), since no
+    installation is refused (``lost``).
+    """
+    try:
+        return read_state(store)
+    except FileNotFoundError:
+        pass
+    if found := lost(store, marks, found):
+        raise OwnWays(*found)
+    return None
+
+
+def few(texts, most=3):
+    """The first ``most`` of some texts for a message, and how many more there
+    are: a refusal that names them all could push its own advice out."""
+    texts = list(texts)
+    more = f" and {len(texts) - most} more" if len(texts) > most else ""
+    return f"{', '.join(texts[:most])}{more}"
+
+
+def lost(store, marks=(), found=()):
+    """Why a host with no ``state.json`` is not one for a first install, since
+    it holds an installation, and what to do; None if it holds none (R-REF-2).
+
+    The shared installer refuses what it knows of itself
+    (``install.Installer.unrecorded``). A host
+    held (the hold is there) is told to stop and ask for help (#2579), since no
     file there says for certain which release the database is; any other
-    mark says to put the backed-up copy back. The marks are
+    mark says to put the backed-up copy back. Neither ever says to stop or
+    remove anything: it may be the only copy. The marks are
     ``NEVER_FIRST`` and anything in the rollback directory (the directory
     itself, if it cannot be listed) and, unless a first install began,
     ``NOT_FIRST``, the ``marks`` and the ``found`` of the caller. A
@@ -266,10 +295,6 @@ def installed_state(store, marks=(), found=()):
     lookup of its own (the data volume, as Podman answers for it, B-5):
     each counts as ``marks``' do, as it is given.
     """
-    try:
-        return read_state(store)
-    except FileNotFoundError:
-        pass
     listed = _never_first(store)
     if not began(store):
         listed += [path for path in (*NOT_FIRST, *marks) if present(store, path)]
@@ -277,17 +302,19 @@ def installed_state(store, marks=(), found=()):
     if not listed:
         return None
     if held(store):
-        raise OwnWays(
+        return (
             f"{paths.STATE} is missing while Sync is held stopped "
             f"({paths.HOLD} exists), so nothing on this host says for certain "
-            "which release its database is. Nothing was changed. Stop here "
-            f"and ask for help: {HELP}"
+            "which release its database is",
+            f"Stop here and ask for help: {HELP}",
         )
-    raise OwnWays(
+    named = few(shown(each, 100) for each in listed)
+    return (
         f"{paths.STATE} is missing, but this host holds an installation "
-        f"of Sync ({', '.join(map(str, listed))}), so this is not a first install. "
-        "Nothing was changed. Put back the copy of it you keep with your "
-        "backups (root's, mode 0600), then run this again."
+        f"of Sync ({named}), so this is not a first install",
+        "Put back the copy of it you keep with your "
+        "backups (root's, mode 0600), then run this again. With no copy, stop here "
+        f"and ask for help: {HELP}",
     )
 
 
@@ -380,10 +407,10 @@ def read_record(store):
         raise OwnWays(
             f"{paths.CHANGING} cannot be used: {error}. It records a change "
             "of release that did not finish, so Sync's database may be the newer "
-            f"release's already, though {paths.STATE} names the older. Nothing was "
-            "changed. Do not move or remove that file: without it the older release "
-            f"could be started on the newer database. Stop here and ask for help: "
-            f"{HELP}. Have ready: {COLLECT}"
+            f"release's already, though {paths.STATE} names the older",
+            "Do not move or remove that file: without it the older release "
+            "could be started on the newer database. Stop here and ask for help: "
+            f"{HELP}. Have ready: {COLLECT}",
         ) from None
 
 

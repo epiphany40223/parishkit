@@ -44,7 +44,8 @@ The host-tooling spec's Layout (``oneoff``) and these requirements:
 - **Leftovers** (R-LCK-12, R-LCK-16, R-PROC-10): ``listing`` finds every
   one-off by its prefix, so a run refuses while one exists; one whose
   client ended any way but cleanly is removed by its exact name
-  (``remove``), never by a pattern.
+  (``remove``), never by a pattern. What an administrator is told of one is
+  ``left``'s, the same from every tool.
 
 Pure logic: each function takes ``run``, which runs one ``supervise.Call``
 and returns its ``supervise.Result`` (a host's ``run``, or one that holds
@@ -61,13 +62,18 @@ from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import Call
 
 from . import paths
-from .state import UNIT_PREFIX, by_digest
+from .state import HELP, UNIT_PREFIX, by_digest, few
 
 # Every one-off's name starts so (the installer and the end-to-end test
 # look for it), then the run's process ID, or the one-off's number in it,
 # and 16 lowercase hexadecimal characters.
 PREFIX = "parishkit-sync-run-"
 NAME = re.compile(r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}")
+# The commands of Sync's that must not be cut off: each changes the whole
+# database, and may leave it half changed. Sync's others change it in
+# transactions, or not at all. How an administrator sees a one-off's command.
+WHOLE = ("migrate", "restore")
+SEE = f"sudo podman ps --all --no-trunc --filter name=^{PREFIX}"
 
 # Exactly smoke.sh's HARDENED and Sync's unit's hardening: no
 # capabilities, no privilege gain, a read-only root filesystem and a
@@ -504,6 +510,38 @@ def listing(run):
                 "not one; nothing was run."
             )
     return sorted(names)
+
+
+def left(names):
+    """Why a tool refuses while the one-offs ``names`` are there (R-LCK-12,
+    R-LCK-16), and what to do: every tool says it so. One whose client was killed
+    may still do its work, so it is waited for first, and one of ``WHOLE`` is
+    never to be removed unasked."""
+    return (
+        "A container that one of Sync's tools started for one task is still there, and "
+        f"may still be at work: {few(map(shown, names), 2)}",
+        f"Wait some minutes, then look again: {SEE}. Once that lists none, run this "
+        f"again. If one stays, see its COMMAND. With the word {' or '.join(WHOLE)} it "
+        "may be changing the database: leave it and ask for help, since removing it "
+        f"cuts that off ({HELP}). With neither, remove the container: sudo podman "
+        "rm --force and its name. Then run this again.",
+    )
+
+
+def minder(run, container):
+    """The process ID of the conmon that minds ``container``, as text, or None if
+    Podman does not surely say (no such container, one that does not run, or no
+    answer). It holds the ports that the container publishes, also when systemd
+    has given the container's service up. A lookup, which changes nothing."""
+    result = run(
+        _podman(
+            f"asking which process minds {container}",
+            *("container", "inspect", "--format", "{{.State.ConmonPid}}", container),
+        )
+    )
+    found = (result.output or b"").decode("utf-8", "replace").strip()
+    sure = supervise.status(result) == 0 and re.fullmatch("[1-9][0-9]{0,9}", found)
+    return found if sure else None
 
 
 def removal(one_off):

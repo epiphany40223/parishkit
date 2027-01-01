@@ -768,7 +768,10 @@ def test_a_leftover_one_off_refuses_naming_it_and_how_to_remove_it(host):
     host.podman.containers[LEFT] = object()
     status, out, _ = host_command(host, "setup")
     assert status == 1
-    assert f"({LEFT})" in out and f"sudo podman rm --force {LEFT}" in out
+    # In the installer's own words: waited for first, and one that migrates or
+    # restores is never to be removed unasked.
+    why, advice = oneoff.left([LEFT])
+    assert f"{why}, so nothing was run. {advice}" in out and LEFT in why
     # Refused and never removed: only the listing was made.
     assert podman_calls(host) == [(LISTING, False)]
     assert LEFT in host.podman.containers
@@ -777,20 +780,23 @@ def test_a_leftover_one_off_refuses_naming_it_and_how_to_remove_it(host):
 
 def test_a_leftover_whose_name_is_as_long_as_a_setup_code_is_named_whole(host):
     # A seven-digit process ID makes the name 43 characters, a setup
-    # code's length: it is still named, with its removal, in the log too.
+    # code's length: it is still named, in the log too.
     left = "parishkit-sync-run-1000000-00000000000000aa"
     host.podman.containers[left] = object()
     status, out, _ = host_command(host, "setup")
     assert status == 1 and len(left) == 43
-    assert f"({left})" in out and f"sudo podman rm --force {left}" in out
+    assert f"at work: {left}, so nothing was run" in out
     assert out.rstrip() in log_of(host)
 
 
-def test_every_leftover_is_named(host):
-    second = "parishkit-sync-run-78-00000000000000fe"
-    host.podman.containers.update({LEFT: object(), second: object()})
+def test_two_leftovers_are_named_and_the_others_counted(host):
+    names = [f"parishkit-sync-run-78-00000000000000f{n}" for n in range(4)]
+    host.podman.containers.update({name: object() for name in names[:2]})
     out = host_command(host, "setup")[1]
-    assert f"({LEFT}, {second})" in out
+    assert f"at work: {names[0]}, {names[1]}, so nothing" in out
+    host.podman.containers.update({name: object() for name in names})
+    out = host_command(host, "setup")[1]
+    assert f"at work: {names[0]}, {names[1]} and 2 more, so nothing" in out
 
 
 def test_a_listing_that_fails_refuses(host):

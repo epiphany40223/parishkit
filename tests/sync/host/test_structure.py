@@ -57,7 +57,7 @@ def test_each_kind_of_name_is_declared_only_by_its_owners():
 @pytest.mark.parametrize(
     ("module", "name", "what"),
     [
-        ("paths", "path:/proc", "reading /proc"),
+        ("preflight", "path:/proc", "reading /proc"),
         ("state", ".write_text", "writing files"),
         ("state", "os.environ", "reading the environment"),
         ("state", "os._exit", "exiting"),
@@ -81,6 +81,7 @@ def test_a_misowned_declaration_of_syncs_fails_on_its_rule(module, name, what):
         ("state", "posixpath.join"),
         ("command", "import:parishkit.hosttools.entry"),
         ("paths", "path:/"),
+        ("paths", "path:/proc"),
         ("tools", "SystemExit"),
     ],
 )

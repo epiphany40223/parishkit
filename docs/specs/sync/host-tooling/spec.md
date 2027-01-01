@@ -254,7 +254,8 @@ structural tests enforce.
 | `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the recovery tool (14.5; see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
-| `preflight` | the kept checks of the host itself before any change: its own directories, systemd's jobs, the account, ports 80 and 443, the disk check with its strict reading of the swap in use, and the portal's name; no tool carries it until they become hooks (14.1; see [The installer](#the-installer)) |
+| `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
+| `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool, given each product's list of tools |
@@ -1251,7 +1252,7 @@ install, a repair or an update that has not finished (`state.unfinished`,
 R-REF-11), `state.json` as the installer
 reads it (R-REF-1, R-REF-2; with no installation it refuses), any one-off
 (`podman ps --all` filtered on the one-offs' prefix, R-LCK-12, R-LCK-16:
-any found is a leftover, named with its removal, and never removed), and
+any found is a leftover, told of as the installer tells it, and never removed), and
 then its own name, `parishkit-sync-run-PID-TOKEN` with a 16-hexadecimal
 token (`podman container exists`, R-OTH-1). The lookups are not held;
 the one-off and its removal are (R-LCK-8). Podman's "absent" answers are
@@ -1422,21 +1423,61 @@ Sync has no installer yet. An earlier one of its own, which ended before
 it changed Sync, was removed (task 14.4): Sync's installer will be the
 [shared one](../../host-tooling/spec.md#the-install-sequence) with
 Sync's hooks (tasks 11.1 to 14.3 of the
-[plan](../deployment/tasks.md#the-rest-on-the-shared-host-tools)). What
-was kept of the old one is what those hooks need: the checks of the host
-in `preflight`, which nothing ships yet, and the data and one comparison
-in `release`. This section holds their rules. Each item says which task
-uses it, and that task may change it.
+[plan](../deployment/tasks.md#the-rest-on-the-shared-host-tools)). Three of
+them, which only look, are written (task 14.1), and no tool carries them yet:
+`host_checks` and `running_release` (`install_host`), and `questions`
+(`install_questions`). Their checks are `preflight`'s. This section holds their
+rules, and those of the data and one comparison in `release`.
 
-Each check only looks, and refuses in its own words, saying that nothing
+Each check only looks, and refuses with why and, where "put that right" is not
+enough, with what to do; the installer adds that nothing
 was changed (R-REF-12). What it runs is a lookup, unheld and bounded. The
-tests hold every refusal to this (`refused`, in
+tests hold every run of the hooks to this (`looked`, in
 `tests/sync/host/test_preflight.py`): no program run but the lookups
-below, no file written, no descriptor left open. They go in this order,
-from what only the host can put right to what the administrator answers:
-its own directories, before any state file is read; systemd's jobs; the
-account and the subordinate IDs; ports; disk; the portal's name. All
-become hooks in task 14.1.
+below, no file written, no descriptor left open. If `ss`, `getent` or
+`systemd-detect-virt` is not there, the refusal names its package. A refusal
+names at most a few accounts, members or programs, and counts the others, since
+the installer cuts each at 1,000 characters, the advice last.
+
+**`host_checks`** makes them in this order. *New* is a server that an installer
+never began on, *unfinished* one where a first install was cut short, and
+*repair* one with Sync installed.
+
+| Check | New | Unfinished | Repair |
+|---|---|---|---|
+| 1. Its own directories | yes | yes | yes |
+| 2. A lost installation | yes | what a first install never makes | `state.json` by Sync's own rules |
+| 3. One-off containers left | yes | yes | yes |
+| 4. systemd's jobs | no | yes | yes |
+| `/dev/null`; the account and subordinate IDs; the ports | yes | yes | yes |
+| Podman, if it is there already, is new enough | yes | yes | no |
+| Not a container; memory | yes | no | no |
+| Free disk space | yes | yes | yes |
+
+The first four end the checks at the first that refuses, and it is said alone. On
+a server whose `state.json` is lost, what the later ones advise (free port 80,
+remove that account) would take down what is left of Sync; and while a one-off or
+a job runs, what the later ones see may change. All the others are said at once.
+
+**Time.** The hook has the shared installer's 300 s. Each lookup has 15 s, then
+2 s to end after TERM and 2 s after KILL, and the wait for systemd's jobs 60 s,
+then 10 s each. The most that the calls of a repair, the longest, can take is
+289 s, which a test adds up from the calls as they are made.
+
+**`running_release`** is the image of the container `parishkit-sync`, from
+`podman ps --sync --format {{.Image}}`, which gives it as the unit names it; the
+installer compares it with `state.json`'s. (Podman leaves out a tag beside a
+digest. Sync's image never has a tag. Caddy's may, so nothing compares what `ps`
+prints for Caddy with a release's name for it.) None runs if Sync is down or held,
+which a repair puts right. One that is no released image by its digest is a
+failure.
+
+**The summary**, before the confirmation, lists what changes on the server: on an
+install the packages, the firewall's ports, the account, the files, the swapfile,
+`multipathd`, the units, the command and the updater's timer; on a repair, that
+what differs from the release is put back, and that Sync may stop for some
+minutes. For a new name it warns that the old address stops working, and that the
+new one must be added at the sign-in provider first.
 
 - **Its own directories** (B-18; `preflight.trusted_paths`).
   Before any file of Sync's is read, each directory Sync's files are
@@ -1449,27 +1490,26 @@ become hooks in task 14.1.
   passes, since every directory above it passed and a first install makes
   the rest itself; anything that exists and fails (another owner, group
   or other write, a link, not a directory) refuses, naming it and what
-  was found. `state.json` and the record decide the whole run, so this
-  comes before they are read, the state directory first. A refusal of
-  the state directory itself adds no ways out, also while Sync is held
-  (R-REF-13's one exception): they would be read from the very directory
-  that is not trusted.
-- **systemd's jobs** (R-PROC-20; `preflight.wait_for_jobs`).
-  `systemctl list-jobs --no-legend --no-pager` is asked every 2 s for at
-  most 60 s while it lists a job of one of Sync's units: a name that
-  is the units' prefix (`state.UNIT_PREFIX`, `parishkit-sync`) followed
-  by `.` or `-`. The wait is said once, and at the limit the run
-  refuses, naming each job, the limit and the time spent. A signal ends
-  the wait at once. The whole wait is at most 60 s, stopping a lookup
-  included: a lookup that passes its limit is stopped with a grace of
-  1 s after TERM and 1 s more after KILL, so each lookup's limit is the
-  time left less 2 s, and with none left no lookup is started and the
-  jobs last listed are refused (after 58 s, when systemctl answers at
-  once). An answer that still comes after the deadline is refused as
-  not told in time, whatever it says. Only status
-  0 answers, with no job as no output or exactly "No jobs running.",
-  and otherwise lines of a job's four fields: anything else refuses
-  (R-REF-10).
+  was found. The shared installer proves the state directory itself
+  before it reads `state.json`.
+- **A lost installation** (R-REF-2; `state.lost`): see Sync's own marks, below.
+  The advice is only to put `state.json` back from a backup, or to ask for help:
+  never to stop or remove anything. On a repair, `state.json` is held to the rules
+  of Sync's own tools (`state.installed_state`, R-REF-1), which the shared installer
+  does not know: with an image missing or not by its digest, it is refused here.
+- **One-off containers left** (R-LCK-12; `oneoff.listing`). One whose client was
+  killed may still do its work, and write the database. So the advice is to wait
+  some minutes and look again. Only one that stays is removed, and not if its
+  command says `migrate` or `restore`: to cut that off may leave the database half
+  changed, so the administrator is sent for help. The host command says the same,
+  from the same function (`oneoff.left`).
+- **systemd's jobs** (R-PROC-20): the hooks' own wait
+  ([Holding, stopping and starting Sync](#holding-stopping-and-starting-sync)),
+  for the service of every unit of Sync's that is installed, at most 60 s. A run
+  that was killed can leave a job, which would start or stop Sync in the middle
+  of this one.
+- **`/dev/null`** (`preflight.null`) must be a device. Every program reads it as its
+  input and cosign's output goes there, so a plain file in its place would keep it.
 - **The account** (R-REF-14; `preflight.account`). `getent passwd` and
   `getent group`, each for `10001` and for `parishkit-sync`: the uid
   and the gid must be free or `parishkit-sync`'s, and the account, if
@@ -1485,7 +1525,7 @@ become hooks in task 14.1.
   lookup gives only the first entry that matches, so both are checked:
   the keyed entries, and both databases listed whole
   (`preflight.listing`): `getent passwd` and `getent group` with no
-  key, each bounded to 60 s and 4 MiB. The accounts must hold no other
+  key, each bounded to 15 s and 4 MiB. The accounts must hold no other
   with uid or primary gid 10001, nor `parishkit-sync` twice; the
   groups, of those with gid 10001 or that name, only one,
   `parishkit-sync` with no members. Past either bound the run refuses,
@@ -1516,31 +1556,28 @@ become hooks in task 14.1.
   what is wrong, never its text. A range that contains 10001 refuses,
   naming the file, the line and the range, and its owner when that is
   a plain login name.
-- **Ports 80 and 443** (B-19, B-15; `preflight.ports`). What listens is read from the kernel's tables of
-  TCP sockets, `/proc/net/tcp` and `/proc/net/tcp6` (`Host.sockets`),
-  rather than by running `ss`, as the old bash installer did, which
-  would need a fake of its own; each is bounded to 4 MiB, about 27,000
-  sockets: a socket in state `0A` (listening) on port 80 or 443, on any
-  address, takes the port. TCP only: Caddy serves HTTP/1.1 and HTTP/2.
-  A table is read strictly. Its first line must be the kernel's heading
-  (`sl`, `local_address` and, fourth, `st`); every other line must have
-  a local address and port of exactly its family's form (8 or 32
-  hexadecimal digits, `:`, 4 more, in capitals) and a state of two. Any
-  other line, a blank one too, could be a listener that cannot be seen,
-  and refuses, naming the table and the line's number, never its text.
-  A missing `tcp6` means no IPv6 listeners; a missing `tcp`, a table
-  past the bound, or one that cannot be read, refuses. Only when a port
-  is taken is systemd asked
-  `systemctl is-active --quiet parishkit-sync-caddy.service`: status 0
-  with no output is active, and the port is taken to be Caddy's (an
-  upgrade); 3 with no output is not, and the run refuses, naming the
-  ports; a timeout, any other status, or any output refuses as not told
-  (R-REF-10). "Activating" is 3: the jobs check has passed, so no start
-  is under way. What is left, in two cases. While Caddy is active, a
-  port another program holds on an address of its own is taken for
-  Caddy's. And a port redirected by the firewall (DNAT: nftables, or a
+- **Ports 80 and 443** (B-19, B-15; `preflight.ports`). What listens is asked of
+  `ss -Hltnp`, which also names the programs that hold each socket: one on
+  port 80 or 443, on any address, takes the port. TCP only: Caddy serves
+  HTTP/1.1 and HTTP/2. Any line that is not a listening socket's could be a
+  listener that cannot be seen, and refuses, naming the line's number, never
+  its text. On an unfinished install and a repair, Sync's own Caddy may hold
+  both. So only when a port is taken is Podman asked which process minds the
+  container `parishkit-sync-caddy` (`podman container inspect`, its `ConmonPid`).
+  That is a `conmon`, and it holds the ports that the container publishes. systemd
+  is not asked: once it has given the service up, it names no process, though the
+  container may still be there and hold both ports. Where Podman does not surely
+  say, and a `conmon` holds a port, the refusal says to run the installer again
+  first, since Podman may only have been slow. Then it tells how to see whether it
+  is Caddy's (`sudo podman ps`) and how to remove that container. Each
+  socket is judged by itself: one that this process does not hold is another
+  program's, also while Caddy holds the other port, or the same one on another
+  address. (Podman 4.9 holds a port on IPv4 alone, so a web server on IPv6 can run
+  beside Caddy.) The refusal names each port and its programs. For a `sshd` or
+  `systemd` it says not to just stop it, since it may be the way in.
+  What is left: a port redirected by the firewall (DNAT: nftables, or a
   container runtime that publishes ports without a userland proxy) has
-  no listener in either table, so it reads as free. Neither leaves a
+  no listener, so it reads as free. That leaves no
   portal silently wrong after an install: before it prints the setup
   code, the installer checks the portal's health through HTTPS, by its
   name (the deployment spec's
@@ -1551,6 +1588,15 @@ become hooks in task 14.1.
   outside the host; on a real install the
   administrator then meets another service, or none, at the setup URL
   in a browser.
+- **Podman** (`preflight.podman`): one that is installed already must be
+  one that the tools accept (`needs.PROGRAMS`). The installer upgrades none, and
+  would otherwise find it only after its first changes.
+- **The server** (`preflight.container`, `preflight.memory`). A server that is
+  itself a container (`systemd-detect-virt --container`) is refused. So is one
+  with less than 400 MiB of memory (`MemTotal` in `/proc/meminfo`), and one with less than
+  900 MiB gets a warning. **Proposed, not measured:** the test install of task 15.6
+  measures what Sync needs. The figures are under the 512 MB and 1 GB that servers
+  are sold with, since the kernel keeps some for itself.
 - **What the disk check reads** (B-21). Free space is
   read through the descriptor the trusted walk gave, never a path that
   could be changed after the walk (`Durable.room`, over `fstatvfs`):
@@ -1561,7 +1607,7 @@ become hooks in task 14.1.
   name in a walked-to directory is looked at with no link followed
   (`Durable.stat_at`). The swap in
   use is read from the kernel's table of it, `/proc/swaps`
-  (`Host.swaps`, bounded to 64 KiB; `preflight.swaps`), strictly: its
+  (bounded to 64 KiB; `preflight.swaps`), strictly: its
   first line must be exactly the kernel's heading (`Filename`, `Type`,
   `Size`, `Used`, `Priority`, parted by spaces or tabs alone), it must
   end with a line's end, and every other line must be a name,
@@ -1589,11 +1635,13 @@ become hooks in task 14.1.
   refuses when `free(F) < need(F)`. The terms, each on the filesystem
   of the directory it is written in:
   - **The images**, 1 GiB, in `/var/lib/containers/storage`: counted
-    unless Podman is installed, `state.json` names this release, and
-    `podman image exists` answers 0 for every image it names (Sync's,
+    unless this is a repair, Podman is installed, and
+    `podman image exists` answers 0 for every image that `state.json` names (Sync's,
     and Caddy's if named; the first one absent ends the asking). With
-    no `state.json`, a rehearsal or another release they count with no
-    lookup. Podman is asked last, once every filesystem has been
+    no `state.json` they count with no
+    lookup, also where a first install was cut short after it fetched them:
+    which they are is known only once the release is, which comes later. The
+    refusal then says so. Podman is asked last, once every filesystem has been
     walked to and read, so a host that cannot be read refuses before
     any program is started; and only when the storage's filesystem
     would be short with the images counted.
@@ -1606,35 +1654,6 @@ become hooks in task 14.1.
     of swap cannot tell, so the swapfile counts whatever is at its
     name. No name in the table is compared or shown: any swap in use
     settles it, so the kernel's escaped form of a name never matters.
-  - **The snapshot**, twice the database's size, in
-    `/var/lib/parishkit-sync`: counted whenever a record exists or
-    `state.json` names another release than this one. Twice, because
-    while the snapshot is made (13.2) two copies are there: a
-    one-off writes one as the image's user, and root makes its own
-    copy of that beside it, as a backup does
-    ([Backup and restore](#backup-and-restore)). The size is the database's and its `-wal`
-    file's in the data volume: the volume's directory is reached by
-    the trusted walk, then `_data` is opened and both files looked at
-    with no link followed. Only "not there" is not found, and counts
-    0; anything there but not as expected (an untrusted directory on
-    the way, a link at `_data`, a file that is not regular, any other
-    error) refuses. The run says "The database is N bytes" or "The
-    database was not found … (counted 0)" before it decides, so the
-    install log has it; a run that counts no snapshot (a first
-    install, the installed release run again) says neither.
-  - **A rollback's copies**, the backup's size twice, in
-    `/var/lib/parishkit-sync/rollback` and `…/restoring`: the kept copy
-    and the copy staged for the restore. The database's own size is
-    the snapshot term, which a rollback always counts; it is not added
-    again.
-  - **A rollback's restore**, the larger of the backup's size and the
-    database's, in the data volume. The restore (`dbcopy.restore`)
-    writes the staged copy's pages into the live database itself
-    through SQLite's backup API. A backup into a rollback-journal
-    database grows the live file to the backup's size and journals
-    at most the original pages it overwrites (at most the database's
-    size), so the extra room is at most the larger of the two. That
-    is neither of the two copies above, so it is a term of its own.
   - **cosign's download**, 256 MiB (`download.COSIGN_LIMIT`), in
     `/usr/local/lib/parishkit-sync`: counted always. A
     replacement is written beside the cosign there before the rename,
@@ -1642,6 +1661,34 @@ become hooks in task 14.1.
     the one there is kept, which this check does not read. Where
     `/usr` or `/usr/local` is a filesystem of its own, this term is
     what checks it.
+
+  An installation and a repair replace no release, so they make no snapshot and
+  restore nothing. What those need is for the tasks that make them:
+  - **The snapshot** (13.1's `disk_needs`, and 13.2), twice the database's size, in
+    `/var/lib/parishkit-sync`. Twice, because
+    while the snapshot is made (13.2) two copies are there: a
+    one-off writes one as the image's user, and root makes its own
+    copy of that beside it, as a backup does
+    ([Backup and restore](#backup-and-restore)). The size is the database's and its `-wal`
+    file's in the data volume (`preflight.database_size`): the volume's directory is reached by
+    the trusted walk, then `_data` is opened and both files looked at
+    with no link followed. Only "not there" is not found, and counts
+    0; anything there but not as expected (an untrusted directory on
+    the way, a link at `_data`, a file that is not regular, any other
+    error) refuses.
+  - **A rollback's copies** (14.5), the backup's size twice, in
+    `/var/lib/parishkit-sync/rollback` and `…/restoring`: the kept copy
+    and the copy staged for the restore. The database's own size is
+    the snapshot term, which a rollback always counts; it is not added
+    again.
+  - **A rollback's restore** (14.5), the larger of the backup's size and the
+    database's, in the data volume. The restore (`dbcopy.restore`)
+    writes the staged copy's pages into the live database itself
+    through SQLite's backup API. A backup into a rollback-journal
+    database grows the live file to the backup's size and journals
+    at most the original pages it overwrites (at most the database's
+    size), so the extra room is at most the larger of the two. That
+    is neither of the two copies above, so it is a term of its own.
 
   A term's filesystem is the device (`st_dev`) of the deepest
   directory that exists on the way to its own, reached by the trusted
@@ -1657,29 +1704,25 @@ become hooks in task 14.1.
   at (one that is there), with what is
   free (rounded down to MiB), each term (rounded up) and the margin,
   and what is needed as the sum of those as shown, so the parts add
-  up; it ends "Nothing was changed". On a stock host all
+  up. On a stock host all
   is on `/`: a first install needs 2.75 GiB.
 
   What is left, each inside the margin or checked again later.
   A `state.json` without `caddy_image` lets Sync's image alone settle
   "present", so Caddy's (about 50 MB) may be pulled uncounted. Podman's
   storage moved by `storage.conf` is still counted at the stock paths,
-  and a database kept elsewhere reads as not found, which the log
-  says. The database may grow between this check and the snapshot, and
-  free space is a reading, not a reservation: tasks 13.2 and 14.5 check
-  again at their point. A snapshot or kept copy an earlier run left is
-  counted again, so a retry on a nearly full host may be refused for
-  space it does not need. The image's user owns `_data`, and the
-  portal still runs as it during this check, so that account can make
-  the database look larger (refusing the install) or absent (renamed
-  away for the moment, so counted 0): the figure here is advisory
-  against that account, and task 13.2's check, made after the portal
+  and a database kept elsewhere reads as not found. Free space is a reading,
+  not a reservation, and the database may grow before its snapshot is made: tasks
+  13.2 and 14.5 check again at their point. The image's user owns `_data`, and the
+  portal still runs as it until it is stopped, so that account can make
+  the database look larger, or absent: 13.2's check, made after the portal
   is stopped, is the one that holds. `_data` is taken to be on the
   volume directory's filesystem. Podman's pull first writes an image's
   blobs to `/var/tmp`: where that is a filesystem of its own it is not
   counted, and a pull failing there refuses. What `migrate`
   and apt write is not counted beyond the margin.
-- **The portal's DNS name** (B-12, B-20; `preflight.resolves`). Its form is
+- **The portal's DNS name** (B-12, B-20; `preflight.resolves`), the one question
+  (`install_questions`), which a repair may answer anew. Its form is
   held to the shared rule, `parishkit.hosttools.names`. It must then
   resolve from this host: `getent ahosts NAME`, bounded as every lookup. Status 0 needs one
   line or more, each exactly an address (one Python's `ipaddress`
@@ -1688,8 +1731,25 @@ become hooks in task 14.1.
   `ahosts`, getent gives 2 for a name that does not exist and for a
   resolver that failed alike, so one refusal says both, and nothing
   passes on 2 (R-REF-10). A timeout, any other status or any other
-  output refuses as not told. Nothing getent wrote is ever said: the
-  addresses and the canonical name are the resolver's words.
+  output refuses as not told. Of what getent wrote, only the addresses are ever
+  said, as `ipaddress` writes them and without a scope: the rest is the
+  resolver's words. The summary shows them, and asks the administrator to check
+  that this is the server's public address. Behind a router or a provider's NAT it
+  may differ from the address that the server itself has, which is no fault, and
+  the summary says that too. Two kinds pass with a warning (`preflight.reach`). For
+  a loopback address, which cloud images give the server's own name: the answer
+  came from the server itself, and shows nothing about the public DNS. For a
+  private one: visitors from outside cannot use it unless something forwards to
+  this server. An IPv4 address mapped into IPv6 is judged as the IPv4 one.
+
+  A name with a dot at its end, or with letters that are not ASCII's, is refused
+  with the form to give: without the dot, or its `xn--` form. That form is left out
+  for the few letters that Python's older rule (IDNA 2003) may write otherwise (a
+  sharp s, a sigma that may end a word, in capitals too, and the joiners).
+
+  On a repair with the name that Sync has already, a lookup that refuses is only a
+  warning in the summary: a fault of the DNS must not keep anybody from repairing
+  Sync. A new name, or a changed one, must resolve.
 
   This check catches a typo and a name that does not resolve. It does
   not prove that the name reaches this host: any well-formed address
@@ -1707,12 +1767,13 @@ become hooks in task 14.1.
   no longer answers the name from `/etc/hosts` (`getent ahosts
   localhost.` gave 2 in a container), so the name is asked
   as given and 15.6 checks a search domain.
-- **Sync's own marks and leftovers** stay in `state`, for the hooks of
-  tasks 14.1 (`installed_state`, R-REF-2) and 11.1 (`leftovers`,
+- **Sync's own marks and leftovers** stay in `state`, for `host_checks`
+  (`lost`, R-REF-2) and `setup` (`leftovers`,
   R-DUR-26). A mark is, beside those `state` knows, every entry of
   `/etc/containers/systemd` whose name matches the units' pattern
   (`state.UNIT`, its one definition, which R-OTH-13 uses too), and Sync's
-  data volume. A first install that began (its mark in `answers.json`) makes
+  data volume: its directory, and on a new server with no other mark also
+  Podman's own answer, which knows a storage kept elsewhere (B-5). A first install that began (its mark in `answers.json`) makes
   all of these itself, so none then counts; what it never makes (the
   snapshot, anything in `rollback/`, a `changing` or `handoff` record) still
   does.
@@ -1748,33 +1809,27 @@ listings of every account and group by `getent passwd` and
 `getent ahosts` for a name with A and AAAA records
 (status 0, the line form, IPv6 lines), for one that does not exist
 (status 2, no output), with the resolver down or unreachable (status
-2 too, and how long it takes against the 60 s limit, through
+2 too, and how long it takes against the 15 s limit, through
 systemd-resolved's stub and the stock `hosts:` line), and for the
 host's own name through `/etc/hosts` (`127.0.1.1`, status 0);
-`systemctl is-active --quiet`'s 0 for an active unit and 3 for one
-inactive or unknown, with no output either way; the form
-of `/proc/net/tcp` and `/proc/net/tcp6` (the heading, capitals, `0A`
-for a listener), and that a real host's `lo` has `::1`, so that a
-listener there is in `tcp6`; the form of `/proc/swaps` with a swapfile
+the lines of `ss -Hltnp`, also for a port that `systemd` or the kernel holds;
+`systemd-detect-virt --container`'s status 1 and "none";
+the form of `/proc/meminfo`, and of `/proc/swaps` with a swapfile
 on, and that ext4 keeps blocks for root (`f_bavail` under `f_bfree`),
 read on a second real filesystem too;
 `podman image exists`'s 0 and 1, and that stock Ubuntu's
 `/var/lib/containers/storage`, its `volumes` and a volume's directory
 are root's and writable by no one else, with `_data` the image's
-user's; that Podman's first lookup may make its own storage, which is no
-mark of Sync's; and
-`systemctl list-jobs --no-legend --no-pager`'s output, one line a job
-as `JOB UNIT TYPE STATE` with status 0, and with no job either
-nothing at all (what systemd 255's source does with `--no-legend`,
-and what the fake answers) or the line "No jobs running.": the
-check takes both, and 15.6 records which a real host gives.
+user's; and that Podman's first lookup may make its own storage, which is no
+mark of Sync's. The Podman tests prove on their runner that the process which
+Podman says minds a container holds its published port, with its service and
+without, and that `{{.Image}}` gives `NAME:TAG@sha256:…` as `NAME@sha256:…`.
 
 Tier P proves, in its Ubuntu 24.04 container, `getent`'s two statuses and
-both listings, the stock `/etc/subuid` and `/etc/subgid`, and both
-tables' form with listeners of its own; its container may have
-no `::1` on `lo` (started without a network), so that node asserts
-whichever it finds,
-`::1` listed or the bind refused. It proves `fstatvfs`
+both listings, the stock `/etc/subuid` and `/etc/subgid`, and that the real
+`/dev/null`, `/proc/meminfo` and `/proc/swaps` are read as `host_checks` reads
+them. Its tests of the shared `Host.sockets`, which no check of Sync's uses now,
+stay. It proves `fstatvfs`
 through a descriptor on `/` and on `/dev/shm`, the tmpfs a container
 has, where 8 MiB written is 8 MiB less free (the node requires
 `/dev/shm` to be a filesystem of its own with a size, Docker's
@@ -2473,7 +2528,8 @@ makes unnecessary, kept so its number is not reused.
   disposable-machine sentinel.
 - **R-LCK-16** *(New)* One host command runs at a time: a second refuses at
   once, naming the first; a host command refuses while any one-off
-  exists, saying it is a leftover and how to remove it.
+  exists, saying to wait for it, and how to remove one that stays and neither
+  migrates nor restores the database.
 
 ### Process and signal safety
 
