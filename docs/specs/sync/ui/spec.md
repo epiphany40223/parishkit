@@ -395,15 +395,20 @@ answer if it differs from what the region shows.
   `id`. The server sends the moment itself, and the browser counts.
 - **Controls sit in a region of their own**, which changes only when they
   do, apart from what changes every 2 s. Focus is given back at each
-  redraw, and a screen reader may then read the control out again. So
-  buttons such as Run now stand apart from the results beside them, and the
-  run page has one region for its links and buttons and another for its
-  figures and progress.
+  redraw, and a screen reader may then read the control out again. So a
+  live run has one region for its links and buttons and another for its
+  figures and progress. What changes only as a job starts or ends, such as
+  the [jobs table](#runs), can hold its buttons itself.
 - **An action's outcome goes on a status line.** The region is read again
   right after the action, and words drawn in it would go.
 - **A key** (an `id` or a `data-focus-key`) on each `<details>`, each box
   that scrolls and each control that can have focus. Only by its key is it
   found again in an answer: another row may have taken its place.
+- **`data-poll-focus`**, where a control can go by itself, such as Cancel run
+  as its run ends or a link whose row changed: the `id` of what then takes
+  the focus, such as the region's heading (`tabindex="-1"`). Otherwise the
+  region would show what is old for as long as the focus is on that control.
+  A field being typed in still holds the answer back.
 - A box that scrolls is inside the region, not the region itself.
 - A region inside another `data-poll` region does not read itself: the
   outer region's reads draw it.
@@ -472,9 +477,10 @@ keeps a copy:
   from the person:
   - an edit in the region, a half-typed number too (a hidden input is none,
     nor is a value the browser itself gave a field or a list);
-  - focus in a text field or list there, or on a control that has no `id`
-    or `data-focus-key`, or that the new content lacks or has where it
-    cannot take focus;
+  - focus in a text field or list there, or, unless the region has a
+    `data-poll-focus` for it, on a control that has no `id` or
+    `data-focus-key`, or that the new content lacks or has where it cannot
+    take focus;
   - a button or key held down there, text selected there, or a dialog, a
     toggletip's note or a row's fields open there;
   - a `<details>` the person opened there that has no key, or that the new
@@ -790,7 +796,30 @@ its module's schema. The example's fields are illustrative; the
 
 [Prototype](prototypes/runs.html).
 
-- **Jobs table:** each job's last result and next run, and Run now.
+- **Jobs table:** each job's status, its next run, and Run now.
+  - The status is the last result with its time, and its reason if it went
+    badly. While the job waits or runs, it says that, with the last result
+    in small text under it.
+  - **Every state takes the same lines,** so that no job that starts, ends,
+    fails or is paused moves a button: one failed download changes the row of
+    every job that needs its data at once. They are the state with "See the
+    log" beside it, the time, and one line of the reason, cut if it is longer.
+    It stands whole in that log.
+  - Run now is unavailable with its reason under it, on one line too.
+  - A [paused](../jobs/spec.md#paused-after-three-crashes) job says so in
+    place of its next run, and has Turn back on after Run now.
+  - Below 80rem the first three columns are stacked beside the buttons, and on
+    a phone the buttons are under them, so that they are always in view.
+  - It is one self-updating region: nothing in it changes but when a job
+    starts, ends or is changed, and a button and the reason that it is
+    unavailable must change together. The columns have fixed widths, so that
+    no result moves a button sideways.
+- **Every administrator** may use all of this: Sync has no lesser role.
+- **Reasons are for office staff:** "It was stopped by the server, perhaps
+  because memory ran out", and not the signal's name, which is in the log.
+- **With no run under way** the last one that ended stands in its place.
+- **Runs in line** are below it: each with its place, why it waits, and
+  Cancel run.
 - **The live run:**
   - Cancel run and the links to each step's logs are in the section's
     header, above the steps, so that nothing that grows moves them under
@@ -804,7 +833,9 @@ its module's schema. The example's fields are illustrative; the
     line) follows new lines. It pauses when scrolled up and counts the
     lines below.
   - Cancel run asks first. Steps that finished keep their result, and
-    steps never started say so.
+    steps never started say so. What it does depends on whether the run has
+    started. So if one in line starts while the person is asked about it,
+    nothing is cancelled, and they are asked again with what is true then.
 - **History:** started, trigger, jobs, outcome, duration, changes, peak
   memory, and a link to the run's logs.
 - **Step states** match the [jobs spec](../jobs/spec.md#model), plus the
@@ -947,11 +978,9 @@ pages read and send is in the logging spec's
   revealed: parishsoft.api_key"), outcome (a word and an icon) and module,
   and details in the expanded fields. Its bar holds Search, Time range and
   Actor; From, To and Module are under More filters.
-  - Actor offers Everyone and each administrator's address. The
-    prototype's "Sync (on a schedule or the host)" waits for the scheduler
-    ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)); until
-    then the host's own actions show under their actor and are found by
-    searching.
+  - Actor offers Everyone, each administrator's address, and "Sync (on a
+    schedule or the host)": the scheduler, the commands on the host, a
+    change of the master key and the first setup.
 
 ### Credentials
 

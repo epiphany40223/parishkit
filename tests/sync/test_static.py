@@ -57,6 +57,8 @@ ASSETS = (
     "sync/components/picker.css",
     "sync/components/picker.js",
     "sync/components/module-requests.js",
+    "sync/components/runs.css",
+    "sync/components/runs.js",
 )
 
 

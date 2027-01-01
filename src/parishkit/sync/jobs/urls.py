@@ -1,0 +1,13 @@
+"""Routes for the Runs page (#2214), included by the core routes under
+``runs/`` so their names share the ``sync`` namespace."""
+
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.runs_page, name="runs"),
+    path("<int:number>/cancel/", views.cancel, name="run-cancel"),
+    path("<slug:module>/<slug:job>/run/", views.run_now, name="job-run"),
+    path("<slug:module>/<slug:job>/turn-on/", views.turn_on, name="job-turn-on"),
+]

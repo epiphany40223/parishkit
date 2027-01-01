@@ -66,6 +66,18 @@ DEFAULT_SIZE = 50
 # The module filter's value for records about no module ("Sync itself").
 # No module may take the name (``modules.manifest.RESERVED``).
 SYNC_ITSELF = "core"
+# The Actor filter's choice for what no administrator did, and who that is:
+# the scheduler, a module's upgrade or repair, the commands on the host, the
+# key's change, and the first setup, which a token from the host opens.
+BY_SYNC = "sync"
+SYNCS_ACTORS = (
+    "schedule",
+    "system",
+    "host",
+    "host recovery",
+    "re-encryption",
+    "setup wizard",
+)
 CHUNK = 1000
 TAIL_LIMIT = 200
 # Filters each kind reads from the address; the others are ignored.
@@ -255,6 +267,8 @@ def records(
         for name in ("job", "run", "step"):
             if getattr(filters, name):
                 found = found.filter(**{name: getattr(filters, name)})
+    elif filters.actor == BY_SYNC:
+        found = found.filter(actor__in=SYNCS_ACTORS)
     elif filters.actor:
         found = found.filter(actor=filters.actor)
     if filters.module == SYNC_ITSELF:

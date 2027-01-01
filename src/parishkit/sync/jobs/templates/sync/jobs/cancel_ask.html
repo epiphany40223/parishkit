@@ -1,0 +1,19 @@
+{% comment %}
+The question that Cancel run asks about ``each``, whose answer ``region``
+shows. The form says what was asked: of a run that has started since, the
+server asks again (``again``), with the words that are true then. Its ids
+begin with ``name``, which has the region: a question stays open while its run
+starts and comes, with a question of its own, into the other region.
+{% endcomment %}<dialog class="dialog" id="{{ name }}-dialog-{{ each.run.pk }}" aria-labelledby="{{ name }}-title-{{ each.run.pk }}" aria-describedby="{{ name }}-what-{{ each.run.pk }}"{% if again %} data-dialog-show data-opened-by="{{ region }}-h"{% endif %}>
+  <form method="post" action="{% url 'sync:run-cancel' each.run.pk %}" data-inplace data-inplace-region="{{ region }}"{% if each.run.started_at %} data-maintenance-exempt{% endif %}>{% csrf_token %}<input type="hidden" name="started" value="{% if each.run.started_at %}yes{% else %}no{% endif %}">
+    <div class="dialog-header"><h2 id="{{ name }}-title-{{ each.run.pk }}">Cancel run {{ each.run.pk }}?</h2></div>
+    <div class="dialog-body">
+      <p id="{{ name }}-what-{{ each.run.pk }}">{% if again %}<strong>It has started meanwhile.</strong> {% endif %}{% if each.run.started_at %}The job that is running is stopped where it is, and what it has changed stays changed. Jobs of this run that have not started do not start.{% else %}None of it has started, so nothing has been changed.{% endif %}</p>
+      <p class="status-line runs-dialog-line" id="{{ name }}-said-{{ each.run.pk }}" data-line-parts><span class="status-words"><span id="{{ name }}-said-{{ each.run.pk }}-outcome" data-line-part="outcome" role="status"></span><span id="{{ name }}-said-{{ each.run.pk }}-reason" data-line-part="reason"></span></span></p>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn" type="button" data-dialog-close>{% if each.run.started_at %}Keep running{% else %}Keep it in line{% endif %}</button>
+      <button class="btn btn-danger" type="submit" id="{{ name }}-yes-{{ each.run.pk }}" data-inplace-status="{{ name }}-said-{{ each.run.pk }}" data-reason-line="{{ name }}-said-{{ each.run.pk }}" data-inplace-working="Asking…">Cancel run</button>
+    </div>
+  </form>
+</dialog>

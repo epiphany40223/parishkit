@@ -351,7 +351,7 @@ def test_it_works_with_the_real_thread_of_a_step(stage):
     play.look()
     assert play.loop._wake.wait(10)
     play.look()
-    assert Step.objects.get().reason == "It could not be started: No such file"
+    assert Step.objects.get().reason == "Sync could not start it on the server."
 
 
 # ---- What the last container left --------------------------------------------
@@ -385,8 +385,10 @@ def test_nothing_starts_before_what_was_left_is_settled(stage, monkeypatch, capl
         "Sync's database can't be used now (database is locked). The scheduler "
         "tries again."
     ]
-    (line,) = [line for line in caplog.messages if "as Sync ended" in line]
-    assert f"Step {step.pk} of run {left.pk} was running" in line
+    # With the whole reason, which the Runs page cuts.
+    (line,) = [line for line in caplog.messages if "is interrupted" in line]
+    assert line.startswith(f"Step {step.pk} of run {left.pk}, which started at ")
+    assert line.endswith(queue.LEFT_RUNNING)
 
 
 def test_a_sweep_that_fails_holds_every_start(stage, monkeypatch):
@@ -474,7 +476,7 @@ def test_the_notice_names_no_job_that_was_skipped_at_once(stage, sent):
     play.look()
     ((_, body),) = sent
     assert "catches up" not in body and f"(run {first})" in body
-    assert "Google Groups sync: It needs data from ParishSoft download sync" in body
+    assert "Google Groups sync: ParishSoft download" in body
 
 
 def test_during_an_update_the_notice_says_that_it_is_decided_later(
@@ -1214,13 +1216,15 @@ def test_a_cancel_stops_the_running_step_and_no_other(stage):
     play = stage(limit=2)
     play.look()
     assert play.jobs() == [DOWNLOAD, CALENDARS]
+    # A person who was told that nothing had started didn't ask for this.
+    assert not play.loop.cancel(run, "sam@example.org", unstarted=True)
     assert play.loop.cancel(run, "sam@example.org")
     play.look(loop.POLL)
     assert [thread.cancelled for thread in play.threads] == [True, False]
     assert not play.loop.cancel(run, "kim@example.org")
     (record,) = AuditRecord.objects.filter(action__startswith="run.")
     assert (record.action, record.actor, record.target) == (
-        "run.cancelled",
+        "run.cancel_requested",
         "sam@example.org",
         str(run.pk),
     )
@@ -1274,7 +1278,7 @@ def test_a_cancel_of_a_run_that_waits_ends_it_at_once(stage):
     turn_on(CALENDARS)
     run = queue.run_now(CALENDARS, PAT, NOW)
     play = stage()
-    assert play.loop.cancel(run, PAT)
+    assert play.loop.cancel(run, PAT, unstarted=True)
     assert run.outcome == "cancelled"
     play.look()
     assert play.threads == []
@@ -1310,7 +1314,7 @@ def test_a_stuck_step_is_recorded_and_told_of(stage, sent):
     play.look(loop.EVERY)
     thread = play.threads[0]
     play.seconds += 635
-    reason = "It ran longer than its limit, 600 seconds."
+    reason = "It ran longer than its limit, 10 minutes."
     thread.end(State.TIMED_OUT, reason=reason, stuck=True)
     play.look()
     assert play.loop.steps() == (1, 1)
@@ -1318,7 +1322,7 @@ def test_a_stuck_step_is_recorded_and_told_of(stage, sent):
     assert (step.state, step.stuck, step.reason) == ("running", True, reason)
     assert play.jobs() == [DOWNLOAD, CALENDARS]
     ((subject, body),) = sent
-    assert subject == "ParishSoft download sync could not be stopped"
+    assert subject == "ParishSoft download could not be stopped"
     assert reason in body and "It ran for 635 seconds." in body
     assert "30 seconds to end by itself and 5 more" in body and "a reboot" in body
     play.look(loop.EVERY)

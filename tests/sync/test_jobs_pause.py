@@ -90,7 +90,7 @@ def test_the_third_crash_in_a_row_pauses_the_job(sent):
     assert end(DOWNLOAD)
     ((subject, body),) = sent
     run = Run.objects.latest("id")
-    assert subject == "ParishSoft download sync is paused"
+    assert subject == "ParishSoft download is paused"
     assert body.startswith(
         f"Run {run.pk}: It broke. It has now crashed, or Sync went down while it "
         "ran, three times in a row. "
@@ -351,7 +351,7 @@ def test_skips_for_a_pause_raise_no_alert(sent):
             )
     assert Step.objects.filter(module=GROUPS.module, state="skipped").count() == 6
     assert JobClock.objects.get(module=GROUPS.module).skips == 0
-    assert [subject for subject, _ in sent] == ["ParishSoft download sync is paused"]
+    assert [subject for subject, _ in sent] == ["ParishSoft download is paused"]
 
 
 def test_turning_its_module_off_and_on_leaves_it_paused():

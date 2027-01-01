@@ -7,11 +7,14 @@ fields), UI-R-015 (field errors), UI-R-018 (times), UI-R-022 (status words
 and icons), UI-R-031 (empty tables say why).
 """
 
+import ast
+import importlib
 import logging
 import re
 import time
 from datetime import timedelta
 from html import unescape
+from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
@@ -19,6 +22,7 @@ from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+import parishkit.sync
 from parishkit.sync import audit, logbook
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.audit.models import AuditRecord
@@ -212,26 +216,54 @@ def test_the_audit_page_reads_who_did_what(signed_in, fake_module):
 
 def test_the_actor_filter_offers_everyone_and_each_administrator(signed_in):
     """Everyone, then each allowlisted address (the actor sign-in, Settings
-    and the credential actions record). The scheduler's choice is left out
-    until #2214 gives it an actor (UI-R-014); host actors are still shown
-    and searchable."""
+    and the credential actions record), then Sync itself: the scheduler and
+    the host."""
     AllowlistEntry.objects.create(address="second@example.org")
+    audit.record("job.pause", actor="schedule")
     audit.record("keyring.rotate", actor="host", details={"key_id": "k3"})
+    audit.record("allowlist.add", actor="admin@example.org")
     page = html(signed_in.get("/audit/"))
     actor = page.split('id="lf-actor"')[1].split("</select>")[0]
     assert re.findall(r'<option value="([^"]*)"', actor) == [
         "",
         "admin@example.org",
         "second@example.org",
+        "sync",
     ]
     assert ">Everyone</option>" in actor
-    assert "Sync (on a schedule or the host)" not in page
+    assert ">Sync (on a schedule or the host)</option>" in actor
     assert ">host</td>" in page
+    syncs = html(signed_in.get("/audit/?actor=sync"))
+    assert sorted(messages(syncs)) == ["Job pause", "Keyring rotate"]
+    assert selected(syncs, "lf-actor") == "sync"
     found = html(signed_in.get("/audit/?q=rotate"))
     assert messages(found) == ["Keyring rotate"]
     # An actor in the address but not on the list is offered as itself.
     page = html(signed_in.get("/audit/?actor=host"))
     assert selected(page, "lf-actor") == "host"
+
+
+def fixed_actors():
+    """Every actor that Sync's code names itself: each ``actor=`` of a call
+    that is text, or a constant of its module."""
+    root = Path(parishkit.sync.__file__).parent
+    found = set()
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.keyword) or node.arg != "actor":
+                continue
+            if isinstance(node.value, ast.Constant):
+                found.add(node.value.value)
+            elif isinstance(node.value, ast.Name) and node.value.id.isupper():
+                name = ".".join(path.relative_to(root).with_suffix("").parts)
+                module = importlib.import_module(f"parishkit.sync.{name}")
+                found.add(getattr(module, node.value.id))
+    return found - {""}
+
+
+def test_the_filter_knows_every_actor_that_is_no_person():
+    """One that is added in the code belongs in the filter's choice for Sync."""
+    assert fixed_actors() == set(query.SYNCS_ACTORS)
 
 
 def test_the_retention_lines(signed_in):

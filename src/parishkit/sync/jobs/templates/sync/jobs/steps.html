@@ -1,0 +1,28 @@
+{% load sync_time %}{% comment %}
+How far the steps are of each run that has started (jobs/views.py,
+``shown``). It can change every 2 s, so there is nothing to press here. How
+long a step has run is counted by runs.js, from when it started.
+{% endcomment %}{% for each in started %}
+<div class="panel">
+  <ol class="runs-steps" aria-label="Steps of run {{ each.run.pk }}">{% for step in each.steps %}
+    <li class="runs-step">
+      <span class="runs-number" aria-hidden="true">{{ forloop.counter }}</span>
+      <div class="runs-step-body">
+        <div class="runs-step-head">
+          <h4>{{ step.title }}</h4>
+          {% include "sync/jobs/badge.html" with badge=step.badge %}
+          <span class="runs-time">{% if step.running %}<time datetime="{{ step.step.started_at|date:'c' }}" data-runs-since></time>{% elif step.took %}<span class="visually-hidden">Took </span>{{ step.took }}{% endif %}</span>
+        </div>
+        {% if step.progress %}<p class="runs-words">{{ step.progress.phase }}</p>
+        <div class="runs-progress">{% if step.progress.total %}<div class="progress" role="progressbar" aria-label="{{ step.title }}" aria-valuemin="0" aria-valuemax="{{ step.progress.total|stringformat:'d' }}" aria-valuenow="{{ step.progress.done|stringformat:'d' }}" aria-valuetext="{{ step.progress.count }}"><span></span></div>{% endif %}<span class="runs-count">{{ step.progress.count }}</span></div>
+        {% elif step.words %}<p class="runs-words{% if step.bad %} runs-bad{% endif %}">{{ step.words }}</p>{% endif %}
+        {% if step.changes or step.memory or step.cpu %}<dl class="runs-figures">
+          {% if step.changes %}<div><dt>{% if step.running %}So far{% else %}Changes{% endif %}</dt><dd>{{ step.changes }}</dd></div>{% endif %}
+          {% if step.memory %}<div><dt>{% if step.running %}Memory{% else %}Most memory{% endif %}</dt><dd>{{ step.memory }}</dd></div>{% endif %}
+          {% if step.cpu %}<div><dt>Processor</dt><dd>{{ step.cpu }}</dd></div>{% endif %}
+        </dl>{% endif %}
+      </div>
+    </li>{% endfor %}
+  </ol>
+</div>
+{% endfor %}

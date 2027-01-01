@@ -1,0 +1,83 @@
+/*
+ * The Runs page (#2214): the jobs table on a phone, a run's header and its
+ * steps. Tables, badges, panels, dialogs and the progress bar come from the
+ * family layer.
+ */
+
+/* ---- The jobs ------------------------------------------------------------ */
+/* Nothing in a row depends on how its job is doing but the words, or a job
+   that starts or ends would move every button below it under the pointer
+   (UI-R-011): the columns have fixed widths, and each state the same lines. */
+.runs-jobs { table-layout: fixed; }
+.runs-jobs th:first-child { width: 20%; }
+.runs-jobs th:nth-child(2) { width: 32%; }
+.runs-jobs th:last-child { width: 18rem; }
+.runs-jobs th[scope="row"] .cell-sub { font-weight: 400; }
+.runs-last { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-height: 1.5rem; }
+.runs-line, .runs-reason .status-words { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Positioned, so that it cuts what only a screen reader gets, too. */
+.runs-line { position: relative; min-height: 1.25rem; line-height: 1.25rem; font-size: var(--text-sm); color: var(--text-muted); }
+.runs-line.runs-bad { color: var(--danger); }
+.runs-reason { margin: var(--s1) 0 0; }
+.runs-reason .status-words { min-width: 0; }
+
+/* Too narrow for four columns: what a job says of itself is stacked, beside
+   its buttons, which are always in view. The headings are still there for a
+   screen reader (the roles in jobs.html). */
+@media (max-width: 79.99rem) {
+  .runs-jobs, .runs-jobs tbody { display: block; }
+  .runs-jobs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .runs-jobs tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) 18rem; align-content: start;
+    padding-block: var(--s3); border-bottom: 1px solid var(--border);
+  }
+  .runs-jobs tbody tr:last-child { border-bottom: 0; }
+  .table.runs-jobs tbody th, .table.runs-jobs tbody td { width: auto; padding: .15rem var(--s4); border-bottom: 0; }
+  .runs-jobs tbody th, .runs-jobs tbody td { grid-column: 1; }
+  .runs-jobs tbody .runs-actions { grid-column: 2; grid-row: 1 / span 3; }
+  .runs-jobs tbody .empty { grid-column: 1 / -1; }
+  .runs-jobs td:nth-child(3) { min-height: 1.8rem; }
+  /* Not before words that say it themselves, which must fit on one line. */
+  .runs-jobs td:nth-child(3):not(.runs-says)::before { content: "Next run: "; color: var(--text-muted); }
+  .runs-jobs td:nth-child(3) .cell-sub { display: inline; }
+}
+/* A phone: the buttons under it. */
+@media (max-width: 39.99rem) {
+  .runs-jobs tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .table.runs-jobs tbody th, .table.runs-jobs tbody td { padding-inline: var(--s3); }
+  .runs-jobs tbody .runs-actions { grid-column: 1; grid-row: auto; }
+  /* What an action did takes two lines. */
+  #runs-line { min-height: 2.5rem; align-items: flex-start; }
+}
+
+/* ---- A run ---------------------------------------------------------------- */
+.runs-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s2) var(--s4); }
+.runs-head h3 { font-size: var(--text-base); }
+.runs-facts { margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.runs-h { margin-bottom: var(--s3); font-size: var(--text-lg); }
+#runs-steps > .panel { margin-top: var(--s2); }
+.runs-words { margin: var(--s1) 0 0; font-size: var(--text-md); color: var(--text-muted); overflow-wrap: anywhere; }
+.runs-bad { color: var(--danger); }
+/* Two lines, so that no refusal moves the dialog's buttons. */
+.runs-dialog-line { min-height: 3rem; align-items: flex-start; }
+
+/* ---- Its steps, and the runs in line: rows of one panel ------------------- */
+.runs-steps, .runs-waiting { margin: 0; padding: 0; list-style: none; }
+.runs-step { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--s3); }
+.runs-step, .runs-waiting > li { padding: var(--s4); border-top: 1px solid var(--border); }
+.runs-step:first-child, .runs-waiting > li:first-child { border-top: 0; }
+.runs-number {
+  display: grid; place-items: center; width: 1.5rem; height: 1.5rem;
+  border: 1px solid var(--border-control); border-radius: 50%;
+  font-size: var(--text-xs); font-weight: 600; color: var(--text-muted);
+}
+.runs-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 1.5rem; }
+.runs-step-head h4 { margin: 0; font-size: var(--text-base); }
+.runs-time { margin-inline-start: auto; font-size: var(--text-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-progress { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-top: var(--s2); }
+.runs-progress .progress { flex: 1 1 12rem; }
+.runs-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs-figures { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: var(--s2) 0 0; font-size: var(--text-sm); }
+.runs-figures div { display: flex; gap: var(--s1); }
+.runs-figures dt { color: var(--text-muted); }
+.runs-figures dd { margin: 0; font-variant-numeric: tabular-nums; }

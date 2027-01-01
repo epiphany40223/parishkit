@@ -252,7 +252,7 @@ class StepThread:
             LOGGER.error("The step's supervision failed: %s", describe(error))
             return self._end(
                 State.FAILED,
-                f"Sync's own part of it failed ({type(error).__name__}).",
+                "Sync had a problem of its own, not in the job.",
                 stuck=not finished,
                 place=where(error),
             )
@@ -310,12 +310,12 @@ class StepThread:
             found.append(Wish(State.CANCELLED, "It was cancelled.", GRACE))
         limit = self.order.stall_timeout
         if self._pid is not None and self._clock() - self._sign >= limit:
-            reason = f"It showed no progress for {seconds(limit)}"
+            reason = f"It showed no progress for {lasting(limit)}"
             reason += ", after it had reported its end." if self._reader.result else "."
             found.append(Wish(State.STALLED, reason, GRACE, limit))
         if self._drained is not None:
             limit = self._drained.total_seconds()
-            reason = f"An update didn't wait for it longer than {seconds(limit)}."
+            reason = f"An update waited {lasting(limit)} for it, then stopped it."
             found.append(Wish(State.INTERRUPTED, reason, GRACE, limit))
         if not self._alive():
             found.append(Wish(State.INTERRUPTED, "Sync was stopped.", SHUTDOWN_GRACE))
@@ -405,20 +405,21 @@ class StepThread:
         behind is being stopped, and the step itself had succeeded.
         """
         if not result.started:
-            return State.FAILED, f"It could not be started: {result.stderr}", False
+            LOGGER.error("It could not be started: %s", result.stderr)
+            return State.FAILED, "Sync could not start it on the server.", False
         said = self._reader.result
         # Of a step that isn't finished ``run_job`` gives 1 for a status it
         # doesn't know, and 1 is also how the worker says that the job failed.
         status = result.returncode if result.finished else unread(self._pid)[1]
         if result.stopped == STOP_TIMEOUT:
             # ``run_job`` doesn't tell a timed-out step's own exit status.
-            limit = seconds(self.order.timeout)
+            limit = lasting(self.order.timeout)
             return State.TIMED_OUT, f"It ran longer than its limit, {limit}.", True
         if result.stopped == STOP_OUTPUT or (
             result.stopped is None and result.output_exceeded
         ):
-            most = f"{OUTPUT_LIMIT // 1024**2} MiB"
-            return State.FAILED, f"It printed more than {most}.", True
+            LOGGER.warning("It printed more than %s MiB.", OUTPUT_LIMIT // 1024**2)
+            return State.FAILED, "It wrote too much text, so Sync stopped it.", True
         # What it said and its exit status agree, so it ended by itself, also
         # if a stop had just begun.
         if said is not None and not result.output_exceeded:
@@ -432,11 +433,12 @@ class StepThread:
             return state, self._wish.reason, state == State.STALLED
         if status is None:
             return State.FAILED, "Nobody can tell how it ended.", True
-        ended = ending(status)
+        technical, ended = ending(status)
+        LOGGER.warning("Its process %s.", technical)
         if said is None:
-            return State.FAILED, f"It {ended} without saying how it went.", True
+            return State.FAILED, f"It {ended}.", True
         if said.status == SUCCEEDED:
-            return State.FAILED, f"It reported success, but {ended}.", True
+            return State.FAILED, f"It reported success, but then {ended}.", True
         return State.FAILED, f"{said.reason} It then {ended}.", True
 
     def _end(
@@ -565,23 +567,35 @@ def unread(pid: int | None) -> tuple[bool, int | None]:
     return True, ended.si_status if exited else -ended.si_status
 
 
-def ending(status: int) -> str:
-    """How a process that nobody stopped ended, in words that follow "It"."""
+def ending(status: int) -> tuple[str, str]:
+    """How a process that nobody stopped ended, in words that follow "It": for
+    the log, and for the administrator, who can't use a number or a signal."""
     number = -status
     if number <= 0:
-        return f"ended with status {status}"
+        return f"ended with status {status}", "ended without a proper result"
     try:
         name = signal.Signals(number).name
     except ValueError:
         name = f"signal {number}"
     if name == "SIGKILL":
-        return "was killed (SIGKILL), perhaps because memory ran out,"
-    return f"was ended by {name}"
+        words = "was stopped by the server, perhaps because memory ran out"
+    else:
+        words = "broke off suddenly"
+    return f"was ended by {name}", words
 
 
 def seconds(number: float) -> str:
-    """A limit in words."""
+    """A limit in the log."""
     return "1 second" if number == 1 else f"{number:,.15g} seconds"
+
+
+def lasting(number: float) -> str:
+    """A limit for the administrator, such as "10 minutes"."""
+    for size, unit in ((3600, "hour"), (60, "minute")):
+        if number >= size and number % size == 0:
+            count = number // size
+            return f"1 {unit}" if count == 1 else f"{count:,.0f} {unit}s"
+    return seconds(number)
 
 
 def describe(error: BaseException) -> str:

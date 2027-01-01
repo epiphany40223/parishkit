@@ -1,0 +1,18 @@
+{% comment %}
+What a person can press of each run that has started (jobs/views.py,
+``runs``): it changes only as a step or the run starts or ends. Its figures
+are in steps.html. The heading takes the focus of a Cancel that is gone,
+because the run has ended: after an action, and at a read (data-poll-focus).
+{% endcomment %}<h2 class="runs-h" id="runs-now-h" tabindex="-1" data-inplace-status="runs-line"{% if to_heading %} data-inplace-focus{% endif %}>{% if started and not under_way %}Last run{% else %}Running now{% endif %}</h2>
+{% for each in started %}
+<div class="runs-head">
+  <div>
+    <h3>{{ each.title }}</h3>
+    {% include "sync/jobs/run_facts.html" %}
+    {% if each.logs %}<p class="runs-facts">Logs: {% for step in each.logs %}<a id="runs-step-log-{{ step.step.pk }}" href="{% url 'sync:logs' %}?run={{ each.run.pk }}&amp;step={{ step.step.pk }}&amp;range=all">{{ step.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+  <div class="actions">{% include "sync/jobs/badge.html" with badge=each.badge %}{% if each.can_cancel %}{% include "sync/jobs/cancel.html" with region="runs-now" %}{% endif %}</div>
+</div>
+{% if each.can_cancel %}{% include "sync/jobs/cancel_line.html" %}{% endif %}
+{% empty %}<p class="muted">Nothing has run yet.</p>
+{% endfor %}

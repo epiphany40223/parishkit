@@ -281,7 +281,7 @@ def test_a_step_that_prints_without_end(start, caplog, signals):
     caplog.set_level(logging.INFO)
     outcome = ending(start("flood"))
     assert outcome.state == State.FAILED
-    assert outcome.reason == "It printed more than 4 MiB."
+    assert outcome.reason == "It wrote too much text, so Sync stopped it."
     assert signals[0] == "SIGTERM"
     assert len(caplog.text) < 30_000
 

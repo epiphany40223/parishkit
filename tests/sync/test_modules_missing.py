@@ -382,11 +382,11 @@ FULL = OSError(errno.ENOSPC, "No space")
     "error, crashed, reason",
     [
         # The job's own error, which it didn't catch, is a crash as ever.
-        (FULL, True, "The job stopped with an error (OSError)."),
+        (FULL, True, "The job stopped because of an unexpected error."),
         (
             ExceptionGroup("", [MissingReference(*LECTORS), FULL]),
             True,
-            "The job stopped with an error (ExceptionGroup).",
+            "The job stopped because of an unexpected error.",
         ),
         (ExceptionGroup("", [MissingReference(*LECTORS)]), False, USED),
         (
@@ -395,7 +395,7 @@ FULL = OSError(errno.ENOSPC, "No space")
                 [StepFailed("The server's disk is full."), ExceptionGroup("", [FULL])],
             ),
             True,
-            "The job stopped with an error (BaseExceptionGroup).",
+            "The job stopped because of an unexpected error.",
         ),
         # As ``ctx.datasets`` says that the disk is full.
         (

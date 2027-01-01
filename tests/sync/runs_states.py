@@ -1,0 +1,209 @@
+"""The Runs page's main states, made of rows written directly (#2214 task 8),
+for its views' tests and its browser tests. Each function of ``STATES`` makes
+one, with the planned modules installed (``conftest.planned``)."""
+
+from datetime import timedelta
+
+from django.utils import timezone
+
+from parishkit.sync.jobs import queue
+from parishkit.sync.jobs.models import JobCrashes, Kind, Run, State, Step
+from parishkit.sync.jobs.protocol import Counts, Progress
+from parishkit.sync.jobs.supervise import Live
+
+from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
+
+PAT = "pat@example.org"
+MIB = 2**20
+ON = [DOWNLOAD, GROUPS, ROSTERS, CONTACTS]
+PROGRESS = {
+    "phase": "compare",
+    "done": 38,
+    "total": 102,
+    "unit": "groups",
+    "message": "Comparing the members of 102 groups",
+}
+REFUSED = "ParishSoft refused the API key. Replace it in Credentials."
+COUNTS = {"added": 14, "removed": 3, "updated": 0, "unchanged": 21, "errors": 0}
+
+
+class FakeLoop:
+    """The scheduler as the pages see it: it starts nothing, and cancels in
+    the rows alone. ``seen`` is what each running step says of itself."""
+
+    def __init__(self):
+        self.seen = {}
+        self.woken = 0
+        self.fails = False
+
+    def live(self, step_id):
+        """How a step is doing."""
+        return self.seen.get(step_id, Live())
+
+    def failing(self):
+        """Whether it can't use the database."""
+        return self.fails
+
+    def wake(self):
+        """Count that something was queued."""
+        self.woken += 1
+
+    def cancel(self, run, actor, *, unstarted=False):
+        """Save the request."""
+        return queue.cancel(run, actor, timezone.now(), unstarted=unstarted)
+
+
+def run_of(*steps, ago=0, actor="", started=True, **values):
+    """A run of steps, each (job, state, seconds it took, more values), that
+    was asked for, and started, ``ago`` minutes before now."""
+    at = timezone.now() - timedelta(minutes=ago)
+    run = Run.objects.create(
+        kind=Kind.MANUAL if actor else Kind.SCHEDULE,
+        actor=actor,
+        queued_at=at,
+        started_at=at if started else None,
+        **values,
+    )
+    for position, (key, state, seconds, more) in enumerate(steps, 1):
+        ends = at + timedelta(seconds=seconds or 0)
+        active = state in (State.QUEUED, State.RUNNING)
+        Step.objects.create(
+            run=run,
+            position=position,
+            module=key.module,
+            job=key.job,
+            preview=False,
+            state=state,
+            started_at=at if seconds is not None else None,
+            ended_at=None if active else ends,
+            **{"asked": key != DOWNLOAD, **more},
+        )
+        at = ends
+    return run
+
+
+def ended(*steps, **values):
+    """Such a run that has ended, with its outcome."""
+    run = run_of(*steps, **values)
+    run.ended_at = max(step.ended_at for step in run.steps.all())
+    run.outcome = queue.outcome({step.state for step in run.steps.all()})
+    run.save()
+    return run
+
+
+def nothing(loop, settings):
+    """No module is installed."""
+    settings.SYNC_MODULES = []
+
+
+def well(loop, settings):
+    """Every job went well; one is off."""
+    turn_on(*ON)
+    done = {"peak_memory": 212 * MIB, "counts": COUNTS}
+    ended((DOWNLOAD, "succeeded", 74, {}), (ROSTERS, "succeeded", 372, done), ago=190)
+    ended((DOWNLOAD, "succeeded", 75, {}), (CONTACTS, "succeeded", 51, done), ago=100)
+    return ended(
+        (
+            DOWNLOAD,
+            "succeeded",
+            77,
+            {
+                "peak_memory": 212 * MIB,
+                "summary": "Downloaded 2,431 families and 6,812 members.",
+            },
+        ),
+        (GROUPS, "succeeded", 96, {"peak_memory": 151 * MIB, "counts": COUNTS}),
+        ago=42,
+    )
+
+
+def running(loop, settings):
+    """A run is under way: one step is done, one runs and one waits."""
+    well(loop, settings)
+    run = run_of(
+        (DOWNLOAD, "succeeded", 77, {"peak_memory": 212 * MIB}),
+        (GROUPS, "running", 0, {"progress": PROGRESS, "counts": COUNTS}),
+        (ROSTERS, "queued", None, {}),
+        ago=3,
+    )
+    step = run.steps.get(position=2)
+    loop.seen[step.pk] = Live(
+        progress=Progress(**PROGRESS),
+        counts=Counts(**COUNTS),
+        memory=148 * MIB,
+        peak=150 * MIB,
+        cpu=0.34,
+    )
+    return run
+
+
+def waiting(loop, settings):
+    """Another run is in line behind it."""
+    running(loop, settings)
+    return run_of(
+        (DOWNLOAD, "queued", None, {}),
+        (CONTACTS, "queued", None, {}),
+        actor=PAT,
+        started=False,
+    )
+
+
+def failed(loop, settings):
+    """A download failed, so every job that needs its data was skipped."""
+    well(loop, settings)
+    return failed_download(ago=12)
+
+
+def failed_download(**values):
+    """That run."""
+    skipped = {"reason": f"ParishSoft download failed: {REFUSED}"}
+    return ended(
+        (DOWNLOAD, "failed", 22, {"reason": REFUSED}),
+        *((key, "skipped", None, skipped) for key in (GROUPS, ROSTERS, CONTACTS)),
+        **values,
+    )
+
+
+def paused(loop, settings):
+    """A job crashed three times in a row."""
+    well(loop, settings)
+    words = "It was stopped by the server, perhaps because memory ran out."
+    died = {"reason": words}
+    for ago in (130, 70, 10):
+        run = ended(
+            (DOWNLOAD, "succeeded", 70, {}), (ROSTERS, "failed", 41, died), ago=ago
+        )
+    JobCrashes.objects.create(
+        module=ROSTERS.module, job=ROSTERS.job, crashes=3, paused_at=timezone.now()
+    )
+    return run
+
+
+def cancelled(loop, settings):
+    """A person asked to cancel the run that is under way."""
+    run = running(loop, settings)
+    queue.cancel(run, PAT, timezone.now())
+    return run
+
+
+def updating(loop, settings):
+    """An update of Sync waits for the run that is under way, and another run
+    for the update."""
+    waiting(loop, settings)
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to version 1.4.0\n")
+
+
+STATES = {
+    each.__name__: each
+    for each in (
+        nothing,
+        well,
+        running,
+        waiting,
+        failed,
+        paused,
+        cancelled,
+        updating,
+    )
+}
+OFF = CALENDARS

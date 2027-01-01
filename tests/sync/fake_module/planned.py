@@ -227,7 +227,15 @@ def planned(name, title, model, *more_jobs, **declared) -> Manifest:
         description=f"{title} (made up).",
         config_model=model,
         jobs=(
-            Job("sync", f"{title} sync", schedule, 600, 120, "fake.jobs.sync"),
+            # A name that says what the job does needs no "sync".
+            Job(
+                "sync",
+                title if title.endswith("download") else f"{title} sync",
+                schedule,
+                600,
+                120,
+                "fake.jobs.sync",
+            ),
             *more_jobs,
         ),
         **declared,

@@ -84,6 +84,8 @@ CLOCK_SLACK = timedelta(hours=1)
 ON_TIME = timedelta(minutes=5)
 # A job that missed a time runs at once only if its next is further off.
 FAR_OFF = timedelta(hours=2)
+# How many steps run at a time, until there is a setting (task 11.2).
+CONCURRENCY = 1
 # Why a step ended that was running as Sync did (``settle``).
 LEFT_RUNNING = (
     "Sync ended while it was running. It may have finished: check what it did "
@@ -353,26 +355,37 @@ def run_now(key: JobKey, actor: str, now: datetime) -> Run:
     """
     with transaction.atomic():
         entries = catalog.entries()
-        if key not in entries:
-            raise Refused("unknown", "Sync has no such job.")
-        if not entries[key].on:
-            raise Refused("off", f"{entries[key].title} is off.")
-        order, skips = weigh([key], entries)
-        if key in skips:
-            raise Refused("blocked", skips[key])
-        return add(Kind.MANUAL, [key], order, now, actor=actor)
+        if refused := refusal(key, entries):
+            raise refused
+        order, _ = weigh([key], entries)
+        run = add(Kind.MANUAL, [key], order, now, actor=actor)
+        audit.record(
+            "job.run_now",
+            actor=actor,
+            target=f"{key.module} {key.job}",
+            module=key.module,
+            details={"run": run.pk},
+        )
+    return run
+
+
+def refusal(key: JobKey, entries: dict[JobKey, Entry]) -> Refused | None:
+    """Why a person can't run a job now, or None if they can."""
+    if key not in entries:
+        return Refused("unknown", "Sync has no such job.")
+    if not entries[key].on:
+        return Refused("off", f"{entries[key].title} is off.")
+    _, skips = weigh([key], entries, stored=False)
+    return Refused("blocked", skips[key]) if key in skips else None
 
 
 def weigh(
-    asked: Collection[JobKey], entries: dict[JobKey, Entry]
+    asked: Collection[JobKey], entries: dict[JobKey, Entry], *, stored: bool = True
 ) -> tuple[list[JobKey], dict[JobKey, str]]:
     """The jobs of a run that is not a Preview, in order, and why each that
-    has to be skipped is (the module's rules above)."""
-    active: dict[JobKey, Step] = {}
-    for step in Step.objects.filter(state__in=ACTIVE, preview=False).order_by("id"):
-        # Its running step says more than one that waits.
-        if step.state == State.RUNNING or key_of(step) not in active:
-            active[key_of(step)] = step
+    has to be skipped is (the module's rules above), in words to be ``stored``
+    or for a person who reads them at once."""
+    active = active_steps()
     order = graph.plan(asked)
     skips: dict[JobKey, str] = {}
     for key in order:
@@ -380,7 +393,7 @@ def weigh(
         if not entries[key].on:
             skips[key] = f"{name} is off."
         elif step is not None and (key in asked or step.stuck):
-            skips[key] = still_active(name, step)
+            skips[key] = still_active(name, step, "was" if stored else "is")
         elif entries[key].paused and key not in asked:
             # Only a person asks for one that is paused (``due_jobs``).
             skips[key] = f"{name} {PAUSED}"
@@ -403,22 +416,38 @@ def weigh(
     return kept[::-1], skips
 
 
-def still_active(name: str, step: Step) -> str:
-    """Why a job can't be queued or started beside its own active step."""
+def active_steps() -> dict[JobKey, Step]:
+    """Each job's step that runs, or else the first that waits. Previews don't
+    count."""
+    active: dict[JobKey, Step] = {}
+    steps = Step.objects.filter(state__in=ACTIVE, preview=False).order_by("id")
+    for step in steps.select_related("run"):
+        # Its running step says more than one that waits.
+        if step.state == State.RUNNING or key_of(step) not in active:
+            active[key_of(step)] = step
+    return active
+
+
+def still_active(name: str, step: Step, verb: str = "was") -> str:
+    """Why a job can't be queued or started beside its own active step. What is
+    stored is read after that step has ended, so it says "was"."""
     if step.stuck:
         return (
             f"{name} could not be stopped in run {step.run_id} and may still be "
             "running."
         )
     doing = "running" if step.state == State.RUNNING else "waiting to start"
-    return f"{name} was still {doing} in run {step.run_id}."
+    return f"{name} {verb} still {doing} in run {step.run_id}."
 
 
 def lacks(
     producer: JobKey, state: str, reason: str, entries: dict[JobKey, Entry]
 ) -> str:
-    """Why a job is skipped when one it needs the data of gave none."""
-    words = f"It needs data from {title(producer, entries)}, which {ENDED[state]}"
+    """Why a job is skipped when one it needs the data of gave none: the first
+    cause alone. A producer that was skipped has it from its own producer."""
+    if state == State.SKIPPED and reason:
+        return reason
+    words = f"{title(producer, entries)} {ENDED[state]}"
     return f"{words}: {reason}" if reason else f"{words}."
 
 
@@ -538,8 +567,8 @@ def hold_on(
         if other is None:
             # An update changed which job makes the data.
             return Hold(
-                f"It needs data from {title(producer, entries)}, which this run "
-                "doesn't have.",
+                f"{name} needs data from {title(producer, entries)}, which this "
+                "run doesn't have.",
                 final=True,
             )
         if other.stuck:
@@ -579,15 +608,14 @@ def start(step: Step, now: datetime) -> Step:
     return step
 
 
-def no_slot(running: list[Step], limit: int) -> str:
-    """That the limit is reached, and by which runs."""
+def no_slot(running: list[Step], limit: int, entries: dict[JobKey, Entry]) -> str:
+    """That the limit is reached, and by which jobs."""
     most = "one job" if limit == 1 else f"{limit} jobs"
-    runs = sorted({step.run_id for step in running if not step.stuck})
-    names = " and ".join(f"run {number}" for number in runs)
-    verb = "is" if len(runs) == 1 else "are"
+    names = [title(key_of(step), entries) for step in running if not step.stuck]
+    verb = "is" if len(names) == 1 else "are"
     return (
-        f"Waits for a free slot: Sync runs {most} at a time, and {names} {verb} "
-        "running."
+        f"Waits for its turn: Sync runs {most} at a time, and {' and '.join(names)} "
+        f"{verb} running."
     )
 
 
@@ -619,7 +647,7 @@ def line(
         elif hold is not None:
             reasons[step.pk] = hold.reason
         elif full:
-            reasons[step.pk] = no_slot(running, limit)
+            reasons[step.pk] = no_slot(running, limit, entries)
         else:
             reasons[step.pk] = "Starts next."
     return Line(place, reasons)
@@ -872,17 +900,22 @@ def turn_on(key: JobKey, actor: str) -> bool:
 # ---- The end of a run --------------------------------------------------------
 
 
-def cancel(run: Run, actor: str, now: datetime) -> bool:
+def cancel(run: Run, actor: str, now: datetime, *, unstarted: bool = False) -> bool:
     """Save a person's request to cancel a run, and return whether there was
     anything to save. Pages use ``Loop.cancel``, which also stops the step.
 
     Nothing more of the run starts. While a step of it runs, ``finish`` or
     ``stick`` ends the rest. With none running, or only stuck ones, neither
     may ever come, so the rest ends here. The first request stays, and a run
-    that has ended is left as it is.
+    that has ended is left as it is, and so is one that has started if the
+    person was asked about one that hadn't (``unstarted``).
     """
     with transaction.atomic():
         open_runs = Run.objects.filter(pk=run.pk, ended_at=None, cancel_at=None)
+        if unstarted:
+            open_runs = open_runs.filter(started_at=None)
+            if not open_runs.exists():
+                return False
         saved = open_runs.update(cancel_at=now, cancel_actor=actor)
         run.refresh_from_db()
         running = run.steps.filter(state=State.RUNNING, stuck=False)
