@@ -246,7 +246,7 @@ structural tests enforce.
 | `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer ([Host files](#host-files) has what a newer one could change), curl, and every host it reaches |
 | `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
-| `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
+| `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml`, and the sweep of what cut writes left, for the installer's and the updater's hooks |
 | `units` | Sync held, stopped and started ([Holding, stopping and starting Sync](#holding-stopping-and-starting-sync)) |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
@@ -258,9 +258,11 @@ structural tests enforce.
 | `install_setup` | the installer's `fetch` and `setup`, whole, and every call that its hooks hold ([Fetching, and setting Sync up](#fetching-and-setting-sync-up)) |
 | `failed` | what a command of Sync's image wrote when it failed: the line that matters, and all that the log may have ([The first start, and the end](#the-first-start-and-the-end)) |
 | `install_start` | the installer's `first_start`, `health`, `page` and `handoff` ([The first start, and the end](#the-first-start-and-the-end)) |
-| `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the sweep and the volume's look before them ([The server itself](#the-server-itself)) |
+| `install_server` | what `setup` changes on the server itself: the account, the directories, the swapfile and `multipathd`, with the volume's look before them ([The server itself](#the-server-itself)) |
 | `install_config` | `setup`'s keyring with its first key, and the portal's name in `sync.yaml` ([The keyring and the settings](#the-keyring-and-the-settings)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
+| `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
+| `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool, given each product's list of tools |
@@ -1657,7 +1659,7 @@ sign-in provider first.
   the check may pass when space is short. Ubuntu's default install is ext4, which has no
   such case.
 - **The disk check** (`preflight.disk`, B-21). In the updater the
-  shared engine makes this check instead, from `disk_needs` (13.1). Each filesystem
+  shared engine makes this check instead, from [`disk_needs`](#the-updater). Each filesystem
   the run writes to must have, free, the sum of what the run writes
   there and a margin of 512 MiB:
   `need(F) = sum of the terms counted on F + 512 MiB`, and the run
@@ -1694,7 +1696,7 @@ sign-in provider first.
 
   An installation and a repair replace no release, so they make no snapshot and
   restore nothing. What those need is for the tasks that make them:
-  - **The snapshot** (13.1's `disk_needs`, and 13.2), twice the database's size, in
+  - **The snapshot** (13.2; the first updater makes none), twice the database's size, in
     `/var/lib/parishkit-sync`. Twice, because
     while the snapshot is made (13.2) two copies are there: a
     one-off writes one as the image's user, and root makes its own
@@ -1941,8 +1943,9 @@ None of them touches anything that runs, so they come before Sync is held or
 stopped. Each looks at what is there, never at how far an earlier run got, so each
 is safe to repeat, and none is undone when a run fails. In this order:
 
-1. **The sweep** removes what a power cut left of an atomic write (R-DUR-26), and
-   only notes a name like that which is no plain file.
+1. **The sweep** (`hostfiles.sweep`, which the updater's `prune` calls too) removes
+   what a power cut left of an atomic write (R-DUR-26), and only notes a name like
+   that which is no plain file.
 2. **The data volume**, on a first install: Podman is asked again, since the checks
    could not ask while it was not installed. By now a new and an unfinished install
    look the same (`answers.json` has the mark of both). But `setup` places the hold
@@ -2139,7 +2142,8 @@ form:
 
 Any other line is counted and left out. No one-off of these has Sync's keys. The advice
 is to run the installer again, and if the same happens, to ask for help with the end of
-the log and to delete nothing. The other one-offs, `bootstrap` and `create-key`, show the
+the log and to delete nothing. It names the line of the log that has the portal's name
+and the server's address, to be taken out first. The other one-offs, `bootstrap` and `create-key`, show the
 same one line. An error that `bootstrap` did not foresee says nothing of `sync.yaml`, so
 nobody is told to change it.
 
@@ -2166,6 +2170,63 @@ record, since Sync's network has no IPv6.
 key. So no setup code is in the installer's output or its log. After a repair it gives
 the portal's address. Whether setup is finished, and whether the name has changed, it
 cannot tell, so it says what to do if so.
+
+## The updater
+
+The first updater cannot install a release. It hands a run over to the updater of a
+newer release, which is another one every time, and refuses everything else in words.
+Once a server has it, only a person can replace it if it fails. So nothing in it may
+refuse a release that the server could take, and Sync goes on all the while.
+
+The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has the hooks:
+
+| Hook | What it does |
+|---|---|
+| `running_release` | answers with the image of Sync's container, if that has a process, however Sync is: healthy or not, or still starting. Without a process, as between two restarts of a Sync that keeps crashing, it still answers while systemd has the service `active`, `activating`, `deactivating` or `reloading`. (`deactivating` is also a service that somebody stops just now: the newer updater asks again.) If there is no container then, the `Image=` of the installed unit is the answer. A Sync that is held, that somebody stopped, or that runs an image of another name is refused, and after an unfinished install or repair told to run that installer again |
+| `busy` | never: a hand-over interrupts nothing, and the next updater asks for itself |
+| `prune` | removes what earlier runs left (below) |
+| `disk_needs` | asks for room for the release's images, unless both are here, and the margin, where Podman keeps its images; and for what a pull downloads first, 512 MiB, where Podman puts that (below) |
+| `images` | Sync's image and the Caddy image that the release's record names |
+| `preflight` | always refuses: this updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run |
+| `schema_read`, `barrier_on`, `barrier_off`, `backup`, `change`, `health`, `page`, `notify` | refuse too, as a second guard, and make no call |
+
+**`prune`** has three parts: the sweep, the container that files are copied out of,
+and old images. A part that fails is only said, and the others are done all the same:
+if it matters, the check of the disk that follows refuses. Of the images:
+
+- An image of Sync's is known by its name. Those of the running release, of the one
+  that comes, of `state.json` and of the installed units stay: Podman never pulls a
+  unit's again (`Pull=never`). If one of these cannot be told, no image is removed.
+  Podman itself refuses to remove one that a container uses, running or not.
+- Caddy's name alone says nothing, since the server may use Caddy for something else.
+  So only a Caddy image that an old image of Sync's names in its label goes, and before
+  that one. Then a run that is cut still finds it the next time.
+- One run removes the images of four releases at most, and tries eight, which bounds
+  its time. One that cannot be read or removed does not keep the next from it.
+- Of an image that somebody gave another name too, Podman only takes off the name by
+  digest. The log says so, and not that the image was removed.
+
+**Where Podman keeps things** it says itself (`podman info`): its images
+(`graphRoot`), and where a pull puts what it downloads, compressed, before it unpacks
+it (`imageCopyTmpDir`, `/var/tmp` unless configured). Somebody may have moved either to
+a larger disk, by its configuration or with a link. Podman names the path with the link
+in it, and the engine opens none. So the hook gives the engine the path that `realpath`
+finds, or the deepest directory of it that there is.
+
+**`published`** finds and verifies releases as the shared `resolve` does. What runs is
+the release of `state.json`, if its verified record names the running image; any other
+image is refused, naming it. To hand over, it verifies and pulls Sync's image alone,
+and takes only the updater out of it, by the sha256 of the record. `--record-running`
+refuses until an updater can check that Sync serves.
+
+Nobody is told yet when a run is refused or fails: that is in the updater's log and its
+status file alone.
+
+What a later release must be for this updater to take it is [one
+list](../deployment/spec.md#what-every-later-release-keeps). A server that is some 80
+releases behind cannot hand over by itself, since the shared resolution reads the
+record of each within its limit. A person then runs the newer updater's
+`--install-self`.
 
 ## Backup and restore
 

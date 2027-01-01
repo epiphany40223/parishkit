@@ -26,7 +26,7 @@ from . import (
     state,
     units,
 )
-from .install_questions import NAME
+from .install_questions import NAME, SHOWN
 
 # ``first_start``'s limit, which a test adds up from every call in it (the deployment
 # plan's "The time limits of the hooks that wait").
@@ -46,8 +46,9 @@ AGAIN = "Then run the installer again."
 SAME = (
     f"If the same happens again, stop and ask for help: {state.HELP}. Send the end of "
     f"{paths.INSTALL_LOG}, and never a key, a backup or the database. That page is "
-    "public, so take out your portal's name first. Delete nothing of Sync's: its "
-    "files hold your settings and its history."
+    "public, so first take out your portal's name and this server's address, wherever "
+    f"they are in it: the line with “{SHOWN}” shows both. Delete nothing of Sync's: "
+    "its files hold your settings and its history."
 )
 # How long ``health`` waits before it asks a Sync that gave no answer once more.
 ONCE_MORE = 10.0

@@ -18,6 +18,7 @@ import ast
 import contextlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -32,7 +33,8 @@ from parishkit.sync import cli, runtime
 ROOT = Path(__file__).resolve().parents[2]
 # Read, never imported: nothing outside tests/sync/host imports the host
 # package (tests/sync/host/test_imports.py).
-HOST_COMMAND = ROOT / "src" / "parishkit" / "sync" / "host" / "command.py"
+SOURCE = ROOT / "src" / "parishkit" / "sync"
+HOST_COMMAND = SOURCE / "host" / "command.py"
 
 
 def host_commands():
@@ -120,6 +122,37 @@ def test_every_django_command_the_host_command_runs_is_covered():
     """NEEDS names every command the host command runs but create-key,
     which never reaches Django."""
     assert set(NEEDS) | {"create-key"} == set(host_commands())
+
+
+def shown_texts():
+    """Each text of Sync's that a person may be shown, with its file: its pages, and
+    the strings of its code but for docstrings."""
+    for page in sorted(SOURCE.rglob("*.html")):
+        yield page, page.read_text()
+    for module in sorted(SOURCE.rglob("*.py")):
+        tree = ast.parse(module.read_text())
+        # A string that is a statement of its own is a docstring.
+        alone = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Constant) or id(node) in alone:
+                continue
+            if isinstance(node.value, str):
+                yield module, node.value
+
+
+def test_every_text_that_names_a_host_command_has_its_sudo():
+    """The host command refuses anybody but root, so a text that says what to run
+    gives it with ``sudo``, ready to copy."""
+    commands = "|".join(map(re.escape, host_commands()))
+    named = re.compile(rf"(\S+\s+)?parishkit-sync\s+(?:{commands})\b")
+    found = [(path, m) for path, text in shown_texts() for m in named.finditer(text)]
+    assert len(found) >= 10
+    bare = [
+        (path.name, match[0])
+        for path, match in found
+        if not (match[1] or "").rstrip().endswith("sudo")
+    ]
+    assert bare == []
 
 
 @pytest.mark.parametrize("form", FORMS, ids=lambda form: "".join(form))

@@ -101,6 +101,10 @@ TABLE = {
     ),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
+    # The updater's hooks, and its releases: only what the modules above them and the
+    # shared resolution do. It names the directories above one that Podman names.
+    "before": set(words("pathlib.PurePosixPath")),
+    "published": set(),
     # Sync's state files, through durable: it only looks at a file's type.
     "state": set(words("import:stat stat.S_ISDIR stat.S_ISREG")),
 }
@@ -115,7 +119,8 @@ HARNESS_TABLE = {
             "relative1:fakegetent.FakeGetent "
             "relative1:fakequadlet.FakeQuadlet relative1:fakeserver.FakeServer "
             "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign "
-            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended"
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "pathlib.PurePosixPath"
         )
     ),
     # Sync's fake programs, which end their calls as the shared ones do.

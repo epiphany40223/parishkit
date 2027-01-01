@@ -62,6 +62,8 @@ FIELDS = {
     "services": oneoff.SERVICES,
     # Where a release's record may say its updater is in the image.
     "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
+    # Where Podman says that it keeps something: a whole path of one line.
+    "place": r"\x2f[^\x00-\x1f\x7f]{0,1023}",
 }
 FIELD = re.compile("<([a-z]+)>")
 
@@ -158,6 +160,24 @@ CALLS = {
         *(_PODMAN, "ps", "--sync", "--filter", f"name=^{CONTAINER}$"),
         *("--format", "{{.Image}}"),
     ),
+    # The same of its container in whatever state, and that state; and what systemd
+    # says of its service, which has no container between two restarts.
+    "container": (
+        *(_PODMAN, "ps", "--all", "--sync", "--filter", f"name=^{CONTAINER}$"),
+        *("--format", "{{.State}} {{.Image}}"),
+    ),
+    "service": (
+        *(str(paths.SYSTEMCTL), "show", "--property=ActiveState"),
+        f"{CONTAINER}.service",
+    ),
+    # The images that Podman has, and one removed: without --force, which would
+    # take a container that uses it along.
+    "images": (_PODMAN, "image", "ls", "--format", "json"),
+    "remove image": (_PODMAN, "image", "rm", "<pinned>"),
+    # Where Podman keeps images and what it downloads, among much else; and such a
+    # path with every link in it followed, also if its end is not there.
+    "podman info": (_PODMAN, "info", "--format", "json"),
+    "real path": (str(paths.REALPATH), "--canonicalize-missing", "<place>"),
 }
 # Each call's limit in seconds, if not a short call's: the deployment plan's
 # "The time limits of the hooks that wait" adds them up.
@@ -168,6 +188,7 @@ LIMITS = {
     # stops after Caddy's.
     "wait down": 90.0,
     "wait healthy": oneoff.START_LIMIT,
+    "remove image": 120.0,
 }
 
 
@@ -177,7 +198,7 @@ def limit(name):
 
 
 # The programs of these calls (``hooks.Module.programs``).
-PROGRAMS = (paths.PODMAN, paths.BASH, paths.SYSTEMCTL)
+PROGRAMS = (paths.PODMAN, paths.BASH, paths.SYSTEMCTL, paths.REALPATH)
 
 
 def pattern(arguments):

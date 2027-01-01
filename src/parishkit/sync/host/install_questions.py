@@ -18,6 +18,9 @@ from . import install_config, paths, preflight, state
 UNSURE = frozenset("\u00df\u1e9e\u03c2\u03a3\u200c\u200d")
 # The question's id, in the answers files.
 NAME = "public_name"
+# How the summary's line with the name and its addresses begins. A person who sends
+# the log is told to look for it.
+SHOWN = "The portal's public name:"
 # The most addresses that are shown.
 MOST_SHOWN = 4
 
@@ -112,7 +115,7 @@ def summary(kind, before, answer, warning=None):
     """What the run will change on the server, for the confirmation. ``before`` is
     the name saved so far, and ``answer`` the one to use; ``warning`` is that of a
     repair without ``sync.yaml``."""
-    lines = [f"- The portal's public name: {answer.shown}"]
+    lines = [f"- {SHOWN} {answer.shown}"]
     if kind == REPAIR:
         if warning:
             lines.append(f"- {warning}")

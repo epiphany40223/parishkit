@@ -12,7 +12,7 @@ main file and empties the log.
 BUSY = (
     "Another process has Sync's database open, so its old pages could not "
     "be erased yet. Stop Sync's web app and scheduler, then run "
-    "“parishkit-sync migrate” again."
+    "“sudo parishkit-sync migrate” again."
 )
 
 

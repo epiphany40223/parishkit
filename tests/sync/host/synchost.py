@@ -10,7 +10,8 @@ cosign, the shared ``fakecosign``, with the release's; the quadlet
 generator, ``fakequadlet``, with the host files; those that change the server,
 ``fakeserver``, with what the installer sets up there), beside the
 shared fake's curl. ``HARNESS_ONLY`` adds their names to the shared
-fake's. Two that only answer are methods here: ``ss -Hltnp``, as iproute2
+fake's. Three that only answer are methods here: ``realpath
+--canonicalize-missing``, from the fake's links; ``ss -Hltnp``, as iproute2
 writes it, from ``listens``, each an address and port with the programs that hold
 it (name and process ID); and ``systemd-detect-virt --container``, from
 ``virtual``, the container's kind or "none". ``odd`` makes the next call of one,
@@ -26,6 +27,8 @@ one-off after a crash still finds it).
 This module is part of the fake host's harness, held to the structural
 rules.
 """
+
+from pathlib import PurePosixPath
 
 from hosttools.fakecosign import FakeCosign
 from hosttools.fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
@@ -59,7 +62,9 @@ class SyncHost(FakeHost):
             there=lambda path: self.stat(path) is not None,
             podman=self.podman,
         )
-        self.cosign = FakeCosign(self.stat, self.place, self.place_dir, self.executed)
+        self.cosign = FakeCosign(
+            self.stat, self.place, self.place_dir, self.executed, self.read
+        )
         self.listens, self.virtual, self.odd = [], "none", {}
         self.programs.update(
             {
@@ -70,6 +75,7 @@ class SyncHost(FakeHost):
                 str(paths.SYSTEMCTL): self.systemctl,
                 str(paths.COSIGN): self.cosign,
                 str(paths.BASH): self._bash,
+                str(paths.REALPATH): self._realpath,
             }
         )
         self.server = FakeServer(self)
@@ -93,6 +99,18 @@ class SyncHost(FakeHost):
         """The kind of container this is: status 1 with "none"."""
         said = Outcome(int(self.virtual == "none"), f"{self.virtual}\n".encode())
         return self._only(argv, call, ("--container",), said)
+
+    def _realpath(self, argv, call):
+        """A path with its links followed, whatever of it is there."""
+        found, left = paths.ROOT, [*PurePosixPath(argv[-1]).parts[1:]]
+        while left:
+            found /= left.pop(0)
+            node = self._lookup(found)
+            if node is not None and node.kind == "link":
+                to = PurePosixPath(found.parent, node.target)
+                found, left = paths.ROOT, [*to.parts[1:], *left]
+        known = ("--canonicalize-missing", argv[-1])
+        return self._only(argv, call, known, Outcome(0, f"{found}\n".encode()))
 
     def _only(self, argv, call, known, said):
         """End a call that must have the arguments ``known``: as ``said``."""

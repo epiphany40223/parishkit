@@ -943,7 +943,7 @@ yet; each row names the task that uses it.
 | `preflight`: `resolves` | Kept: `questions` (14.1) | It is the check of the DNS name's question. |
 | `preflight`: `swaps`, `swapfile`, `swap_needed` | Kept: `host_checks` (14.1), `setup` (14.2) | The swapfile is Sync's. |
 | `preflight`: `disk`, `filesystem`, `images_needed` | Kept for the installer (14.1); replaced in the updater | The shared installer checks no disk space itself. The updater does (`engine.Update.disk`), from the sizes that `disk_needs` gives. |
-| `preflight`: `database_size` | Kept: `disk_needs` (13.1), `backup` (13.2) | |
+| `preflight`: `database_size` | Kept: `disk_needs` and `backup` (13.2) | |
 | `state`: `state.json` and the `changing` record | Replaced for the installer and updater | `statefiles.write_state`, `changing_record`, `write_changing`. The host command keeps its reader, trimmed to those forms (11.1). |
 | `state`: `installed_state`, `installed_units`, `NEVER_FIRST` | Kept, trimmed (11.1; the units' use 14.1) | The marks that only Sync has: its units, volume, snapshot and rollback copies. |
 | `state`: the hold, the pending list, `leftovers` | Kept (written by 12.2 and 12.3; `leftovers` 11.1) | Sync's own; the shared spec leaves the start hold to the product. |
@@ -1195,6 +1195,7 @@ today's values, in seconds:
 | Hook | Made of | Sum | Declared |
 |---|---|---|---|
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
+| `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,432 | 2,600 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
@@ -1203,9 +1204,9 @@ today's values, in seconds:
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first five sums are three
+Each call counts at its limit and its 10 s grace. The first six sums are four
 tests', which make the calls and add them up (`test_install_setup.py`,
-`test_install_start.py` and `test_units.py`); the others are
+`test_install_start.py`, `test_units.py` and `test_update_before.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1401,32 +1402,40 @@ also use; it merges outside the nightly release cutoff.
     call still holding a lock does not say how long that can last. Only the host
     command's does, since the words are in `parishkit.hosttools`. That waits for
     a shared change of its own, after 2027-01-12.
-- [ ] 13.1 **An updater that hands over** (about 1,300; needs 12.2; shared
-  paths: `deploy/sync/`; `Refs #2226`). `update`, `published` and `before`
-  (new), as Stewardship's are: the releases object; `running_release`,
-  `images`, `prune`, `disk_needs`; and `--check` and `--check-host`. For a
-  release whose updater differs, which is every one, the engine prunes, pulls
-  the image, and hands the run to that release's updater before it asks
-  `preflight`, `schema_read` or the barrier (`engine.Update.attempt`). So
-  **this updater's `preflight` always refuses, in words, and it can change
-  nothing of Sync's**; the other required hooks refuse too, as a second guard.
-  `busy` answers idle, since handing over interrupts nothing and the next
-  updater asks again. `running_release` answers also for a Sync that is
-  unhealthy, still starting or in a crash loop, or a broken release could never
-  be replaced: from the container in whatever state, and between two restarts,
-  when there is none, from the installed unit's `Image=`, as long as systemd
-  has the unit active or restarting. `tools.TOOLS` gains
-  `parishkit-sync-update`, and the Dockerfile builds it with its fixed epoch.
-  The image's copy is the only one: the release workflow rebuilds it and
-  compares the bytes. Its systemd units come from `timer.units`, whose stop
-  limit a test holds above the longest grace of any held call. Tests: every
-  path of this updater that does not hand over ends refused, with nothing
-  changed beyond the prune and the updater's own units; it hands over to a
-  newer updater, also beside a crash-looping Sync; a cut at each step of that
-  leaves one that the next run puts right. Once a host has this code, only a
-  person can replace it if it fails (the newer updater's `--install-self`), so
-  15.3 proves it again for real. R-DUR-26. Tiers L, S, and the built-image
-  tests.
+- [x] 13.1a **The updater's hooks and releases** (about 700; needs 12.2; `Refs
+  #2226`). `before` and `published` (new). For a release whose updater differs,
+  which is every one, the engine prunes, pulls the image, and hands the run to that
+  release's updater before it asks `preflight`, `schema_read` or the barrier
+  (`engine.Update.attempt`). So **this updater's `preflight` always refuses, in
+  words, and it can change nothing of Sync's**. The host-tooling spec's [The
+  updater](../host-tooling/spec.md#the-updater) has what each hook does. R-DUR-26.
+  Tier L, and a Podman test for what it says of its images. Decided:
+  - **Nobody is told** of a refused or failed run until 13.5. This updater cannot
+    stop Sync, so that is accepted for the first release; 10.1 says it.
+  - **`--record-running` refuses** until a later task has the check that Sync serves.
+    The first to need it are 13.4 and 14.5.
+  - **What every later release keeps** for this updater is [one
+    list](spec.md#what-every-later-release-keeps), which 15.2 tests.
+  - **Left to the shared tools,** after 2027-01-12: a server that is some 80 releases
+    behind cannot hand over by itself, as the resolution reads every record between
+    within its limit. Accepted for now; `--install-self` is the way out (10.1).
+- [ ] 13.1b **An updater that hands over** (about 700; needs 13.1a; shared paths:
+  `deploy/sync/`; `Refs #2226`). `update` (new): the tool, `--check` and
+  `--check-host`. `tools.TOOLS` gains `parishkit-sync-update`, and the Dockerfile
+  builds it with its fixed epoch. The image's copy is the only one. Its systemd
+  units come from `timer.units`, whose stop limit a test holds above the longest
+  grace of any held call. Tests: every path of this updater that does not hand over
+  ends refused, with nothing changed beyond the prune and the updater's own units;
+  it hands over to a newer updater, also beside a crash-looping Sync; a cut at each
+  step of that leaves one that the next run puts right. And four cases more:
+  - the newer updater refuses by itself after the hand-over;
+  - the disk is full while the updater is swapped;
+  - two runs of the timer at once, and a run beside the installer;
+  - the server's clock is wrong.
+
+  Once a host has this code, only a person can replace it if it fails (the newer
+  updater's `--install-self`), so 15.3 proves it again for real. Tiers L, S, and the
+  built-image tests.
 - [x] 14.1 **Checks and questions** (about 1,300; needs 11.1; `Refs #2225`).
   `install_host` (new): `running_release` and `host_checks` (Sync's marks of a
   lost installation, one-offs, systemd's jobs, its own directories, the
@@ -1441,8 +1450,8 @@ also use; it merges outside the nightly release cutoff.
     The old check took any listener for Caddy's while Caddy's unit was active, so
     it missed another program on the other port.
   - **The snapshot's and a rollback's disk sums are no longer code**, since an
-    installation makes neither. The spec keeps them, for 13.1, 13.2 and 14.5.
-    `preflight.database_size` stays, for 13.1.
+    installation makes neither. The spec keeps them, for 13.2 and 14.5.
+    `preflight.database_size` stays, for 13.2.
   - **The memory figures are proposed**, until 15.6 measures them.
   - **A one-off that migrates or restores is never to be removed unasked.** The
     host command said to remove any at once; both tools now say the same, from
@@ -1537,7 +1546,9 @@ also use; it merges outside the nightly release cutoff.
   Sync's values), `release.json` and `SHA256SUMS`, each with its bundle; the
   dry run builds and checks them all. The job that signs is the job that
   builds, as in `release.yml`. No asset holds a test module. The environment
-  approval stays. R-REF-7, R-OTH-20, 21.
+  approval stays. The workflow also rebuilds the updater, and refuses a release
+  whose image has other bytes. A test holds the record and the image to [what every
+  later release keeps](spec.md#what-every-later-release-keeps). R-REF-7, R-OTH-20, 21.
 - [ ] 10.1 **The install guide** (about 250; needs 15.2; `Refs #2225`)
   `docs/guides/sync-install.md`: prerequisites; the one-command script; and
   the manual way, from a private download directory after checking the
@@ -1554,8 +1565,12 @@ also use; it merges outside the nightly release cutoff.
   commands; what to do when the check fails (`sudo rm -f` the fresh copy); and
   the two ways out when Sync or its updater is broken: a repair (the installed
   release's installer again), and, for an updater that cannot hand over, a
-  newer release's updater run by hand with `--install-self`. 13.5 and 14.5 add
-  updates and going back.
+  newer release's updater run by hand with `--install-self`. That is also the way
+  for a server that is some 80 releases behind, and `--record-running` is none: the
+  first updater refuses it. It also says that
+  nobody is told yet when an update is refused or fails, and how to look for
+  oneself: the updater's log and its status file. 13.5 and 14.5 add updates and
+  going back.
 - [ ] 15.3 **A first install and a repair in CI** (about 1,300; needs 15.2;
   shared paths: `.github/workflows/`; `Refs #2225`, `Refs #2226`).
   `sync-install.yml` and `tools/ci/sync_install_e2e.py`, on GitHub's own
@@ -1726,7 +1741,9 @@ updater still refuses, so a host that took it over stays as it was.
   (`host-event`, 11.1). A release that does not know the command or the event
   is logged once and not tried again. The status file's directory is mounted
   read-only into the portal, and the policy's directory writable, both by the
-  quadlet. Tier L; `tests/sync/test_host_files.py`.
+  quadlet. **No parish may get automatic updates before somebody is told of a
+  failure:** the second release has this task, or its policy is off by default.
+  Tier L; `tests/sync/test_host_files.py`.
 - [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4; shared paths:
   `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
   FILE`, a host file of the image, in place of the installer's `--rollback`.
@@ -1753,9 +1770,10 @@ updater still refuses, so a host that took it over stays as it was.
   merged last of this group; shared paths: `deploy/sync/`; `Refs #2226`). The
   one constant of 13.2, and its test turned round. 15.4 then runs the updater
   as published. Nothing else is in it, so that one review decides whether the
-  updater may change a site. Then, **with the Administrator's go-ahead**, the
-  second release, and 15.6's server updated by its nightly timer, with a power
-  cut during one.
+  updater may change a site. That review first checks that a failure is told to
+  somebody (13.5), or that the policy is off by default. Then, **with the
+  Administrator's go-ahead**, the second release, and 15.6's server updated by its
+  nightly timer, with a power cut during one.
 
 #### Before the first module
 
@@ -1786,11 +1804,12 @@ drains too.
 
 | Needed for | Tasks | Pull requests |
 |---|---|---|
-| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 15 |
+| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
 | The second release, which updates hosts | 11.2, 13.2, 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 8 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 25 pull requests, 14.2 being three of them. 15.6 is a person's run, not code.
+That is 27 pull requests, 14.2 being three of them, and 13.1 and 14.3 two each. 15.6
+is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.

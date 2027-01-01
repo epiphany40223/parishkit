@@ -105,6 +105,11 @@ def is_image(image):
     return SYNC_IMAGE.fullmatch(image) is not None
 
 
+def is_caddy(image):
+    """Whether ``image`` is named as the Caddy image of a release's is."""
+    return CADDY_IMAGE.fullmatch(image) is not None
+
+
 def pin(machine):
     """cosign's name in sigstore's release and its sha256 for this kind of
     machine (``resolve.Downloads``'s ``pin``), or a refusal."""

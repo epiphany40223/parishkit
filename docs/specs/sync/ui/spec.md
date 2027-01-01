@@ -572,7 +572,7 @@ below that. Leaving with unsaved changes asks first.
 The wizard opens with a **one-time setup code** that
 `sudo parishkit-sync setup` prints on the server. The person types it into the setup page; it is never part
 of an address. Step completion lives in the session that entered the
-code. A new code (`parishkit-sync recover setup-token`) starts the step
+code. A new code (`sudo parishkit-sync recover setup-token`) starts the step
 bar again, but every saved value is kept and pre-filled, so nothing is
 retyped. A code that no longer works (entered in another browser already,
 replaced by a newer one, or ended when setup finished) gets a page that
@@ -598,7 +598,7 @@ is single-use.
 Escrow is mandatory
 ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)): with no
 master key, step 3 says so, names the host command that creates one
-(`parishkit-sync create-key`), and setup cannot go on until it has run.
+(`sudo parishkit-sync create-key`), and setup cannot go on until it has run.
 Until the ParishSoft module
 ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) brings the
 API key and Check connection, step 4 has the time zone only and says the

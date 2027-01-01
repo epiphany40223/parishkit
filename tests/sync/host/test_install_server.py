@@ -15,7 +15,15 @@ from hosttools.fakefs import PowerCut, token
 from parishkit.hosttools.durable import NotFlushed
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call
-from parishkit.sync.host import calls, install_server, oneoff, paths, preflight, state
+from parishkit.sync.host import (
+    calls,
+    hostfiles,
+    install_server,
+    oneoff,
+    paths,
+    preflight,
+    state,
+)
 
 from .fakepodman import Outcome
 from .fakeserver import HEADER, ZEROS
@@ -105,7 +113,7 @@ def test_what_a_power_cut_left_is_removed_and_nothing_else(host):
     link = paths.HOLD.with_name(f".{paths.PENDING.name}.{token(8)}.tmp")
     host.plant_link(link, "/etc/passwd")
     hook = Hook(host)
-    install_server.sweep(hook)
+    hostfiles.sweep(hook)
     assert all(host.stat(path) is None for path in ours)
     assert all(host.stat(path) for path in [*others, link])
     assert host.read(paths.FSTAB) == FSTAB
@@ -120,7 +128,7 @@ def test_a_sweep_that_cannot_look_refuses_and_removes_nothing(host):
     host.plant(left, b"x")
     host.plant(paths.LIB_DIR, b"a file")
     with pytest.raises(HookFailed, match="Could not look for unfinished files at /usr"):
-        install_server.sweep(Hook(host))
+        hostfiles.sweep(Hook(host))
     assert host.stat(left)
 
 
@@ -622,7 +630,7 @@ def test_swap_cut_at_any_step_leaves_a_server_that_boots_and_the_next_run_ends_i
             if how == "power cut":
                 seen.add((boot(found), LINE in text))
             hook = Hook(found)
-            install_server.sweep(hook)
+            hostfiles.sweep(hook)
             install_server.swap(hook)
             finished(found)
             # The power goes right after: what that run found is on the disk too,
@@ -766,7 +774,7 @@ def test_what_a_first_install_changes_here_takes_at_most_so_long(host):
     multipathd(host)
     hook = Hook(host)
     for part in (
-        install_server.sweep,
+        hostfiles.sweep,
         install_server.volume,
         install_server.account,
         install_server.directories,

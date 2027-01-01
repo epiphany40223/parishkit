@@ -4,6 +4,7 @@ The host files are what Sync's image ships for the host: its units, the
 Caddyfile and the host command. The hooks of the installer and the updater
 call, in this order:
 
+- ``sweep``: what cut writes left, removed;
 - ``pull``: each image by digest, if it is not there, and what each says it is
   held to the verified record (R-OTH-6, R-OTH-7);
 - ``take``: the files, or the release's updater, or both, copied out of a
@@ -203,7 +204,7 @@ def answer(run, name, what, /, **fields):
     """What the call ``name`` wrote; ``HookFailed`` unless it ended with 0."""
     ended = calls.result(run, name, what, **fields)
     if status(ended) != 0:
-        program = "systemctl" if name == "reload" else "podman"
+        program = PurePosixPath(calls.CALLS[name][0]).name
         raise HookFailed(f"{what} failed: {said(ended, program)}")
     return ended.output or b""
 
@@ -214,6 +215,27 @@ def parsed(data, what):
         return jsondata.parsed(data, lambda found: None)
     except ValueError as error:
         raise HookFailed(f"{what} gave no answer that can be used: {error}") from None
+
+
+def sweep(context):
+    """Remove what a power cut left of Sync's and the shared tools' atomic writes
+    (R-DUR-26), before the run's first write of Sync's own. The caller has proved
+    that only root can change ``paths.OWN_DIRS``."""
+    store = context.store
+    try:
+        regular, other = state.leftovers(store)
+    except state.Unlisted as error:
+        raise HookFailed(
+            f"Could not look for unfinished files at {error.path}: "
+            f"{reason(error.error)}"
+        ) from None
+    for path in regular:
+        store.remove_leftover(path)
+    for path in other:
+        context.note(
+            f"{shown(str(path))} has the name of an unfinished file of Sync's, but is "
+            "no plain file. It is left as it is."
+        )
 
 
 # The images.

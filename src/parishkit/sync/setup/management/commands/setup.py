@@ -11,7 +11,8 @@ from parishkit.sync.setup.models import SETUP
 
 
 class Command(BaseCommand):
-    """Issue the first-run setup token (the installer runs this)."""
+    """Issue the first-run setup token. A person runs this on the server once
+    Sync is installed; the installer only names it."""
 
     help = (
         "Print a one-time setup code and the address of the setup wizard. "
@@ -27,7 +28,7 @@ class Command(BaseCommand):
             if CoreSettings.setup_finished():
                 raise CommandError(
                     "Setup has already finished. If nobody can sign in, run "
-                    "'parishkit-sync recover setup-token'."
+                    "'sudo parishkit-sync recover setup-token'."
                 )
             token = tokens.issue(SETUP)
             audit.record("setup.token_issued", actor="host", details={"scope": SETUP})
