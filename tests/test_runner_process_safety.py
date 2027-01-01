@@ -7,6 +7,7 @@ and the recording ``killpg`` accepts only fake PIDs above every system's
 PID limit.
 """
 
+import errno
 import logging
 import os
 import signal
@@ -32,6 +33,8 @@ from parishkit.pk_cron_runner import (
 FAKE_PID = 999_999_901
 TERM = signal.SIGTERM
 KILL = signal.SIGKILL
+# What the harness replaces, for the tests that drive the real ones.
+REAL = {name: getattr(runner, name) for name in ("_members_visible", "_group_members")}
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +46,8 @@ def no_real_signals(monkeypatch):
 
     monkeypatch.setattr(os, "kill", refuse)
     monkeypatch.setattr(os, "killpg", refuse)
+    # No test's stuck job is kept for the rest of the run.
+    monkeypatch.setattr(runner, "_UNFINISHED", [])
 
 
 class FakeJob:
@@ -123,11 +128,14 @@ class Harness:
         self.clock = 0.0
         self.job = None
         self.spawned = []
+        # False stands for a system without /proc (macOS).
+        self.visible = True
         monkeypatch.setattr(os, "killpg", self.killpg)
         monkeypatch.setattr(runner, "_now", lambda: self.clock)
         monkeypatch.setattr(runner, "_sleep", self.sleep)
         monkeypatch.setattr(runner, "_leader_exited", self.leader_exited)
-        monkeypatch.setattr(runner, "_group_has_members", self.group_has_members)
+        monkeypatch.setattr(runner, "_members_visible", lambda: self.visible)
+        monkeypatch.setattr(runner, "_group_members", self.group_members)
 
     def make_job(
         self,
@@ -163,14 +171,14 @@ class Harness:
         assert pid == self.job.pid
         return not self.job.leader_running
 
-    def group_has_members(self, pgid):
-        """Report whether a fake member is still running (read-only)."""
+    def group_members(self, pgid):
+        """List the fake member while it is still running (read-only)."""
         assert pgid == self.job.pid
         job = self.job
         if job.members_done_at is not None and self.clock >= job.members_done_at:
             job.members_running = False
             job.members_ended_by = "SIGTERM"
-        return job.members_running
+        return [pgid + 1] if job.members_running else []
 
     def popen(self, argv, **kwargs):
         """Stand in for subprocess.Popen: hand back the fake job."""
@@ -305,7 +313,8 @@ def test_group_that_survives_kill_is_reported_and_left_unreaped(harness, caplog)
 @pytest.mark.parametrize("error", [PermissionError, OSError, ProcessLookupError])
 def test_failed_killpg_never_falls_back_to_bare_pid(harness, monkeypatch, error):
     """PS-R-015 (#2671 G2): when killpg fails, nothing is sent to the
-    leader's bare PID; the bounded reap still runs."""
+    leader's bare PID. The group is not empty at the limit, so its leader is
+    not reaped."""
     job = harness.make_job(stuck=True)
     attempts = []
 
@@ -318,7 +327,10 @@ def test_failed_killpg_never_falls_back_to_bare_pid(harness, monkeypatch, error)
     assert runner._terminate_process(job) is False
 
     assert attempts == [(FAKE_PID, TERM), (FAKE_PID, KILL)]
-    assert job.events == [("reap", pytest.approx(runner.STOP_GRACE_SECONDS))]
+    assert job.events == []
+    assert harness.clock == pytest.approx(
+        runner.STOP_GRACE_SECONDS + runner.REAP_LIMIT_SECONDS
+    )
 
 
 def test_reaped_job_is_never_signalled(harness):
@@ -785,3 +797,220 @@ def test_cli_passes_its_own_environment_to_jobs(harness, monkeypatch, tmp_path):
     [(_argv, kwargs)] = harness.spawned
     assert kwargs["env"]["PK_RUNNER_FROM_CRON"] == "yes"
     assert kwargs["env"] == dict(os.environ)
+
+
+# --- A group is finished only when it is empty (#2723) ---
+
+
+def test_dead_leader_with_a_stuck_member_is_not_finished(harness, monkeypatch):
+    """PS-R-009, PS-R-015: a member that outlives KILL means the job did not
+    finish, though its leader is dead: the leader is left unreaped, its
+    handle is kept, and a later stop sends nothing."""
+    job = harness.make_job(members_exit_on=())
+    monkeypatch.setattr(runner.subprocess, "Popen", harness.popen)
+
+    result = run_job(JobConfig("stuck", ["stuck-job"], timeout=30), base_env={})
+
+    assert result.timed_out
+    assert not result.finished
+    [problem] = result.problems
+    assert f"process group {FAKE_PID} is still running 5s after SIGKILL" in problem
+    assert job.returncode is None
+    assert [job] == runner._UNFINISHED
+    # The one "reap" is the wait that ran into the time limit.
+    assert [event for event, _when in job.events] == ["reap", "SIGTERM", "SIGKILL"]
+    assert harness.clock == pytest.approx(30 + 5 + 5)
+
+    assert runner._terminate_process(job) is False
+    assert _signals(job) == ["SIGTERM", "SIGKILL"]
+
+
+def test_member_that_ends_just_after_kill_is_waited_for(harness, monkeypatch):
+    """PS-R-015: the leader is reaped only once the group has emptied."""
+    job = harness.make_job(members_exit_on=())
+
+    def sleep(seconds):
+        harness.sleep(seconds)
+        if harness.clock >= runner.STOP_GRACE_SECONDS + 2:
+            job.members_running = False
+
+    monkeypatch.setattr(runner, "_sleep", sleep)
+
+    assert runner._terminate_process(job) is True
+    assert job.events[-1] == ("reap", pytest.approx(7.0, abs=0.1))
+
+
+def test_without_proc_only_the_leader_decides(harness):
+    """Where /proc is missing (macOS) members cannot be seen, so the stop
+    waits for the leader alone, as it always did."""
+    harness.visible = False
+    job = harness.make_job(members_exit_on=())
+
+    assert runner._terminate_process(job) is True
+
+    assert [event for event, _when in job.events] == ["SIGTERM", "SIGKILL", "reap"]
+    assert dict(job.events)["SIGKILL"] == pytest.approx(runner.STOP_GRACE_SECONDS)
+
+
+def test_group_members_reads_proc(monkeypatch, tmp_path):
+    """PS-R-009: a zombie has ended, unless another thread of it still runs;
+    a command name holding spaces and ")" does not shift the fields."""
+
+    def process(pid, state, pgrp, threads=1, name="job"):
+        fields = [state, 1, pgrp, *[0] * 14, threads, 0, 0]
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_text(
+            f"{pid} ({name}) {' '.join(map(str, fields))}\n"
+        )
+
+    process(700, "Z", 700)
+    process(701, "S", 700, name="odd) R 1 (name")
+    process(702, "Z", 700)
+    process(703, "D", 700)
+    process(704, "S", 701)
+    process(705, "Z", 700, threads=2)
+    (tmp_path / "706").mkdir()
+    (tmp_path / "self").mkdir()
+    monkeypatch.setattr(runner, "_PROC", tmp_path)
+
+    assert runner._group_members(700) == [701, 703, 705]
+    assert runner._group_members(702) == []
+    # No self/stat: this is not a /proc, so nobody can tell.
+    assert not runner._members_visible()
+    assert runner._group_has_members(702) is True
+    (tmp_path / "self" / "stat").write_text("")
+    assert runner._group_has_members(702) is False
+
+
+@pytest.fixture
+def fake_proc(monkeypatch, tmp_path):
+    """A made-up /proc with one live member, 701, of group 700 and one other
+    process, 800; ``getpgid`` knows both."""
+    for pid, pgrp in ((701, 700), (800, 800)):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_text(
+            f"{pid} (job) S 1 {pgrp} {'0 ' * 14}1 0 0\n"
+        )
+    (tmp_path / "self").mkdir()
+    (tmp_path / "self" / "stat").write_text("")
+    monkeypatch.setattr(runner, "_PROC", tmp_path)
+    monkeypatch.setattr(os, "getpgid", {701: 700, 800: 800}.__getitem__)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("error", "members"),
+    [
+        (FileNotFoundError, []),
+        (ProcessLookupError, []),
+        (OSError(errno.EMFILE, "no descriptor left"), [701]),
+        (PermissionError, [701]),
+        (MemoryError, None),
+    ],
+)
+def test_only_a_missing_process_has_ended(fake_proc, monkeypatch, error, members):
+    """PS-R-009: a member that cannot be read still runs, and a process of
+    another group that cannot be read (another user's) does not count."""
+
+    def read_text(*_args, **_options):
+        raise error
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert runner._group_members(700) == members
+    assert runner._group_has_members(700) is (members != [])
+
+
+def test_an_unreadable_member_that_ends_has_ended(fake_proc, monkeypatch):
+    """PS-R-009: it can end between the failed read and ``getpgid``; any other
+    failure there leaves the question open."""
+    (fake_proc / "701" / "stat").write_text("garbled")
+
+    def getpgid(_pid):
+        raise error
+
+    monkeypatch.setattr(os, "getpgid", getpgid)
+    error = ProcessLookupError
+    assert runner._group_members(700) == []
+    error = PermissionError
+    assert runner._group_members(700) is None
+
+
+UNREADABLE = [OSError(errno.EMFILE, "no descriptor left"), PermissionError()]
+
+
+@pytest.mark.parametrize("error", UNREADABLE, ids=["EMFILE", "EACCES"])
+def test_an_unreadable_dead_leader_has_ended(fake_proc, monkeypatch, error):
+    """PS-R-009: ``getpgid`` answers for a zombie too, so the leader's end is
+    learned from ``waitid``; when it was reaped elsewhere, nobody can tell."""
+    (fake_proc / "700").mkdir()
+    monkeypatch.setattr(os, "getpgid", {700: 700, 701: 700, 800: 800}.__getitem__)
+
+    def read_text(*_args, **_options):
+        raise error
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(runner, "_leader_exited", lambda _pid: True)
+    assert runner._group_members(700) == [701]
+    monkeypatch.setattr(runner, "_leader_exited", lambda _pid: False)
+    assert runner._group_members(700) == [700, 701]
+    monkeypatch.setattr(runner, "_leader_exited", _reaped_elsewhere)
+    assert runner._group_members(700) is None
+
+
+@pytest.mark.parametrize("error", UNREADABLE, ids=["EMFILE", "EACCES"])
+def test_a_stop_with_an_unreadable_leader_finishes_at_once(
+    harness, monkeypatch, fake_proc, error
+):
+    """PS-R-013: a leader that ends on TERM and cannot be read (a setuid one
+    under hidepid=1) neither uses up the limits nor counts as running."""
+    job = harness.make_job()
+    job.pid = 700
+    (fake_proc / "701").rename(fake_proc / "700")
+    monkeypatch.setattr(os, "getpgid", {700: 700, 800: 800}.__getitem__)
+    for name in ("_members_visible", "_group_members"):
+        monkeypatch.setattr(runner, name, REAL[name])
+
+    def read_text(*_args, **_options):
+        raise error
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+    assert runner._terminate_process(job) is True
+    assert job.events == [("SIGTERM", 0.0), ("SIGKILL", 0.0), ("reap", 0.0)]
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_an_unreadable_proc_never_prevents_kill(
+    harness, monkeypatch, fake_proc, listed
+):
+    """PS-R-013, PS-R-015: when /proc cannot be listed, or its entries cannot
+    be read, the grace runs out, KILL is sent, and after the limit the job is
+    reported as not finished."""
+    job = harness.make_job()
+    job.pid = 700
+    for name in ("_members_visible", "_group_members"):
+        monkeypatch.setattr(runner, name, REAL[name])
+
+    def refuse(*_args, **_options):
+        raise OSError(errno.EMFILE, "no descriptor left")
+
+    monkeypatch.setattr(Path, "read_text" if listed else "iterdir", refuse)
+
+    assert runner._terminate_process(job) is False
+
+    assert job.events == [("SIGTERM", 0.0), ("SIGKILL", pytest.approx(5))]
+    assert harness.clock == pytest.approx(10)
+    assert job.returncode is None
+
+
+def test_proc_that_cannot_be_looked_at_is_still_there(monkeypatch):
+    """Only a missing /proc means that members can never be seen."""
+
+    def stat(*_args, **_options):
+        raise error
+
+    monkeypatch.setattr(Path, "stat", stat)
+    error = PermissionError
+    assert runner._members_visible() is True
+    error = FileNotFoundError
+    assert runner._members_visible() is False

@@ -459,14 +459,14 @@ exceptions until they are fixed, not compliance.
   gaps.
 - **pk-cron-runner:** its
   [process teardown](../pk-cron-runner/spec.md#process-teardown-_terminate_process-_signal_handlers)
-  (bounded job timeouts, TERM, a grace and KILL to the group before the
-  leader is reaped, no bare-PID fallback, HUP, INT and TERM handled).
-  Known gap, against PS-R-013 and PS-R-015 and tracked by
-  [#2723](https://github.com/epiphany40223/parishkit/issues/2723): after KILL
-  it waits only for the leader, so a group member still ending can go
-  unreported and the next job can start early. It happens only after a stop,
-  which is already reported as a failure. Sync's job runner takes its
-  process-tree timeout handling from this code.
+  (bounded job timeouts, TERM, a grace and KILL to the group, the leader
+  reaped only once the group is empty, no bare-PID fallback, HUP, INT and
+  TERM handled). It names PS-R-015's exception there, and what it cannot
+  see: under a `/proc` mounted with `hidepid=2`, a member that runs as another
+  user, and without `/proc` (a developer's Mac), any member but the leader.
+  It reports a group that did not finish, but does not hold back a later job
+  or run. Sync's job runner takes its process-tree timeout handling from
+  this code.
 - **Sync:** the host tools' process and signal requirements (`R-PROC-…`)
   in the [host-tooling spec](../sync/host-tooling/spec.md#process-and-signal-safety),
   which are stricter (pidfds, `posix_spawn`, constructed environments), and

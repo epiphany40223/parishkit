@@ -146,9 +146,10 @@ class JobResult:
     stdout: str
     stderr: str
     timed_out: bool = False
-    # False when a stopped job's group may still be running: it survived KILL
-    # and its leader was left unreaped, or the leader was reaped outside the
-    # runner, so its group could not be signalled again (PS-R-009, PS-R-015).
+    # False when a stopped job's group may still be running: some of it
+    # survived KILL and its leader was left unreaped, or the leader was
+    # reaped outside the runner, so its group could not be signalled again
+    # (PS-R-009, PS-R-015).
     finished: bool = True
     # Seconds from just before the job started until its result was known.
     elapsed: float = 0.0
@@ -1274,11 +1275,18 @@ _ACTIVE_LOCKS: list[LockFile] = []
 _ACTIVE_PROCESSES: list[subprocess.Popen[bytes]] = []
 
 # A stopped job's group gets STOP_GRACE_SECONDS between TERM and KILL; the
-# runner then waits at most REAP_LIMIT_SECONDS to reap its leader (PS-R-013,
-# PS-R-015). Read at call time, so tests may shorten them.
+# runner then waits at most REAP_LIMIT_SECONDS for the group to end and to
+# reap its leader (PS-R-013, PS-R-015). Read at call time, so tests may
+# shorten them.
 STOP_GRACE_SECONDS = 5.0
 REAP_LIMIT_SECONDS = 5.0
 _POLL_SECONDS = 0.05
+_PROC = Path("/proc")
+# Jobs whose group KILL did not empty (PS-R-015). Each leader stays unreaped,
+# so its number cannot be reused, and its Popen is kept here for the life of
+# the process: a dropped Popen would be reaped by the next one started.
+# Nothing signals them again.
+_UNFINISHED: list[subprocess.Popen[bytes]] = []
 _LOGGER_NAME = "parishkit.pk_cron_runner"
 
 
@@ -1375,30 +1383,112 @@ def _leader_exited(pid: int) -> bool:
     return waitid(os.P_PID, pid, flags) is not None
 
 
+def _members_visible() -> bool:
+    """Return whether there is a ``/proc`` to show a group's members (Linux)."""
+    try:
+        (_PROC / "self" / "stat").stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass  # there, though it cannot be read now
+    return True
+
+
+def _is_live_member(entry: Path, pgid: int) -> bool:
+    """Return whether the process at ``/proc/<pid>`` is a live one in ``pgid``.
+
+    A zombie has ended, unless other threads of it still run: a process whose
+    first thread has ended shows as a zombie while another is stuck in the
+    kernel. Only a missing process has ended. One that cannot be read (no
+    file descriptor left; another user's, where ``/proc`` forbids it) counts
+    as live when it is in the group, which ``getpgid`` tells without a file.
+    ``getpgid`` also answers for a zombie, so the leader, our own child, is
+    asked about with ``_leader_exited``, which does not reap it. Should it have
+    been reaped elsewhere, that raises, and the caller cannot tell.
+    """
+    try:
+        stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
+        # Fields after "(comm) " are: state, ppid, pgrp, ... and, 18th, the
+        # number of threads. The command name may itself hold spaces or ")",
+        # so split at the last ")".
+        fields = stat[stat.rfind(")") + 2 :].split()
+        return int(fields[2]) == pgid and (fields[0] not in "ZX" or int(fields[17]) > 1)
+    except (FileNotFoundError, ProcessLookupError):
+        return False  # the process ended while we looked
+    except (OSError, ValueError, IndexError):
+        if int(entry.name) == pgid:
+            return not _leader_exited(pgid)
+        try:
+            return os.getpgid(int(entry.name)) == pgid
+        except ProcessLookupError:
+            return False
+
+
+def _group_members(pgid: int) -> list[int] | None:
+    """Return the live processes in ``pgid``, from ``/proc``; only reads.
+
+    None means it cannot tell, for whatever reason: the caller then takes the
+    group to be running, and no failure here keeps a stop from its KILL. One
+    scan can miss a member that forks and exits while it runs, so an empty
+    list is proof only after KILL, when nothing in the group can fork.
+    """
+    try:
+        return sorted(
+            int(entry.name)
+            for entry in _PROC.iterdir()
+            if entry.name.isdigit() and _is_live_member(entry, pgid)
+        )
+    except Exception:  # any failure, a lack of memory included
+        return None
+
+
 def _group_has_members(pgid: int) -> bool:
     """Return whether any live process other than a zombie is in ``pgid``.
 
     Reads ``/proc/<pid>/stat`` (Linux) and only reads: nothing is signalled.
     ``killpg(pgid, 0)`` cannot answer this, because the unreaped leader is a
     zombie that still belongs to the group. Where ``/proc`` is missing (macOS)
-    it cannot tell and returns True, so the caller waits out the grace.
+    or cannot be read it returns True, so the caller waits out its limit.
     """
-    proc = Path("/proc")
-    if not (proc / "self" / "stat").exists():
-        return True
-    for entry in proc.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            stat = (entry / "stat").read_text(encoding="ascii", errors="replace")
-        except OSError:
-            continue  # the process ended while we looked
-        # Fields after "(comm) " are: state, ppid, pgrp, ... The command name
-        # may itself hold spaces or ")", so split at the last ")".
-        fields = stat[stat.rfind(")") + 2 :].split()
-        if len(fields) > 2 and fields[2] == str(pgid) and fields[0] not in "ZX":
-            return True
+    return not _members_visible() or _group_members(pgid) != []
+
+
+def _reaped_elsewhere(
+    process: subprocess.Popen[bytes], problems: list[str] | None
+) -> bool:
+    """Report a leader reaped outside the runner (PS-R-009); return False.
+
+    Its PID and group may already belong to another process, so nothing more
+    is sent, and a member may still be running.
+    """
+    _report(
+        problems,
+        logging.ERROR,
+        f"job process {process.pid} was reaped outside the runner; its "
+        "group is not signalled again and may still be running",
+    )
+    process.poll()
     return False
+
+
+def _reap_ended_group(process: subprocess.Popen[bytes], limit: float) -> bool:
+    """Wait at most ``limit`` for a killed group to end, then reap its leader.
+
+    Returns False, with the leader unreaped, when something in the group is
+    still running or cannot be seen to have ended. Without ``/proc`` only the
+    leader can be checked.
+    """
+    deadline = _now() + limit
+    while _members_visible() and _group_has_members(process.pid):
+        remaining = deadline - _now()
+        if remaining <= 0:
+            return False
+        _sleep(min(_POLL_SECONDS, remaining))
+    try:
+        process.wait(timeout=max(0.0, deadline - _now()))
+    except subprocess.TimeoutExpired:
+        return False
+    return True
 
 
 def _terminate_process(
@@ -1406,63 +1496,56 @@ def _terminate_process(
 ) -> bool:
     """Stop a job's whole process group and reap its leader (PS-R-013).
 
-    Sends TERM to the group, then gives the group up to ``STOP_GRACE_SECONDS``
-    to end, watching the leader *without reaping it*, so the group stays this
-    job's and a member that ignores TERM can still be reached. The grace ends
-    early only when the leader has exited and no other live process is left
-    in the group (where that can be told); a member still cleaning up after
-    TERM gets the whole grace even when the leader is already gone. Then it
-    sends KILL to the group, which reaches nothing when the group has
-    emptied. Finally it waits at most ``REAP_LIMIT_SECONDS`` to reap the
+    Sends TERM to the group, then gives the group up to
+    ``STOP_GRACE_SECONDS`` to end, watching the leader *without reaping it*,
+    so the group stays this job's and a member that ignores TERM can still be
+    reached. The grace ends early only when the leader has exited and no
+    other live process is left in the group (where that can be told); a
+    member still cleaning up after TERM gets the whole grace even when the
+    leader is already gone. Then it sends KILL to the group, which reaches
+    nothing when the group has emptied. Finally it waits at most
+    ``REAP_LIMIT_SECONDS`` for the group to be empty, and only then reaps the
     leader (PS-R-015).
 
     Returns True once the runner has reaped the leader (or it was already).
-    Returns False when the group may still be running: the leader is still
-    running after KILL and the reap limit (stuck in the kernel, for example),
-    so it is left unreaped and its PID and group cannot be reused; or the
-    leader was reaped outside the runner, so its group is not signalled
-    again. Its bare PID is never signalled. Every report is logged and, when
-    ``problems`` is given, appended to it.
+    Returns False when the group may still be running: something in it is
+    still running after KILL and the reap limit (stuck in the kernel, for
+    example), so the leader is left unreaped and its PID and group cannot be
+    reused, its handle is kept in ``_UNFINISHED``, and a later call sends
+    nothing; or the leader was reaped outside the runner, so its group is not
+    signalled again. Its bare PID is never signalled. Every report is logged
+    and, when ``problems`` is given, appended to it.
     """
     if process.returncode is not None:
         return True
+    if process in _UNFINISHED:
+        return False
     _signal_group(process, signal.SIGTERM, problems)
     deadline = _now() + STOP_GRACE_SECONDS
     leader_exited = False
-    try:
-        while True:
+    while True:
+        try:
             leader_exited = leader_exited or _leader_exited(process.pid)
-            if leader_exited and not _group_has_members(process.pid):
-                break
-            remaining = deadline - _now()
-            if remaining <= 0:
-                break
-            _sleep(min(_POLL_SECONDS, remaining))
-    except ChildProcessError:
-        # Something else reaped the leader (PS-R-009): its PID and group may
-        # already belong to another process, so nothing more is sent, and a
-        # member that ignored TERM may still be running.
-        _report(
-            problems,
-            logging.ERROR,
-            f"job process {process.pid} was reaped outside the runner; its "
-            "group is not signalled again and may still be running",
-        )
-        process.poll()
-        return False
+        except ChildProcessError:
+            return _reaped_elsewhere(process, problems)
+        if leader_exited and not _group_has_members(process.pid):
+            break
+        remaining = deadline - _now()
+        if remaining <= 0:
+            break
+        _sleep(min(_POLL_SECONDS, remaining))
     _signal_group(process, signal.SIGKILL, problems)
-    try:
-        process.wait(timeout=REAP_LIMIT_SECONDS)
-    except subprocess.TimeoutExpired:
-        _report(
-            problems,
-            logging.ERROR,
-            f"process group {process.pid} is still running "
-            f"{REAP_LIMIT_SECONDS:.0f}s after SIGKILL; its leader is left "
-            "unreaped and the job did not finish",
-        )
-        return False
-    return True
+    if _reap_ended_group(process, REAP_LIMIT_SECONDS):
+        return True
+    _UNFINISHED.append(process)
+    _report(
+        problems,
+        logging.ERROR,
+        f"process group {process.pid} is still running "
+        f"{REAP_LIMIT_SECONDS:g}s after SIGKILL; its leader is left "
+        "unreaped and the job did not finish",
+    )
+    return False
 
 
 # The signals that stop a run (PS-R-016).

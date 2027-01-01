@@ -296,8 +296,8 @@ outcome of the job is a `JobResult`; the call blocks until that result is known:
   exit status (`returncode` ≥ 0), the signal that ended the leader
   (`end_signal`, from a negative `returncode`; `None` otherwise) and a timeout
   (`timed_out`, with `returncode == EXIT_TIMEOUT` and `end_signal` `None`).
-- `JobResult.finished` is false when the group may still be running (it
-  survived `SIGKILL`, or its leader was reaped outside the runner);
+- `JobResult.finished` is false when the group may still be running (any of
+  it survived `SIGKILL`, or its leader was reaped outside the runner);
   `JobResult.started` is false when the job never ran; and `JobResult.problems`
   lists, in order, every start and stop report (a refused or failed group
   signal, a leader reaped elsewhere, a group that survived `SIGKILL`, why the
@@ -371,7 +371,8 @@ its own ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
    in the group: it reads the process group of each entry in `/proc` (Linux)
    and signals nothing; without `/proc` it cannot tell, so the grace runs out.
    (`killpg(pgid, 0)` cannot tell either: the zombie leader still belongs to
-   the group.) So a member still cleaning up after `SIGTERM` (`rsync` or
+   the group.) A zombie has ended, unless other threads of it still run. So a
+   member still cleaning up after `SIGTERM` (`rsync` or
    `pg_dump`, say) gets the whole grace even when the leader exited at once. If
    the leader turns out to have been reaped elsewhere (`ChildProcessError`),
    nothing more is sent (its group number may be reused); that is reported and
@@ -379,12 +380,34 @@ its own ([#2672](https://github.com/epiphany40223/parishkit/issues/2672)).
 4. Send `SIGKILL` to the group, even when the leader has already exited: a
    member that ignored `SIGTERM` still gets it, and a `SIGKILL` to an emptied
    group reaches nothing.
-5. Reap the leader with `process.wait(timeout=REAP_LIMIT_SECONDS)` (5 s) and
-   return `True`. If it is still running (stuck in the kernel, for example),
-   log an error that its group survived `SIGKILL` and the job did not finish,
-   leave the leader unreaped so its PID and group cannot be reused, and return
-   `False`; `run_job` then sets `JobResult.finished=False` and the failure
-   summary says the job did not finish.
+5. Wait up to `REAP_LIMIT_SECONDS` (5 s) for the whole group to be empty, and
+   only then reap the leader and return `True`. If anything in the group is
+   still running (stuck in the kernel, for example), even when the leader is
+   dead, log an error that the group survived `SIGKILL` and the job did not
+   finish, leave the leader unreaped so its PID and group cannot be reused, and
+   return `False`; `run_job` then sets `JobResult.finished=False` and the
+   failure summary says the job did not finish. Without `/proc` (macOS) only
+   the leader can be checked.
+
+**A group that did not finish** is the exception
+[PS-R-015](../process-safety/spec.md#limits-stopping-and-reaping) allows, named
+here for `pk-cron-runner` and every caller of `run_job`. The leader's `Popen` is
+kept in `_UNFINISHED` for the life of the process, because Python reaps a
+dropped one when it starts the next. Nothing signals the group again: a later
+`_terminate_process` returns `False` at once.
+
+The runner only reports such a group; it holds nothing back. With
+`stop_on_first_failure: false` the next job of the run still starts beside it,
+and so does the next run, since the lock is released when the runner exits.
+
+**What `/proc` cannot show.** Only a process that is gone counts as ended. A
+member that cannot be read, or a `/proc` that cannot be listed (no file
+descriptor left, for example), counts as still running: the grace runs out,
+`SIGKILL` is sent all the same, and the job is reported as not finished. But
+where `/proc` is mounted with `hidepid=2` (`invisible`) and the runner is not
+root, it does not list other users' processes at all. A member that runs as
+another user (through `sudo`, say) is then not seen, and the job can count as
+finished while it runs.
 
 Each report from the stop is logged and, through `_terminate_process(process,
 problems)`, appended to the list `run_job` returns as `JobResult.problems`.
@@ -637,7 +660,8 @@ Locked-down behavior and the injection seams used:
   exactly `base_env` plus `job.env` (a hostile variable in the test's own
   environment does not reach it) and stdin from `/dev/null`; the CLI passes
   `os.environ`. `tests/test_runner.py` also checks a real child reading stdin
-  sees end of file.
+  sees end of file. A dead leader with a member that stays is not finished, not
+  reaped, and not signalled again.
 - **Redaction:** `redacted_runner_config` hides env + CLI secret args; lock
   metadata redacts secret command args; the start-of-job log line shows
   `--token '[redacted]'` and never the secret.
@@ -694,7 +718,8 @@ and `MAX_CAPTURED_OUTPUT_BYTES`, and `_log_summary` with a fake logger.
    `MAX_CAPTURED_OUTPUT_BYTES`, and `_ACTIVE_PROCESSES`/`_ACTIVE_LOCKS` tracking.
 8. Implement `select_jobs`, `run_jobs`, `_results_exit_code`.
 9. Implement `_terminate_process` (group SIGTERM → grace without reaping →
-   group SIGKILL → bounded reap, `_signal_group` checks, no bare-PID fallback) and
+   group SIGKILL → bounded wait for an empty group → reap, `_signal_group`
+   checks, no bare-PID fallback) and
    `_signal_handlers` (SIGHUP/SIGINT/SIGTERM cleanup → `SystemExit(128+signum)`,
    later signals caught, `SIGCHLD` default).
 10. Implement `build_parser` (shared + tool-specific flags, `--version`),
