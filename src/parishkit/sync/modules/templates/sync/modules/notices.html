@@ -21,7 +21,7 @@ one is rendered, so it never focuses an empty one.
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body">
     <p class="notice-title">{% if form.problems > 1 %}Fix {{ form.problems }} problems to save{% else %}Fix this problem to save{% endif %}</p>
-    <ul>{% for entry in form.summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}{% for text in form.general %}<li>{{ text }}</li>{% endfor %}</ul>
+    <ul>{% for entry in form.summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.id }}">{% include "sync/modules/entry.html" %}</a></li>{% endfor %}{% for entry in form.general %}<li{% if entry.inside %} data-error-inside="{{ entry.inside }}"{% endif %}>{% include "sync/modules/entry.html" %}</li>{% endfor %}</ul>
   </div>
 </div>
 {% endif %}

@@ -38,6 +38,19 @@
 .cf-readonly-note .icon { flex: none; margin-top: .1rem; }
 .cf-list { min-height: 6rem; }
 
+/* A union's fields (UI-R-014): only the chosen type's fieldset shows. */
+.cf-variant { margin: 0; }
+.cf-drops { margin: 0; align-items: flex-start; }
+
+/* A list of unions: numbered items, each in its own box. */
+.cf-items { display: grid; gap: var(--s3); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.cf-item { min-width: 0; padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.cf-item-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+.cf-item-title { margin: 0; font-weight: 600; }
+.cf-item .select { max-width: 18rem; }
+.cf-item .cf-variant > .field:last-child { margin-bottom: 0; }
+.cf-items-status { margin: 0; }
+
 /* ---- Page actions ------------------------------------------------------ */
 
 .cf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--border); }

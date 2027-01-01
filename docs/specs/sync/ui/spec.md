@@ -479,8 +479,15 @@ its module's schema. The example's fields are illustrative; the
 - **Widgets:**
   - a single reference;
   - an On/Off segmented choice;
-  - a list of variant records (sources), each with a Type select that shows
-    only its variant's fields;
+  - a union: a Type select that shows only its variant's fields, with a
+    reserved line under it naming the fields a save drops;
+  - a list of unions (sources): numbered items, each such a union, with
+    Remove. Add, its status line and the list's error line stand above the
+    items, not below them as in the prototype, so a new item never moves
+    the button that added it
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Focus
+    goes to an added item's Type; after a removal, to the Type of the item
+    beside it, else to Add;
   - multi-references as chips that open the [entity picker](#entity-picker);
   - nested option groups.
 - **Actions:** Save, Preview this change, and a link back to the module,

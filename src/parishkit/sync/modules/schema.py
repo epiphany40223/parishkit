@@ -803,6 +803,13 @@ def variant_of(node: Node, value) -> Node | None:
     return node.variants.get(kind) if isinstance(kind, DISCRIMINATORS) else None
 
 
+def segment(kind) -> str:
+    """A variant's part of its fields' keys: its type, with every character
+    but a letter or digit written as "_<hex>_", so neither a "." nor a "-"
+    in it can be taken for the end of a part (forms' ``Field.id``)."""
+    return re.sub(r"[^A-Za-z0-9]", lambda found: f"_{ord(found[0]):x}_", str(kind))
+
+
 def fits(value, node: Node) -> bool:
     """Whether ``value`` has the shape ``node`` reads, one level down,
     which every reader here relies on: a group or union an object (a

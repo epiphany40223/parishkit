@@ -153,10 +153,10 @@ Each is added to the spec in the pull request that implements it.
   - [x] **2.5b** Browser and axe tests (`tests/sync/browser/test_modules_table_browser.py`) for every state of 2.4, including two sessions editing one record (out of date) and different records (both saved).
     _Spec: ../ui/spec.md#common-states_
 
-- [ ] **3** Discriminated unions: variant pickers (`pr/sync-modules-unions`, Refs #2216)
-  - [ ] **3.1** A union field renders a Type select that shows only the chosen variant's fields (UI-R-014: hidden fields are not sent or validated). Changing the type keeps another variant's typed values until Save, and the summary says which fields the save drops. Lists of union records (sources) support add and remove, with numbered titles.
+- [x] **3** Discriminated unions: variant pickers (`pr/sync-modules-unions`, Refs #2216)
+  - [x] **3.1** A union field renders a Type select that shows only the chosen variant's fields (UI-R-014: hidden fields are not sent or validated). Changing the type keeps another variant's typed values until Save, and the summary says which fields the save drops. Lists of union records (sources) support add and remove, with numbered titles.
     _Spec: spec.md#config-schema, ../ui/spec.md#configuration-form_
-  - [ ] **3.2** Diffs and History name the variant ("Source 1 (Ministry)"), and a revert across a variant change validates as a whole. Browser and axe tests.
+  - [x] **3.2** Diffs and History name the variant ("Source 1 (Ministry)"), and a revert across a variant change validates as a whole. Browser and axe tests.
     _Spec: spec.md#saving-preview-and-revisions_
 
 - [ ] **4** Typed hooks for later issues (`pr/sync-modules-hooks`, Closes #2216)

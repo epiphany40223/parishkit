@@ -1,0 +1,7 @@
+{% comment %}Every variant's fields, one fieldset each, all but the chosen one's
+hidden and disabled, so a browser sends none of their inputs (UI-R-014).
+Each is a child of its data-cf-union element, which is how config-form.js
+tells it from a nested union's. data-cf-held says what each of its fields
+is when it holds nothing (forms.Variant.held).{% endcomment %}{% for variant in field.variants %}<fieldset class="cf-variant" id="{{ variant.id }}" role="none" data-cf-variant="{{ variant.kind }}" data-cf-held="{{ variant.held }}"{% if not variant.chosen %} hidden disabled{% endif %}>
+    {% for child in variant.fields %}{% include child.template with field=child %}{% endfor %}
+  </fieldset>{% endfor %}
