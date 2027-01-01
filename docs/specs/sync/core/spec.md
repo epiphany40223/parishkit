@@ -73,10 +73,11 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
 
 ## First-run setup
 
-1. The installer generates a **one-time setup code** (a token) and prints
-   it with the setup address (see
-   [deployment](../deployment/spec.md#installer)). The code is typed into
-   the setup page, never put in the address.
+1. `sudo parishkit-sync setup`, run on the server, generates a **one-time
+   setup code** (a token) and prints it with the setup address. The
+   installer names that command at its end, and never shows a code itself
+   (see [deployment](../deployment/spec.md#installer)). The code is typed
+   into the setup page, never put in the address.
 2. The setup wizard, reached only with that code, walks the administrator
    through: choosing the identity provider and entering its OAuth client;
    naming the first administrator; escrowing the credential master key (see

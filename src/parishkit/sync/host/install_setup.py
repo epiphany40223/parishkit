@@ -150,7 +150,7 @@ def _reasons(context, one_offs, files, name):
     else:
         what = f"reading {paths.SYNC_YAML} with Sync's own rules"
         hostfiles.read_bootstrap(context.run, one_offs, image, paths.SYNC_YAML, what)
-    if _subnet_differs(context, there):
+    if subnet_differs(context, there):
         found.append("its network has another subnet than its settings say")
     if renamed:
         found.append(
@@ -172,7 +172,7 @@ def has_network(context):
     return status(ended) == oneoff.EXISTS
 
 
-def _subnet_differs(context, there):
+def subnet_differs(context, there):
     """Whether ``sync.yaml``, if it is ``there``, must be written for the subnet of
     Sync's network. A network that Sync could not use is refused, also where the file
     is missing and made later. A network that is missing is made behind the hold, as

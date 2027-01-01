@@ -16,7 +16,16 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import said, status
 
-from . import calls, hostfiles, install_host, install_setup, paths, state, units
+from . import (
+    calls,
+    failed,
+    hostfiles,
+    install_host,
+    install_setup,
+    paths,
+    state,
+    units,
+)
 from .install_questions import NAME
 
 # ``first_start``'s limit, which a test adds up from every call in it (the deployment
@@ -31,8 +40,17 @@ PREPARE = (
     ("collectstatic", "put the files of its pages in place"),
 )
 # Sync's own log, whatever log driver Podman gives its units' containers.
-LOG = f"sudo journalctl -u {state.service(hostfiles.CONTAINERS[0])} -n 50"
+LOG = f"sudo journalctl --no-pager -u {state.service(hostfiles.CONTAINERS[0])} -n 50"
 AGAIN = "Then run the installer again."
+# What to do when running it again does not help: the data is never the way out.
+SAME = (
+    f"If the same happens again, stop and ask for help: {state.HELP}. Send the end of "
+    f"{paths.INSTALL_LOG}, and never a key, a backup or the database. That page is "
+    "public, so take out your portal's name first. Delete nothing of Sync's: its "
+    "files hold your settings and its history."
+)
+# How long ``health`` waits before it asks a Sync that gave no answer once more.
+ONCE_MORE = 10.0
 # What to look at when the site's certificate does not come
 # (``Install.page_advice``). Sync's network has no IPv6.
 PAGE_ADVICE = (
@@ -52,6 +70,14 @@ def first_start(context, answers):
         # A record that was lost has no subnet since ``setup`` made it anew. Without
         # it nobody could tell later which entry of ``sync.yaml`` is Sync's own.
         if install_setup.has_network(context):
+            # ``sync.yaml`` is not written under a Sync that runs: it would go on
+            # with what it has read.
+            if install_setup.subnet_differs(context, True):
+                raise HookFailed(
+                    "Sync's network got another subnet while this run was going on, so "
+                    "Sync has to stop for it. Sync was left as it is",
+                    advice="Run the installer again.",
+                )
             _trusted(context, one_offs)
         return
     if not held:
@@ -62,10 +88,22 @@ def first_start(context, answers):
         what = f"having Sync {does}"
         ended = one_offs.result(context.run, name, what, image=context.target.image)
         if status(ended) != 0:
-            raise units.failure(store, f"Sync could not {does}: {said(ended, 'it')}")
+            _wrote(context, ended)
+            reason = f"Sync could not {does}: {failed.words(ended, 'it')}"
+            refusal = units.failure(store, reason)
+            advice = f"{refusal.advice} {SAME}".strip()
+            raise HookFailed(reason, advice=advice)
     units.network(context)
     _trusted(context, one_offs)
     units.start(context)
+
+
+def _wrote(context, ended):
+    """Have all that a command wrote when it failed in the log (``failed.whole``). A
+    hook has no way to the log alone, so the terminal shows it too."""
+    if lines := failed.whole(ended):
+        begins = "What Sync wrote, for whoever helps you (the reason is at the end):"
+        context.note("\n".join([begins, *lines]))
 
 
 def _trusted(context, one_offs):
@@ -100,6 +138,9 @@ def health(context, answers):
         ]
     what = "asking Sync whether it is well"
     ended = calls.result(context.run, "health", what)
+    if status(ended) != 0:  # No answer, which a busy moment gives too.
+        context.pause(ONCE_MORE)
+        ended = calls.result(context.run, "health", what)
     if status(ended) != 0:
         return [_not_well(f"{what} failed: {said(ended, 'it')}")]
     found = hostfiles.parsed(ended.output or b"", what)
@@ -136,9 +177,10 @@ def handoff(context, answers):
     site = f"https://{answers[NAME].value}"
     if "release" in context.state:
         return [
-            f"Sync is at {site}. Sign in there as before.",
+            f"Sync is at {site}.",
             "If this repair changed the portal's name, nobody can sign in there until "
             "your sign-in provider (Google or Microsoft) has the new address too.",
+            "Otherwise sign in there as before.",
             "If Sync was never set up, run on this server: sudo parishkit-sync setup. "
             "It shows a setup code and the address to enter it at.",
         ]

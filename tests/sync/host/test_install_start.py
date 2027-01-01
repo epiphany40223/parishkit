@@ -17,6 +17,7 @@ from parishkit.hosttools import https
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.sync.host import (
     calls,
+    failed,
     install_setup,
     install_start,
     oneoff,
@@ -24,8 +25,10 @@ from parishkit.sync.host import (
     state,
 )
 
+from . import test_failed
 from .fakepodman import Outcome
 from .fakesystemctl import NEW_SUBNET
+from .test_failed import no_database
 from .test_install_setup import (
     BOTH,
     CADDY,
@@ -162,16 +165,40 @@ def test_a_sync_that_lost_its_hold_keeps_its_database(host):
 def test_a_command_that_fails_leaves_sync_held(tmp_path, name, first):
     host = bare(tmp_path) if first else damaged(tmp_path)
     install(host)
-    host.podman.answers[name] = lambda *_: Outcome(1, b"disk I/O error\n")
-    with pytest.raises(HookFailed, match="disk I/O error") as no:
-        start(host)
+    wrote = no_database(tmp_path)
+    host.podman.answers[name] = lambda *_: Outcome(1, wrote)
+    hook = Hook(host)
+    with pytest.raises(HookFailed) as no:
+        install_start.first_start(hook, given(NAME))
     assert no.value.reason.startswith("Sync could not p")
+    assert no.value.reason.endswith("DatabaseError: file is not a database")
+    # All of it is in the log, which has every note.
+    (said,) = [note for note in hook.notes if note.startswith("What Sync wrote")]
+    assert said.splitlines()[1:] == failed.whole(test_failed.Result(wrote))
     assert state.held(host.durable()) and running(host) == set()
     assert not [each for each in host.podman.containers if oneoff.PREFIX in each]
+    advice = no.value.advice
     if first:
-        assert no.value.advice == "Run the installer again."
+        assert advice.startswith("Run the installer again. If the same happens again")
+    assert state.HELP in advice and str(paths.INSTALL_LOG) in advice
+    assert "Delete nothing" in advice and len(advice) <= 1000
     del host.podman.answers[name]
     again(host, NAME)
+
+
+def test_a_network_that_changed_meanwhile_stops_the_run_and_not_sync(host):
+    install(host)
+    host.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]
+    settled(host)
+    before = host.snapshot()
+    with pytest.raises(HookFailed, match="got another subnet") as no:
+        start(host)
+    assert no.value.advice == "Run the installer again."
+    assert host.snapshot() == before and running(host) == BOTH
+    hook = install(host)
+    assert hook.notes[0].startswith("Sync has to stop, since its network has another")
+    start(host)
+    assert running(host) == BOTH and b"10.89.7.0/24" in host.read(paths.SYNC_YAML)
 
 
 # Cut at every step.
@@ -293,12 +320,29 @@ def test_the_first_start_has_time_for_every_call_in_it(tmp_path):
 # Whether Sync is well.
 
 
-def asked(host, **fields):
-    """What ``health`` finds when Sync answers ``fields``; the hook too."""
-    said = json.dumps(WELL | fields).encode() + b"\n"
-    host.podman.answers["--json"] = lambda *_: Outcome(0, said)
+def looks(host):
+    """What ``health`` is given; its waits are only written down."""
     hook = Hook(host)
-    return install_start.health(hook, given()), hook
+    hook.waits = []
+    hook.pause = hook.waits.append
+    return hook
+
+
+def answering(host, **fields):
+    """Sync's answer of ``fields``; one that is None is not in it."""
+    found = {k: v for k, v in (WELL | fields).items() if v is not None}
+    return Outcome(0, json.dumps(found).encode() + b"\n")
+
+
+def asked(host, **fields):
+    """What ``health`` finds when Sync answers ``fields``; the hook too. An answer
+    is asked for once."""
+    said = answering(host, **fields)
+    host.podman.answers["--json"] = lambda *_: said
+    hook = looks(host)
+    found = install_start.health(hook, given())
+    assert hook.waits == []
+    return found, hook
 
 
 def test_a_sync_that_is_well_has_no_reasons_and_nothing_changes(host):
@@ -314,6 +358,7 @@ def test_a_sync_that_is_well_has_no_reasons_and_nothing_changes(host):
     [
         ({"database": False, "config_upgrades": "failed"}, "cannot use its database"),
         ({"config_upgrades": "failed"}, "an upgrade of Sync's settings failed"),
+        ({"config_upgrades": None}, "an upgrade of Sync's settings failed"),
         ({"status": "unavailable"}, "says that it is not well"),
         ({"database": None}, "cannot use its database"),
     ],
@@ -321,7 +366,8 @@ def test_a_sync_that_is_well_has_no_reasons_and_nothing_changes(host):
 def test_what_keeps_sync_from_working_is_said_once_with_what_to_do(host, fields, words):
     (reason,), _ = asked(host, **fields)
     assert words in str(reason)
-    assert "sudo journalctl -u parishkit-sync.service -n 50" in reason.advice
+    shows = "sudo journalctl --no-pager -u parishkit-sync.service -n 50"
+    assert shows in reason.advice
     assert "run the installer again" in reason.advice and state.HELP in reason.advice
 
 
@@ -348,8 +394,14 @@ def test_a_sync_that_does_not_run_or_runs_another_release_is_not_well(host):
 
 def test_a_sync_that_gives_no_answer_is_not_well(host):
     host.podman.answers["--json"] = lambda *_: Outcome(1, b"healthcheck: refused\n")
-    (reason,) = install_start.health(Hook(host), given())
+    hook = looks(host)
+    (reason,) = install_start.health(hook, given())
     assert "healthcheck: refused" in str(reason)
+    assert hook.waits == [install_start.ONCE_MORE]  # Asked twice, and no more.
+    assert [call.argv for call in host.calls].count(calls.argv("health")) == 2
+    ends = [Outcome(1, b"healthcheck: timed out\n"), answering(host)]
+    host.podman.answers["--json"] = lambda *_: ends.pop(0)
+    assert install_start.health(looks(host), given()) == [] and ends == []
     host.podman.answers["--json"] = lambda *_: Outcome(0, b"[]\n")
     (reason,) = install_start.health(Hook(host), given())
     assert "cannot use its database" in str(reason)
@@ -389,9 +441,10 @@ def test_the_last_words_of_an_install_lead_to_the_setup(tmp_path):
 
 def test_the_last_words_of_a_repair_lead_to_the_portal(host):
     lines = install_start.handoff(Hook(host), given(OTHER))
-    assert lines[0] == f"Sync is at https://{OTHER}. Sign in there as before."
+    assert lines[0] == f"Sync is at https://{OTHER}."
     assert "changed the portal's name" in lines[1]
-    assert lines[2].startswith("If Sync was never set up, run on this server: sudo")
+    assert lines[2] == "Otherwise sign in there as before."
+    assert lines[3].startswith("If Sync was never set up, run on this server: sudo")
     assert host.calls == []
 
 

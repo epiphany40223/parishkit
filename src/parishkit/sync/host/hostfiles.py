@@ -51,7 +51,7 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import Interrupted, Unfinished, said, status
 
-from . import calls, oneoff, paths, release, state
+from . import calls, failed, oneoff, paths, release, state
 
 # The labels of Sync's image that name its version and the Caddy image it was
 # tested with (deploy/sync/Dockerfile).
@@ -793,11 +793,14 @@ def read_bootstrap(run, one_offs, image, where, what):
     host"). ``HookFailed`` if Sync would not start with it, or, in other words,
     if the image gave no answer, which says nothing of the file."""
     ended = one_offs.result(run, "bootstrap", what, image=image, yaml=str(where))
-    if status(ended) not in (0, REFUSED):
+    # Python ends with that status too, for an error that Sync did not foresee.
+    traced = failed.traced(ended)
+    if status(ended) not in (0, REFUSED) or traced:
+        why = (failed.words if traced else said)(ended, "podman")
         raise HookFailed(
-            f"Sync's image could not be asked to read {paths.SYNC_YAML}: "
-            f"{said(ended, 'podman')}. This says nothing of that file",
-            advice=f"Put what Podman says right. {THEN}",
+            f"Sync's image could not be asked to read {paths.SYNC_YAML}: {why}. This "
+            "says nothing of that file",
+            advice=f"Put that right. {THEN}",
         )
     if status(ended) == REFUSED:
         raise HookFailed(

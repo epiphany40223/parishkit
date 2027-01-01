@@ -62,6 +62,8 @@ TABLE = {
     "needs": set(),
     # The hooks' calls: pure logic over the run it is given.
     "calls": set(),
+    # What a failed command wrote, for a person and the log: pure logic.
+    "failed": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(

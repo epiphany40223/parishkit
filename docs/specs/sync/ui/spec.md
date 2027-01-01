@@ -569,8 +569,8 @@ no sidebar. Its five steps are:
 The step list is shown beside the form at 64rem and wider, and collapsed
 below that. Leaving with unsaved changes asks first.
 
-The wizard opens with a **one-time setup code** that the installer prints
-on the server. The person types it into the setup page; it is never part
+The wizard opens with a **one-time setup code** that
+`sudo parishkit-sync setup` prints on the server. The person types it into the setup page; it is never part
 of an address. Step completion lives in the session that entered the
 code. A new code (`parishkit-sync recover setup-token`) starts the step
 bar again, but every saved value is kept and pre-filled, so nothing is
