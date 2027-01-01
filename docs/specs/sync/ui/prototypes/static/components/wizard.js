@@ -20,8 +20,9 @@
   var STEPS = ["Sign-in provider", "First administrator", "Save the master key",
     "Time zone and ParishSoft", "Review and finish"];
   var ICON = "static/icons.svg#i-";
-  // How a secret field's help says where the secret can be seen again: only
-  // through the audited Reveal on its credential's page (UI-R-017).
+  // How the ParishSoft API key's help says where the key can be seen again:
+  // only through the audited Reveal on its credential's page (UI-R-017). The
+  // sign-in secret is never revealed, and its help says so.
   var STORED = "Sync stores it encrypted. It is shown again only through Reveal on the Credentials page.";
 
   var root = document.querySelector("[data-wizard]");
@@ -540,8 +541,9 @@
     var same = sameApp();
     // Only Microsoft Entra lists a secret's Value beside its Secret ID.
     $("#w-secret-help").textContent = same ?
-      "A client secret is saved. " + STORED + " Enter a new one only to replace it." :
-      (chosen === "entra" ? "Paste the secret's Value, not its Secret ID. " : "Paste the client secret. ") + STORED;
+      "A client secret is saved; it is never shown again. Enter a new one only to replace it." :
+      (chosen === "entra" ? "Paste the secret's Value, not its Secret ID. " : "Paste the client secret. ") +
+      "It is never shown again.";
     $("#w-secret").placeholder = same ? "Saved" : "";
   }
 

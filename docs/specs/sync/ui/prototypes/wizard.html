@@ -89,7 +89,7 @@
             </div>
             <div class="field">
               <label class="label" for="w-secret">Client secret</label>
-              <p class="help" id="w-secret-help">A client secret is saved. Sync stores it encrypted. It is shown again only through Reveal on the Credentials page. Enter a new one only to replace it.</p>
+              <p class="help" id="w-secret-help">A client secret is saved; it is never shown again. Enter a new one only to replace it.</p>
               <div class="wizard-inline">
                 <input class="input input-mono" id="w-secret" name="client_secret" type="password" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" placeholder="Saved" aria-describedby="w-secret-help w-secret-error">
                 <button class="btn" type="button" data-reveal="w-secret"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye"/></svg><span data-reveal-word>Show</span><span class="visually-hidden"> client secret</span></button>
@@ -270,7 +270,7 @@
       </div>
       <div class="field">
         <label class="label" for="x-sec">Client secret</label>
-        <p class="help" id="x-sec-help">Paste the secret's Value, not its Secret ID. Sync stores it encrypted. It is shown again only through Reveal on the Credentials page.</p>
+        <p class="help" id="x-sec-help">Paste the secret's Value, not its Secret ID. It is never shown again.</p>
         <div class="wizard-inline">
           <input class="input input-mono" id="x-sec" type="text" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" value="Qp58Q~exampleSecretValue2xWm" aria-describedby="x-sec-help">
           <button class="btn" type="button"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-eye-off"/></svg>Hide<span class="visually-hidden"> client secret</span></button>
