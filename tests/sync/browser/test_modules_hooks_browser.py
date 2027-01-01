@@ -145,6 +145,7 @@ STATES = {
     "broken": PAGE,
     "none-broken": f"{PAGE}?q=nothing&status=broken",
     "schedule": f"{PAGE}?tab=schedule",
+    "producer": "/modules/parishsoft/?tab=schedule",
     "rule": f"{PAGE}rules/{{0}}/",
 }
 
