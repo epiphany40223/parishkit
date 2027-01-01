@@ -149,6 +149,12 @@ class CalendarsConfig(ConfigModel):
     calendars: list[Calendar] = Field(default_factory=list, title="Calendars")
 
 
+class TwoTablesConfig(CalendarsConfig):
+    """Two tables of calendars, which no planned module has."""
+
+    halls: list[Calendar] = Field(default_factory=list, title="Halls")
+
+
 class Mapping(Record):
     """One workgroup and the list it fills. Two mappings of one list would
     remove each other's members, but one workgroup may fill several."""
@@ -198,6 +204,7 @@ GROUPS = planned(
     GroupsConfig,
     consumes=("parishsoft.core",),
     credentials=GOOGLE,
+    lookups={"google_group": "google"},
 )
 ROSTERS = planned(
     "rosters",
@@ -205,8 +212,22 @@ ROSTERS = planned(
     RostersConfig,
     consumes=("parishsoft.core",),
     credentials=GOOGLE,
+    lookups={"drive_file": "google"},
 )
-CALENDARS = planned("calendars", "Calendars", CalendarsConfig, credentials=GOOGLE)
+CALENDARS = planned(
+    "calendars",
+    "Calendars",
+    CalendarsConfig,
+    credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
+TWO_TABLES = planned(  # in no list: a test installs it in place of CALENDARS
+    "calendars",
+    "Calendars",
+    TwoTablesConfig,
+    credentials=GOOGLE,
+    lookups={"calendar": "google"},
+)
 CONTACTS = planned(
     "constant-contact",
     "Constant Contact",
@@ -221,4 +242,5 @@ CONTACTS = planned(
     ),
     consumes=("parishsoft.core",),
     credentials={"constant_contact": Slot(("oauth",), "Constant Contact")},
+    lookups={"cc_list": "constant_contact"},
 )

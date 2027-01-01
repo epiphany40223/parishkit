@@ -42,7 +42,9 @@
  *   out (config-form.js's confirm dialogs); reads wait while it is open.
  *   Its answer focuses the table, and the outcome is said on the bar's
  *   line;
- * - the empty table's button clears the search, the filter or both.
+ * - the empty table's button clears the search, the filter or both;
+ * - Check now: how the check stands is said on its line, and the table is
+ *   read again once the service has answered (``followCheck``).
  *
  * Every listener is delegated, so swapped-in content works like the first.
  * The table's part of each request's life is its watch (``watched``),
@@ -73,6 +75,8 @@
       return;
     }
     paintAll(document);
+    followChecks(document);
+    document.addEventListener("parishkit:drawn", onDrawn);
     document.addEventListener("change", onChange);
     document.addEventListener("input", onInput);
     document.addEventListener("click", onClick);
@@ -228,6 +232,51 @@
     } else {
       section.removeAttribute("data-ct-lock");
     }
+  }
+
+  /* ---- Check now ---------------------------------------------------------- */
+
+  /**
+   * Says how the table's check stands (check_state.html) on its line,
+   * which outlives every redraw. Once it is over, what read itself is
+   * taken away, which ends its polling (sync.js); after one that came to
+   * something every table that can show it is read again, in the view it
+   * shows, for the notice, the counts and the rows: a check asks about
+   * all that the module uses. "unsure": something got no clear answer.
+   */
+  function followCheck(section) {
+    var where = part(section, "check");
+    var check = where && where.querySelector("[data-ct-check]");
+    var line = part(section, "check-status");
+    if (!check || !line) {
+      return;
+    }
+    var state = check.getAttribute("data-ct-check");
+    var tone = { done: "ok", unsure: "warn", failed: "error" }[state];
+    sync.say(line, check.textContent.trim(), tone || "working");
+    if (tone) {
+      where.replaceChildren();
+    }
+    if (state === "done" || state === "unsure") {
+      document.querySelectorAll("[data-ct]").forEach(function (each) {
+        if (part(each, "check")) {
+          requests.read(part(each, "nav"));
+        }
+      });
+    }
+  }
+
+  /** What a check's region drew when it read itself. */
+  function onDrawn(event) {
+    var section = event.target.closest("[data-ct]");
+    if (section && event.target === part(section, "checking")) {
+      followCheck(section);
+    }
+  }
+
+  /** Follows the checks that were out when the page (or ``root``) was drawn. */
+  function followChecks(root) {
+    root.querySelectorAll("[data-ct]").forEach(followCheck);
   }
 
   /* ---- The bulk bar (UI-R-013) ------------------------------------------- */
@@ -584,6 +633,9 @@
     },
     onAnswer: function (request) {
       ended(request);
+      if (request.form.closest(".ct-check-bar")) {
+        followCheck(request.data.section);
+      }
     },
     onFail: function (request) {
       if (!request.write) {
@@ -649,6 +701,7 @@
     if (target.id === "cf-region") {
       keepTyped(target);
       paintAll(target);
+      followChecks(target);
       return;
     }
     if (!target.classList.contains("ct-region")) {

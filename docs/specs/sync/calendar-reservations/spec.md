@@ -14,6 +14,14 @@ which remains the reference.
   read the calendars and update attendee responses on them (the full
   Calendar scope the CLI tool uses), because the module accepts and declines
   pending reservations, not just reads them.
+- The [lookups](../modules/spec.md#lookups) of calendars' names use the same
+  slot with the two narrowest scopes that read them:
+  `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (the
+  account's list) and
+  `https://www.googleapis.com/auth/calendar.calendars.readonly` (one calendar).
+  The Administrator grants both to the service account in the Google Admin
+  console (domain-wide delegation), beside the full scope: Google doesn't
+  document whether a wider scope that is granted covers a narrower one.
 
 ## What changes from the CLI tool
 

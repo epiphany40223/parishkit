@@ -171,6 +171,11 @@ Overview: [Sync spec](../spec.md).
     the value or name and dropped, and outside a transaction it waits at
     most a moment for the write lock, so a job's read never fails or waits
     because of it.
+  - `value_for_lookup(user, module, slot)` is for the
+    [lookups](../modules/spec.md#lookups) that a page asks for, and for
+    nothing else, which a test checks. It works like `value_for`, but also for
+    a module that is off, as a module is set up before it is turned on. In
+    return it needs a signed-in administrator and refuses anyone else.
   - An unknown module or slot is a `LookupError`.
 
 ## Kinds

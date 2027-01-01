@@ -15,6 +15,7 @@ urlpatterns = [
     # Before the record's address, which would take "bulk" for an id.
     path("<slug:name>/<slug:collection>/bulk/", views.table_bulk, name="table-bulk"),
     path("<slug:name>/<slug:collection>/undo/", views.table_undo, name="table-undo"),
+    path("<slug:name>/<slug:collection>/check/", views.table_check, name="table-check"),
     path(
         "<slug:name>/<slug:collection>/<str:record_id>/",
         views.record_page,

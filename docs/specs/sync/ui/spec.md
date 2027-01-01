@@ -631,11 +631,32 @@ example.
   never moves ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
   It is in its success colour only when every reference in the table was
   checked and none is missing. If none is missing but some weren't checked,
-  it says how many records use one of those, in the neutral colour.
-  Otherwise a second line says "As of" and the time of the oldest answer
-  that the notice rests on. Neither the notice nor the choice is drawn for
+  it says how many records use one of those, in the neutral colour, and so
+  for those that Sync asked about without a clear answer ("Sync couldn't tell
+  whether 1 calendar still exists."), with "Asked" and the time on a second
+  line. Otherwise that line says "As of" and the time of the oldest answer
+  that the notice rests on. A record that is itself the upstream entity (its
+  only reference is one that no other record may hold, as for a calendar to
+  audit) isn't said to use something: "1 calendar can no longer be found."
+  Neither the notice nor the choice is drawn for
   records that can't hold a reference, or until a service has answered for
-  what they can hold. Off is offered only for records that turn on and off.
+  what they can hold, unless Check now can ask it. Off is offered only for
+  records that turn on and off.
+- **Check now** stands under the notice where a
+  [lookup](../modules/spec.md#lookups) can ask about what the records use, with
+  a link to where its credential is chosen and a reserved status line.
+  - Without a credential that can be used it is unavailable with the reason.
+    During an update it is unavailable like every change.
+  - While a check runs, the line says "Checking Google Calendar…", also on a
+    page opened meanwhile, and the rest of the page can be used. Pressing it
+    again joins the check that runs.
+  - Then the line says what came of it, in the warning's tone where the
+    service gave no clear answer about something. A check covers the whole
+    module, so after an answer every table of it on the page reads its
+    notice, counts and rows again, in the view it shows. A failure says why
+    and that nothing was changed, or what to do.
+  - Less than 30 seconds after the last check began it is refused, with the
+    seconds to wait.
 - **Bulk actions save at once.** Turn on, Turn off and Delete each save as
   one revision and offer Undo, so the table never holds unsaved changes.
   Preview stays on the rule's own page.
@@ -1051,6 +1072,18 @@ One more has the Administrator's 2026-12-01 approval
   button (UI-R-011). Each field still shows its own error (Search's on
   the bar's reserved line), and the summary appears after the control
   that was used, as UI-R-011 allows.
+
+One more (*Proposed*) waits for the Administrator's approval
+([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
+
+- **On a phone a long message may move a collection table** (*Proposed*),
+  against
+  [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). In a column
+  narrower than 34rem, Check now's line and the bulk bar's line keep room for
+  two lines, which the usual messages need. Room for the longest would leave
+  a gap above the table all the time, and nobody is pointing at the table
+  while a message arrives. The notice may also take a line more or less
+  there. Wider columns keep room for the longest.
 
 ## Back-end behaviour the designs assume
 

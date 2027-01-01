@@ -20,6 +20,12 @@ Each module declares:
   as well: the ParishSoft download uses `parishsoft`. Registration refuses a
   name Sync has no slot for, and one the module's own slots use too, because
   a job asks for either by its name alone.
+- `lookups` — for each kind of [reference](#references) that its config can
+  hold, which of its credential slots the pages
+  [look names up](#lookups) with, for example `{"calendar": "google"}`.
+  ParishSoft's kinds are left out, as they use Sync's own slot. Registration
+  refuses a kind without a slot, one that the config can't hold, and a slot
+  whose kinds of credential don't fit.
 - `consumes` and `produces` — dataset names, in the same form (see
   [jobs](../jobs/spec.md#datasets)).
 - `jobs` — one or more entry points, each with a default schedule (in one of
@@ -33,7 +39,7 @@ Each module declares:
     needs one.
   - `run` is the dotted path of the job's function. Registration checks its
     form only: the job's own process alone imports it, so the portal never
-    loads a module's client libraries.
+    loads a module's client libraries, but for [lookups](#lookups).
   - **Each module has a test that imports every `run` path it declares** and
     finds a function there. Nothing else would show a misspelled path
     before the job's first run.
@@ -569,6 +575,76 @@ ministries:
 
 Single-reference fields use the same picker with single selection.
 
+*Proposed:* a calendar is picked from the account's own list of calendars. One
+that isn't on it can be added by its ID, which must be looked up before it can
+be saved.
+
+### Lookups
+
+A lookup asks a service what some entities are called, for a person who waits
+for the answer on a page. **Check now** on a
+[collection table](../ui/spec.md#collection-table) asks about everything that
+the module's config references, of the kinds that the table can hold.
+Calendars can be looked up; each other kind comes with the first module that
+uses it, and until then its table has no Check now.
+
+- **A lookup runs in a thread of the portal, not in a process of its own:**
+  the smallest server has no memory for one more. This is the one exception
+  to two rules: that module work never runs in the web process, and that the
+  portal never loads a module's client libraries. So the thread may do little:
+  one bounded read of names and IDs, and never a write to the service. A
+  client library is loaded by the first lookup that needs it, not at the start.
+- **A thread can't be killed.** So a lookup is over for the person after 30
+  seconds, whatever its thread does then. A late answer is dropped, a hung
+  thread doesn't hold up the next lookup, and past three of them no lookup
+  starts, with the reason. The thread ends then too, however slowly the
+  service sends: a client library's timeout starts anew with every byte, so a
+  timer ends the lookup's connections when its time is over, and connecting,
+  to however many addresses, gets no more than the time left. Only finding
+  the service's addresses (DNS) is outside both, which the system itself
+  bounds.
+- **Who may:** any signed-in administrator, as Sync has no lesser role.
+- **How often:** one lookup of a module's kind runs at a time, and whoever
+  asks meanwhile joins it. The next may begin 30 seconds after the last one
+  began, however that ended, so nobody can flood a service.
+- **During an update** none starts, as with any change, and an answer that
+  comes after the update began is dropped.
+- **The credential** is the one chosen for the module's slot. It may be used
+  while the module is off, as a module is set up before it is turned on
+  ([credential store](../credential-store/spec.md#slots-and-binding)). It is
+  opened, which counts as a use, only when a lookup really starts. Where it is
+  missing or can't be used, the page says so beside a link to where it is
+  chosen.
+- **What an answer means:** the names of what the config references go to the
+  [current-names table](#current-names-table). A list never counts as complete,
+  since a calendar need not be on the account's list to be shared with it. So
+  each referenced calendar that isn't on the list is asked for by itself, and
+  only the service's own "not found" for that one makes it
+  [missing](#missing-references). It is found only by an answer that bears its
+  ID. Any other answer about it leaves it as it was, and the page says how
+  many there were.
+- **Why a lookup failed** is told from the service's own error codes alone.
+  The page says that the credential was refused only if Google says so of it
+  (`invalid_grant`, `invalid_client`), and asks for the scopes only if Google
+  says that they are missing. What a proxy or a broken server answers never
+  makes somebody replace a good key.
+- **Nothing else is kept.** The rest of a list, which can name people, is
+  dropped as it is read. No list, credential or word of a service's answer
+  reaches the disk, a log or an error: a failure is told in Sync's own words,
+  and the log has one line with counts. The client libraries' own log records
+  are dropped in the lookup's thread, as an address holds an ID and a warning
+  can quote an answer. Other threads' records are kept.
+- **Only the service's own addresses are asked,** over HTTPS and without
+  following a redirect. The token address that a Google key file names is not
+  used. A proxy that the server's environment sets (`HTTPS_PROXY`) is used,
+  as some parishes reach the internet only through one. It carries an
+  encrypted connection whose other end must show the service's own
+  certificate, so it sees which service is asked, but neither the credential
+  nor an ID nor an answer. Who can set the environment could read the
+  credential anyway.
+- **After a restart** of the portal, a page that waits for a lookup is told
+  that it was interrupted.
+
 ### Current-names table
 
 The names of what the config refers to, so that the pages can show them. This
@@ -578,8 +654,9 @@ is the one deliberate exception to
 - **What it holds:** one row for each entity that the config, or a revision
   kept in its history, references: its name, a second line where one helps (a
   Google Group goes by its address, with its name as the second line), the
-  name before and when it changed, when the service was last asked about it
-  and last showed it, and since when it is [missing](#missing-references).
+  name before and when it changed, when the service last answered about it
+  and last showed it, when it last gave no clear answer, and since when it is
+  [missing](#missing-references).
 - **Names of things:** ministries, workgroups, groups, lists, calendars and
   files. Sync never reads members' names for this table. But a thing's own
   name, second line or ID may name a person: a personal calendar's ID is an
@@ -637,11 +714,16 @@ The UI flags broken references and offers a picker to fix them.
   missing as soon as the service shows it again. Both changes are logged once.
 - **Until a service has answered for a kind of entity** that a table's
   records can hold, the table has no Broken filter and no notice, rather than
-  say that nothing is broken. After that, the notice says so only when every
-  reference in the table was checked and none is missing, with the time of
-  the oldest answer that this rests on. If any is missing, it says how many
-  records use one. Only if none is, but some weren't checked, does it say how
-  many records use something that Sync hasn't checked yet.
+  say that nothing is broken. Where the page can ask ([lookups](#lookups)), it
+  has both from the start, and the notice says that the records weren't
+  checked yet. After that, the notice says that nothing is broken only when
+  every reference in the table was checked and none is missing, with the time
+  of the oldest answer that this rests on. If any is missing, it says how
+  many records use one. Only if none is, but some weren't checked, does it
+  say how many records use something that Sync hasn't checked yet. If all
+  were asked about, but the service never gave a clear answer about some, it
+  says that Sync couldn't tell, with the time it asked. A later unclear
+  answer doesn't undo a clear one.
 - *Proposed:* one message when an entity that the config uses is first found
   missing, and a Dashboard alert until the rule is fixed.
 

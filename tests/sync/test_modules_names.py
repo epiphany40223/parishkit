@@ -360,7 +360,7 @@ def test_a_list_older_than_the_rule_makes_nothing_missing(saw):
     assert saw("ps_ministry", {}, gone=[4417], asked=before) == []
     unregistered = Use("ps_ministry", 13)  # no row: not checked either
     held = references.broken({MINISTRY, Use("ps_ministry", 12), unregistered})
-    assert held == (set(), {MINISTRY, unregistered}, before)
+    assert held[:3] == (set(), {MINISTRY, unregistered}, before)
     saw("ps_ministry", {12: "Ushers"}, complete=True)
     assert missing(MINISTRY) == {MINISTRY}
 

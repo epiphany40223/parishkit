@@ -1,0 +1,6 @@
+{% comment %}
+What ct-check-<collection> holds: while a check runs, the region that reads
+itself (UI-R-012) until the check is over; nothing otherwise, so a page
+polls only while there is something to wait for. collection-table.js says
+what it says, and takes it away once the check is over.
+{% endcomment %}{% if check.poll %}<div id="ct-checking-{{ check.key }}" data-poll="{{ check.poll }}" data-poll-status="ct-check-status-{{ check.key }}">{% include "sync/modules/check_progress.html" %}</div>{% endif %}

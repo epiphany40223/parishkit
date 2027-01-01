@@ -23,7 +23,7 @@ a form itself gets a page or a redirect.
 
 import copy
 from dataclasses import dataclass
-from functools import wraps
+from functools import partial, wraps
 from urllib.parse import urlencode
 
 from django.http import Http404, HttpResponseRedirect
@@ -42,7 +42,7 @@ from parishkit.sync.core import credentials_page
 from parishkit.sync.core.shell import previous_page
 from parishkit.sync.secrets import slots
 
-from . import forms, references, registry, runs, schema, storage, table
+from . import forms, lookups, references, registry, runs, schema, storage, table
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
 from .table import number
@@ -53,13 +53,21 @@ REGION = "sync/modules/region.html"
 HISTORY = "sync/modules/history.html"
 SWITCH = "sync/modules/switch.html"
 TABLE = "sync/modules/table.html"
+CHECK = "sync/modules/check_state.html"
+CHECK_PROGRESS = "sync/modules/check_progress.html"
 
 ROWS = ("25", "50", "100", "all")
 SYSTEM_NAME = "ParishKit Sync"
 # The HTTP status of each refusal code; any other is a conflict with the
 # module's state (409): an upgrade that still fails, an unrevertable
 # revision, config not upgraded.
-STATUS = {"out_of_date": 409, "not_found": 404, "invalid": 400, "maintenance": 503}
+STATUS = {
+    "out_of_date": 409,
+    "not_found": 404,
+    "invalid": 400,
+    "too_soon": 429,
+    "maintenance": 503,
+}
 REFUSED = "Not saved: fix the problems shown, then save again."
 
 
@@ -93,12 +101,17 @@ class Loaded:
         return self.manifest.name
 
 
-def load(name: str) -> Loaded:
-    """Module ``name``'s newest config; 404 for a module not installed."""
+def load_manifest(name: str) -> Manifest:
+    """Module ``name``'s manifest; 404 for a module not installed."""
     try:
-        manifest = registry.get(name)
+        return registry.get(name)
     except registry.UnknownModule:
         raise Http404 from None
+
+
+def load(name: str) -> Loaded:
+    """Module ``name``'s newest config; 404 for a module not installed."""
+    manifest = load_manifest(name)
     tree = registry.tree(name)
     try:
         revision, config = storage.current(name)
@@ -566,6 +579,15 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
     ]
     views = "&".join(t["query"] for t in tables if t["query"])
     page = page_state(request, loaded, tab=tab, keep=views)
+    # Only the whole page shows the credentials and Check now: a table's read
+    # and History's paging don't read the slots' states (each one opens its
+    # credential).
+    whole = regions(name).get(inplace.region(request), REGION) == REGION
+    if whole:
+        nodes = schema.collections(loaded.tree)
+        for shown in tables:
+            key = shown["key"]
+            shown["check"] = check_bar(loaded.manifest, key, nodes[key])
     return {
         "title": loaded.manifest.title,
         "current": f"module:{name}",
@@ -580,11 +602,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         )
         if loaded.damage
         else None,
-        # Only the whole page shows them: a table's read and History's paging
-        # don't read the slots' states (each one opens its credential).
-        "credentials": credential_rows(loaded.manifest)
-        if regions(name).get(inplace.region(request), REGION) == REGION
-        else [],
+        "credentials": credential_rows(loaded.manifest) if whole else [],
         "tables": tables,
         "jobs": loaded.manifest.jobs,
         "runs": runs.RUNS,
@@ -705,7 +723,8 @@ def collection_table(
     item = node.item
     enabled = table.has_enabled(item)
     prefix = prefix_of(loaded, key)
-    broken = table.broken_uses(loaded.document, key, node)
+    can_check = bool(lookups.kinds_for(loaded.manifest, item))
+    broken = table.broken_uses(loaded.document, key, node, can_check=can_check)
     offered = table.filters(enabled, broken is not None)
     view = table.read_view(params, prefix, table.sort_keys(item), offered)
     noun = item.title.lower()
@@ -738,6 +757,13 @@ def collection_table(
     else:
         showing = f"No {nouns} shown"
     shown_headings = headings(item, view)
+    # None when nobody can tell yet what is broken (``references``) and the
+    # page can't ask either.
+    notice = (
+        table.broken_notice(rows, noun, item, broken)
+        if table.BROKEN in offered and not unlisted
+        else None
+    )
     return {
         "key": key,
         "title": node.title,
@@ -767,16 +793,15 @@ def collection_table(
         ]
         if len(offered) > 1
         else [],
-        # None when nobody can tell yet what is broken (``references``).
-        "broken": table.broken_notice(rows, noun, broken.as_of)
-        if table.BROKEN in offered and not unlisted
-        else None,
+        "broken": notice,
         "showing": showing,
         "page": page.page,
         "previous": page.page - 1 if page.page > 1 else None,
         "next": page.page + 1 if page.page < page.pages else None,
         "sizes": table.SIZES,
-        "empty": None if page.rows else empty(view, rows, noun, nouns, unlisted, lock),
+        "empty": None
+        if page.rows
+        else empty(view, rows, noun, nouns, unlisted, lock, notice),
         "idle": idle_reason(lock, rows, page.rows, nouns, noun, enabled),
         "lock": lock,
         "writable": not loaded.damage,
@@ -784,6 +809,60 @@ def collection_table(
         "add": reverse("sync:record-new", args=[name, key]),
         "bulk": reverse("sync:table-bulk", args=[name, key]),
         "undo": reverse("sync:table-undo", args=[name, key]),
+    }
+
+
+def check_bar(manifest: Manifest, key: str, node: schema.Node) -> dict | None:
+    """Check now under a table's notice (check.html), or ``None`` when no
+    service can be asked about what its records refer to: why it is
+    unavailable, if it is, where its credentials are chosen, and the check
+    that is out now, whoever asked for it."""
+    kinds = lookups.kinds_for(manifest, node.item)
+    if not kinds:
+        return None
+    reason, used = "", {}
+    for _, owner, name in kinds:
+        label = slots.declared(owner, name).label
+        used[owner, name] = {"label": label, "url": slots.binding_url(owner, name)}
+        state = slots.status(owner, name).state
+        if state == slots.NOT_SET:
+            reason = reason or f"Choose the {label} credential first."
+        elif state not in (slots.VALID, slots.EXPIRING_SOON):
+            reason = reason or f"The {label} credential can't be used now."
+    out = [lookups.out(manifest.name, kind) for kind, _, _ in kinds]
+    return {
+        "reason": reason,
+        "slots": list(used.values()),
+        "action": reverse("sync:table-check", args=[manifest.name, key]),
+        **progress(manifest.name, key, [each for each in out if each]),
+    }
+
+
+def progress(name: str, key: str, out: list) -> dict:
+    """How the lookups ``out`` for table ``key`` stand, as one: what
+    check_progress.html says, and the address that says it again (``poll``).
+    One that this process doesn't know (``None``) was interrupted."""
+    ids = [("id", each.id) for each in out if each]
+    path = reverse("sync:table-check", args=[name, key])
+    waiting = [each for each in out if each and not each.over]
+    if waiting:
+        state = lookups.RUNNING
+        words = f"Checking {' and '.join(each.where for each in waiting)}…"
+    elif None in out or any(each.state == lookups.FAILED for each in out):
+        state = lookups.FAILED
+        words = " ".join(
+            each.words if each else lookups.INTERRUPTED
+            for each in out
+            if not each or each.state == lookups.FAILED
+        )
+    else:
+        state = "unsure" if any(each.unsure for each in out) else lookups.DONE
+        words = " ".join(each.words for each in out)
+    return {
+        "key": key,
+        "poll": f"{path}?{urlencode(ids)}" if ids else "",
+        "state": state,
+        "words": words,
     }
 
 
@@ -839,11 +918,12 @@ def headings(item: schema.Node, view: table.View) -> list[dict]:
     return result
 
 
-def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
+def empty(view, rows, noun, nouns, unlisted, lock, notice) -> dict:
     """Why a table shows no row, and what to do next (UI-R-031): nothing
     listed or stored yet, or nothing matching the search, the Show filter
     or both, naming them and offering to clear them (``action``: what its
-    button clears, the search, the filter or both, and its words)."""
+    button clears, the search, the filter or both, and its words).
+    ``notice`` is the table's, if it has one (``table.broken_notice``)."""
     if unlisted:
         return {"title": unlisted, "text": "", "action": None}
     if not rows:
@@ -867,16 +947,16 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "values in its columns.",
             "action": ("search", "Clear search"),
         }
-    if view.status == table.BROKEN and any(row.unchecked for row in rows):
+    if view.status == table.BROKEN and not notice["good"]:
         return {
             "title": f"No {nouns} are known to be broken",
-            "text": f"{total} {table.broken_notice(rows, noun)['text']}",
+            "text": f"{total} {notice['text']}",
             "action": ("filter", f"Show all {nouns}"),
         }
     if view.status == table.BROKEN:
         return {
             "title": f"No {nouns} are broken",
-            "text": f"{total} None uses anything that Sync can no longer find.",
+            "text": f"{total} {notice['none']}",
             "action": ("filter", f"Show all {nouns}"),
         }
     return {
@@ -1556,6 +1636,72 @@ def table_undo(request, name, collection):
         "the next run uses it."
     )
     return table_answer(request, name, collection, words=words, focus=True)
+
+
+# The most lookups one page waits for (one for each kind of reference).
+MOST_LOOKUPS = 10
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def table_check(request, name, collection):
+    """Check now: ask the services about what a table's records refer to
+    (modules spec, Lookups). Any administrator may: Sync has no lesser role.
+    It needs no module that is on, and saves no config.
+
+    A POST starts it, or joins the one that is out, and answers at once with
+    the region that then reads itself. It is refused with the reason while
+    a service was asked a moment ago or too many checks are out (429), while
+    a credential can't be used (409), and like any change during an update
+    (503). A GET says how the lookups it names stand (UI-R-012)."""
+    if request.method != "POST":
+        load_manifest(name)
+        if collection not in schema.collections(registry.tree(name)):
+            raise Http404
+        ids = request.GET.getlist("id")[:MOST_LOOKUPS]
+        if not ids or not inplace.region(request):
+            return HttpResponseRedirect(reverse("sync:module", args=[name]))
+        found = [lookups.find(name, each) for each in ids]
+        return check_answer(request, progress(name, collection, found))
+    loaded = load(name)
+    node = collection_node(loaded, collection)
+    kinds = lookups.kinds_for(loaded.manifest, node.item)
+    # All that the module uses, not the table alone: whoever asks from another
+    # of its tables joins this lookup.
+    uses = set(schema.references_in(loaded.document, loaded.tree))
+    out, refused = [], None
+    for kind, owner, slot in kinds:
+        ids = {use.id for use in uses if use.kind == kind}
+        if not ids:
+            continue
+        try:
+            value = partial(slots.value_for_lookup, request.user, owner, slot)
+            out.append(lookups.start(name, kind, ids, value))
+        except slots.SlotUnavailable:
+            label = slots.declared(owner, slot).label
+            refused = storage.Refused(
+                "no_credential", f"The {label} credential can't be used now."
+            )
+        except lookups.Refused as error:
+            refused = storage.Refused("too_soon", str(error))
+    if not out:
+        nothing = storage.Refused("invalid", "There is nothing to check yet.")
+        return refusal(request, refused or nothing)
+    if not inplace.is_script_request(request):
+        return HttpResponseRedirect(back_to(request, name), status=303)
+    check = progress(name, collection, out)
+    return check_answer(request, check, check["words"])
+
+
+def check_answer(request, check: dict, words: str | None = None):
+    """Check now's region, or the one in it that reads itself."""
+    key = check["key"]
+    return inplace.respond(
+        request,
+        CHECK,
+        {"check": check},
+        regions={f"ct-check-{key}": CHECK, f"ct-checking-{key}": CHECK_PROGRESS},
+        status_text=words,
+    )
 
 
 def table_answer(request, name, collection, *, words, undo=None, focus=False):

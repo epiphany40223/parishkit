@@ -108,18 +108,25 @@ def checked(
     uses: Iterable[references.Use], kinds: Iterable[str]
 ) -> references.Checked | None:
     """What is known of ``uses`` (``references.broken``), or ``None`` while
-    no service has answered for any entity of ``kinds``."""
-    answered = EntityName.objects.filter(kind__in=set(kinds), answered_at__isnull=False)
+    no service has answered for any entity of ``kinds``, not even unclearly."""
+    answered = EntityName.objects.filter(kind__in=set(kinds)).exclude(
+        answered_at=None, unsure_at=None
+    )
     if not answered.exists():
         return None
     uses = set(uses)
     rows = rows_of(uses)
     now = timezone.now()
     times = [time for row in rows.values() if (time := past(row.answered_at, now))]
+    unknown = {use for use in uses if use not in rows or not rows[use].answered_at}
+    unsure = {use for use in unknown if use in rows and rows[use].unsure_at}
+    tried = [time for use in unsure if (time := past(rows[use].unsure_at, now))]
     return references.Checked(
         frozenset(use for use, row in rows.items() if row.missing_since),
-        frozenset(use for use in uses if use not in rows or not rows[use].answered_at),
+        frozenset(unknown - unsure),
         min(times, default=None),
+        frozenset(unsure),
+        min(tried, default=None),
     )
 
 
@@ -130,6 +137,7 @@ def saw(
     asked: datetime,
     complete: bool,
     gone: Iterable[int | str] = (),
+    unsure: Iterable[int | str] = (),
 ) -> None:
     """Store what a service answered about entities of ``kind``.
 
@@ -151,7 +159,8 @@ def saw(
     ID (``gone``). So a caller whose answer was cut short, filtered or
     refused must never say ``complete``. A complete list with nothing in it
     is far likelier a fault than a parish without ministries, so it makes
-    nothing missing.
+    nothing missing. Of the ``unsure``, about which it was asked and said
+    nothing clear, only the time is kept.
 
     A rename is logged, and so are an entity that goes missing and one that
     is found again, each once however many callers see it at the same time.
@@ -161,6 +170,7 @@ def saw(
         for entity_id, one in found.items()
     }
     lost = {key_of(kind, entity_id) for entity_id in gone}
+    unclear = {key_of(kind, entity_id) for entity_id in unsure}
     if timezone.is_naive(asked):
         raise ValueError("The time asked needs a time zone")
     if asked > timezone.now():
@@ -169,7 +179,7 @@ def saw(
         # Read and written in one transaction, which holds the database's
         # write lock from its start: two callers never find the same rename.
         # Few entities change, so only those are written in full.
-        changed, shown, absent = [], [], []
+        changed, shown, absent, asked_in_vain = [], [], [], []
         # Read under the lock, so no answer stored meanwhile is after it.
         now = timezone.now()
         for row in EntityName.objects.filter(kind=kind):
@@ -192,6 +202,10 @@ def saw(
                     row.missing_since = asked
                     changed.append(row)
                     say(logging.WARNING, f"{title(row)} is {words(kind)}.")
+            elif row.key in unclear:
+                before = past(row.unsure_at, now)
+                if not before or before < asked:
+                    asked_in_vain.append(row.pk)
         EntityName.objects.bulk_update(
             changed,
             ["name", "detail", "previous_name", "renamed_at", "missing_since"],
@@ -200,6 +214,7 @@ def saw(
         rows = EntityName.objects
         rows.filter(pk__in=shown).update(answered_at=asked, seen_at=asked)
         rows.filter(pk__in=absent).update(answered_at=asked)
+        rows.filter(pk__in=asked_in_vain).update(unsure_at=asked)
 
 
 def past(time: datetime | None, now: datetime) -> datetime | None:

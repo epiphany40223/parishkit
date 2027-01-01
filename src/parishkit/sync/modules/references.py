@@ -41,12 +41,17 @@ from pydantic import AfterValidator, Field
 @dataclass(frozen=True)
 class Kind:
     """A kind of upstream entity: what one is called, where it lives, the
-    type of its ID, and whether IDs that differ only by case name the same
-    one (``any_case``; an email address always does)."""
+    type of its ID, the kind of credential that reads it, and whether IDs
+    that differ only by case name the same one (``any_case``; an email
+    address always does). ``core_slot`` names Sync's own credential slot
+    for it, if it has one: any other kind is read with a slot of the module
+    (``Manifest.lookups``)."""
 
     title: str
     where: str
     id_type: type
+    credential: str
+    core_slot: str = ""
     any_case: bool = False
 
     def key(self, value):
@@ -59,14 +64,16 @@ class Kind:
         return value
 
 
+PARISHSOFT = ("ParishSoft", int, "api_key", "parishsoft")
+GOOGLE = "google_service_account"
 KINDS = {
-    "ps_ministry": Kind("Ministry", "ParishSoft", int),
-    "ps_member_workgroup": Kind("Member workgroup", "ParishSoft", int),
-    "ps_family_workgroup": Kind("Family workgroup", "ParishSoft", int),
-    "cc_list": Kind("List", "Constant Contact", str),
-    "google_group": Kind("Google Group", "Google", str),
-    "calendar": Kind("Calendar", "Google Calendar", str, any_case=True),
-    "drive_file": Kind("File", "Google Drive", str),
+    "ps_ministry": Kind("Ministry", *PARISHSOFT),
+    "ps_member_workgroup": Kind("Member workgroup", *PARISHSOFT),
+    "ps_family_workgroup": Kind("Family workgroup", *PARISHSOFT),
+    "cc_list": Kind("List", "Constant Contact", str, "oauth"),
+    "google_group": Kind("Google Group", "Google", str, GOOGLE),
+    "calendar": Kind("Calendar", "Google Calendar", str, GOOGLE, any_case=True),
+    "drive_file": Kind("File", "Google Drive", str, GOOGLE),
 }
 
 
@@ -163,11 +170,14 @@ class Checked(NamedTuple):
     """What is known of some uses: those ``missing`` upstream, those
     ``unchecked``, for which no service has answered yet, and when the
     oldest of the answers that this rests on was asked for (``as_of``;
-    ``None`` without an answer)."""
+    ``None`` without an answer). Those ``unsure`` were asked about, the
+    longest ago at ``tried``, but no service ever gave a clear answer."""
 
     missing: frozenset[Use] = frozenset()
     unchecked: frozenset[Use] = frozenset()
     as_of: datetime | None = None
+    unsure: frozenset[Use] = frozenset()
+    tried: datetime | None = None
 
 
 def broken(uses: Iterable[Use], kinds: Iterable[str] = ()) -> Checked | None:
