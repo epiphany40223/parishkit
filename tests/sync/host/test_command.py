@@ -16,6 +16,7 @@ zipapp (process/test_command.py).
 
 import errno
 import io
+import json
 import os
 import re
 import signal
@@ -28,7 +29,14 @@ from hosttools.test_locks import HolderFake
 from hosttools.test_locks import holding as holding_on
 from hosttools.test_supervise import ME, Fake, Process
 
-from parishkit.hosttools import durable, flow, locks, supervise, syscalls
+from parishkit.hosttools import (
+    durable,
+    flow,
+    locks,
+    statefiles,
+    supervise,
+    syscalls,
+)
 from parishkit.hosttools import host as real_host
 from parishkit.hosttools.supervise import (
     Interrupted,
@@ -49,8 +57,6 @@ FIELDS = {
     "release": "sync-v1.2.3",
     "version": "1.2.3",
     "sync_image": IMAGE,
-    "host": "sync.example.org",
-    "verified_by": "keyless",
 }
 LAUNCHER = ("/usr/bin/python3", "-IS", "/usr/local/sbin/parishkit-sync")
 LEFT = "parishkit-sync-run-77-00000000000000ff"
@@ -74,7 +80,7 @@ def installed(log_dir=True):
     host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
     if log_dir:
         host.plant_dir(paths.LOG_DIR, mode=0o700)
-    state.write_state(host.durable(), FIELDS)
+    statefiles.write_state(host.durable(), paths.FILES, FIELDS)
     host.podman.images.add(IMAGE)
     return host
 
@@ -98,8 +104,8 @@ def host_command(host, *arguments, supervisor=None):
 
 
 def log_of(host):
-    """The install log's text."""
-    return host.read(paths.INSTALL_LOG).decode()
+    """The host command's own log's text."""
+    return host.read(paths.COMMAND_LOG).decode()
 
 
 def one_off(host):
@@ -484,7 +490,7 @@ def test_a_log_that_cannot_be_closed_is_said_and_the_status_kept(
     got, _, errors = host_command(host, "setup")
     assert got == status
     assert errors == (
-        f"The install log {paths.INSTALL_LOG} may be incomplete: it could not "
+        f"The command log {paths.COMMAND_LOG} may be incomplete: it could not "
         f"be closed ([Errno 5] {os.strerror(errno.EIO)}).\n"
     )
 
@@ -535,7 +541,7 @@ def test_messages_the_log_failed_to_take_are_said_again_after_cleanup(host):
     assert status == 1 and "is still there" in out
     assert errors.splitlines() == [
         out.rstrip("\n"),
-        f"The install log {paths.INSTALL_LOG} is incomplete: the message above "
+        f"The command log {paths.COMMAND_LOG} is incomplete: the message above "
         "could not be written to it ([Errno 28] No space left on device).",
     ]
 
@@ -559,12 +565,12 @@ def test_the_exit_status_is_unchanged_by_what_the_log_failed_to_take(
     assert len(removal) == (1 if status else 0)
     count = "2 messages" if status else "message"
     assert lines[-1].startswith(
-        f"The install log {paths.INSTALL_LOG} is incomplete: the {count} above"
+        f"The command log {paths.COMMAND_LOG} is incomplete: the {count} above"
     )
 
 
 def test_a_log_that_cannot_be_opened_loses_no_message(host):
-    host.plant_dir(paths.INSTALL_LOG)  # a directory where the log belongs
+    host.plant_dir(paths.COMMAND_LOG)  # a directory where the log belongs
     host.podman.containers[LEFT] = object()
     status, out, errors = host_command(host, "setup")
     assert status == 1
@@ -606,12 +612,12 @@ def test_an_install_log_not_roots_alone_loses_no_message_and_is_left_alone():
     # said again on standard error with the commands that make it right.
     host = installed(log_dir=False)
     host.plant_dir(paths.LOG_DIR, mode=0o700)
-    host.plant(paths.INSTALL_LOG, b"theirs\n", mode=0o644, uid=1000)
+    host.plant(paths.COMMAND_LOG, b"theirs\n", mode=0o644, uid=1000)
     host.podman.containers[LEFT] = object()
     status, out, errors = host_command(host, "setup")
     assert status == 1
     assert errors.splitlines()[0] == out.rstrip("\n")
-    log = paths.INSTALL_LOG
+    log = paths.COMMAND_LOG
     assert "is incomplete" in errors
     assert "it is 1000:0 with mode 0644" in errors
     assert f"sudo chown root:root {log} && sudo chmod 0600 {log}" in errors
@@ -677,6 +683,12 @@ def test_a_pending_restart_or_a_held_sync_refuses_naming_the_installer(
 
 def test_without_an_installation_nothing_is_run(host):
     host.fs_unlink(paths.STATE)
+    status, out, _ = host_command(host, "setup")
+    assert (status, host.calls) == (1, [])
+    assert tool.NOT_INSTALLED in out
+    # Nor beside a first install that began and has not finished.
+    mark = {"install": {"id": "0", "began": "sync-v1.2.3", "release": "sync-v1.2.3"}}
+    host.plant(paths.FILES.answers, json.dumps(mark).encode() + b"\n")
     status, out, _ = host_command(host, "setup")
     assert (status, host.calls) == (1, [])
     assert tool.NOT_INSTALLED in out
@@ -809,7 +821,7 @@ def test_a_command_not_on_the_list_never_reaches_sync(host, supervisor, name):
     assert (got, host.calls, host.podman.calls) == (tool.USAGE_STATUS, [], [])
     assert supervisor.syscalls.events == []
     assert out.startswith(f"parishkit-sync does not run {name}.\n")
-    assert not host.names("/var/log/parishkit-sync")
+    assert not host.names(paths.LOG_DIR)
 
 
 def test_a_setup_code_given_as_a_command_is_scrubbed(host, supervisor):

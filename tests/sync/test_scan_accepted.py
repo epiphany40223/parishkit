@@ -161,6 +161,11 @@ def test_sync_runs_caddy_with_its_own_command_and_the_plain_health_check():
         "exec 3>&2",
         '"$RT" exec "$TAG-caddy" sh -c "$check" || status=$?',
         '"$RT" exec "${pair#*:}" sh -c "$check"',
+        # The image's commands for the host, in Sync's container: nothing
+        # more runs in Caddy's, which is what the reasons rest on.
+        'got=$(limited "$what" "$CALL_LIMIT" "$RT" exec "$TAG-sync" "${WORDS[@]}")',
+        'limited "reading /health" "$CALL_LIMIT" "$RT" exec "$TAG-sync" '
+        '"${WORDS[@]}" \\',
     ]
     caddy = (ROOT / "deploy/sync/host/parishkit-sync-caddy.container").read_text()
     lines = caddy.splitlines()

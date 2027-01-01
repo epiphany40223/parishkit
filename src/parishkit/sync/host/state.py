@@ -1,22 +1,22 @@
-"""Sync's state on the host: ``state.json``, the record of an unfinished
-change, the start hold and the pending list, and R-DUR-26's sweep.
+"""Sync's state on the host: what its own tools read of ``state.json`` and
+the ``changing`` record, the start hold and the pending list, and
+R-DUR-26's sweep.
 
 Each is a file under ``paths.STATE_DIR``, written by ``durable``'s atomic
 write (each is in ``paths``' table of files written atomically) and read
 through ``durable`` as a plain, root's, whole file:
 
-- ``state.json`` says which release Sync's database is: a JSON object,
-  each field once, ``STATE_FIELDS`` checked (R-REF-1). A field this
-  release does not know is kept and accepted, so a newer release's file
-  stays readable to the release a rollback goes back to. A missing one on
-  a host that holds an installation is refused, never taken for a first
-  install (R-REF-2).
-- ``changing`` records an unfinished change of release (R-DUR-14): a JSON
-  object of ``RECORD_FIELDS``, the release, version and image it goes
-  from (all null on a first install) and to, and for a rollback its
-  backup. It is removed only once ``state.json`` names the release the
-  change ends on and the hold is gone (``finish_change``). A damaged one
-  is refused, naming the way out (R-REF-3).
+- ``state.json`` says which release Sync's database is. The shared
+  installer and updater write it (``statefiles``), and only they; here its
+  ``STATE_FIELDS`` are checked (R-REF-1), and every other field is
+  accepted, so a newer release's file stays readable to the release a
+  rollback goes back to. A missing one on a host that holds an
+  installation is refused, never taken for a first install (R-REF-2).
+- ``changing`` records an unfinished update (R-DUR-14), in the shared
+  form (``statefiles.read_changing``), by the shared updater alone. A first
+  install has none: what marks it unfinished is in the shared installer's
+  saved answers (``began``). A damaged record is refused, naming the way
+  out (R-REF-3).
 - the hold: while it exists, systemd does not start Sync (its unit's
   ``ConditionPathExists=!``). Only its presence counts: anything at its
   name, a link or a directory included, holds Sync.
@@ -27,27 +27,21 @@ through ``durable`` as a plain, root's, whole file:
   pending (R-DUR-3).
 
 An empty or cut-short file is damaged, never "none" (R-DUR-3): every file
-is written with a final newline, which a cut-short one lacks. The strict
-reading and writing of the JSON files is every product's
-(``parishkit.hosttools.records``, #3528); their fields and refusals are
-Sync's. Every refusal is a ``Refused`` whose words are built here, so the
-installer and the host command say the same; none repeats what is in the
-file.
+is written with a final newline, which a cut-short one lacks. Every
+refusal is a ``Refused`` whose words are built here, so Sync's hooks and
+the host command say the same; none repeats what is in the file.
 
-The forms are the host-tooling spec's (Durability, State files), which
-this module follows; the code is not their only definition. The spec
-names the bash branch (``pr/sync-install-script``, never merged) "the
-reference for behaviour" (Why Python), not for these forms: no release
-shipped its files, so none of its forms is read here, and a host
-installed from it needs a fresh install.
+The forms are the host-tooling spec's (State files), which this module
+follows.
 """
 
 import re
 import stat
 
+from parishkit.hosttools import statefiles
 from parishkit.hosttools.durable import leftover_of
 from parishkit.hosttools.output import reason
-from parishkit.hosttools.records import dumped, load, present, whole
+from parishkit.hosttools.records import load, present, whole
 
 from . import paths
 
@@ -81,35 +75,30 @@ _TAG = r":[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}"
 DIGEST_REF = re.compile(
     rf"{_REGISTRY}(?:{_COMPONENT})+(?:{_TAG})?@sha256:[0-9a-f]{{64}}"
 )
-# The host name Sync is served at: lowercase DNS labels.
-HOSTNAME = re.compile(
-    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-)
-# The release a rehearsal installs, which has no version of its own.
-REHEARSAL = "rehearsal"
-VERIFIERS = ("keyless", "test-key")
 
 # The pending list's items, in the order they are done.
 PENDING_ITEMS = ("daemon-reload", "restart")
 HOLD_TEXT = b"Sync is held stopped until a change of release finishes.\n"
 # Where a host held with state.json lost is sent (R-REF-2).
 HELP = "https://github.com/epiphany40223/parishkit/issues/2579"
+# The mark of a first install in the shared installer's saved answers, from
+# before its first change until ``state.json`` is written
+# (``install_steps.MARK``, which a test holds this to).
+BEGAN = "install"
 # What shows a host holds an installation when state.json is missing
-# (R-REF-2), as the bash branch's lost_evidence has it: what a first install
-# never makes, always; what one makes before it writes state.json (its
-# record, the pending list, and the units later tasks pass as ``marks``)
-# only when no unfinished first install's record is there. The bash
-# branch also counted the snapshot's ``.new`` copy, its ``.for`` file and
-# the swap marker, which only an upgrade or rollback makes; task 13.2, which
-# adds their paths, adds them here too.
-NEVER_FIRST = (paths.SNAPSHOT,)
+# (R-REF-2). Always: what a first install never makes, beside anything in
+# the rollback directory (``_never_first``). Task 13.2, which adds the paths
+# of the snapshot's other files, adds them here too.
+NEVER_FIRST = (paths.SNAPSHOT, paths.CHANGING, paths.FILES.handoff)
+# And only without the mark of a first install that began, which makes
+# them too: the hold, the pending list and the shared tools' other files.
+NOT_FIRST = (paths.HOLD, paths.PENDING, paths.FILES.answers, paths.FILES.policy)
+NOT_FIRST += (paths.FILES.status, paths.FILES.notice)
 # The units' pattern (R-OTH-13), defined here once: the name of every
 # unit a release of Sync installs in the quadlet directory, so one an
 # older or newer release shipped is still Sync's (B-7).
 UNIT_PREFIX = "parishkit-sync"
 UNIT = re.compile(UNIT_PREFIX + r"[a-z0-9-]*\.(?:container|volume|network)")
-NOT_FIRST = (paths.CHANGING, paths.PENDING)
 
 
 class Refused(Exception):
@@ -146,84 +135,14 @@ def _matches(pattern):
     return lambda value: isinstance(value, str) and bool(pattern.fullmatch(value))
 
 
-def _release(value):
-    """Whether a value names a release: ``sync-vX.Y.Z`` or a rehearsal."""
-    return value == REHEARSAL or _matches(RELEASE)(value)
-
-
-def _text(value):
-    """Whether a value is a string that is not empty."""
-    return isinstance(value, str) and value != ""
-
-
-def _flag(value):
-    """Whether a value is true or false (and not a number)."""
-    return type(value) is bool
-
-
-def _names(value):
-    """Whether a value is a list of strings that are not empty."""
-    return isinstance(value, list) and all(_text(item) for item in value)
-
-
-def _or_null(check):
-    """A check that also takes null (on a first install, nothing before)."""
-    return lambda value: value is None or check(value)
-
-
-# Each field: (required, check). Any other field is accepted unchecked, so
-# a release that adds a record field the run finishing a change must honour
-# also makes the record one an older release refuses (State files).
+# Each field of state.json that Sync's own tools read: (required, check).
+# Any other is the shared tools' and accepted unchecked.
 STATE_FIELDS = {
-    "release": (True, _release),
+    "release": (True, _matches(RELEASE)),
     "version": (True, _matches(VERSION)),
     "sync_image": (True, _matches(DIGEST_REF)),
     "caddy_image": (False, _matches(DIGEST_REF)),
-    "host": (True, _matches(HOSTNAME)),
-    "verified_by": (True, lambda value: value in VERIFIERS),
-    "install_id": (False, _text),
-    "installed_at": (False, _text),
-    "cosign": (False, lambda value: isinstance(value, dict)),
-    "units": (False, _names),
-    "https_verified": (False, _flag),
-    "rehearsal": (False, _flag),
-    "rollback_from": (False, _release),
-    "rollback_backup": (False, _text),
 }
-RECORD_FIELDS = {
-    "from_release": (True, _or_null(_release)),
-    "from_version": (True, _or_null(_matches(VERSION))),
-    "from_image": (True, _or_null(_matches(DIGEST_REF))),
-    "to_release": (True, _release),
-    "to_version": (True, _matches(VERSION)),
-    "to_image": (True, _matches(DIGEST_REF)),
-    "rollback_from": (False, _release),
-    "rollback_backup": (False, _text),
-    "restored": (False, _flag),
-}
-
-
-# A rollback's fields, which a first install's record never holds.
-ROLLBACK_ONLY = frozenset(("rollback_from", "rollback_backup"))
-
-
-def _problem(fields, table):
-    """What is wrong with ``fields`` against a table of fields, or None."""
-    if not isinstance(fields, dict):
-        return "it is not a JSON object"
-    for name, (required, check) in table.items():
-        if name not in fields:
-            if required:
-                return f"{name} is missing"
-        elif not check(fields[name]):
-            return f"{name} is not valid"
-    return None
-
-
-def _mismatch(release, version):
-    """Whether a release does not name its version (a rehearsal names
-    none)."""
-    return release != REHEARSAL and release != f"{TAG}{version}"
 
 
 def by_digest(image):
@@ -234,30 +153,16 @@ def by_digest(image):
 
 def state_problem(fields):
     """What is wrong with ``state.json``'s fields (R-REF-1), or None."""
-    found = _problem(fields, STATE_FIELDS)
-    if found is None and _mismatch(fields["release"], fields["version"]):
+    if not isinstance(fields, dict):
+        return "it is not a JSON object"
+    for name, (required, check) in STATE_FIELDS.items():
+        if name not in fields:
+            if required:
+                return f"{name} is missing"
+        elif not check(fields[name]):
+            return f"{name} is not valid"
+    if fields["release"] != f"{TAG}{fields['version']}":
         return "release does not match version"
-    return found
-
-
-def record_problem(fields):
-    """What is wrong with a change's record (R-DUR-14), or None: the
-    release it goes from is all null (a first install) or all given, and
-    each release matches its version. A first install is no rollback, so
-    its record holds neither ``rollback_from`` nor ``rollback_backup``:
-    a run could neither finish such a change nor go back from it."""
-    found = _problem(fields, RECORD_FIELDS)
-    if found is not None:
-        return found
-    before = [fields[name] for name in ("from_release", "from_version", "from_image")]
-    if any(value is None for value in before) and any(before):
-        return "the release it goes from is only partly given"
-    if before[0] is None and fields.keys() & ROLLBACK_ONLY:
-        return "it is a first install's, yet names a rollback"
-    if before[0] is not None and _mismatch(before[0], before[1]):
-        return "from_release does not match from_version"
-    if _mismatch(fields["to_release"], fields["to_version"]):
-        return "to_release does not match to_version"
     return None
 
 
@@ -293,88 +198,78 @@ def installed_units(store):
     return [paths.QUADLET_DIR / name for name in names if UNIT.fullmatch(name)]
 
 
+def began(store):
+    """Whether a first install began here and is not recorded yet: the
+    shared installer's mark in its saved answers, which it takes out once
+    ``state.json`` is written. Answers that cannot be read are refused."""
+
+    def checked(fields):
+        return None if isinstance(fields, dict) else "it is not a JSON object"
+
+    try:
+        return BEGAN in load(store, paths.FILES.answers, checked)
+    except FileNotFoundError:
+        return False
+    except ValueError as error:
+        raise OwnWays(
+            f"{paths.FILES.answers} cannot be used: {error}, and {paths.STATE} "
+            "is missing, so nothing on this host says whether Sync's "
+            "installation finished. Nothing was changed. Stop here and ask for "
+            f"help: {HELP}"
+        ) from None
+
+
 def installed_state(store, marks=(), found=()):
     """``state.json``'s fields, or None on a host with no installation.
 
-    None includes a first install that never finished: its record (the
-    release it goes from all null) is there, the hold and the pending list
-    perhaps too, and nothing a first install never makes; while it is not
-    held, also nothing the caller counts (below). The way on is
-    that installer, run again; ``read_record`` gives the record, and
-    R-REF-4 decides what may go on. A first install writes its record
-    before it places the hold (State files), so the hold without a record
-    is never a first install's.
+    None includes a first install that began and never finished
+    (``began``), which that installer, run again, goes on with: the units,
+    the volume, the hold and the pending list are its own work.
 
     Otherwise a missing ``state.json`` on a host that holds an
-    installation is refused, never taken for a first install (R-REF-2):
-    one held (the hold is there) says to stop and ask for help (#2579),
-    since no file there says for certain which release the database is;
-    any other mark says to put the backed-up copy back. The marks are the
-    bash branch's: the snapshot and anything in the rollback directory
-    (the directory itself, if it cannot be listed), and, unless the record
-    is a first install's, the record, ``marks`` the caller adds (the
-    units) and the pending list, which the bash branch does not count: a
-    first install writes it only while its record is there, so without
-    that record only an installed host has one. A first install's record
-    beside a mark a first install never makes is no first install's: the
-    two disagree, so a held host says to ask for help here too.
+    installation is refused, never taken for a first install (R-REF-2), as
+    the shared installer refuses it (``install.Installer.unrecorded``): one
+    held (the hold is there) says to stop and ask for help (#2579), since no
+    file there says for certain which release the database is; any other
+    mark says to put the backed-up copy back. The marks are
+    ``NEVER_FIRST`` and anything in the rollback directory (the directory
+    itself, if it cannot be listed) and, unless a first install began,
+    ``NOT_FIRST``, the ``marks`` and the ``found`` of the caller. A
+    ``changing`` record counts whatever is in it: only an update writes one.
 
     ``marks`` are paths: the installer's are Sync's units and its data
     volume's directory. ``found`` names marks the caller found by a
     lookup of its own (the data volume, as Podman answers for it, B-5):
     each counts as ``marks``' do, as it is given.
-
-    Beside a first install's record, ``marks`` and ``found`` count
-    unless the host is held (B-6). A first install places the hold
-    before it makes any unit or the volume, and lifts it only once
-    ``state.json`` names the release, so an unfinished one that has
-    either is held. Not held, the record beside either is a finished
-    first install's, cut between the hold's lifting and the record's
-    removal: the database is live, and the lost ``state.json`` is to be
-    put back, never installed over. The record alone, not held, is a
-    first install cut before its hold, with nothing made yet.
-
-    A damaged record is refused first (R-REF-3), in words for a host with
-    ``state.json`` lost (``_lost_with_damaged_record``).
     """
     try:
         return read_state(store)
     except FileNotFoundError:
         pass
-    try:
-        record = _load_record(store)
-    except ValueError as error:
-        raise _lost_with_damaged_record(store, error, marks) from None
-    never = _never_first(store)
-    first = record is not None and record["from_release"] is None and not never
-    stopped = held(store)
-    if stopped and not first:
+    listed = _never_first(store)
+    if not began(store):
+        listed += [path for path in (*NOT_FIRST, *marks) if present(store, path)]
+        listed += found
+    if not listed:
+        return None
+    if held(store):
         raise OwnWays(
             f"{paths.STATE} is missing while Sync is held stopped "
             f"({paths.HOLD} exists), so nothing on this host says for certain "
             "which release its database is. Nothing was changed. Stop here "
             f"and ask for help: {HELP}"
         )
-    listed = never
-    if not (first and stopped):
-        # Its own record and pending list are no marks against a first
-        # install; the caller's are, unless it is held (see above).
-        own = () if first else NOT_FIRST
-        there = [p for p in (*own, *marks) if present(store, p)]
-        listed = [*never, *there, *found]
-    if listed:
-        raise OwnWays(
-            f"{paths.STATE} is missing, but this host holds an installation "
-            f"of Sync ({', '.join(map(str, listed))}), so this is not a first install. "
-            "Nothing was changed. Put back the copy of it you keep with your "
-            "backups (root's, mode 0600), then run this again."
-        )
-    return None
+    raise OwnWays(
+        f"{paths.STATE} is missing, but this host holds an installation "
+        f"of Sync ({', '.join(map(str, listed))}), so this is not a first install. "
+        "Nothing was changed. Put back the copy of it you keep with your "
+        "backups (root's, mode 0600), then run this again."
+    )
 
 
 def _never_first(store):
     """The marks on this host that a first install never makes (see
-    ``installed_state``): the snapshot, and anything in the rollback
+    ``installed_state``): ``NEVER_FIRST``, and anything in the rollback
     directory, or the directory itself if it cannot be listed."""
     found = [path for path in NEVER_FIRST if present(store, path)]
     try:
@@ -386,53 +281,9 @@ def _never_first(store):
     return found
 
 
-def _lost_with_damaged_record(store, error, marks):
-    """The refusal of a damaged record on a host with ``state.json``
-    missing (R-REF-2, R-REF-3), as the bash branch's check_record words it.
-
-    R-REF-3's usual way out, moving the record aside, would here remove a
-    mark of the installation and leave nothing to say which release the
-    database is. So, when anything else marks an installation (the hold
-    included), ``state.json`` goes back first: the run after that meets
-    the record with ``state.json`` there and gives the usual way out. When
-    the record is the host's only mark, it is a first install that never
-    finished, and that installer is run again with the record moved aside
-    (``changing.bad`` is no mark: nothing else is on the host, so the run
-    is a first install whatever the record said).
-    """
-    others = _never_first(store)
-    others += [p for p in (paths.HOLD, paths.PENDING, *marks) if present(store, p)]
-    if others:
-        listed = ", ".join(str(path) for path in others)
-        return OwnWays(
-            f"{paths.CHANGING} cannot be used: {error}, and {paths.STATE} is "
-            f"missing while this host holds an installation of Sync ({listed}). "
-            "Nothing was changed. Put back the copy of state.json you keep with "
-            "your backups (root's, mode 0600) first, then run this again. If "
-            f"you have none, stop here and ask for help: {HELP}"
-        )
-    return OwnWays(
-        f"{paths.CHANGING} cannot be used: {error}, and {paths.STATE} is "
-        "missing. Nothing else on this host shows an installation, so a first "
-        "install never finished. Nothing was changed. To go on: move it aside "
-        f"(sudo mv {paths.CHANGING} {paths.CHANGING}.bad), then run that "
-        "installer again."
-    )
-
-
-def write_state(store, fields):
-    """Write ``state.json`` atomically; fields that would be refused when
-    read raise ``ValueError`` before anything is written."""
-    try:
-        data = dumped(fields, state_problem)
-    except ValueError as error:
-        raise ValueError(f"state.json would be refused: {error}") from None
-    store.write(paths.STATE, data)
-
-
 def read_record(store):
-    """The unfinished change's record, or None if there is none; a
-    damaged one is refused, naming the way out (R-REF-3).
+    """The unfinished update's record, in the shared form, or None if there
+    is none; a damaged one is refused, naming the way out (R-REF-3).
 
     The way out moves the record aside and runs the command that stopped
     again. That run no longer knows the change was unfinished, so it may
@@ -440,7 +291,9 @@ def read_record(store):
     words say to keep a copy first.
     """
     try:
-        return _load_record(store)
+        return statefiles.read_changing(store, paths.FILES)
+    except FileNotFoundError:
+        return None
     except ValueError as error:
         kept = ""
         if present(store, paths.SNAPSHOT):
@@ -453,61 +306,8 @@ def read_record(store):
             "of release that did not finish, so nothing was changed. To go "
             f"on: {kept}move it aside (sudo mv {paths.CHANGING} "
             f"{paths.CHANGING}.bad), then run again the command that stopped, "
-            f"which {paths.INSTALL_LOG} names."
+            f"which {paths.UPDATE_LOG} names."
         ) from None
-
-
-def _load_record(store):
-    """The record's fields, or None if there is none; ``ValueError`` says
-    what is wrong with a damaged one."""
-    try:
-        return load(store, paths.CHANGING, record_problem)
-    except FileNotFoundError:
-        return None
-
-
-def write_record(store, record):
-    """Record a change before it first touches the database (R-DUR-14);
-    a record that would be refused raises ``ValueError`` first."""
-    try:
-        data = dumped(record, record_problem)
-    except ValueError as error:
-        raise ValueError(f"the change's record would be refused: {error}") from None
-    store.write(paths.CHANGING, data)
-
-
-def finish_change(store):
-    """Remove the change's record, only once ``state.json`` names the
-    release and image it ends on and the hold is gone (R-DUR-14).
-
-    Anything else raises ``ValueError`` and keeps the record: that is a
-    programming error by a flow (it called this before the change ended),
-    not a refusal, so its words are not for the user. A missing
-    ``state.json`` raises ``FileNotFoundError``, as ``read_state`` does; a
-    damaged record or ``state.json`` is refused as when read. Returns
-    whether there was a record to remove.
-
-    With no record, the directory is flushed still when it is there, as
-    ``durable.remove`` does: an earlier call may have removed the record
-    and then failed to flush, and a power cut would bring it back.
-    """
-    record = read_record(store)
-    if record is None:
-        if present(store, paths.STATE_DIR):
-            store.remove(paths.CHANGING)
-        return False
-    current = read_state(store)
-    if held(store):
-        raise ValueError("the change is not finished: the hold is still there")
-    if (current["release"], current["sync_image"]) != (
-        record["to_release"],
-        record["to_image"],
-    ):
-        raise ValueError(
-            "the change is not finished: state.json does not name its release"
-        )
-    store.remove(paths.CHANGING)
-    return True
 
 
 def _hold_is_a_directory(store):
@@ -599,12 +399,12 @@ def leftovers(store, table=None):
     writes a power cut may have left, found and looked at, none removed;
     returned as two sorted lists of paths, the regular files and what
     else is at such a name (a link, a directory, a FIFO), which is never
-    removed. ``Installer.sweep``, holding the deployment lock
-    exclusively, removes the regular ones (a host command, which holds
-    it shared, never does); ``table`` is ``paths``' unless a test over a
-    real disk gives its own.
+    removed. Sync's hooks, whose run holds the deployment lock
+    exclusively, remove the regular ones (a host command, which holds
+    it shared, never does); ``table`` is ``paths``', the shared tools'
+    files included, unless a test over a real disk gives its own.
 
-    It lists and looks by path, and the installer removes by path, which
+    It lists and looks by path, and the hooks remove by path, which
     is safe only in a directory no other account can change: so each
     directory of ``paths``' table must be one of ``paths.OWN_DIRS``,
     which the installer proved root's alone before reading anything

@@ -10,13 +10,19 @@ Usage::
 ``serve`` runs gunicorn with ``parishkit.sync.gunicorn_conf``.
 ``create-key`` runs on the host (the installer calls it): it writes a new
 credential master key into the keyring directory, without Django or the
-database. Any other command is a Django management command (``migrate``,
+database. ``maintenance`` raises and lowers the update flag, also without
+them (``parishkit.sync.maintenance_flag``). Any other command is a Django
+management command (``migrate``,
 ``check``, ``runserver``, ``recover``, ``setup``, the host key commands
 ``rotate-key`` and ``delete-key``, spelled with hyphens like
-``create-key``, and ``backup`` and ``restore``, which the host command's
-backup and the installer's restore run in their one-offs), run with Sync's
+``create-key``, ``backup`` and ``restore``, which the host command's
+backup and the installer's restore run in their one-offs, and
+``host-event``, the updater's), run with Sync's
 settings fixed: Django's ``--settings``
-and ``--pythonpath`` are refused (``run_command``). The options come before
+and ``--pythonpath`` are refused (``run_command``). A command this release
+does not know exits 4 (``maintenance_flag.UNKNOWN``), so that a newer
+updater can tell that from a failure; 2 means a wrong call alone, so a
+configuration that cannot be read exits 1. The options come before
 the command and override the bootstrap file (see
 ``parishkit.sync.runtime``).
 """
@@ -28,7 +34,7 @@ from collections.abc import Sequence
 from shlex import quote
 
 from parishkit.config import ConfigError
-from parishkit.sync import runtime
+from parishkit.sync import maintenance_flag, runtime
 from parishkit.sync.version import VERSION
 
 SETTINGS_PACKAGE = "parishkit.sync.settings"
@@ -36,7 +42,14 @@ SETTINGS = SETTINGS_PACKAGE + ".production"
 
 
 # The Django commands behind hyphenated ``parishkit-sync`` commands.
-HYPHENATED = {"rotate-key": "rotate_key", "delete-key": "delete_key"}
+HYPHENATED = {
+    "rotate-key": "rotate_key",
+    "delete-key": "delete_key",
+    "host-event": "host_event",
+}
+# The updater's commands that undo or record an update, which may be what
+# spoiled the bootstrap file: they read its paths and nothing else of it.
+OUTLASTS = ("maintenance", "host-event")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,6 +93,7 @@ def parse(argv: Sequence[str]) -> tuple[runtime.Bootstrap | None, str, list[str]
     bootstrap = runtime.load(
         options.config,
         overrides={key: getattr(options, key) for key in runtime.PATH_KEYS},
+        paths_only=options.command in OUTLASTS,
     )
     return bootstrap, options.command, options.args
 
@@ -243,13 +257,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         bootstrap, command, args = parse(argv)
     except ConfigError as exc:
+        # Never 2: the call is right, and may succeed once the file is put
+        # right, whatever the command.
         print(f"parishkit-sync: {exc}", file=sys.stderr)
-        return 2
+        return maintenance_flag.FAILED
     if bootstrap is None:
         print(f"parishkit-sync {VERSION}")
         return 0
     if command == "create-key":
         return create_key(bootstrap, args)
+    if command == "maintenance":
+        return maintenance_flag.main(bootstrap.maintenance_file, args)
     # An inherited settings module must be one of Sync's: a shell or image
     # that exports Stewardship's would otherwise run this command against
     # Stewardship's settings and database without any error.
@@ -260,7 +278,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{SETTINGS_PACKAGE} module; unset it",
             file=sys.stderr,
         )
-        return 2
+        return maintenance_flag.FAILED
     runtime.install(bootstrap)
     if command == "serve":
         return serve()
@@ -289,7 +307,8 @@ CODE_OPTIONS = ("settings", "pythonpath")
 
 def run_command(command: str, args: Sequence[str]) -> int:
     """Run the Django management command ``command`` with ``args``, with
-    the settings module ``main`` fixed; 2 if ``args`` give a ``CODE_OPTIONS``.
+    the settings module ``main`` fixed; 2 if ``args`` give a ``CODE_OPTIONS``,
+    4 if this release has no such command.
 
     Not ``execute_from_command_line``: it reads ``--settings`` and
     ``--pythonpath`` from the arguments, in any position, before anything
@@ -297,8 +316,8 @@ def run_command(command: str, args: Sequence[str]) -> int:
     and the host command, with the keyring writable) could import its own
     code. Here no global option is parsed: Django is set up with the
     settings ``main`` checked, the command found
-    (``ManagementUtility.fetch_command``, which says an unknown one and
-    exits 1), and ``args`` parsed by the command's own parser, the one
+    (``ManagementUtility.fetch_command``, which says an unknown one), and
+    ``args`` parsed by the command's own parser, the one
     ``run_from_argv`` uses, so a ``CODE_OPTIONS`` is seen in exactly the
     spellings that would apply it. Arguments that parser refuses are left
     to ``run_from_argv``, whose same parse says so and exits before it
@@ -317,7 +336,10 @@ def run_command(command: str, args: Sequence[str]) -> int:
         # The list of commands, which an unknown command's message points to.
         print(utility.main_help_text())
         return 0
-    found = utility.fetch_command(command)
+    try:
+        found = utility.fetch_command(command)
+    except SystemExit:
+        return maintenance_flag.UNKNOWN
     try:
         options = vars(found.create_parser(argv[0], command).parse_args(args))
     except CommandError:

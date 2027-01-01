@@ -4,7 +4,8 @@ Deployment spec, Updater steps 4-5: the updater tells the running portal to
 enter maintenance mode, then starts the new version still in maintenance
 mode, and lifts it only after the health check passes. The signal is a flag
 file on the data volume (``SYNC_MAINTENANCE_FILE``): the updater creates it
-and removes it, and because it lives on the volume it survives the
+and removes it through ``parishkit-sync maintenance``
+(``maintenance_flag``), and because it lives on the volume it survives the
 container restart between those steps.
 
 The updater may write a short reason into the file (for example "Updating
@@ -30,8 +31,9 @@ While the file exists:
 from django.conf import settings
 from django.shortcuts import render
 
-from parishkit.sync import inplace
+from parishkit.sync import inplace, maintenance_flag
 from parishkit.sync.core.shell import previous_page
+from parishkit.sync.maintenance_flag import REASON_LENGTH
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 MESSAGE = "An update is in progress. Changes are paused until it finishes."
@@ -43,12 +45,7 @@ REFUSAL = "Changes are paused while Sync installs an update."
 def active() -> bool:
     """Say whether the maintenance barrier is up (the flag file exists)."""
     path = settings.SYNC_MAINTENANCE_FILE
-    return path is not None and path.exists()
-
-
-# The longest reason shown; the file is written by the host, but a page is
-# no place for a long one.
-REASON_LENGTH = 200
+    return path is not None and maintenance_flag.up(path)
 
 
 def reason() -> str | None:
@@ -61,12 +58,7 @@ def reason() -> str | None:
     path = settings.SYNC_MAINTENANCE_FILE
     if path is None:
         return None
-    try:
-        with path.open(encoding="utf-8", errors="replace") as handle:
-            text = handle.read(4096)
-    except OSError:
-        return None
-    for line in text.splitlines():
+    for line in maintenance_flag.read(path).splitlines():
         line = "".join(ch for ch in line if ch.isprintable()).strip()
         if line:
             return line[:REASON_LENGTH]

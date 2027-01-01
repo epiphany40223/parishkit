@@ -119,16 +119,23 @@ def load(
     *,
     overrides: Mapping[str, str | Path | None] | None = None,
     environ: Mapping[str, str] | None = None,
+    paths_only: bool = False,
 ) -> Bootstrap:
     """Read and validate the bootstrap file, then apply command-line overrides.
 
     ``config_file`` is the ``--config`` value, if any. ``overrides`` maps a
     key in ``PATH_KEYS`` to a command-line path; ``None`` values are ignored.
+
+    ``paths_only`` reads the keys in ``PATH_KEYS`` and looks at no other,
+    each of which then has its default: for what must work also when an
+    update changed the file, to a newer release's say (``cli.OUTLASTS``).
     """
     env = os.environ if environ is None else environ
     explicit = config_file or env.get(CONFIG_ENV, "").strip() or None
     path = Path(explicit).expanduser() if explicit else default_config_path(env)
     data = load_yaml_config(path, required=bool(explicit), reject_duplicate_keys=True)
+    if paths_only:
+        data = {key: data[key] for key in PATH_KEYS if key in data}
     reject_unknown_keys(data, _KEYS, f"Sync bootstrap file {path}")
 
     base = path.parent

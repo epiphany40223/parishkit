@@ -21,7 +21,7 @@ so is holder mode's check (``flow.held_call``).
 The flow, one host command at a time:
 
 1. The supervisor's counting handlers go in before anything starts
-   (R-PROC-8), and the install log is opened: every message goes to it
+   (R-PROC-8), and its own log is opened: every message goes to it
    too, and those it fails to take are said again on standard error once
    cleanup has ended, saying the log is incomplete, with the exit status
    unchanged (PS-R-014).
@@ -55,7 +55,7 @@ The flow, one host command at a time:
    be made or read) is said, naming the step it stopped (``Job.step``),
    and ends the run with status 1; cleanup and the repeat of the log's
    lost lines still run.
-   An install log that cannot be closed is said on standard error, and
+   A log that cannot be closed is said on standard error, and
    the status stays as it was.
 
 The holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the

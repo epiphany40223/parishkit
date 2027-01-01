@@ -178,7 +178,9 @@ PRODUCT_OUTPUTS = {
 # the UI conventions spec tests/test_browser_floor.py reads, and the
 # host-tooling spec and deployment tasks whose installer commands (the
 # copy, its checksum check and the run) tests/sync/host/test_installer.py
-# holds to installer.checked_run (#2225).
+# holds to installer.checked_run (#2225), and the deployment spec, whose
+# table of the image's commands tests/sync/host/test_calls.py holds to what
+# the host asks.
 # tests/sync/test_ci_scope.py (run by sync-tests) fails when a module
 # Sync's run loads names any other docs/ path. (tests/test_prototypes.py
 # also reads Stewardship's prototypes; Stewardship's run collects it too,
@@ -187,6 +189,7 @@ SYNC_READS_DOCS = (
     "docs/specs/sync/ui/prototypes/*",
     "docs/specs/ui-conventions/spec.md",
     "docs/specs/sync/host-tooling/spec.md",
+    "docs/specs/sync/deployment/spec.md",
     "docs/specs/sync/deployment/tasks.md",
 )
 # Root files no Sync job reads, like the documentation below. README.md is

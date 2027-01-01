@@ -33,11 +33,11 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.hosttools import build, locks  # noqa: E402
+from parishkit.hosttools import build, locks, statefiles  # noqa: E402
 from parishkit.hosttools.host import Host  # noqa: E402
 from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call  # noqa: E402
 from parishkit.sync.host import command as host_command  # noqa: E402
-from parishkit.sync.host import oneoff, paths, state, tools  # noqa: E402
+from parishkit.sync.host import oneoff, paths, tools  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 from .test_locks import conflicts, lockset  # noqa: E402
@@ -100,8 +100,6 @@ FIELDS = {
     "release": "sync-v1.2.3",
     "version": "1.2.3",
     "sync_image": IMAGE,
-    "host": "sync.example.org",
-    "verified_by": "keyless",
 }
 
 
@@ -115,7 +113,7 @@ def installed():
     directory.mkdir(mode=0o755, exist_ok=True)
     path = Path(str(paths.STATE))
     assert not path.exists(), "tier P's container must have no Sync installed"
-    state.write_state(Host(oneoff.check).durable(), FIELDS)
+    statefiles.write_state(Host(oneoff.check).durable(), paths.FILES, FIELDS)
     try:
         yield path
     finally:

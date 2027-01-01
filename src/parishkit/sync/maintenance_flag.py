@@ -1,0 +1,137 @@
+"""``parishkit-sync maintenance on [REASON]`` and ``off``: the update flag.
+
+The host's updater runs these in the image, so the flag file on the data
+volume is made and removed by the image's user, and root never writes where
+that user can (R-OTH-11). ``parishkit.sync.maintenance`` is what the flag
+does to the portal.
+
+The command is a contract with every later updater, which may ask it of this
+release (deployment spec, The image's commands for the host). It needs
+neither Django nor the database, so it works also while the database does
+not.
+
+The file is made whole under a name of its own and renamed into place, so at
+any crash the flag is there with its whole reason, or not there. Every step
+is relative to the open data directory and follows no link: a link at the
+flag's name is itself replaced or removed, never what it points to.
+"""
+
+import json
+import os
+import stat
+import sys
+from collections.abc import Sequence
+from contextlib import suppress
+from pathlib import Path
+
+# The form of the command's answer; a changed meaning takes a new number.
+FORMAT = 1
+# The longest reason kept and shown: a page is no place for a long one.
+REASON_LENGTH = 200
+# The command's statuses, and every ``parishkit-sync`` command's: FAILED also
+# when the configuration cannot be read, which may be put right, USAGE for a
+# wrong call alone, and UNKNOWN when this release does not know what it was
+# asked, so that asking again cannot help.
+DONE, FAILED, USAGE, UNKNOWN = 0, 1, 2, 4
+USAGE_TEXT = "usage: parishkit-sync maintenance on [REASON] | off"
+
+
+def up(path: Path) -> bool:
+    """Whether the flag is up: anything at its name, a link included.
+
+    Only "nothing there" is down; any other error is raised, so a volume that
+    cannot be read is never taken for a lowered flag.
+    """
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+def clean(reason: str) -> str:
+    """``reason`` as one line of printable text, cut to ``REASON_LENGTH``."""
+    text = "".join(ch if ch.isprintable() else " " for ch in reason)
+    return " ".join(text.split())[:REASON_LENGTH]
+
+
+def _remove(name: str, directory: int) -> bool:
+    """Remove ``name`` in the open ``directory``; whether it was there."""
+    try:
+        os.unlink(name, dir_fd=directory)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def change(path: Path, on: bool, reason: str = "") -> bool:
+    """Raise the flag with ``reason``, or lower it; whether that changed it.
+
+    Safe to repeat: raising it again sets the reason again. What a killed run
+    left is removed by its one fixed name. The file and its directory are
+    flushed, so a power cut after the answer does not undo it. ``OSError``
+    when it cannot be done, a missing data directory included: that is a
+    volume which is not mounted, never one to make.
+    """
+    temporary = f".{path.name}.new"
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        was = up(path)
+        _remove(temporary, directory)
+        if on:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+            file = os.open(temporary, flags, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(file, "w", encoding="utf-8") as handle:
+                    handle.write(f"{reason}\n" if reason else "")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.rename(
+                    temporary, path.name, src_dir_fd=directory, dst_dir_fd=directory
+                )
+            except BaseException:
+                with suppress(OSError):
+                    _remove(temporary, directory)
+                raise
+        else:
+            _remove(path.name, directory)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    return was != on
+
+
+def read(path: Path) -> str:
+    """The start of the flag file's text, or ``""`` if it is no plain file or
+    cannot be read. It follows no link and never waits (a FIFO)."""
+    try:
+        file = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(file, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return ""
+            return handle.read(4096).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def main(path: Path, args: Sequence[str]) -> int:
+    """Run the command for the flag file ``path``; return its status."""
+    action, reason = (args[0] if args else None), list(args[1:])
+    if action not in ("on", "off"):
+        print(USAGE_TEXT, file=sys.stderr)
+        return USAGE if action is None else UNKNOWN
+    on = action == "on"
+    if len(reason) > on:
+        print(USAGE_TEXT, file=sys.stderr)
+        return USAGE
+    try:
+        changed = change(path, on, clean("".join(reason)))
+        answer = {"format": FORMAT, "maintenance": on, "changed": changed}
+        print(json.dumps(answer), flush=True)
+    except OSError as error:
+        print(
+            f"parishkit-sync: maintenance {action} failed: {error.strerror or error}",
+            file=sys.stderr,
+        )
+        return FAILED
+    return DONE

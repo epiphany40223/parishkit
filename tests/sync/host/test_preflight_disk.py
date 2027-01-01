@@ -20,6 +20,7 @@ import re
 
 import pytest
 
+from parishkit.hosttools import hooks, statefiles
 from parishkit.sync.host import backup, oneoff, paths, preflight
 
 from .fakepodman import Outcome
@@ -268,11 +269,12 @@ def rollback(size=2097152, backed_up=6291456):
 def recorded():
     """An unfinished change to this release, its image there, swap on,
     and no database to find."""
-    record = {
-        **{"from_release": "sync-v1.1.0", "from_version": "1.1.0"},
-        **{"from_image": OLDER, "to_release": "sync-v1.2.3"},
-        **{"to_version": "1.2.3", "to_image": IMAGE},
-    }
+    record = statefiles.changing_record(
+        "run-1",
+        hooks.Release("sync-v1.1.0", "1.1.0", OLDER),
+        hooks.Release("sync-v1.2.3", "1.2.3", IMAGE),
+        "2026-12-19T03:00:00Z",
+    )
     return host_with(record=record), None
 
 

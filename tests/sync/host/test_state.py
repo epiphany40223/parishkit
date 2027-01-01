@@ -1,8 +1,8 @@
 """Sync's state files and R-DUR-26's sweep, on the fake host (tier L).
 
-R-REF-1 to 3 (``state.json`` and the record refused, in fixed words),
-R-DUR-3 (an empty or cut-short file is damaged), R-DUR-14 (the record's
-form, and its removal only once the change has ended), R-DUR-19 (the
+R-REF-1 to 3 (``state.json`` and the record, as the shared tools write
+them, refused in fixed words), R-DUR-3 (an empty or cut-short file is
+damaged), R-DUR-19 (the
 pending list's form), R-DUR-16's hold as a file, and R-DUR-26 (the sweep
 removes exactly the leftovers of atomic writes, through ``durable``).
 """
@@ -15,8 +15,15 @@ from pathlib import Path, PurePosixPath
 import pytest
 from hosttools.fakefs import PowerCut, token
 
-from parishkit.hosttools import durable, hooks, jsondata, records, statefiles
-from parishkit.sync.host import paths, state
+from parishkit.hosttools import (
+    durable,
+    hooks,
+    install_steps,
+    jsondata,
+    records,
+    statefiles,
+)
+from parishkit.sync.host import paths, release, state
 
 from .synchost import SyncHost
 
@@ -32,25 +39,30 @@ CURRENT = {
     "release": "sync-v1.2.3",
     "version": "1.2.3",
     "sync_image": IMAGE,
-    "host": "sync.example.org",
-    "verified_by": "keyless",
 }
-FIRST_INSTALL = {
-    "from_release": None,
-    "from_version": None,
-    "from_image": None,
-    "to_release": "sync-v1.2.3",
-    "to_version": "1.2.3",
-    "to_image": IMAGE,
-}
-UPGRADE = {
-    "from_release": "sync-v1.2.3",
-    "from_version": "1.2.3",
-    "from_image": IMAGE,
-    "to_release": "sync-v1.3.0",
-    "to_version": "1.3.0",
-    "to_image": OTHER_IMAGE,
-}
+BEFORE = hooks.Release("sync-v1.2.3", "1.2.3", IMAGE)
+AFTER = hooks.Release("sync-v1.3.0", "1.3.0", OTHER_IMAGE, {"caddy_image": TAGGED})
+UPGRADE = statefiles.changing_record("run-1", BEFORE, AFTER, "2026-12-19T03:00:00Z")
+# The shared installer's saved answers: with its mark, while a first
+# install is unfinished, and without it.
+RELEASE = "sync-v1.2.3"
+UNFINISHED = {"install": {"id": "0" * 16, "began": RELEASE, "release": RELEASE}}
+ANSWERS = {"answers": {"host": "sync.example.org"}}
+
+
+def write_state(store, fields):
+    """``state.json``, as the shared tools alone write it."""
+    statefiles.write_state(store, paths.FILES, fields)
+
+
+def write_record(store, fields):
+    """The ``changing`` record, as the shared updater alone writes it."""
+    statefiles.write_changing(store, paths.FILES, fields)
+
+
+def begin(store):
+    """A first install's mark, which comes before its first change."""
+    store.write(paths.FILES.answers, dumped({**ANSWERS, **UNFINISHED}))
 
 
 def machine():
@@ -78,8 +90,8 @@ def dumped(fields):
 
 def test_state_is_written_atomically_and_read_back():
     host, store = machine()
-    state.write_state(store, {**CURRENT, "https_verified": True})
-    assert state.read_state(store) == {**CURRENT, "https_verified": True}
+    write_state(store, {**CURRENT, "turn_used": "x"})
+    assert state.read_state(store) == {**CURRENT, "turn_used": "x"}
     assert host.stat(paths.STATE) == ("file", 0o600, 0, 0)
     assert host.read(paths.STATE).endswith(b"\n")
     # durable's atomic write: a temporary beside it, renamed over it.
@@ -127,22 +139,20 @@ def restart_pending(store):
 
 def write_current(store):
     """state.json naming CURRENT."""
-    state.write_state(store, CURRENT)
+    write_state(store, CURRENT)
 
 
 # Each state call, from a host its flows call it on: (before, call).
 STATE_CALLS = [
     pytest.param(
         write_current,
-        lambda s: state.write_state(s, {**CURRENT, "https_verified": True}),
+        lambda s: write_state(s, {**CURRENT, "turn_used": "x"}),
         id="write_state",
     ),
+    pytest.param(write_current, lambda s: write_record(s, UPGRADE), id="write_record"),
     pytest.param(
-        write_current, lambda s: state.write_record(s, UPGRADE), id="write_record"
-    ),
-    pytest.param(
-        at(write_current, lambda s: state.write_record(s, UPGRADE)),
-        lambda s: state.write_record(s, {**UPGRADE, "restored": True}),
+        at(write_current, lambda s: write_record(s, UPGRADE)),
+        lambda s: write_record(s, {**UPGRADE, "failed": True}),
         id="write_record-again",
     ),
     pytest.param(write_current, state.place_hold, id="place_hold"),
@@ -166,8 +176,6 @@ STATE_CALLS = [
         lambda s: state.clear_pending(s, "restart"),
         id="clear_pending-last",
     ),
-    # ended() is defined with finish_change's other tests, below.
-    pytest.param(lambda s: ended(s), state.finish_change, id="finish_change"),
 ]
 
 
@@ -205,12 +213,6 @@ def test_a_field_this_release_does_not_know_is_kept():
     assert state.read_state(store)["added_later"] == {"x": [1]}
 
 
-def test_a_rehearsal_names_no_version():
-    host, store = machine()
-    host.plant(paths.STATE, dumped({**CURRENT, "release": "rehearsal"}))
-    assert state.read_state(store)["release"] == "rehearsal"
-
-
 def damaged(why, **change):
     """A pytest param: CURRENT with fields changed (None removes one)."""
     fields = {k: v for k, v in {**CURRENT, **change}.items() if v is not None}
@@ -221,9 +223,8 @@ BAD_FIELDS = [
     damaged("release is missing", release=None),
     damaged("version is missing", version=None),
     damaged("sync_image is missing", sync_image=None),
-    damaged("host is missing", host=None),
-    damaged("verified_by is missing", verified_by=None),
     damaged("release is not valid", release="v1.2.3"),
+    damaged("release is not valid", release="rehearsal"),
     damaged("release is not valid", release="sync-v1.2"),
     damaged("version is not valid", version="1.2.3-rc1"),
     damaged("version is not valid", version="١.2.3"),
@@ -258,20 +259,6 @@ BAD_FIELDS = [
     damaged("sync_image is not valid", sync_image="ghcr.io/sync:1:2" + DIGEST),
     damaged("caddy_image is not valid", caddy_image="caddy"),
     damaged("caddy_image is not valid", caddy_image="docker.io/library/caddy:2.11.9"),
-    damaged("host is not valid", host="Sync.example.org"),
-    damaged("host is not valid", host="sync example.org"),
-    damaged("host is not valid", host="-sync.example.org"),
-    damaged("host is not valid", host=""),
-    damaged("verified_by is not valid", verified_by="none"),
-    damaged("install_id is not valid", install_id=""),
-    damaged("installed_at is not valid", installed_at=5),
-    damaged("cosign is not valid", cosign="v2"),
-    damaged("units is not valid", units=["a.service", 3]),
-    damaged("units is not valid", units="a.service"),
-    damaged("https_verified is not valid", https_verified=1),
-    damaged("rehearsal is not valid", rehearsal="false"),
-    damaged("rollback_from is not valid", rollback_from="1.2.2"),
-    damaged("rollback_backup is not valid", rollback_backup=[]),
     damaged("release does not match version", version="1.2.4"),
 ]
 BAD_FILES = [
@@ -450,11 +437,8 @@ def test_a_refusal_is_the_same_words_every_time_and_repeats_nothing_read():
     ],
 )
 def test_these_images_by_digest_are_valid(image):
-    # Each place an image is named: state.json's two, and the record's.
     fields = {**CURRENT, "sync_image": image, "caddy_image": image}
     assert state.state_problem(fields) is None
-    record = {**UPGRADE, "from_image": image, "to_image": image}
-    assert state.record_problem(record) is None
 
 
 def test_the_checkouts_own_caddy_pin_is_valid():
@@ -463,16 +447,8 @@ def test_the_checkouts_own_caddy_pin_is_valid():
     pin = CADDY_PIN.read_text().strip()
     assert "@sha256:" in pin
     host, store = machine()
-    state.write_state(store, {**CURRENT, "caddy_image": pin})
+    write_state(store, {**CURRENT, "caddy_image": pin})
     assert state.read_state(store)["caddy_image"] == pin
-
-
-@pytest.mark.parametrize(("content", "why"), BAD_FIELDS)
-def test_state_that_would_be_refused_is_never_written(content, why):
-    host, store = machine()
-    with pytest.raises(ValueError, match="would be refused"):
-        state.write_state(store, json.loads(content))
-    assert host.operations == []
 
 
 @pytest.mark.parametrize(
@@ -492,9 +468,9 @@ def test_nothing_is_written_that_a_reader_would_refuse(extra, why):
     # back what they would write, as the readers do.
     host, store = machine()
     with pytest.raises(ValueError, match=f"state.json would be refused: {why}"):
-        state.write_state(store, {**CURRENT, "added_later": extra})
-    with pytest.raises(ValueError, match=f"record would be refused: {why}"):
-        state.write_record(store, {**UPGRADE, "added_later": extra})
+        write_state(store, {**CURRENT, "added_later": extra})
+    with pytest.raises(ValueError, match=f"changing would be refused: {why}"):
+        write_record(store, {**UPGRADE, "added_later": extra})
     assert host.operations == []
 
 
@@ -508,7 +484,7 @@ def test_a_value_too_deep_is_refused_before_json_writes_anything(monkeypatch):
     _, store = machine()
     too_deep = deep(jsondata.DEPTH - 1)  # one level past the limit
     with pytest.raises(ValueError, match=f"would be refused: {jsondata.DEEP}"):
-        state.write_state(store, {**CURRENT, "added_later": too_deep})
+        write_state(store, {**CURRENT, "added_later": too_deep})
 
 
 def test_a_value_nested_to_the_readers_limit_is_written_and_read_back(monkeypatch):
@@ -519,7 +495,7 @@ def test_a_value_nested_to_the_readers_limit_is_written_and_read_back(monkeypatc
     # level, so n = DEPTH - 2 is exactly DEPTH levels.
     host, store = machine()
     fields = {**CURRENT, "added_later": deep(jsondata.DEPTH - 2)}
-    state.write_state(store, fields)
+    write_state(store, fields)
     assert state.read_state(store)["added_later"] == fields["added_later"]
 
 
@@ -558,6 +534,13 @@ def test_a_held_host_with_state_lost_says_to_stop_and_ask_for_help():
 
 MARKS = [
     lambda h: h.plant(paths.CHANGING, dumped(UPGRADE)),
+    # Whatever is in it: only an update makes one.
+    lambda h: h.plant(paths.CHANGING, b"{"),
+    lambda h: h.plant(paths.FILES.handoff, b"{}\n"),
+    lambda h: h.plant(paths.FILES.answers, dumped(ANSWERS)),
+    lambda h: h.plant(paths.FILES.policy, b"{}\n"),
+    lambda h: h.plant(paths.FILES.status, b"{}\n"),
+    lambda h: h.plant(paths.FILES.notice, b"{}\n"),
     lambda h: h.plant(paths.PENDING, b"restart\n"),
     lambda h: h.plant(paths.SNAPSHOT, b"SQLite format 3\x00"),
     lambda h: h.plant(paths.ROLLBACK_DIR / "copy.sqlite3.partial", b"x"),
@@ -592,19 +575,11 @@ def test_a_mark_the_caller_found_counts_as_it_is_given():
     host, store = machine()
     with pytest.raises(state.Refused, match=r"\(the volume parishkit-sync-data\)"):
         state.installed_state(store, found=["the volume parishkit-sync-data"])
-    # Beside a first install's record it is no mark while held (B-6),
-    # nor is a path of the caller's; not held, each is, and alone.
-    state.write_record(store, FIRST_INSTALL)
-    state.record_pending(store, ["restart"])
-    unit = PurePosixPath("/etc/containers/systemd/parishkit-sync.container")
-    host.plant(unit, b"[Container]\n")
-    assert state.installed_state(store) is None
-    with pytest.raises(state.Refused, match=r"of Sync \(the volume x\), so"):
-        state.installed_state(store, found=["the volume x"])
-    with pytest.raises(state.Refused, match=rf"of Sync \({unit}\), so"):
-        state.installed_state(store, marks=[unit])
-    state.place_hold(store)
-    assert state.installed_state(store, [unit], ["the volume x"]) is None
+    # Once a first install began it is no mark, nor is a path of the
+    # caller's: both are that install's own work.
+    begin(store)
+    host.plant(UNIT, b"[Container]\n")
+    assert state.installed_state(store, [UNIT], ["the volume x"]) is None
 
 
 @pytest.mark.parametrize(
@@ -657,47 +632,42 @@ def test_an_empty_rollback_directory_is_no_mark():
 
 
 def test_a_held_host_with_nothing_else_says_to_ask_for_help():
-    # A first install writes its record before it places the hold (State
-    # files), so the hold alone is never a first install's.
+    # A first install is marked before it places the hold (State files), so
+    # the hold alone is never a first install's.
     host, store = machine()
     state.place_hold(store)
     with pytest.raises(state.Refused, match="Stop here and ask for help"):
         state.installed_state(store)
 
 
-# An interrupted first install: what one leaves after a failure or a power
-# cut between its record and state.json. That installer is run again.
+# A first install that began and is not recorded yet, whatever it left: that
+# installer is run again.
 
 UNIT = PurePosixPath("/etc/containers/systemd/parishkit-sync.container")
 
 
-@pytest.mark.parametrize(
-    "left",
-    [
-        pytest.param(("hold",), id="held"),
-        pytest.param(("pending",), id="pending"),
-        pytest.param(("hold", "pending"), id="held-pending"),
-        pytest.param(("hold", "pending", "unit"), id="held-pending-unit"),
-        pytest.param((), id="record-alone"),
-    ],
-)
-def test_an_interrupted_first_install_is_no_installation(left):
-    host, store = machine()
-    state.write_record(store, FIRST_INSTALL)
-    if "hold" in left:
-        state.place_hold(store)
-    if "pending" in left:
-        state.record_pending(store, ["daemon-reload", "restart"])
-    if "unit" in left:
-        host.plant(UNIT, b"[Container]\n")
-    assert state.installed_state(store, marks=[UNIT]) is None
-    assert state.read_record(store) == FIRST_INSTALL
+def test_the_mark_of_a_first_install_is_the_shared_installers():
+    assert install_steps.MARK == state.BEGAN
+
+
+def test_an_interrupted_first_install_is_no_installation():
+    # Each of what it makes alone, then all of it, the status file and the
+    # notice included; Sync may even run, held no more.
+    whole_host, whole = machine()
+    begin(whole)
+    for path in (paths.HOLD, paths.PENDING, UNIT, paths.FILES.status):
+        host, store = machine()
+        begin(store)
+        for planted in (host, whole_host):
+            planted.plant(path, b"restart\n")
+        assert state.installed_state(store, marks=[UNIT]) is None
+    assert state.installed_state(whole, marks=[UNIT]) is None
 
 
 # A first install's writes before state.json, in its order (State files):
-# the record, then the hold, then the pending list.
+# the mark, then the hold, then the pending list.
 FIRST_INSTALL_STEPS = (
-    lambda store: state.write_record(store, FIRST_INSTALL),
+    begin,
     state.place_hold,
     lambda store: state.record_pending(store, ["daemon-reload", "restart"]),
 )
@@ -706,7 +676,7 @@ FIRST_INSTALL_STEPS = (
 def cut_first_install(steps):
     """What the next run finds after a power cut at each operation of a
     first install's ``steps``, on every reboot, once swept: a set of
-    (record there, held, ``installed_state``'s answer or refusal)."""
+    (marked, held, ``installed_state``'s answer or refusal)."""
     probe, store = machine()
     for step in steps:
         step(store)
@@ -724,29 +694,28 @@ def cut_first_install(steps):
                 answer = state.installed_state(after)
             except state.Refused as refused:
                 answer = str(refused)
-            recorded = state.read_record(after) is not None
-            found.add((recorded, state.held(after), answer))
+            found.add((state.began(after), state.held(after), answer))
     return found
 
 
 def test_a_first_install_cut_anywhere_is_run_again():
-    # The record is written before the hold, so every cut leaves either no
-    # trace or a first install's record (held or not): the installer is
-    # run again. The window between record and hold is among the cuts.
+    # The mark is written before the hold, so every cut leaves either no
+    # trace or the mark (held or not): the installer is run again. The
+    # window between mark and hold is among the cuts.
     found = cut_first_install(FIRST_INSTALL_STEPS)
     assert found >= {(False, False, None), (True, False, None), (True, True, None)}
     assert {answer for _, _, answer in found} == {None}
-    assert all(recorded for recorded, held, _ in found if held)
+    assert all(marked for marked, held, _ in found if held)
 
 
-def test_a_hold_placed_before_the_record_would_ask_for_help():
+def test_a_hold_placed_before_the_mark_would_ask_for_help():
     # The order the test above checks matters: the other order leaves a
     # bare hold, which no run can tell from a held, installed host.
     hold_first = (FIRST_INSTALL_STEPS[1], FIRST_INSTALL_STEPS[0])
     refusals = [
         answer
-        for recorded, held, answer in cut_first_install(hold_first)
-        if held and not recorded
+        for marked, held, answer in cut_first_install(hold_first)
+        if held and not marked
     ]
     assert refusals
     assert all("Stop here and ask for help" in answer for answer in refusals)
@@ -756,87 +725,39 @@ NEVER_FIRST_MARKS = [
     lambda h: h.plant(paths.SNAPSHOT, b"SQLite format 3\x00"),
     lambda h: h.plant(paths.ROLLBACK_DIR / "copy.sqlite3", b"x"),
     lambda h: h.plant(paths.ROLLBACK_DIR, b"not a directory"),
+    lambda h: h.plant(paths.CHANGING, b"{"),
+    lambda h: h.plant(paths.FILES.handoff, b"{}\n"),
 ]
 
 
 @pytest.mark.parametrize("mark", NEVER_FIRST_MARKS)
-def test_what_a_first_install_never_makes_still_marks_an_installation(mark):
+@pytest.mark.parametrize(
+    ("held", "words"),
+    [(False, "this is not a first install"), (True, "Stop here and ask for help")],
+)
+def test_what_a_first_install_never_makes_still_marks_an_installation(
+    mark, held, words
+):
+    # A snapshot, a rollback copy or an update's record says Sync was
+    # installed before, so the mark cannot be trusted (R-REF-2).
     host, store = machine()
-    state.write_record(store, FIRST_INSTALL)
-    state.record_pending(store, ["restart"])
+    begin(store)
+    if held:
+        state.place_hold(store)
     mark(host)
-    with pytest.raises(state.Refused, match="this is not a first install") as raised:
+    with pytest.raises(state.Refused, match=words):
         state.installed_state(store)
-    # The record and pending list count too: it is no first install's.
-    assert str(paths.CHANGING) in str(raised.value)
-    assert str(paths.PENDING) in str(raised.value)
 
 
-@pytest.mark.parametrize("mark", NEVER_FIRST_MARKS)
-def test_a_held_first_install_record_that_marks_disagree_with_asks_for_help(mark):
-    # A snapshot or rollback copy says the database was installed before,
-    # so the record's null release cannot be trusted (R-REF-2).
+@pytest.mark.parametrize("content", [b"", b"{", b"[]\n"])
+def test_saved_answers_that_cannot_be_read_are_never_taken_for_either(content):
     host, store = machine()
-    state.write_record(store, FIRST_INSTALL)
-    state.place_hold(store)
-    mark(host)
+    host.plant(paths.FILES.answers, content)
     with pytest.raises(state.Refused, match="Stop here and ask for help"):
         state.installed_state(store)
-
-
-def test_a_record_of_a_change_from_a_release_is_no_first_install():
-    host, store = machine()
-    state.write_record(store, UPGRADE)
-    with pytest.raises(state.Refused, match=str(paths.CHANGING)):
-        state.installed_state(store)
-
-
-def test_a_damaged_record_alone_with_state_missing_is_a_first_install():
-    # The record is the only mark: moved aside, nothing marks the host and
-    # the installer run again is a first install whatever the record was.
-    host, store = machine()
-    host.plant(paths.CHANGING, b"{")
-    with pytest.raises(state.Refused) as raised:
-        state.installed_state(store)
-    assert str(raised.value) == (
-        f"{paths.CHANGING} cannot be used: it is cut short, and {paths.STATE} "
-        "is missing. Nothing else on this host shows an installation, so a "
-        "first install never finished. Nothing was changed. To go on: move it "
-        f"aside (sudo mv {paths.CHANGING} {paths.CHANGING}.bad), then run that "
-        "installer again."
-    )
-    # Moved aside as it says: changing.bad is no mark, so that installer
-    # goes on as a first install.
-    host.plant(paths.STATE_DIR / "changing.bad", b"{")
-    store.remove(paths.CHANGING)
-    assert state.installed_state(store) is None
-
-
-UNIT_MARK = PurePosixPath("/etc/containers/systemd/parishkit-sync.container")
-
-
-@pytest.mark.parametrize(
-    ("mark", "named"),
-    [
-        (lambda h: h.plant(paths.HOLD, b"x\n"), paths.HOLD),
-        (lambda h: h.plant(paths.PENDING, b"restart\n"), paths.PENDING),
-        (lambda h: h.plant(paths.SNAPSHOT, b"SQLite format 3\x00"), paths.SNAPSHOT),
-        (lambda h: h.plant(UNIT_MARK, b"[Container]\n"), UNIT_MARK),
-    ],
-)
-def test_a_damaged_record_with_state_missing_says_to_put_state_back_first(mark, named):
-    host, store = machine()
-    host.plant(paths.CHANGING, b"{")
-    mark(host)
-    with pytest.raises(state.Refused) as raised:
-        state.installed_state(store, marks=[UNIT_MARK])
-    assert str(raised.value) == (
-        f"{paths.CHANGING} cannot be used: it is cut short, and {paths.STATE} "
-        f"is missing while this host holds an installation of Sync ({named}). "
-        "Nothing was changed. Put back the copy of state.json you keep with "
-        "your backups (root's, mode 0600) first, then run this again. If you "
-        f"have none, stop here and ask for help: {state.HELP}"
-    )
+    # With state.json there, nothing depends on them.
+    write_state(store, CURRENT)
+    assert state.installed_state(store) == CURRENT
 
 
 @pytest.mark.parametrize("number", [errno.EIO, errno.EACCES, errno.ENOTDIR])
@@ -865,18 +786,10 @@ def test_a_state_directory_replaced_by_a_file_is_refused_not_absent():
 # The record of an unfinished change (R-DUR-14, R-REF-3).
 
 
-@pytest.mark.parametrize(
-    "record",
-    [
-        FIRST_INSTALL,
-        UPGRADE,
-        {**UPGRADE, "rollback_from": "sync-v1.3.0", "rollback_backup": "/b/x"},
-        {**UPGRADE, "restored": True, "added_later": 1},
-    ],
-)
-def test_a_record_is_written_and_read_back(record):
+@pytest.mark.parametrize("record", [UPGRADE, {**UPGRADE, "added_later": 1}])
+def test_a_record_of_the_shared_form_is_read(record):
     host, store = machine()
-    state.write_record(store, record)
+    write_record(store, record)
     assert state.read_record(store) == record
     assert host.stat(paths.CHANGING) == ("file", 0o600, 0, 0)
 
@@ -887,33 +800,13 @@ def bad_record(why, **change):
     return pytest.param(fields, why, id=why)
 
 
-# Every field a record must have, named here rather than read from the
-# table under test.
-REQUIRED = [*FIRST_INSTALL]
-FIRST_ROLLBACK = "it is a first install's, yet names a rollback"
-BAD_RECORDS = [bad_record(f"{name} is missing", **{name: ...}) for name in REQUIRED] + [
-    bad_record("to_release is not valid", to_release=None),
-    bad_record("to_image is not valid", to_image="sync"),
-    bad_record("from_version is not valid", from_version="1.2"),
-    bad_record("rollback_from is not valid", rollback_from=None),
-    bad_record("restored is not valid", restored="yes"),
-    bad_record("rollback_backup is not valid", rollback_backup=""),
-    bad_record("the release it goes from is only partly given", from_image=None),
-    bad_record(
-        "the release it goes from is only partly given",
-        from_release=None,
-        from_version=None,
-    ),
-    bad_record("from_release does not match from_version", from_version="1.2.4"),
-    # A first install is no rollback: nothing could finish such a change.
-    *(
-        pytest.param({**FIRST_INSTALL, name: value}, FIRST_ROLLBACK, id=f"first-{name}")
-        for name, value in {
-            "rollback_backup": "/b/x",
-            "rollback_from": "sync-v1.3.0",
-        }.items()
-    ),
-    bad_record("to_release does not match to_version", to_version="1.3.1"),
+# The form's own tests are the shared module's: here, that Sync's reader
+# holds a record to it, the bash branch's first install included, which
+# went from no release.
+BAD_RECORDS = [
+    bad_record("to_image is missing or not text", to_image=...),
+    bad_record("from_release is missing or not text", from_release=None),
+    bad_record("stage is not one of barrier, backup, change", stage=...),
 ]
 
 
@@ -927,10 +820,8 @@ def test_a_record_out_of_form_is_refused_naming_the_way_out(record, why):
         f"{paths.CHANGING} cannot be used: {why}. It records a change of "
         "release that did not finish, so nothing was changed. To go on: move "
         f"it aside (sudo mv {paths.CHANGING} {paths.CHANGING}.bad), then run "
-        f"again the command that stopped, which {paths.INSTALL_LOG} names."
+        f"again the command that stopped, which {paths.UPDATE_LOG} names."
     )
-    with pytest.raises(ValueError, match="would be refused"):
-        state.write_record(store, record)
 
 
 def test_the_way_out_of_a_damaged_record_keeps_the_snapshot_first():
@@ -959,78 +850,6 @@ def test_a_damaged_record_is_refused_never_taken_for_none(content, why):
 def test_no_record_is_no_unfinished_change():
     host, store = machine()
     assert state.read_record(store) is None
-    assert state.finish_change(store) is False
-
-
-def ended(store, *, hold=False, release="sync-v1.3.0", image=OTHER_IMAGE):
-    """A host at the end of UPGRADE: its record, and state.json naming
-    ``release`` and ``image``, with the hold if ``hold``."""
-    state.write_record(store, UPGRADE)
-    version = release.removeprefix("sync-v")
-    fields = {**CURRENT, "release": release, "version": version}
-    state.write_state(store, {**fields, "sync_image": image})
-    if hold:
-        state.place_hold(store)
-
-
-@pytest.mark.parametrize(
-    ("change", "why"),
-    [
-        ({"hold": True}, "the hold is still there"),
-        ({"release": "sync-v1.2.3"}, "state.json does not name its release"),
-        ({"image": IMAGE}, "state.json does not name its release"),
-    ],
-)
-def test_the_record_stays_until_state_names_the_end_and_the_hold_is_gone(change, why):
-    host, store = machine()
-    ended(store, **change)
-    with pytest.raises(ValueError, match=why):
-        state.finish_change(store)
-    assert state.read_record(store) == UPGRADE
-
-
-def test_a_finished_change_removes_its_record_durably():
-    host, store = machine()
-    ended(store)
-    assert state.finish_change(store) is True
-    assert host.operations[-2:] == [
-        ("fs_unlink", paths.CHANGING),
-        ("fs_flush", paths.STATE_DIR),
-    ]
-    assert state.read_record(store) is None
-    assert {r.read(paths.CHANGING) for r in host.reboots()} == {None}
-
-
-def test_a_removal_whose_flush_failed_is_flushed_when_finished_again():
-    # The record removed, its directory's flush failed: finishing again
-    # finds no record, and flushes the directory still, so no power cut
-    # brings the record back.
-    probe, store = machine()
-    ended(store)
-    state.finish_change(store)
-    index = len(probe.operations) - 1
-    assert probe.operations[index] == ("fs_flush", paths.STATE_DIR)
-    host, store = machine()
-    ended(store)
-    host.failures[index] = OSError(errno.EIO, os.strerror(errno.EIO))
-    with pytest.raises(durable.NotFlushed):
-        state.finish_change(store)
-    assert state.finish_change(store) is False
-    assert host.operations[-1] == ("fs_flush", paths.STATE_DIR)
-    assert {r.read(paths.CHANGING) for r in host.reboots()} == {None}
-
-
-def test_no_record_and_no_state_directory_is_nothing_to_finish():
-    host = SyncHost()
-    assert state.finish_change(host.durable()) is False
-
-
-def test_a_change_is_not_finished_while_state_is_missing():
-    host, store = machine()
-    state.write_record(store, UPGRADE)
-    with pytest.raises(FileNotFoundError):
-        state.finish_change(store)
-    assert state.read_record(store) == UPGRADE
 
 
 # The start hold.
@@ -1159,7 +978,7 @@ def test_items_may_be_given_once_through():
 
 def test_each_state_file_is_in_the_table_of_files_written_atomically():
     # R-DUR-26 sweeps the table's names only.
-    for path in (paths.STATE, paths.CHANGING, paths.HOLD, paths.PENDING):
+    for path in (*paths.FILES.written, paths.HOLD, paths.PENDING, paths.EVENT):
         assert path in paths.WRITTEN_ATOMICALLY
 
 
@@ -1190,7 +1009,7 @@ def swept_machine():
     host.plant_dir(SBIN)
     host.plant_dir(paths.LOG_DIR)
     ours = []
-    for number, path in enumerate(sorted(paths.WRITTEN_ATOMICALLY), start=1):
+    for number, path in enumerate(sorted(paths.WRITTEN_ATOMICALLY), start=101):
         for token_ in (token(number), "abcdef0123456789"):
             leftover = path.parent / f".{path.name}.{token_}.tmp"
             host.plant(leftover, b"half")
@@ -1350,13 +1169,6 @@ def test_a_leftover_gone_by_its_look_is_passed_over():
     assert state.leftovers(store) == (sorted(ours)[:-1], [])
 
 
-def test_every_directory_of_the_table_is_one_the_installer_trust_checks():
-    # S-1: the sweep lists and removes by path, safe only in a directory
-    # preflight.trusted_paths proved root's alone (paths.OWN_DIRS).
-    directories = {path.parent for path in paths.WRITTEN_ATOMICALLY}
-    assert directories <= set(paths.OWN_DIRS)
-
-
 def test_a_table_directory_not_trust_checked_is_refused_before_any_listing(
     monkeypatch,
 ):
@@ -1388,10 +1200,10 @@ def test_the_sweep_leaves_a_write_power_cut_left_whole():
     # A power cut mid-write of state.json; after the reboot the sweep
     # removes the temporary, and state.json is the old one, whole.
     host, store = machine()
-    state.write_state(store, CURRENT)
+    write_state(store, CURRENT)
     host.cut_at = len(host.operations) + 3
     with pytest.raises(PowerCut):
-        state.write_state(store, {**CURRENT, "https_verified": True})
+        write_state(store, {**CURRENT, "turn_used": "x"})
     for rebooted in host.reboots():
         rebooted_store = rebooted.durable()
         sweep(rebooted_store)
@@ -1409,16 +1221,18 @@ def test_what_cannot_be_looked_at_counts_as_there():
 
 
 def test_the_shared_updaters_records_are_ones_syncs_readers_accept():
-    # HT-R-019: one protocol over Sync's state files. The shared updater
-    # writes state.json's release, version and image fields in Sync's
-    # names, keeping every other field, and its changing record carries
-    # Sync's change-record fields beside its own.
-    after = hooks.Release("sync-v1.3.0", "1.3.0", OTHER_IMAGE, {"caddy_image": TAGGED})
-    fields, _ = statefiles.succeeded(
-        {**CURRENT, "install_id": "i"}, after, "sync_image"
-    )
-    assert state.state_problem(fields) is None
-    assert (fields["install_id"], fields["sync_image"]) == ("i", OTHER_IMAGE)
-    before = hooks.Release("sync-v1.2.3", "1.2.3", IMAGE)
-    record = statefiles.changing_record("run-1", before, after, "2026-12-19T03:00:00Z")
-    assert state.record_problem(record) is None
+    # HT-R-019: one protocol over Sync's state files. A first install's
+    # state.json, all of it, and an update's over it, every other field
+    # kept; and the record of that change (UPGRADE).
+    updater = {"release": RELEASE, "sha256": "0" * 64}
+    for begun in ({}, {**CURRENT, "updater": updater}):
+        fields, _ = statefiles.succeeded(begun, AFTER, release.PRODUCT.image_field)
+        host, store = machine()
+        write_state(store, {"updater": updater, **fields})
+        assert state.installed_state(store) == {
+            "release": "sync-v1.3.0",
+            "version": "1.3.0",
+            "sync_image": OTHER_IMAGE,
+            "caddy_image": TAGGED,
+            "updater": updater,
+        }

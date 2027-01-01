@@ -201,3 +201,154 @@ def test_the_probe_never_imports_django(tmp_path):
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"
+
+
+# The updater's two questions: a contract with every later updater (the
+# deployment spec's "The image's commands for the host").
+WELL = b'{"status": "ok", "database": true}'
+
+
+def http(body, status=b"200 OK", length=None):
+    """/health's answer as gunicorn sends it."""
+    size = len(body) if length is None else length
+    return b"HTTP/1.1 %s\r\nContent-Length: %d\r\n\r\n%s" % (status, size, body)
+
+
+@pytest.fixture
+def check(monkeypatch, capsys):
+    """Run the check against a server that sends ``replies``: its status,
+    its standard output and its errors."""
+
+    def run(option, *replies, timeout=5, **how):
+        port, _ = serve_once(*replies, **how)
+        monkeypatch.setattr(healthcheck, "portal", lambda: ("127.0.0.1", port, "x"))
+        ask = healthcheck.health
+        monkeypatch.setattr(
+            healthcheck, "health", lambda *where: ask(*where, timeout=timeout)
+        )
+        status = healthcheck.main([option])
+        monkeypatch.setattr(healthcheck, "health", ask)
+        done = capsys.readouterr()
+        return status, done.out, done.err
+
+    return run
+
+
+@pytest.mark.parametrize("status", [b"200 OK", b"503 Service Unavailable"])
+def test_json_prints_healths_answer_on_one_line(check, status):
+    """Whole, in ASCII, and also when it says that Sync is not well: the
+    status says only that there was an answer."""
+    body = '{"status": "é\\n",\n "new": [1]}'.encode()
+    assert check("--json", http(body, status)) == (
+        0,
+        '{"status": "\\u00e9\\n", "new": [1]}\n',
+        "",
+    )
+
+
+@pytest.mark.parametrize(
+    "counts, expected",
+    [
+        (b', "steps_running": 0, "steps_stuck": 0', 0),
+        (b', "steps_running": 2, "steps_stuck": 0', 3),
+        (b', "steps_running": 1, "steps_stuck": 1', 1),
+        (b', "steps_running": 0, "steps_stuck": 1', 1),
+        (b"", 1),
+        (b', "steps_running": 0', 1),
+        (b', "steps_running": 2', 1),
+        (b', "steps_stuck": 0', 1),
+        (b', "steps_stuck": 0, "steps_running": "0"', 1),
+        (b', "steps_stuck": 0, "steps_running": null', 1),
+        (b', "steps_stuck": 0, "steps_running": false', 1),
+        (b', "steps_stuck": 0, "steps_running": -1', 1),
+    ],
+)
+def test_idle_says_idle_not_yet_or_no_answer(check, counts, expected):
+    """0 idle, 3 not yet, 1 otherwise: a stuck step, which waiting does not
+    end, and a count that is missing or none."""
+    status, out, err = check("--idle", http(WELL[:-1] + counts + b"}"))
+    assert (status, out) == (expected, "")
+    assert bool(err) is (expected == 1)
+
+
+@pytest.mark.parametrize(
+    "body", [b'{"database": false}', b"{}", b'{"database": 1}'], ids=str
+)
+def test_idle_is_never_said_without_the_database(check, body):
+    """The steps are recorded there, so nobody knows what runs."""
+    assert check("--idle", http(body, b"503 Service Unavailable"))[0] == 1
+
+
+@pytest.mark.parametrize("option", ["--json", "--idle"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"",
+        b"SSH-2.0-x\r\n\r\n",
+        b"HTTP/1.1 200 OK\r\n",
+        http(WELL, b"400 Bad Request"),
+        http(WELL, b"302 Found"),
+        http(WELL, length=len(WELL) + 1),
+        http(b""),
+        http(b"<html>"),
+        http(b"[]"),
+        http(b"[" * 20_000),
+        http(WELL + b" " * healthcheck.LARGEST),
+    ],
+    ids=[
+        "closed",
+        "not http",
+        "headers cut",
+        "400",
+        "302",
+        "body cut",
+        "empty",
+        "not json",
+        "list",
+        "deep",
+        "large",
+    ],
+)
+def test_anything_but_healths_own_answer_is_none(check, option, reply):
+    """1, with the reason on standard error only."""
+    status, out, err = check(option, reply)
+    assert (status, out) == (1, "") and err.startswith("healthcheck: ")
+
+
+@pytest.mark.parametrize("option", ["--json", "--idle"])
+def test_a_slow_answer_is_none_within_one_deadline(check, option):
+    """A timeout is never idle, nor "not yet", however the bytes trickle."""
+    start = time.monotonic()
+    pieces = [http(WELL)[:40], *[b" "] * 5]
+    assert check(option, *pieces, timeout=1.0, pause=0.8)[0] == 1
+    assert time.monotonic() - start < 3.0
+
+
+@pytest.mark.parametrize("option", ["--json", "--idle"])
+def test_a_portal_that_is_down_gives_no_answer(tmp_path, option):
+    """The real program, its bootstrap included: 1."""
+    done = run_main(
+        tmp_path,
+        f"127.0.0.1:{closed_port()}",
+        command=f"from parishkit.sync.healthcheck import main\n"
+        f"raise SystemExit(main([{option!r}]))",
+    )
+    assert done.returncode == 1 and done.stdout == ""
+
+
+@pytest.mark.parametrize("argv", [["--ready"], ["--json", "--idle"], ["--json", "x"]])
+def test_other_arguments_are_refused_before_any_request(monkeypatch, capsys, argv):
+    """2, never the liveness check's 0: a newer updater's question that this
+    release does not know gets no answer."""
+    monkeypatch.setattr(healthcheck, "portal", lambda: pytest.fail("asked"))
+    assert healthcheck.main(argv) == 2
+    assert "usage" in capsys.readouterr().err
+
+
+def test_idle_reads_the_real_health_answer(live_server, settings, monkeypatch):
+    """Against the real view: nothing runs, so it is idle."""
+    settings.ALLOWED_HOSTS = ["sync.example.org"]
+    where = ("127.0.0.1", urlsplit(live_server.url).port, "sync.example.org")
+    monkeypatch.setattr(healthcheck, "portal", lambda: where)
+    assert healthcheck.main(["--idle"]) == 0
+    assert healthcheck.main(["--json"]) == 0

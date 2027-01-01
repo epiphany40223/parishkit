@@ -22,6 +22,7 @@ from pathlib import PurePosixPath
 import pytest
 from hosttools.test_supervise import START, Fake, Process
 
+from parishkit.hosttools import statefiles
 from parishkit.hosttools.supervise import Interrupted, Supervisor, Unfinished
 from parishkit.sync.host import oneoff, paths, preflight, state
 
@@ -78,9 +79,9 @@ def host_with(fields=FIELDS, record=None, podman=True):
     if fields is None:
         store.remove(paths.STATE)
     else:
-        state.write_state(store, fields)
+        statefiles.write_state(store, paths.FILES, fields)
     if record is not None:
-        state.write_record(store, record)
+        statefiles.write_changing(store, paths.FILES, record)
     if podman:
         host.plant(paths.PODMAN, mode=0o755)
     host.getent.names = {NAME: ["203.0.113.7"]}
@@ -187,8 +188,13 @@ def spoil(host, path, how):
         host.plant(path)
 
 
-def test_the_own_directories_are_the_five_the_installer_writes_into():
-    assert tuple(WAY) == paths.OWN_DIRS
+def test_the_own_directories_are_the_six_the_installer_writes_into():
+    # The sixth, the status file's, is in the first.
+    status = paths.FILES.status_dir
+    assert (*WAY, status) == paths.OWN_DIRS and status.parent == paths.STATE_DIR
+    host = host_with()
+    spoil(host, status, "another's")
+    assert refused(host).startswith(f"{status}, a directory")
 
 
 @pytest.mark.parametrize("how", SPOILS)

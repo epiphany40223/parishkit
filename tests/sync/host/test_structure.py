@@ -91,13 +91,23 @@ def test_syncs_owners_may_declare_what_their_rules_grant(module, name):
 def test_only_download_the_fake_host_and_paths_name_curl():
     # Every download is download's call, with its pinned argument list
     # (R-OTH-8); the fake host maps curl's path to its fake, and paths
-    # takes it from layout, which defines it, to keep Sync's table whole.
+    # takes it from layout, which defines it, to keep Sync's table whole;
+    # needs only has it looked for, never run.
     # A literal /usr/bin/curl anywhere else is a host path outside both.
     assert {m for m, source in SOURCES.items() if names_curl(source)} == {
         f"{SHARED}.download",
         "hosttools.fakehost",
+        own("needs"),
         own("paths"),
     }
+
+
+def test_every_file_written_atomically_is_in_a_directory_trust_checked_first():
+    # The sweep removes by path, which is safe only there (S-1): a later
+    # task's new name in the table fails here until its directory is one of
+    # the installer's own.
+    assert {path.parent for path in paths.WRITTEN_ATOMICALLY} <= set(paths.OWN_DIRS)
+    assert set(paths.FILES.written) < paths.WRITTEN_ATOMICALLY
 
 
 @pytest.mark.parametrize(

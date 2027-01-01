@@ -450,10 +450,15 @@ def test_the_worker_starts_reencryption(monkeypatch):
 
 
 def test_the_cli_spells_the_commands_with_hyphens():
-    """``parishkit-sync rotate-key`` and ``delete-key`` reach the commands."""
+    """``parishkit-sync rotate-key``, ``delete-key`` and ``host-event`` reach
+    the commands."""
     from parishkit.sync import cli
 
-    assert cli.HYPHENATED == {"rotate-key": "rotate_key", "delete-key": "delete_key"}
+    assert cli.HYPHENATED == {
+        "rotate-key": "rotate_key",
+        "delete-key": "delete_key",
+        "host-event": "host_event",
+    }
 
 
 def test_a_read_only_keyring_says_to_run_on_the_host(sync_keyring, later, sent):

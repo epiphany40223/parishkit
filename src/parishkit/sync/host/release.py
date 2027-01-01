@@ -1,10 +1,12 @@
 """What Sync's tools know of its releases: who signs them, and cosign.
 
 The data the shared tools are given (task 11.1): the cosign they pin and
-where (``PINNED``, ``COSIGN_PINS``, R-OTH-5), and the release workflow
-that signs Sync's releases and the one repository its image may be from
-(``SIGNED_BY``, R-OTH-6). The shared ``parishkit.hosttools`` modules
-download ``release.json`` and cosign with it, and verify.
+where (``PINNED``, ``UPDATE_PINNED``, ``COSIGN_PINS``, R-OTH-5), the release
+workflow that signs Sync's releases and the one repository its image may be
+from (``SIGNED_BY``, R-OTH-6), and both put together (``PRODUCT``, and each
+tool's source of releases, ``INSTALL_SOURCE`` and ``SOURCE``). The shared
+``parishkit.hosttools`` modules download ``release.json`` and cosign with
+it, and verify.
 
 And one check that the shared tools do not make, for Sync's ``fetch``
 hook (task 14.2): a release's image is compared with what the host
@@ -14,9 +16,10 @@ release published again with another image is refused either way, with no
 override: the release's side of that is #2959.
 """
 
+import dataclasses
 import re
 
-from parishkit.hosttools import cosign
+from parishkit.hosttools import cosign, releases, resolve
 from parishkit.hosttools.output import shown
 
 from . import paths, state
@@ -34,6 +37,14 @@ REPORT_IT = f"Report it at {REPORT}; the release's side of this is {REPUBLISHED}
 # rehearsal's repository are each refused.
 SYNC_REPOSITORY = "ghcr.io/epiphany40223/parishkit-sync"
 SYNC_IMAGE = re.compile(re.escape(SYNC_REPOSITORY) + "@sha256:[0-9a-f]{64}")
+# The Caddy image a release is tested with, as ``deploy/sync/caddy-image``
+# and the image's label name it: by a tag and a digest, from the one
+# repository (which a test holds this to). One that moves is changed here.
+CADDY_REPOSITORY = "docker.io/library/caddy"
+CADDY_IMAGE = re.compile(
+    re.escape(CADDY_REPOSITORY)
+    + r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}"
+)
 
 # cosign: the release workflow's version (sync-release.yml's
 # COSIGN_VERSION, which a test holds this to), from sigstore's own
@@ -51,11 +62,17 @@ COSIGN_PINS = {
 # Where the installer keeps it, and its HOME while it verifies
 # (``paths``), and what a person runs again once a failure is put right.
 PINNED = cosign.Pinned(
-    layout=paths.LAYOUT,
+    layout=paths.INSTALL_LAYOUT,
     home=paths.COSIGN_HOME,
     version=COSIGN_VERSION,
     rerun="the installer",
     report=REPORT,
+)
+UPDATE_PINNED = dataclasses.replace(
+    PINNED,
+    layout=paths.UPDATE_LAYOUT,
+    home=paths.UPDATE_COSIGN_HOME,
+    rerun="the updater",
 )
 
 # What cosign verifies the release's image against: the release
@@ -68,8 +85,26 @@ SIGNED_BY = cosign.Signer(
     workflow=SIGNER, tag=state.TAG, release=state.RELEASE, image=SYNC_IMAGE
 )
 
+# Sync's releases as the shared tools read their records: its own image's
+# field, which is ``state.json``'s too, and the Caddy image it pins; and
+# where the installer and the updater each find and verify one.
+PRODUCT = releases.Product("sync", SIGNED_BY, "sync_image", ("caddy_image",))
+SOURCE = resolve.Source(product=PRODUCT, pinned=UPDATE_PINNED, report=REPORT)
+INSTALL_SOURCE = resolve.Source(product=PRODUCT, pinned=PINNED, report=REPORT)
+
 # A release that is refused here and one cosign refuses are one class.
 Refused = cosign.Refused
+
+
+def pin(machine):
+    """cosign's name in sigstore's release and its sha256 for this kind of
+    machine (``resolve.Downloads``'s ``pin``), or a refusal."""
+    if machine not in COSIGN_PINS:
+        raise Refused(
+            f"Sync has no release for this machine ({shown(machine)}): it runs on "
+            f"{', '.join(COSIGN_PINS)} only."
+        )
+    return COSIGN_PINS[machine]
 
 
 def compare(image, target, installed, record):
