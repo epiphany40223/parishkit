@@ -785,6 +785,24 @@ def test_the_kept_cosign_is_open_through_a_descriptor_the_checks_run_by():
     assert not host._handles
 
 
+def test_a_cosign_swapped_by_its_name_after_the_open_is_never_what_runs():
+    # R-OTH-5: what was hashed is what each check runs, whatever is renamed
+    # over the name, or removed from it, between the two.
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, BINARY, mode=0o755)
+    store = host.durable()
+    fd = cosign.kept(PINNED, store, PIN[1])
+    other = EXAMPLE.cosign.with_name("other")
+    host.plant(other, b"\x7fELF theirs", mode=0o755)
+    host.fs_rename(other, EXAMPLE.cosign)
+    assert host.read(EXAMPLE.cosign) == b"\x7fELF theirs"
+    calls = cosign.verify_calls(PINNED, SIGNER, IMAGE, WHO, fd)
+    assert {host.executed(call) for call in calls} == {BINARY}
+    host.fs_unlink(EXAMPLE.cosign)
+    assert {host.executed(call) for call in calls} == {BINARY}
+    store.close(fd)
+
+
 @pytest.mark.parametrize(
     ("plant", "why"),
     [
