@@ -557,6 +557,34 @@ def test_the_jobs_behind_a_stuck_step_were_interrupted():
     assert steps(run) == [(DOWNLOAD, "queued"), (ROSTERS, "queued")]
 
 
+def test_a_catch_up_behind_a_stuck_one_is_kept():
+    """The stuck step still counts as running when Sync ends, before the next
+    one starts. Or that one's catch-up would be used up by what it never
+    touched."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="daily 08:00")
+    now = SEVEN + 3 * HOUR
+    assert caught_up(missed(now)) == [GROUPS, ROSTERS]
+    step = run_until(GROUPS, now)
+    queue.stick(step, State.TIMED_OUT, now)
+    crash(step, now)
+    run = queue.tick(now)
+    assert steps(run) == [(DOWNLOAD, "queued"), (ROSTERS, "queued")]
+    assert caught_up(run) == [ROSTERS]
+
+
+def test_a_cancel_counts_whatever_the_caller_still_holds():
+    """The person's request came after the step was read, as it does when a
+    page saves it while the scheduler holds the step."""
+    turn_on(DOWNLOAD, GROUPS, schedule="daily 08:00")
+    run = tick_from()
+    step = start()
+    assert step.run.cancel_at is None
+    queue.cancel(Run.objects.get(pk=run.pk), "sam@example.org", NOW)
+    finish(step, State.INTERRUPTED)
+    assert JobClock.objects.get().interrupted == "no"
+    assert queue.tick(NOW + HOUR) is None
+
+
 def test_a_job_that_starts_has_nothing_to_catch_up():
     """As when a person was quicker."""
     turn_on(CALENDARS, schedule="daily 08:00")

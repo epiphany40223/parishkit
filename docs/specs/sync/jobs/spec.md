@@ -117,6 +117,9 @@ time is more than 2 hours away. Otherwise it waits for that time.** At exactly
   catch-up is used up: the job waits for its next regular time, however far
   away. So a job that crashes Sync does it at most once more for each of its
   regular times, and never in a loop.
+  - This assumes a server whose clock is right when Sync starts. If it is more
+    than an hour slow at each boot and corrected only then, the times that the
+    job has already run for look new, and it can be caught up at every boot.
   - **A job whose turn had not come keeps its catch-up.** Otherwise one that
     always comes after a job that crashes would never run. This holds also when
     a producer that it needs had already succeeded, as nearly every job needs
