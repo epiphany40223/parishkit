@@ -452,12 +452,15 @@ def add(
 # ---- The next step -----------------------------------------------------------
 
 
-def start_next(now: datetime, limit: int) -> Step | None:
+def start_next(now: datetime, limit: int, *, new_runs: bool = True) -> Step | None:
     """Mark the next step ``running`` and return it, or None if none can
     start: first in, first out, with at most ``limit`` steps running.
 
     Steps that can never start are skipped on the way, such as those of a
     module an update removed.
+
+    Without ``new_runs``, as during an update, only a run that has started
+    goes on.
 
     That a step is ``running`` is on the disk before it starts. Or a job that
     brings the server down would be found still queued, and start again at
@@ -470,7 +473,7 @@ def start_next(now: datetime, limit: int) -> Step | None:
             return None
         # Skipping a step can end others, so the queue is read again.
         while True:
-            for step in queued_steps():
+            for step in queued_steps(new_runs=new_runs):
                 hold = hold_on(step, entries, running)
                 if hold is None:
                     return start(step, now)
@@ -493,14 +496,13 @@ def slots_taken(running: list[Step]) -> int:
     return sum(not step.stuck for step in running)
 
 
-def queued_steps() -> Iterable[Step]:
+def queued_steps(*, new_runs: bool = True) -> Iterable[Step]:
     """The queue: runs in the order they came, each run's steps in theirs. A
     run that is being cancelled starts nothing more."""
-    return (
-        Step.objects.filter(state=State.QUEUED, run__cancel_at=None)
-        .select_related("run")
-        .order_by("run_id", "position")
-    )
+    found = Step.objects.filter(state=State.QUEUED, run__cancel_at=None)
+    if not new_runs:
+        found = found.filter(run__started_at__isnull=False)
+    return found.select_related("run").order_by("run_id", "position")
 
 
 def hold_on(

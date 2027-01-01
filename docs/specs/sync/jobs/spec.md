@@ -651,7 +651,9 @@ left. It sends **no signal**: those processes are gone.
   not: it is `interrupted` and its document deleted.
 - All leftover dataset directories are deleted.
 - Whether an interrupted job runs again now or at its next time is under
-  [Missed times](#missed-times), and the notification says it for each.
+  [Missed times](#missed-times), and the notification says it for each. It is
+  sent once that has been decided; during an update, it says that this comes
+  once the update has ended.
 
 ### Never twice at once
 
@@ -753,6 +755,8 @@ update to meet a running job: the updater raises the maintenance barrier at
 once, and goes on when nothing runs, before anything else can start.
 
 - **No new run starts** while the barrier is up, and no time is counted as due.
+  Once it is down, a run that waited starts only after the scheduler has looked
+  at what each job missed, as a waiting run stands for the times that passed.
 - **A run that has started finishes all its steps**, also those that have not
   begun. Half a sync is worse than a longer wait, and the run's datasets would
   be gone after the restart.

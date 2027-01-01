@@ -143,8 +143,8 @@ def test_nothing_starts():
     """The tables and the queue bring no process, thread or timer: no file of
     theirs imports what could start one or runs code as Django starts
     (``ready``), nothing else in Sync calls the queue, and the scheduler's
-    seam is still empty (until #2214's task 6). ``supervise.py`` could start a
-    step, and nothing imports it."""
+    seam is still empty (until #2214's task 6.4). ``supervise.py`` could start
+    a step, and only ``loop.py`` imports it, which nothing imports."""
     files = sorted((SOURCE / "jobs").rglob("*.py"))
     assert {"queue.py", "models.py", "schedule.py"} <= {path.name for path in files}
     for path in files:
@@ -157,6 +157,8 @@ def test_nothing_starts():
                 for name in found - SUPERVISION
                 if "pk_cron_runner" not in name.split(".")
             }
+        if path.name == "loop.py":
+            found.discard("threading")
         assert not {name.split(".")[0] for name in found} & STARTERS, path
         parts = {part for name in found for part in name.split(".")}
         assert not parts & RUNNERS, path
@@ -168,8 +170,10 @@ def test_nothing_starts():
             assert "os" not in names, path
         assert not names & {"ready", "__import__"}, path
     for path in SOURCE.rglob("*.py"):
-        mine = "supervise" if path in files else "jobs.supervise"
-        assert not any(name.endswith(mine) for name in imports(path)), path
+        for name in ("supervise", "loop"):
+            mine = name if path in files else f"jobs.{name}"
+            if (path.name, name) != ("loop.py", "supervise"):
+                assert not any(each.endswith(mine) for each in imports(path)), path
         if path not in files:
             assert not any("jobs.queue" in name for name in imports(path)), path
     turn_on(*EVERY)
@@ -1499,6 +1503,19 @@ def test_a_cancelled_run_that_waits_ends_at_once():
     assert not PreviewDocument.objects.exists()
     assert start() is None
     queue.run_now(GROUPS, "pat@example.org", NOW)
+
+
+def test_without_new_runs_only_one_that_has_started_goes_on():
+    """As during an update: to its last step, and the others wait."""
+    turn_on(*EVERY)
+    first = queue.run_now(GROUPS, "pat@example.org", NOW)
+    queue.run_now(CALENDARS, "pat@example.org", NOW)
+    assert queue.start_next(NOW, 3, new_runs=False) is None
+    finish(start())
+    step = queue.start_next(NOW, 3, new_runs=False)
+    assert (step.run_id, queue.key_of(step)) == (first.pk, GROUPS)
+    assert queue.start_next(NOW, 3, new_runs=False) is None
+    assert queue.key_of(start(3)) == CALENDARS
 
 
 def test_a_cancel_between_two_steps_keeps_the_result_of_the_first():
