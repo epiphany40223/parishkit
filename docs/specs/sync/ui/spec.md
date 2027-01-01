@@ -459,6 +459,16 @@ example.
   - sortable headings;
   - row actions (Edit, Duplicate, Delete);
   - a pager with 25, 50, 100 or All rows.
+- **Broken records** are those with a reference that no longer exists. The
+  notice counts them and its button sets the Show filter to Broken, without
+  a search. Each says what is missing under its name ("Ministry 4417 is no
+  longer in ParishSoft."). The notice is always drawn, in its success colour
+  at zero, so the table never moves
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Neither
+  the notice nor the choice is drawn for records that can't hold a
+  reference, or until
+  [#2217](https://github.com/epiphany40223/parishkit/issues/2217) can tell
+  which are broken. Off is offered only for records that turn on and off.
 - **Bulk actions save at once.** Turn on, Turn off and Delete each save as
   one revision and offer Undo, so the table never holds unsaved changes.
   Preview stays on the rule's own page.
@@ -491,6 +501,10 @@ its module's schema. The example's fields are illustrative; the
     beside it, else to Add;
   - multi-references as chips that open the [entity picker](#entity-picker);
   - nested option groups.
+  - Until [#2217](https://github.com/epiphany40223/parishkit/issues/2217),
+    a reference field shows what is stored, and its Change button is
+    unavailable with the reason beside it
+    ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 - **Credentials:** a module that needs any lists them on its Settings tab,
   each with its state in the [Credentials page](#credentials)'s words, its
   credential's label, and a link that opens that page at its slot. Sync's

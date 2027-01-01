@@ -46,7 +46,7 @@ from pydantic import ValidationError
 
 from parishkit.sync import audit, maintenance
 
-from . import registry, schema
+from . import references, registry, schema
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry, persisting
 
@@ -866,9 +866,10 @@ def checked(document: dict, collection: str, bases: dict[str, int], name: str):
     return found
 
 
-def labels(records: Iterable[dict], node: schema.Node) -> str:
+def labels(records: list[dict], node: schema.Node) -> str:
     """The records' names (``schema.label``), joined, for a bulk summary."""
-    return ", ".join(schema.label(r, node) for r in records)
+    with references.naming(schema.references_in(records, node)):
+        return ", ".join(schema.label(r, node) for r in records)
 
 
 @writer

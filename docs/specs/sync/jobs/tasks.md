@@ -26,7 +26,7 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 7 | `pr/sync-jobs-drain` | The update drain; PS-R citations in Sync's tests | 6 | none | no | 500 |
 | 8 | `pr/sync-jobs-live` | Run now, Cancel, the live view | 6, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,500 |
 | 9 | `pr/sync-jobs-preview` | Preview | 8 | the Preview include (4.3) | no | 1,200 |
-| 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8 | `broken(record)` (4.1) | no | 1,300 |
+| 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8 | `references.broken(uses)` (4.1) | no | 1,300 |
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
 
 Pull request 1 needs nothing from the modules work and can start now. No job
@@ -232,7 +232,7 @@ Only a Linux test can show these:
 - [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, Refs #2214)
   - [ ] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a stuck group and jobs that cannot run here. `prototypes/shell.html` still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. The broken-references alert uses modules 4.1's `broken(record)`.
+  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a stuck group and jobs that cannot run here. `prototypes/shell.html` still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. The broken-references alert uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_
   - [ ] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 

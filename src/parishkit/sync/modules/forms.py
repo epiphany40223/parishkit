@@ -15,9 +15,11 @@ an HTML form:
 
 The editable kinds are text, whole and decimal numbers, On/Off, choices,
 lists of scalars (one item per line), nested groups, discriminated unions
-and lists of them. Every other kind (a list of groups, a reference until
-#2217, a nullable group) is a read-only summary "not editable yet": its
-input is never read, and a save keeps its stored value.
+and lists of them. Every other kind (a list of groups, a nullable group) is
+a read-only summary "not editable yet": its input is never read, and a save
+keeps its stored value. So is a reference, or a list of them, until #2217
+brings its picker: it shows what is stored, with its Change button
+unavailable (``field_reference.html``).
 So is a stored value its input can't show as it is (``misfit``: a list
 item one item per line can't show, a line break in a one-line field),
 rather than be changed by a save that never touched it.
@@ -55,7 +57,7 @@ from typing import Any
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
-from . import schema
+from . import references, schema
 
 # Scalars a form edits directly, and the items a list field may hold.
 SCALARS = ("text", "integer", "decimal", "bool", "choice")
@@ -185,6 +187,11 @@ def editable(node: schema.Node) -> bool:
     return node.kind == "union"
 
 
+def is_reference(node: schema.Node) -> bool:
+    """Whether a field holds a reference, or a list of them."""
+    return "reference" in (node.kind, node.item.kind if node.item else "")
+
+
 def is_items(node: schema.Node) -> bool:
     """Whether a field is a list of unions, edited as numbered items."""
     return node.kind == "list" and node.item.kind == "union"
@@ -305,6 +312,8 @@ class Field:
     @property
     def template(self) -> str:
         """The include that renders this field's kind."""
+        if is_reference(self.node):
+            return "sync/modules/field_reference.html"
         if self.note:
             return "sync/modules/field_readonly.html"
         if is_items(self.node):
@@ -400,7 +409,8 @@ def fields(
         start = starts[child.name] if child.name in starts else starting(child)
         item = Field(child, path, key=key, crumbs=crumbs)
         if not editable(child):
-            item.summary, item.note = summary(value, child), NOT_YET
+            item.summary = summary(value, child)
+            item.note = references.PICKERS if is_reference(child) else NOT_YET
         elif misfit(child, value) == KIND:
             # What it holds, said plainly, never as the kind it should be.
             item.summary, item.note = schema.unreadable(value), KIND
@@ -559,8 +569,8 @@ def summary(value, node: schema.Node) -> str:
         return schema.unreadable(value)
     if value is None or (node.kind not in schema.SCALARS and value in ([], {})):
         return "None yet"
-    if node.kind == "list" and isinstance(value, list) and node.item.kind in SCALARS:
-        # A list editable as lines but not shown as lines (lines_problem).
+    if node.kind == "list" and node.item.kind in schema.SCALARS:
+        # References, or a list not shown as lines (lines_problem).
         return "; ".join(
             schema.unreadable(item)
             if item is None

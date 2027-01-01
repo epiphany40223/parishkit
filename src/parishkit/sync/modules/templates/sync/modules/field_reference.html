@@ -1,0 +1,13 @@
+{% load static %}{% comment %}
+A reference, or a list of them: what is stored, with Change unavailable and
+its reason beside it (UI-R-013) until #2217, whose picker goes here
+(references.py lists the rest it changes). Nothing is sent for it; a save
+keeps the stored IDs. A problem with it is marked here like any field's.
+{% endcomment %}<div class="field field-wide cf-readonly">
+  <span class="label" id="{{ field.id }}-label">{% include "sync/modules/field_label.html" %}</span>
+  {% if field.node.help %}<p class="help" id="{{ field.id }}-help">{{ field.node.help }}</p>{% endif %}
+  <p class="cf-readonly-value" id="{{ field.id }}" tabindex="-1" role="group" aria-labelledby="{{ field.id }}-label" aria-describedby="{% if field.node.help %}{{ field.id }}-help {% endif %}{{ field.id }}-error">{{ field.summary }}</p>
+  <div class="cf-reference"><button class="btn btn-sm" type="button" id="{{ field.id }}-change" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="{{ field.id }}-note-reason">Change<span class="visually-hidden"> {{ field.node.title|lower }}</span></button>
+  <span class="cf-preview-reason" id="{{ field.id }}-note" data-line-parts><span class="status-words"><span id="{{ field.id }}-note-outcome" data-line-part="outcome" role="status"></span><span id="{{ field.id }}-note-reason" data-line-part="reason">{{ field.note }}</span></span></span></div>
+  {% include "sync/modules/field_error.html" %}
+</div>

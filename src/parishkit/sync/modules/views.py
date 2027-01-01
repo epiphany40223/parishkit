@@ -23,6 +23,7 @@ a form itself gets a page or a redirect.
 
 import copy
 from dataclasses import dataclass
+from functools import wraps
 from urllib.parse import urlencode
 
 from django.http import Http404, HttpResponseRedirect
@@ -41,7 +42,7 @@ from parishkit.sync.core import credentials_page
 from parishkit.sync.core.shell import previous_page
 from parishkit.sync.secrets import slots
 
-from . import forms, registry, runs, schema, storage, table
+from . import forms, references, registry, runs, schema, storage, table
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState
 from .table import number
@@ -409,8 +410,10 @@ def form(
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable). ``keys`` are a refused form's list items
     (``forms.parse``)."""
-    found = forms.fields(node, values, keys=keys)
-    marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
+    uses = [*schema.references_in(values, node), *schema.references_in(document, tree)]
+    with references.naming(uses):
+        found = forms.fields(node, values, keys=keys)
+        marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
         "fields": found,
@@ -502,6 +505,20 @@ def readonly(node: schema.Node, value, whole: str) -> list[dict]:
 # ---- Page contexts ---------------------------------------------------------
 
 
+def named(context):
+    """A page's context, built with the names of every reference in the
+    module's config asked for once, however many the page shows."""
+
+    @wraps(context)
+    def build(request, loaded: Loaded, *args, **kwargs):
+        """Ask, then build the context."""
+        uses = schema.references_in(loaded.document, loaded.tree)
+        with references.naming(uses):
+            return context(request, loaded, *args, **kwargs)
+
+    return build
+
+
 def module_row(manifest: Manifest) -> dict:
     """One module's line on the Modules page (and its switch)."""
     state = ModuleState.objects.filter(module=manifest.name).first()
@@ -519,6 +536,7 @@ def module_row(manifest: Manifest) -> dict:
     }
 
 
+@named
 def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> dict:
     """The module page: the switch, the module-level form (``state`` when a
     save was refused, else as saved), each collection's table in the view
@@ -687,7 +705,9 @@ def collection_table(
     item = node.item
     enabled = table.has_enabled(item)
     prefix = prefix_of(loaded, key)
-    view = table.read_view(params, prefix, table.sort_keys(item), enabled)
+    broken = table.broken_uses(loaded.document, key, node)
+    offered = table.filters(enabled, broken is not None)
+    view = table.read_view(params, prefix, table.sort_keys(item), offered)
     noun = item.title.lower()
     nouns = f"{noun}s"
     unlisted = ""
@@ -702,11 +722,18 @@ def collection_table(
             "the notice above explains."
         )
     else:
-        rows = table.rows_of(name, key, node, loaded.document, touches, who)
+        rows = table.rows_of(
+            name, key, node, loaded.document, touches, who, broken or frozenset()
+        )
     matched = table.matching(rows, view)
     page = table.paged(table.sorted_rows(matched, view), view)
     view.page = page.page
-    filtered = bool(view.q) or view.status != "all"
+    filtered = bool(view.q) or view.status != table.ALL
+    counts = {
+        table.ALL: len(rows),
+        table.BROKEN: sum(1 for row in rows if row.broken),
+        table.OFF_ONLY: sum(1 for row in rows if row.state == table.OFF),
+    }
     if matched:
         showing = f"Showing {page.first}–{page.last} of {len(matched)}"
         showing += f" ({len(rows)} in all)" if filtered else ""
@@ -735,8 +762,17 @@ def collection_table(
         "width": len(shown_headings) + 2,
         "rows": page.rows,
         "has_enabled": enabled,
-        "total": len(rows),
-        "off": sum(1 for row in rows if row.state == table.OFF),
+        # The Show filter's choices, with their counts; only All: no filter.
+        "filters": [
+            {"value": value, "title": value.capitalize(), "count": counts[value]}
+            for value in offered
+        ]
+        if len(offered) > 1
+        else [],
+        # None when nobody can tell yet what is broken (``references``).
+        "broken": table.broken_notice(rows, noun)
+        if table.BROKEN in offered and not unlisted
+        else None,
         "showing": showing,
         "page": page.page,
         "previous": page.page - 1 if page.page > 1 else None,
@@ -819,9 +855,9 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "action": None,
         }
     total = table.plural(len(rows), noun) + " in all."
-    if view.q and view.status == "off":
+    if view.q and view.status != table.ALL:
         return {
-            "title": f"No {nouns} that are off match “{view.q}”",
+            "title": f"No {nouns} that are {view.status} match “{view.q}”",
             "text": f"{total} Select Show all {nouns} to clear the search and "
             "the filter.",
             "action": ("all", f"Show all {nouns}"),
@@ -833,6 +869,12 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
             "values in its columns.",
             "action": ("search", "Clear search"),
         }
+    if view.status == table.BROKEN:
+        return {
+            "title": f"No {nouns} are broken",
+            "text": f"{total} Everything they use still exists.",
+            "action": ("filter", f"Show all {nouns}"),
+        }
     return {
         "title": f"No {nouns} are off",
         "text": f"{total} Every {noun} is on.",
@@ -840,6 +882,7 @@ def empty(view, rows, noun, nouns, unlisted, lock) -> dict:
     }
 
 
+@named
 def record_context(
     request, loaded, collection, record_id, *, tab="settings", state=None
 ):
@@ -1360,16 +1403,18 @@ def table_refusal(request, loaded: Loaded, error: storage.Refused, doing: str):
     if isinstance(error, storage.Invalid):
         # Each problem once: two records of one name (a duplicate's pair)
         # would read the same twice.
-        problems = " ".join(
-            dict.fromkeys(
-                sentence(
-                    f"{schema.titled(path, loaded.tree, error.document)}: {text}"
-                    if path
-                    else text
+        uses = schema.references_in(error.document, loaded.tree)
+        with references.naming(uses):
+            problems = " ".join(
+                dict.fromkeys(
+                    sentence(
+                        f"{schema.titled(path, loaded.tree, error.document)}: {text}"
+                        if path
+                        else text
+                    )
+                    for path, text in error.errors.items()
                 )
-                for path, text in error.errors.items()
             )
-        )
         error = storage.Refused(
             "invalid",
             f"Not saved: {doing} would break this module's checks. {problems}",
@@ -1414,11 +1459,16 @@ def table_bulk(request, name, collection):
             storage.Refused("invalid", f"Select the {noun}s to change first."),
         )
     # Named as the page showed them (the outcome says which went).
-    labels = {
-        record_id: schema.label(record, node)
+    chosen = {
+        record_id: record
         for record in storage.items_of(loaded.document, collection)
         if (record_id := schema.id_of(record)) in bases
     }
+    with references.naming(schema.references_in([*chosen.values()], node)):
+        labels = {
+            record_id: schema.label(record, node)
+            for record_id, record in chosen.items()
+        }
     verb = {"on": "Turning on", "off": "Turning off", "delete": "Deleting"}[action]
     what = (
         next(iter(labels.values()))

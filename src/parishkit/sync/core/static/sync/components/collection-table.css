@@ -8,6 +8,8 @@
 
 .ct { max-width: 72rem; margin-top: var(--s8); padding-top: var(--s5); border-top: 1px solid var(--border); }
 .ct-title { margin: 0 0 var(--s3); font-size: var(--text-lg); }
+.ct-broken { margin-bottom: var(--s3); }
+.ct .ct-held { visibility: hidden; }
 .ct-nav { display: contents; }
 .ct-nav-status { margin: 0 0 var(--s2); }
 .ct-toolbar { margin-bottom: var(--s1); }

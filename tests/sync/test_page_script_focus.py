@@ -99,6 +99,12 @@ ALLOWED = [
         "the person pressed Clear: focus goes to the field it cleared",
     ),
     (
+        "collection-table.js",
+        "broken.focus();",
+        "the person pressed Show broken: focus goes to the filter it set, as"
+        " the answer redraws the notice that holds the button",
+    ),
+    (
         "logs.js",
         "skipped[0].focus({ preventScroll: true });",
         "Apply refused in the browser: focus goes to the first field to fix",

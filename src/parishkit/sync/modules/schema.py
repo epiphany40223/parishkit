@@ -36,7 +36,7 @@ import types
 import typing
 import uuid
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -45,8 +45,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
 
-# What a field can be. "reference" is reserved for #2217's durable entity
-# references; ``reference_kind`` recognizes none until then.
+from . import references
+
+# What a field can be. A "reference" holds one durable ID
+# (``references``); a field that holds several is a list of them.
 KINDS = (
     "text",
     "integer",
@@ -119,7 +121,9 @@ class Node:
     copying it. ``default`` is in the document's JSON form, as a stored
     value is (a nested model as a dict, an Enum member as its value), so a
     form shows a default exactly as it shows a saved value.
-    ``number_type`` tells a "decimal" field's float from its Decimal.
+    ``number_type`` tells a "decimal" field's float from its Decimal, and
+    ``reference`` is the kind of entity a reference names
+    (``references.KINDS``).
     """
 
     name: str
@@ -134,6 +138,7 @@ class Node:
     default: Any = None
     choices: tuple = ()
     number_type: str = ""
+    reference: str = ""
     item: "Node | None" = None
     children: tuple["Node", ...] = ()
     variants: dict[str, "Node"] = field(default_factory=dict)
@@ -144,13 +149,20 @@ class Node:
         return next((node for node in self.children if node.name == name), None)
 
 
-def reference_kind(annotation) -> str | None:
-    """The reference type an annotation names, or ``None``.
-
-    The hook for #2217's durable references (``PSMinistryRef`` and the
-    rest): until they exist no annotation is a reference.
-    """
-    return None
+def reference_kind(metadata, annotation, path: tuple) -> str:
+    """The kind of entity a field refers to (its ``references.Reference``
+    mark), or "". The mark is for one ID of its kind's own type, so one on
+    a list, say, is refused: its items are marked instead."""
+    kind = next(
+        (mark.kind for mark in metadata if isinstance(mark, references.Reference)), ""
+    )
+    if kind and annotation is not references.KINDS[kind].id_type:
+        raise SchemaError(
+            f"{where(path)}: a {kind} reference is one "
+            f"{references.KINDS[kind].id_type.__name__}; for several, mark a "
+            "list's items"
+        )
+    return kind
 
 
 def humanize(name: str) -> str:
@@ -239,7 +251,9 @@ def node(model, name: str, info: FieldInfo, path: tuple, *, top: bool) -> Node:
     # The shape first: a nested model's own defaults are checked there
     # (``check_defaults``), before this field's default is built from it.
     discriminator = info.discriminator
-    built = shape(annotation, path, discriminator, top=top, extra=extra)
+    built = shape(
+        annotation, path, discriminator, top=top, extra=extra, marks=info.metadata
+    )
     check_finite(info.metadata, path)
     try:
         default = (
@@ -356,21 +370,27 @@ def strip_annotated(annotation):
     return annotation, discriminator
 
 
-def shape(annotation, path, discriminator=None, *, top=False, extra=None) -> dict:
+def shape(
+    annotation, path, discriminator=None, *, top=False, extra=None, marks=()
+) -> dict:
     """The kind-specific parts of a node for ``annotation``.
 
-    Scalars, lists (of scalars, groups or union variants), nested groups,
-    top-level collections of ``Record`` models and discriminated unions are
-    supported; anything else raises ``SchemaError`` naming the field.
+    Scalars, references, lists (of scalars, references, groups or union
+    variants), nested groups, top-level collections of ``Record`` models and
+    discriminated unions are supported; anything else raises ``SchemaError``
+    naming the field. ``marks`` is a field's own metadata: Pydantic moves
+    what its ``Annotated`` type holds there.
     """
     extra = extra or {}
     if typing.get_origin(annotation) is typing.Annotated:
-        check_finite(typing.get_args(annotation)[1:], path)
+        inside = typing.get_args(annotation)[1:]
+        check_finite(inside, path)
+        marks = (*marks, *inside)
     annotation, inner = strip_annotated(annotation)
     discriminator = discriminator or inner
-    reference = reference_kind(annotation)
+    reference = reference_kind(marks, annotation, path)
     if reference:
-        return {"kind": "reference"}
+        return {"kind": "reference", "reference": reference}
     if annotation is bool:
         return {"kind": "bool"}
     if annotation is int:
@@ -481,15 +501,53 @@ def collections(tree: Node) -> dict[str, Node]:
     return {child.name: child for child in tree.children if child.kind == "collection"}
 
 
+# ---- References ----------------------------------------------------------------
+
+
+def holds_references(node: Node) -> bool:
+    """Whether ``node`` can hold a reference, however deep."""
+    inside = [*node.children, *node.variants.values()]
+    if node.item is not None:
+        inside.append(node.item)
+    return node.kind == "reference" or any(map(holds_references, inside))
+
+
+def references_in(value, node: Node) -> Iterator[references.Use]:
+    """Every reference a stored value holds, in groups, lists and a union's
+    chosen variant too. A part not in its field's shape holds none, but a
+    bad item of a collection doesn't hide the other records'."""
+    if value is None:
+        return
+    if node.kind == "collection" and isinstance(value, list):
+        for item in value:
+            yield from references_in(item, node.item)
+        return
+    if not fits(value, node):
+        return
+    if node.kind == "reference":
+        if type(value) is references.KINDS[node.reference].id_type:
+            yield references.Use(node.reference, value)
+    elif node.kind == "list":
+        for item in value:
+            yield from references_in(item, node.item)
+    elif node.kind in ("group", "union"):
+        held = variant_of(node, value) if node.kind == "union" else node
+        for child in held.children if held else ():
+            yield from references_in(value.get(child.name), child)
+
+
 # ---- Unique fields -------------------------------------------------------------
 
 
-def unique_key(value) -> str:
+def unique_key(value, node: Node) -> str:
     """What a ``unique`` field's value is compared by: text without case,
     leading or trailing spaces, or runs of spaces inside ("Choir  Loft "
-    and "choir loft" are the same group); any other value exactly, kinds
-    included (its JSON)."""
-    if isinstance(value, str):
+    and "choir loft" are the same group); a reference as its kind says
+    (``references.Kind.key``: Google Drive's IDs exactly, an address
+    without case); any other value exactly, kinds included (its JSON)."""
+    if node.kind == "reference":
+        value = references.KINDS[node.reference].key(value)
+    elif isinstance(value, str):
         return "text:" + " ".join(value.split()).casefold()
     return "json:" + json.dumps(value, sort_keys=True)
 
@@ -520,7 +578,7 @@ def duplicates(document, tree: Node) -> tuple[dict[str, str], dict[str, str]]:
                 value = item.get(child.name) if isinstance(item, dict) else None
                 if value is None or (isinstance(value, str) and not value.strip()):
                     continue
-                uses.setdefault(unique_key(value), []).append(index)
+                uses.setdefault(unique_key(value, child), []).append(index)
             for key, indexes in uses.items():
                 if len(indexes) < 2:
                     continue
@@ -536,9 +594,9 @@ def taken(value, node: Node, child: Node) -> str:
     """The plain words for a value another record already uses: "Another
     rule already uses the group address 'choir'." (the other record's
     text as stored, its spaces folded), or without the value when it
-    isn't text."""
+    isn't text, or is a reference's ID, which says nothing to a person."""
     other = f"Another {node.item.title.lower()} already uses"
-    if isinstance(value, str):
+    if isinstance(value, str) and child.kind != "reference":
         return f"{other} the {child.title.lower()} '{' '.join(value.split())}'."
     return f"{other} the same {child.title.lower()}."
 
@@ -988,6 +1046,8 @@ def display(value, node: Node) -> str:
             type(choice) is type(value) and choice == value for choice in node.choices
         )
         return choice_label(value) if known else not_a_choice(value)
+    if node.kind == "reference":
+        return references.name(references.Use(node.reference, value))
     return str(value)
 
 
@@ -1006,15 +1066,25 @@ def label(record: dict, node: Node) -> str:
     """The name a record goes by, the one everywhere (its row in the
     table, a bulk change's outcome, History's changes, its own page and a
     refusal), never its position, which the table (sorted, filtered and
-    paged) never shows: its model's ``label``; for a record failing its
-    checks, its first unique text as stored ("Rule 'choir loft'", its
-    spaces folded); else "a rule with no name"."""
+    paged) never shows: its model's ``label``; without one (a record
+    failing its checks, or a model that can't name its records, as its
+    config holds only IDs), its first unique field: a reference as it is
+    shown everywhere (``references.name``), text as stored ("Rule 'choir
+    loft'", its spaces folded); else its first reference (a mapping whose
+    list is missing goes by its workgroup); else "a rule with no name"."""
     if name := own_label(record, node):
         return name
     for child in node.item.children:
         value = record.get(child.name)
-        if child.unique and isinstance(value, str) and value.strip():
+        if child.unique and child.kind == "reference":
+            if held := next(references_in(value, child), None):
+                return references.name(held)
+        elif child.unique and isinstance(value, str) and value.strip():
             return f"{node.item.title} '{' '.join(value.split())}'"
+    for child in node.item.children:
+        value = record.get(child.name) if child.kind == "reference" else None
+        if held := next(references_in(value, child), None):
+            return references.name(held)
     return f"a {node.item.title.lower()} with no name"
 
 
@@ -1064,7 +1134,10 @@ def diff(old: dict, new: dict, tree: Node) -> list[Change]:
             "Set" if isinstance(side, dict) else unreadable(side) for side in (old, new)
         )
         return [Change(("The settings",), "changed", *sides)]
-    walk(old, new, tree, (), None, changes)
+    with references.naming(
+        use for side in (old, new) for use in references_in(side, tree)
+    ):
+        walk(old, new, tree, (), None, changes)
     return changes
 
 

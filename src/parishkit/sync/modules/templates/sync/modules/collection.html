@@ -32,17 +32,20 @@ reason, which a change's wait lifting leaves; collection-table.js gives the
 others theirs); damaged config
 (table.writable false) shows no action at all, only its repair above.
 
-The broken-records notice and the Show filter's Broken choice join with
-references (#2216 task 4.1, whose broken(record) hook decides them).
+A collection that holds references has a notice of its broken records and
+the Show filter's Broken choice, once references.broken can tell which
+references no longer exist (#2217; neither is drawn until then). The
+notice is always drawn, at zero too, so a change that breaks or mends a
+record never moves the table (UI-R-011).
 {% endcomment %}<section class="ct" aria-labelledby="ct-title-{{ table.key }}" data-ct="{{ table.key }}" data-ct-prefix="{{ table.prefix }}" data-ct-noun="{{ table.noun }}" data-ct-nouns="{{ table.nouns }}"{% if table.lock %} data-ct-lock="{{ table.lock }}"{% endif %}>
   <h2 class="ct-title" id="ct-title-{{ table.key }}">{{ table.title }}</h2>
-  {% comment %}#2216 task 4.1: the broken-records notice goes here.{% endcomment %}
+  {% if table.broken %}<div class="ct-broken" id="ct-broken-{{ table.key }}">{% include "sync/modules/broken.html" %}</div>{% endif %}
   <div class="toolbar ct-toolbar">
     <form class="ct-nav" id="ct-nav-{{ table.key }}" method="get" action="{{ table.path }}" data-inplace data-inplace-region="{{ table.region }}" data-inplace-status="ct-nav-status-{{ table.key }}" data-inplace-working="Loading…" data-owns="{{ table.owns }}" data-touches="history-region switch-{{ module.name }}" data-ct-nav><button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true" name="{{ table.prefix }}search" value="1" data-inplace-resets="{{ table.prefix }}p">Search</button><input type="hidden" name="shown" value="{{ state }}">
       <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input input-sm" type="search" id="ct-search-{{ table.key }}" name="{{ table.prefix }}q" value="{{ table.view.q }}" aria-label="Search {{ table.nouns }}" placeholder="Search {{ table.nouns }}" autocomplete="off" maxlength="200" data-ct-search></div>
-      {% if table.has_enabled %}<div class="segmented" role="radiogroup" aria-label="Show">
-        <label><input type="radio" id="ct-show-{{ table.key }}-all" name="{{ table.prefix }}status" value="all"{% if table.view.status == "all" %} checked{% endif %} data-ct-filter>All <span class="count" id="ct-count-all-{{ table.key }}">{{ table.total }}</span></label>
-        <label><input type="radio" id="ct-show-{{ table.key }}-off" name="{{ table.prefix }}status" value="off"{% if table.view.status == "off" %} checked{% endif %} data-ct-filter>Off <span class="count" id="ct-count-off-{{ table.key }}">{{ table.off }}</span></label>
+      {% if table.filters %}<div class="segmented" role="radiogroup" aria-label="Show">
+        {% for filter in table.filters %}<label><input type="radio" id="ct-show-{{ table.key }}-{{ filter.value }}" name="{{ table.prefix }}status" value="{{ filter.value }}"{% if table.view.status == filter.value %} checked{% endif %} data-ct-filter>{{ filter.title }} <span class="count" id="ct-count-{{ filter.value }}-{{ table.key }}">{{ filter.count }}</span></label>
+        {% endfor %}
       </div>{% endif %}
     </form>
     {% if table.writable %}<span class="spacer"></span>
