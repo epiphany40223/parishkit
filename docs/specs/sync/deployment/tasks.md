@@ -1446,7 +1446,14 @@ also use; it merges outside the nightly release cutoff.
   hand, and it refuses, naming both, rather than undo that change unasked. **On a
   new server it asks Podman for the data volume again**, before it makes anything:
   `host_checks` could not if Podman was not installed yet, and Podman may keep its
-  volumes elsewhere (B-5). **It never overwrites a keyring that is there:** without
+  volumes elsewhere (B-5). **`hold_and_stop` looks for a container that outlived
+  its service**, Sync's own and Caddy's, between "wait idle" and `place_hold`, in
+  every caller, so that it refuses with nothing changed. 14.1's checks let such a
+  container pass, since it is Sync's own; today the hold is then placed, and the
+  wait for `down` fails on it. A test holds that neither the hold nor a stop comes
+  before that refusal, and the sums of [the
+  limits](#the-time-limits-of-the-hooks-that-wait) count the look. **It never
+  overwrites a keyring that is there:** without
   its keys the credentials in a database or a backup cannot be read. It returns no
   fields for `state.json` (an empty object), so neither `host` nor
   `verified_by`: the name is in `sync.yaml`, the shared tools verify a release in

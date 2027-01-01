@@ -26,7 +26,7 @@ answers the calls the tools make, as Podman 4.9 does:
   pattern finds (a search, as Podman's), one a line;
 - ``ps --sync --filter name=REGEX --format {{.Image}}``: the image of each
   container that runs and that the pattern finds, one a line, as its unit
-  names it;
+  names it, but without a tag that stands beside a digest;
 - ``container inspect --format {{.State.ConmonPid}} NAME``: the process that
   minds the container (``minder``), 0 for one that does not run; 125 if it is
   not there;
@@ -182,7 +182,11 @@ class FakePodman:
         found = {name: self.containers[name] for name in sorted(self.containers)}
         found = {name: each for name, each in found.items() if re.search(pattern, name)}
         if asked == images:
-            found = [each.image for each in found.values() if each.running]
+            found = [
+                re.sub(r":[\w.-]+@", "@", each.image)
+                for each in found.values()
+                if each.running
+            ]
         said = "".join(f"{each}\n" for each in found)
         return ended(Outcome(0, said.encode()), call)
 

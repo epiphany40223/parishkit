@@ -755,9 +755,10 @@ def test_when_podman_does_not_surely_say_the_text_tells_how_to_see_if_it_is_cadd
     assert refused(host) == (
         "Something that may be Sync's own Caddy, or not, listens on port 80 (conmon)"
         f"{more}, and the portal needs ports 80 and 443 for itself. Nothing was "
-        f"changed. If sudo podman ps shows {CADDY}, that container was left behind, "
-        f"and holds no data: sudo podman rm --force {CADDY}. Then run the installer "
-        f"again. If it does not show it: {then}\n"
+        "changed. Run the installer again first, since Podman may only have been "
+        f"slow. If it says the same, and sudo podman ps shows {CADDY}, remove that "
+        f"container, which holds no data: sudo podman rm --force {CADDY}. Then run "
+        f"the installer again. If that does not show it: {then}\n"
     )
 
 
@@ -1005,6 +1006,10 @@ def test_addresses_are_told_apart_by_what_they_show():
     private = ["10.0.0.5", "172.31.0.1", "192.168.1.1", "100.64.0.1", "169.254.1.1"]
     private += ["fd00::1", "fe80::1"]
     others = ["203.0.113.7", "172.32.0.1", "100.128.0.1", "2001:db8::7"]
+    # An IPv4 address in IPv6's form is the IPv4 address, and is shown as it came.
+    itself += ["::ffff:127.0.0.1"]
+    private += ["::ffff:10.0.0.1"]
+    others += ["::ffff:203.0.113.7"]
     found = preflight.reach([*others, *itself, *private])
     assert found == (itself, private, others)
 

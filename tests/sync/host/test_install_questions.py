@@ -71,13 +71,13 @@ def test_a_name_that_resolves_is_shown_with_its_addresses(host, kind):
 
 
 ITSELF = (
-    ". Warning: {} is this server itself, so that answer came from its own settings "
+    ". Warning: {} this server itself, so the answer came from its own settings "
     "and shows nothing about the public DNS. Check there that the name has this "
     "server's public address"
 )
 PRIVATE = (
-    ". Warning: {} is a private address, which visitors from outside cannot use unless "
-    "something forwards to it"
+    ". Warning: {}, which visitors from outside cannot use unless something forwards "
+    "to this server"
 )
 
 
@@ -86,13 +86,21 @@ PRIVATE = (
     ("addresses", "said"),
     [
         # Cloud images map the server's own name so.
-        (["127.0.1.1"], ITSELF.format("127.0.1.1")),
-        (["::1", "127.0.0.1"], ITSELF.format("::1, 127.0.0.1")),
-        (["10.0.0.5"], PRIVATE.format("10.0.0.5")),
-        (["fd00::5", "203.0.113.7"], f" {CHECK}{PRIVATE.format('fd00::5')}"),
+        (["127.0.1.1"], ITSELF.format("127.0.1.1 is")),
+        (["::1", "127.0.0.1"], ITSELF.format("::1, 127.0.0.1 are")),
+        (["10.0.0.5"], PRIVATE.format("10.0.0.5 is a private address")),
+        (
+            ["fd00::5", "10.0.0.5"],
+            PRIVATE.format("fd00::5, 10.0.0.5 are private addresses"),
+        ),
+        (
+            ["fd00::5", "203.0.113.7"],
+            f" {CHECK}" + PRIVATE.format("fd00::5 is a private address"),
+        ),
         (
             ["127.0.1.1", "192.168.1.5"],
-            ITSELF.format("127.0.1.1") + PRIVATE.format("192.168.1.5"),
+            ITSELF.format("127.0.1.1 is")
+            + PRIVATE.format("192.168.1.5 is a private address"),
         ),
     ],
 )
@@ -147,6 +155,12 @@ LETTERS = (
         ("\u212aync.example.org", LETTERS),
         # Python's rule writes these in another way than the DNS has them.
         ("b\u00fccherstra\u00dfe.example.org", LETTERS),
+        ("B\u00dcCHERSTRA\u1e9eE.example.org", LETTERS),
+        # A sigma at the end of a word is one of them, and a capital does not say
+        # which of the two it stands for. The other one has one form.
+        ("\u03bb\u03cc\u03b3\u03bf\u03c2.example.org", LETTERS),
+        ("\u039b\u038c\u0393\u039f\u03a3.example.org", LETTERS),
+        ("\u03c3.example.org", f"{LETTERS} (here xn--4xa.example.org)"),
         # No form to give: too long, and no public name.
         ("\u00fc" * 70 + ".example.org", LETTERS),
         ("b\u00fccher", LETTERS),

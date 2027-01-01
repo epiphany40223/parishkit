@@ -24,7 +24,8 @@ from . import calls, oneoff, paths, preflight, release, state, units
 
 
 def running_release(context):
-    """The image that Sync's container runs, as its unit names it; None when
+    """The image that Sync's container runs, as its unit names it (Podman would
+    leave out a tag beside the digest, and Sync's image has none); None when
     none runs (Sync is down, held, or has no Podman), which a repair puts
     right. An image that no release can have is a failure."""
     if not records.present(context.store, paths.PODMAN):
@@ -129,7 +130,13 @@ def installation(store, look, kind, has_podman):
     installation: it may keep its volumes elsewhere (B-5)."""
     marks = (*state.installed_units(store), preflight.VOLUME)
     if kind == REPAIR:
-        state.installed_state(store, marks)
+        if state.installed_state(store, marks) is None:
+            raise preflight.Refused(
+                f"{paths.STATE} was there when this run began, and now it is gone",
+                "Find out what removed it. Put back the copy of it you keep with your "
+                "backups (root's, mode 0600), then run this again. With no copy, stop "
+                f"here and ask for help: {state.HELP}",
+            )
         return
     found = state.lost(store, marks)
     asks = found is None and kind == NEW and has_podman

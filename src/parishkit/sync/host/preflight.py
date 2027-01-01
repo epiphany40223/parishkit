@@ -190,7 +190,7 @@ def _ask(look, what, program, *arguments):
 
 def _names(texts):
     """A few names, each bounded, for a message."""
-    return oneoff.few([shown(each, NAME_LIMIT) for each in texts])
+    return state.few([shown(each, NAME_LIMIT) for each in texts])
 
 
 def _text(result):
@@ -413,7 +413,7 @@ def account(look):
     holders = [fields for fields in listing(look, "passwd") if number in fields[2:4]]
     others = [fields for fields in holders if fields[0] != name]
     if others or len(holders) > 1:
-        listed = oneoff.few(
+        listed = state.few(
             f"{_names(fields[:1])} (uid {fields[2]}, gid {fields[3]})"
             for fields in others or holders
         )
@@ -424,7 +424,7 @@ def account(look):
         )
     groups = [g for g in listing(look, "group") if number == g[2] or name == g[0]]
     if groups[1:] or [g for g in groups if [g[0], *g[2:]] != [name, number, ""]]:
-        listed = oneoff.few(
+        listed = state.few(
             f"{_names(g[:1])} (gid {g[2]}, members: "
             f"{_names(g[3].split(',')) or 'none'})"
             for g in groups
@@ -591,9 +591,10 @@ def ports(look, caddy):
     if caddy and minder is None and MINDER in names:
         what = "Something that may be Sync's own Caddy, or not,"
         advice = (
-            f"If sudo podman ps shows {CADDY}, that container was left behind, and "
-            f"holds no data: sudo podman rm --force {CADDY}. Then run the installer "
-            f"again. If it does not show it: {advice}"
+            "Run the installer again first, since Podman may only have been slow. If "
+            f"it says the same, and sudo podman ps shows {CADDY}, remove that "
+            f"container, which holds no data: sudo podman rm --force {CADDY}. Then "
+            f"run the installer again. If that does not show it: {advice}"
         )
     raise Refused(
         f"{what} listens on {named}, and the portal needs ports 80 and 443 for itself.",
@@ -652,10 +653,13 @@ def resolves(look, name):
 def reach(addresses):
     """``resolves``' addresses by what they show: those of the server itself
     (loopback, or none at all), which its own settings gave; the private ones
-    (``PRIVATE``); and the others, which may be public."""
+    (``PRIVATE``); and the others, which may be public. An IPv4 address mapped
+    into IPv6 is judged as the IPv4 address that it is."""
     itself, private, others = [], [], []
     for text in addresses:
         address = ipaddress.ip_address(text)
+        if address.version == 6 and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
         if address.is_loopback or address.is_unspecified:
             itself.append(text)
         elif any(address in network for network in PRIVATE):

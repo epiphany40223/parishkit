@@ -151,7 +151,8 @@ CALLS = {
         *("--format", "{{.Names}}"),
     ),
     "remove": (_PODMAN, "rm", "--force", "<name>"),
-    # The image of Sync's own container, if it runs, as its unit names it.
+    # The image of Sync's own container, if it runs, as its unit names it. Podman
+    # leaves out a tag beside a digest: Sync's image has none, but Caddy's may.
     "running": (
         *(_PODMAN, "ps", "--sync", "--filter", f"name=^{CONTAINER}$"),
         *("--format", "{{.Image}}"),

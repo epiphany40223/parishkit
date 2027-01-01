@@ -12,7 +12,8 @@ The fakes answer as these do; this proves, on the runner's systemd and Podman:
 - that the start hold's condition keeps a container's unit from starting;
 - what the installer's look at the ports and at the running release reads: a
   container's published port is held, by ``ss``, by the process that Podman says
-  minds it, also with no service; and Podman gives the image as the unit names it.
+  minds it, also with no service; and Podman gives the image as the unit names it,
+  but for a tag beside its digest.
 
 Podman 4.9.3's generator reads the units of ``/etc/containers/systemd`` and
 ``/usr/share/containers/systemd`` alone. So each test installs one unit of its
@@ -194,7 +195,9 @@ def test_a_published_port_is_held_by_the_process_that_minds_the_container(
         word.replace(calls.CONTAINER, name) if word.startswith("name=") else word
         for word in calls.CALLS["running"]
     ]
-    assert done(*asked) == f"{IMAGE}\n"
+    # Podman leaves out the tag beside the digest.
+    repository, _, digest = IMAGE.partition("@")
+    assert done(*asked) == f"{repository.rpartition(':')[0]}@{digest}\n"
     done(SYSTEMCTL, "--no-block", "stop", service)
     assert waited("down", service)[0] == 0
     assert done(*asked) == ""

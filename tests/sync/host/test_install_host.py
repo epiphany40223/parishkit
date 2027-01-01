@@ -220,6 +220,70 @@ def test_a_lost_installation_is_told_only_to_bring_its_state_back(mark, kind, na
     assert len(host.calls) - before == (1 if mark == "podman" else 0)
 
 
+def test_a_lost_installation_with_many_marks_still_says_whom_to_ask():
+    # Named all, they would push the advice out of the installer's line.
+    host = server(NEW)
+    there = [paths.ROLLBACK_DIR / (c * 200) for c in "abcdefgh"]
+    for path in there:
+        host.plant(path, b"x")
+    (said,) = found(host, NEW)
+    assert said.startswith(f"{paths.STATE} is missing, but this host holds an ")
+    assert " and 5 more), so this is not a first install. " in said
+    assert said.endswith(PUT_BACK)
+
+
+def test_a_repair_without_state_json_is_refused_and_says_nothing_else(monkeypatch):
+    # The shared installer takes a run for a repair because the file is there, so
+    # only something that removes it meanwhile leads here. No other check may then
+    # give its advice.
+    host = server(REPAIR)
+    for unit in state.installed_units(host.durable()):
+        host.durable().remove(unit)
+    host.durable().remove(paths.STATE)
+    host.podman.containers.clear()
+    seen = []
+    monkeypatch.setattr(
+        state, "installed_state", lambda store, marks=(): seen.append(marks)
+    )
+    breakage(host)
+    assert found(host, REPAIR) == [
+        f"{paths.STATE} was there when this run began, and now it is gone. Nothing "
+        "was changed. Find out what removed it. Put back the copy of it you keep "
+        "with your backups (root's, mode 0600), then run this again. With no copy, "
+        f"stop here and ask for help: {state.HELP}"
+    ]
+    assert seen == [(preflight.VOLUME,)] and host.calls == []
+
+
+@pytest.mark.parametrize(
+    "mark", [paths.QUADLET_DIR / "parishkit-sync.container", VOLUME]
+)
+def test_a_repair_that_loses_state_json_knows_the_installation_by_its_marks(mark):
+    # Its units and its data, which Sync's other tools do not look for.
+    host = server(REPAIR)
+    for unit in state.installed_units(host.durable()):
+        host.durable().remove(unit)
+    host.durable().remove(paths.STATE)
+    if mark == VOLUME:
+        host.plant_dir(VOLUME, mode=0o700)
+    else:
+        host.plant(mark, b"x")
+    host.durable().remove(paths.HOST_FILES)
+    host.durable().remove(paths.FILES.answers)
+    assert found(host, REPAIR) == [LOST.format(mark)]
+    assert host.calls == []
+
+
+def test_a_repair_with_no_podman_asks_nothing_of_it_about_a_taken_port():
+    host = server(REPAIR)
+    host.fs_unlink(paths.PODMAN)
+    host.podman.calls.clear()
+    host.listens = [("0.0.0.0:80", [("nginx", 7)])]
+    (said,) = found(host, REPAIR)
+    assert said.startswith("Something other than Sync listens on port 80 (nginx), and")
+    assert host.podman.calls == []
+
+
 def test_a_held_installation_that_is_lost_is_told_to_ask_for_help():
     host = server(NEW)
     host.plant(paths.HOLD)
@@ -451,7 +515,11 @@ def runs(host):
 def test_the_image_that_runs_is_the_containers_own():
     host = server(REPAIR)
     host.podman.containers["parishkit-sync-caddy"].image = "docker.io/library/x"
-    assert runs(host) == host.podman.containers["parishkit-sync"].image
+    image = host.podman.containers["parishkit-sync"].image
+    assert runs(host) == image
+    # Podman leaves out a tag beside the digest (the Podman tests).
+    host.podman.containers["parishkit-sync"].image = image.replace("@", ":1.2.3@")
+    assert runs(host) == image
     host.podman.containers["parishkit-sync"].running = False
     assert runs(host) is None
     host.podman.containers.clear()

@@ -62,7 +62,7 @@ from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import Call
 
 from . import paths
-from .state import HELP, UNIT_PREFIX, by_digest
+from .state import HELP, UNIT_PREFIX, by_digest, few
 
 # Every one-off's name starts so (the installer and the end-to-end test
 # look for it), then the run's process ID, or the one-off's number in it,
@@ -510,14 +510,6 @@ def listing(run):
                 "not one; nothing was run."
             )
     return sorted(names)
-
-
-def few(texts, most=3):
-    """The first ``most`` of some texts for a message, and how many more there
-    are: a refusal that names them all could push its own advice out."""
-    texts = list(texts)
-    more = f" and {len(texts) - most} more" if len(texts) > most else ""
-    return f"{', '.join(texts[:most])}{more}"
 
 
 def left(names):

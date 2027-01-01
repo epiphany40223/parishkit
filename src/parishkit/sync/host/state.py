@@ -40,7 +40,7 @@ import stat
 
 from parishkit.hosttools import questions, statefiles
 from parishkit.hosttools.durable import leftover_of
-from parishkit.hosttools.output import reason
+from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.records import load, present, whole
 
 from . import paths
@@ -267,6 +267,14 @@ def installed_state(store, marks=(), found=()):
     return None
 
 
+def few(texts, most=3):
+    """The first ``most`` of some texts for a message, and how many more there
+    are: a refusal that names them all could push its own advice out."""
+    texts = list(texts)
+    more = f" and {len(texts) - most} more" if len(texts) > most else ""
+    return f"{', '.join(texts[:most])}{more}"
+
+
 def lost(store, marks=(), found=()):
     """Why a host with no ``state.json`` is not one for a first install, since
     it holds an installation, and what to do; None if it holds none (R-REF-2).
@@ -300,9 +308,10 @@ def lost(store, marks=(), found=()):
             "which release its database is",
             f"Stop here and ask for help: {HELP}",
         )
+    named = few(shown(each, 100) for each in listed)
     return (
         f"{paths.STATE} is missing, but this host holds an installation "
-        f"of Sync ({', '.join(map(str, listed))}), so this is not a first install",
+        f"of Sync ({named}), so this is not a first install",
         "Put back the copy of it you keep with your "
         "backups (root's, mode 0600), then run this again. With no copy, stop here "
         f"and ask for help: {HELP}",

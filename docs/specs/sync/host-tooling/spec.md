@@ -1466,8 +1466,11 @@ then 10 s each. The most that the calls of a repair, the longest, can take is
 
 **`running_release`** is the image of the container `parishkit-sync`, from
 `podman ps --sync --format {{.Image}}`, which gives it as the unit names it; the
-installer compares it with `state.json`'s. None runs if Sync is down or held, which
-a repair puts right. One that is no released image by its digest is a failure.
+installer compares it with `state.json`'s. (Podman leaves out a tag beside a
+digest. Sync's image never has a tag. Caddy's may, so nothing compares what `ps`
+prints for Caddy with a release's name for it.) None runs if Sync is down or held,
+which a repair puts right. One that is no released image by its digest is a
+failure.
 
 **The summary**, before the confirmation, lists what changes on the server: on an
 install the packages, the firewall's ports, the account, the files, the swapfile,
@@ -1564,8 +1567,9 @@ new one must be added at the sign-in provider first.
   That is a `conmon`, and it holds the ports that the container publishes. systemd
   is not asked: once it has given the service up, it names no process, though the
   container may still be there and hold both ports. Where Podman does not surely
-  say, and a `conmon` holds a port, the refusal tells how to see whether it is
-  Caddy's (`sudo podman ps`) and how to remove that container. Each
+  say, and a `conmon` holds a port, the refusal says to run the installer again
+  first, since Podman may only have been slow. Then it tells how to see whether it
+  is Caddy's (`sudo podman ps`) and how to remove that container. Each
   socket is judged by itself: one that this process does not hold is another
   program's, also while Caddy holds the other port, or the same one on another
   address. (Podman 4.9 holds a port on IPv4 alone, so a web server on IPv6 can run
@@ -1735,11 +1739,13 @@ new one must be added at the sign-in provider first.
   the summary says that too. Two kinds pass with a warning (`preflight.reach`). For
   a loopback address, which cloud images give the server's own name: the answer
   came from the server itself, and shows nothing about the public DNS. For a
-  private one: visitors from outside cannot use it unless something forwards to it.
+  private one: visitors from outside cannot use it unless something forwards to
+  this server. An IPv4 address mapped into IPv6 is judged as the IPv4 one.
 
   A name with a dot at its end, or with letters that are not ASCII's, is refused
   with the form to give: without the dot, or its `xn--` form. That form is left out
-  for the few letters that Python's older rule (IDNA 2003) writes otherwise.
+  for the few letters that Python's older rule (IDNA 2003) may write otherwise (a
+  sharp s, a sigma that may end a word, in capitals too, and the joiners).
 
   On a repair with the name that Sync has already, a lookup that refuses is only a
   warning in the summary: a fault of the DNS must not keep anybody from repairing
@@ -1817,7 +1823,7 @@ are root's and writable by no one else, with `_data` the image's
 user's; and that Podman's first lookup may make its own storage, which is no
 mark of Sync's. The Podman tests prove on their runner that the process which
 Podman says minds a container holds its published port, with its service and
-without, and what `{{.Image}}` gives.
+without, and that `{{.Image}}` gives `NAME:TAG@sha256:…` as `NAME@sha256:…`.
 
 Tier P proves, in its Ubuntu 24.04 container, `getent`'s two statuses and
 both listings, the stock `/etc/subuid` and `/etc/subgid`, and that the real

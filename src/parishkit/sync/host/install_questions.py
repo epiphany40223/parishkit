@@ -10,8 +10,12 @@ from parishkit.hosttools import names
 from parishkit.hosttools.install_steps import REPAIR
 from parishkit.hosttools.questions import Checked, Question, Wrong
 
-from . import oneoff, paths, preflight
+from . import paths, preflight, state
 
+# Letters that the DNS may have in another form than Python gives: a sharp s, a
+# sigma at the end of a word (a capital does not say which sigma it is), and the
+# two joiners.
+UNSURE = frozenset("\u00df\u1e9e\u03c2\u03a3\u200c\u200d")
 # The question's id, in the answers files.
 NAME = "public_name"
 # The most addresses that are shown.
@@ -64,15 +68,17 @@ def _name(given, look, kept):
             "has: that is no fault)"
         )
     if itself:
+        are = "are" if len(itself) > 1 else "is"
         text += (
-            f". Warning: {oneoff.few(itself)} is this server itself, so that answer "
+            f". Warning: {state.few(itself)} {are} this server itself, so the answer "
             "came from its own settings and shows nothing about the public DNS. Check "
             "there that the name has this server's public address"
         )
     if private:
+        are = "are private addresses" if len(private) > 1 else "is a private address"
         text += (
-            f". Warning: {oneoff.few(private)} is a private address, which visitors "
-            "from outside cannot use unless something forwards to it"
+            f". Warning: {state.few(private)} {are}, which visitors from outside "
+            "cannot use unless something forwards to this server"
         )
     return Checked(name, text)
 
@@ -92,8 +98,8 @@ def _not_public(given):
             form = given.removesuffix(".").encode("idna").decode("ascii").lower()
         except UnicodeError:
             return why
-        # Python's rule is the older one, which writes these letters as others.
-        sure = "xn--" in form and not set(given) & set("\u00df\u03c2\u200c\u200d")
+        # Python's rule is the older one, which writes some letters as others.
+        sure = "xn--" in form and not set(given) & UNSURE
         return f"{why} (here {form})" if sure and names.public(form) else why
     return (
         f"it is not a public DNS name ({names.RULE}): give the name alone, such "
