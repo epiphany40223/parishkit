@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import pytest
+from hosttools.fakeprogram import ended
 
 from parishkit.hosttools import engine
 from parishkit.hosttools.hooks import HookFailed
@@ -43,6 +44,8 @@ OURS = barrier.REASON.format(TWO.version, 60)
 REPAIRS = drain.REASON.format(60)
 TOLD = "turned on by hand"
 SHORT = oneoff.CALL_LIMIT + oneoff.GRACE
+# The end of the one call that asks ``/health`` once.
+ASKED = calls.argv("health")[-3:]
 
 
 class Hook(test_update_before.Hook):
@@ -274,6 +277,20 @@ def test_anybody_elses_flag_stays_and_the_update_goes_on_behind_it(host, reason)
     assert all(oneoff.LOWER not in each.argv for each in host.calls)
 
 
+def test_a_flag_that_is_not_up_after_all_puts_the_update_off(host):
+    """Sync answers, but says that its maintenance mode is off."""
+    real = host.podman._exec
+
+    def answer(name, words):
+        if words[:3] == ("parishkit-sync", "maintenance", "on"):
+            return Outcome(0, b"")
+        return real(name, words)
+
+    host.podman._exec = answer
+    refused(Hook(host), "did not say that its maintenance mode is on", "barrier_on")
+    assert not stops(host)
+
+
 def test_a_flag_that_cannot_be_raised_puts_the_update_off(host):
     host.podman.answers[OURS] = lambda *_: Outcome(1, b"No space left\n")
     refused(Hook(host), "did not say .* on: .*No space left", "barrier_on")
@@ -343,6 +360,79 @@ def test_a_sync_that_answers_again_is_waited_for(host):
     assert len(jobs.line) == 1
 
 
+def held_to_its_limit(host, jobs, *turns):
+    """Have Podman hold the calls of these numbers to their limit: as each is ended, it
+    lowers the flag, if it is told to."""
+    real, made = host.podman.drain, []
+
+    def drained(argv, call):
+        made.append(argv)
+        if len(made) not in turns:
+            return real(argv, call)
+        if oneoff.LOWER in argv:
+            host.podman.flag = None
+        jobs.tick(int(call.limit))
+        how = {"timed_out": True, "elapsed": call.limit}
+        return ended(Outcome(-15, b"lowered\n", **how), call)
+
+    host.podman.drain = drained
+    return made
+
+
+def test_a_turn_that_is_ended_at_its_limit_has_the_flag_raised_again(host):
+    jobs, hook = raised(host, 100_000, 600, limit=600)
+    held_to_its_limit(host, jobs, 8)
+    barrier.quiesce(hook)
+    assert state.held(hook.store) and host.podman.flag == barrier.REASON.format(
+        TWO.version, 10
+    )
+    # The job has its whole time again, as in Sync, and none in line has started.
+    assert jobs.events[1][0] == "interrupted" and jobs.now > 600 + drain.SLACK
+    assert len(jobs.line) == 1
+    assert "somebody" not in " ".join(hook.notes)
+
+
+def test_a_persons_flag_is_not_raised_again_for_them(host):
+    jobs, host.podman.flag = Jobs(host, 200, 600), TOLD
+    made, hook = held_to_its_limit(host, jobs, 2), Hook(host)
+    barrier.barrier_on(hook)
+    barrier.quiesce(hook)
+    assert host.podman.flag == TOLD and state.held(hook.store)
+    assert len(made) > 2 and all(oneoff.LOWER not in argv for argv in made)
+
+
+def test_a_person_who_lowers_their_own_flag_in_such_a_turn_ends_the_wait(host):
+    jobs, host.podman.flag = Jobs(host, 9000), TOLD
+    held_to_its_limit(host, jobs, 2)
+    real = jobs.tick
+
+    def tick(seconds):
+        if seconds > 5:  # The turn that is held.
+            host.podman.flag = None
+        real(seconds)
+
+    jobs.tick, hook = tick, Hook(host)
+    barrier.barrier_on(hook)
+    refused(hook, "somebody turned Sync's maintenance mode off", "quiesce")
+    assert host.podman.flag is None and not stops(host)
+
+
+def test_a_flag_that_does_not_go_up_again_gives_the_update_up(host):
+    jobs, hook = raised(host, 9000)
+    held_to_its_limit(host, jobs, 2)
+    host.podman.answers[OURS] = lambda *_: Outcome(1, b"No space left\n")
+    refused(hook, "maintenance mode is on: .*No space left.*Nothing was", "quiesce")
+    assert not stops(host)
+
+
+def test_a_podman_that_holds_every_call_ends_the_wait_in_time(host):
+    jobs, hook = raised(host, 100_000, limit=600)
+    held_to_its_limit(host, jobs, *range(1, 100))
+    refused(hook, "no answer that can be used", "quiesce")
+    assert jobs.now < 600 + drain.SLACK + 2 * calls.limit("health again")
+    assert not stops(host)
+
+
 def test_a_job_that_even_sync_does_not_stop_is_given_up(host):
     jobs, hook = raised(host, 9000, limit=600, stuck=10**9)
     refused(hook, "goes on after its time limit", "quiesce")
@@ -362,10 +452,27 @@ def test_a_one_off_that_came_during_the_wait_is_not_cut_off(host):
 def test_a_sync_that_gives_no_answer_keeps_the_record_for_the_next_run(host):
     _, hook = raised(host)
     silent(host)
-    refused(hook, "could not be looked at", "barrier_off")
+    said = refused(hook, "no answer that can be used", "barrier_off")
+    assert said.endswith(
+        "sudo podman exec parishkit-sync parishkit-sync maintenance off"
+    )
     host.podman._exec = type(host.podman)._exec.__get__(host.podman)
     barrier.barrier_off(hook)
     assert host.podman.flag is None
+
+
+def test_one_missed_answer_does_not_fail_the_undoing(host):
+    _, hook = raised(host)
+    silent(host, 1)
+    barrier.barrier_off(hook)
+    assert host.podman.flag is None and barrier.BY_HAND not in hook.notes
+
+
+def test_a_sync_that_somebody_stopped_fails_the_undoing(host):
+    _, hook = raised(host)
+    down(host)
+    assert barrier.BY_HAND in refused(hook, "Sync is stopped", "barrier_off")
+    assert host.podman.flag == OURS
 
 
 def test_a_flag_that_does_not_go_down_fails(host):
@@ -421,6 +528,7 @@ def test_each_hook_has_time_for_every_call_in_it(host):
         b"[Container]\nImage=example.org/mine\n",
     )
     host.calls.clear()
+    silent(host, 1)
     barrier.barrier_off(hook)
     sums["barrier_off"] = longest(host.calls)
     for name, total in sums.items():
@@ -435,6 +543,19 @@ def test_busy_fits_in_the_shared_limit(host):
     silent(host, 1)
     assert barrier.busy(Hook(host)) == []
     assert longest(host.calls) < before.hooks.SHORT
+
+
+def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):
+    """It changes nothing, so its limit is the shared one. No call of it comes near its
+    own limit, unless Podman hangs, and then there is no update to make."""
+    files = mine(host)
+    assert barrier.preflight(Hook(host), TWO) == []
+    total = longest(host.calls)
+    assert total > before.hooks.SHORT
+    row = rf"\| `preflight` \| [^|]+ \| {total:,.0f} \| {before.hooks.SHORT:,.0f}, "
+    assert re.search(row, PLAN.read_text()), total
+    assert "preflight" not in before.LIMITS
+    assert mine(host) == files and not stops(host) and host.podman.flag is None
 
 
 # Whole runs.
@@ -529,6 +650,25 @@ def begun(host):
     made.systemctl.boot()
     made.podman.answers = dict(host.podman.answers)
     return made
+
+
+def test_one_missed_answer_after_a_stuck_job_marks_nothing_failed(host):
+    """Else every later run would refuse, the timer's too, with the flag left up."""
+    files, jobs = mine(host), Jobs(host, 9000, 600, stuck=100)
+    real, missed = host.podman._exec, []
+
+    def answer(name, words):
+        told = host.podman.healthy.get("steps_stuck")
+        if words[-1] == "--json" and told and host.calls[-1].argv[-3:] == ASKED:
+            missed.append(words)
+            return Outcome(1, b"healthcheck: no HTTP\n")
+        return real(name, words)
+
+    host.podman._exec = answer
+    status, said = run(host)
+    assert status != 0 and missed and jobs.events == [("started", 0)]
+    assert "could not be stopped" in said and not stops(host)
+    undone(host, files)
 
 
 @pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])

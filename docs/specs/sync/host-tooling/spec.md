@@ -2331,7 +2331,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
 | `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
 | `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync | given up: nothing was stopped, and the next try is in the next window |
-| `barrier_off` | starts Sync if it is held or its start was cut off, then lowers the flag | the next run of the timer tries again |
+| `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log has the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
 - **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
   to its end, the limit in Sync's settings and 105 s, and the update is given up. Before
@@ -2339,6 +2339,11 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 - **Time is what the calls took**, added up. An update's hook has no pause and no other
   clock that a change of the server's time leaves alone. So the waiting call itself asks
   again when Sync gives no answer.
+- **A waiting call that Podman holds to its limit** lowers the flag as it is ended. The
+  update raises it again once Sync answers, as a repair does, and the job has its whole
+  time from then. So here too `quiesce` can run out of its own time, late in a very long
+  job. The update is then given up with nothing stopped, and `barrier_off` lowers the
+  flag.
 - **Whose the flag is:** an update's own has one form of reason (`barrier.MINE`), which
   the next run knows. One that a killed repair left is taken over, and lowered at the
   end: no repair can be at work while an update has the locks. Anybody else's stays up

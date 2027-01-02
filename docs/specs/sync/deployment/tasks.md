@@ -1200,16 +1200,17 @@ today's values, in seconds:
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
 | `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
+| `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
 | `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped | 7,815 | 7,900 |
-| `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag (3 short calls: `/health`, its reason, and lowered) | 1,430 | 1,500 |
+| `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first eight sums are five
+Each call counts at its limit and its 10 s grace. The first nine sums are five
 tests', which make the calls and add them up (`test_install_setup.py`,
 `test_install_start.py`, `test_units.py`, `test_update_before.py` and
 `test_barrier.py`); the others are
