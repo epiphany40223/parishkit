@@ -168,11 +168,13 @@ def forget_old(now: datetime) -> int:
 def forget(which: Q) -> int:
     """Delete these results, and what their runs' steps said in words, in case
     a module put a name there after all; also those of a step that couldn't be
-    stopped, which counts as running. The runs stay in the history."""
+    stopped, which counts as running. Its run hasn't ended, so the edits that
+    it tried are still there, and go too. The runs stay in the history."""
     with transaction.atomic():
         runs = list(PreviewResult.objects.filter(which).values_list("run", flat=True))
         if runs:
             PreviewResult.objects.filter(run__in=runs).delete()
+            PreviewDocument.objects.filter(run__in=runs).delete()
             over = Step.objects.exclude(state__in=ACTIVE, stuck=False)
             over.filter(run__in=runs).update(progress={}, reason="", summary="")
     return len(runs)

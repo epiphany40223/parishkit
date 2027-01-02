@@ -31,7 +31,7 @@ from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.secrets import credentials, slots
 
-from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, turn_on
+from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, ROSTERS, turn_on
 from .revisions import rewrite_revision
 from .test_jobs_scheduler import nothing_real, sent, stage  # noqa: F401
 
@@ -321,7 +321,7 @@ def test_a_list_of_the_download_is_not_the_previews(stage, rule):  # noqa: F811
 
 # Where a log or a notification is made in words of its own, and what those are.
 OWN_WORDS = {
-    # A stop's: which limit was passed, or who cancelled it.
+    # A stop's: its kind, and its limit.
     ("supervise.py", "_record"),
     # It returns the reason, and logs how the process ended.
     ("supervise.py", "_judge"),
@@ -503,8 +503,10 @@ def test_without_a_restart_its_words_go_as_well(stage, rule):  # noqa: F811
     ask(rule)
     play = stage()
     get_stuck(play)
+    assert PreviewDocument.objects.exists()
     play.look(DAY.total_seconds())
     assert not PreviewResult.objects.exists() and YAN not in kept()
+    assert not PreviewDocument.objects.exists()
     step = Step.objects.get(module=MODULE)
     assert step.stuck and step.state == State.RUNNING
 
@@ -514,8 +516,9 @@ def test_the_next_one_clears_what_a_stuck_one_said(stage, rule):  # noqa: F811
     ask(rule)
     play = stage()
     get_stuck(play)
-    ask(rule, now=play.now())
+    run = ask(rule, now=play.now())
     assert YAN not in kept()
+    assert PreviewDocument.objects.get().run == run
 
 
 def test_what_still_runs_behind_a_stuck_one_is_waited_for(stage, rule):  # noqa: F811
@@ -659,6 +662,66 @@ def test_a_job_that_waits_for_more_than_a_preview_is_skipped(rule):
     due = queue.tick(NOW + HOUR)
     reasons = {queue.key_of(each): each.reason for each in due.steps.all()}
     assert "still waiting to start" in reasons[GROUPS]
+
+
+def test_a_job_whose_turn_has_just_come_is_not_skipped(rule, stage):  # noqa: F811
+    """The Preview ends, and the job's next time comes, in one pass: its end
+    is recorded before the times are looked at, and the start comes last."""
+    turn_on(DOWNLOAD, GROUPS)
+    play = stage()
+    play.look()
+    ask(rule)
+    play.look(10)
+    play.threads[-1].end()
+    play.look(10)
+    play.look(HOUR.total_seconds())
+    first = Run.objects.get(kind=Kind.SCHEDULE)
+    play.threads[-1].end()
+    play.look(HOUR.total_seconds())
+    assert Run.objects.get(kind=Kind.SCHEDULE) == first
+    assert play.threads[-1].order.run == first.pk
+    assert JobClock.objects.get(module=GROUPS.module).skips == 0
+
+
+def due_at(hours, limit=1):
+    """Why Google Groups is skipped at that hour, or None if it isn't."""
+    run = queue.tick(NOW + hours * HOUR, limit)
+    return run and {queue.key_of(each): each for each in run.steps.all()}[GROUPS].reason
+
+
+def test_one_that_stands_behind_the_job_is_no_reason(rule):
+    """Nothing runs, and another job has the only place before it."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    queue.tick(NOW)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.run_now(GROUPS, PAT, NOW)
+    ask(rule)
+    assert "still waiting to start" in due_at(1)
+
+
+def test_a_job_behind_another_is_skipped_once_the_preview_is_over(rule):
+    """The place that it left is the other's."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    queue.tick(NOW)
+    ask(rule)
+    step = queue.start_next(NOW, 1)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.run_now(GROUPS, PAT, NOW)
+    queue.finish(step, State.FAILED, NOW + MINUTE)
+    assert "still waiting to start" in due_at(1)
+
+
+def test_a_job_that_waits_for_its_data_is_skipped_beside_a_preview(rule):
+    """Its download runs for another job, so it would wait without the Preview
+    too."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    queue.tick(NOW, 2)
+    queue.run_now(ROSTERS, PAT, NOW)
+    queue.start_next(NOW, 2)
+    ask(rule)
+    queue.start_next(NOW, 2)
+    queue.run_now(GROUPS, PAT, NOW)
+    assert "still waiting to start" in due_at(1, 2)
 
 
 def test_a_stuck_one_blocks_no_run(rule, monkeypatch):

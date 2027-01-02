@@ -16,8 +16,8 @@ A job never runs twice at once, Previews aside, and the queue stays bounded:
 
 * As a run is made, a job that is due or asked for is skipped while an
   earlier run of it waits or runs. So each has at most one such step active.
-  If that one waits only for a Preview, the job isn't skipped: it keeps its
-  place in line, once (``behind_a_preview``).
+  If a Preview is in its way, or just was, the job isn't skipped: it keeps
+  its place in line, once (``keeps_its_place``).
 * A producer is added to a run for its data. That it waits or runs elsewhere
   is no reason to skip it: each run makes its own data, so there is at most
   one more step of it per run above.
@@ -285,8 +285,8 @@ def due_jobs(
     One with a step that waits in the queue, such as in a run that had not
     started when Sync ended, missed nothing either: that step stands for the
     times that passed. A time that comes just now is skipped as any is
-    (``weigh``), unless that step waits only for a Preview: then it stands for
-    this one too, and nothing is wrong with the job.
+    (``weigh``), unless a Preview is in that step's way, or just was: then it
+    stands for this one too, and nothing is wrong with the job.
     """
     clocks = {JobKey(c.module, c.job): c for c in JobClock.objects.all()}
     waiting: dict[JobKey, Step] = {}
@@ -320,7 +320,7 @@ def due_jobs(
             continue
         turn = take_turn(entry.schedule, clock, last, zone, now)
         if key not in waiting or (
-            turn == Turn() and not behind_a_preview(waiting[key], entries, limit)
+            turn == Turn() and not keeps_its_place(waiting[key], entries, limit)
         ):
             turns[key] = turn
         # Never back, or the times that a clock put back shows again would run.
@@ -332,9 +332,14 @@ def due_jobs(
     return turns
 
 
-def behind_a_preview(step: Step, entries: dict[JobKey, Entry], limit: int) -> bool:
-    """Whether a step that waits would have a place without the Previews that
-    run or stand before it, and nothing else keeps its run back."""
+def keeps_its_place(step: Step, entries: dict[JobKey, Entry], limit: int) -> bool:
+    """Whether a job whose step waits keeps its place in line as its next time
+    comes, rather than being skipped: a Preview has taken a place that its run
+    could have, or stands before it, or has ended and left it one. Not if
+    something else keeps its run back.
+
+    Other jobs may stand before it as well. They wait for the Preview too, so
+    this rather skips too little."""
     running = running_steps()
     busy = [other for other in running if not other.stuck]
     queued = list(queued_steps())
@@ -343,8 +348,14 @@ def behind_a_preview(step: Step, entries: dict[JobKey, Entry], limit: int) -> bo
         return False
     if len(busy) >= limit:
         return sum(not other.preview for other in busy) < limit
-    # None runs just now: one may be between two of its steps.
-    return any(other.preview and other.run_id < step.run_id for other in queued)
+    before = [other for other in queued if other.run_id < step.run_id]
+    # A Preview may be between two of its steps.
+    if any(other.preview for other in before):
+        return True
+    # One may have ended in this very pass, whose starts come after its tick.
+    over = Step.objects.filter(preview=True, ended_at__gte=step.run.queued_at)
+    able = sum(hold_on(other, entries, running) is None for other in before)
+    return able < limit - len(busy) and over.exists()
 
 
 def take_turn(

@@ -377,9 +377,11 @@ counted, and it missed nothing. It runs at its next time.
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue. So it may hold up
-  a scheduled job for its own length, but never makes it skipped: while a job
-  waits only for a Preview, it stands in line once, and its next times are
-  neither skipped nor counted nor in the history.
+  a scheduled job for its own length, but never makes it skipped: while a
+  Preview is in a job's way, the job stands in line once, and its next times
+  are neither skipped nor counted nor in the history, also if other jobs wait
+  before it. Nor is a time that comes just as the Preview ends and the job
+  starts.
 - **One at a time for each module**, whoever asks and whichever record it is
   of. Another is refused, and says whose is under way. Any administrator can
   cancel it. One that could not be stopped holds up no other, and no run of
@@ -401,7 +403,8 @@ counted, and it missed nothing. It runs at its next time.
     summaries of the run's steps. The run itself stays in the history, whose
     pages show those words no longer than that either.
   - If a step could not be stopped, its run may have no end until Sync is
-    restarted. The 24 hours count from when that was found.
+    restarted. The 24 hours count from when that was found, and the edits
+    that it tried go with the results.
   - A backup of the database can hold them for longer, as long as the backup
     is kept. After a restore, those too old are not shown and the first pass
     deletes them.
@@ -566,8 +569,9 @@ and that isn't there must never pass for an empty source.
   an answer is empty or cut short, it fails and publishes nothing.
 - *Proposed:* **the reason names a rule and an entity as the pages do,** and as
   the log does for a rename. Entities are ministries, workgroups, groups,
-  calendars, lists and files, never a member or a family. Either name may still
-  be a person's, as a personal calendar's is. Without them nobody would know
+  calendars, lists and files, never a member or a family. An entity's name may
+  still be a person's, as a personal calendar's is, but
+  [a rule's label isn't](../modules/spec.md#config-schema). Without them nobody would know
   which rule to fix. Everything else in a reason
   [holds no personal data](#progress-protocol).
 
