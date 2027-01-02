@@ -497,7 +497,7 @@ SIGN = {
     "Note each file's checksum": {"cd", "export", "echo", "sha256sum"},
     "Upload the release's files": "actions/upload-artifact",
     "See whether anybody can pull the rehearsal's image": {
-        *("mkdir", "timeout", "echo"),
+        *("mkdir", "timeout", "docker", "echo"),
     },
 }
 # The files that are attested, by the step that does it.
@@ -515,17 +515,42 @@ def started(script):
     """The commands that a script of these workflows starts, by their first words."""
     script = script.replace("\\\n", " ")
     script = re.sub(r"(?m)(?:^|\s)#.*$", "", script)
-    # A command in another's words, then all quoted text, which starts nothing.
-    inner = re.findall(r"\$\(([^()]*)\)", script)
+    # Each command in another's words, the innermost first, then all quoted text,
+    # which starts nothing.
+    inner = []
+    while within := re.search(r"[$<>]\(([^()]*)\)|`([^`]*)`", script):
+        inner.append(within[1] or within[2] or "")
+        script = script.replace(within[0], "''", 1)
     script = re.sub(r"\"[^\"]*\"|'[^']*'", "''", script)
     found = set()
     for part in re.split(r"\n|;|\|\|?|&&", script):
         words = part.split()
         while words and (words[0] in WORDS or re.match(r"\w+=", words[0])):
             words.pop(0)
+        if words and words[0] == "timeout":  # It starts what follows its time.
+            found |= {"timeout"} | started(" ".join(words[2:]))
+            continue
         if words and words[0] not in ("for", "''", ">>"):
             found.add(words[0])
     return found.union(*map(started, inner))
+
+
+@pytest.mark.parametrize(
+    ("script", "commands"),
+    [
+        ("echo `wget x`", {"echo", "wget"}),
+        ("echo <(wget x)", {"echo", "wget"}),
+        ('echo "$(sh "$(cat x)")"', {"echo", "sh", "cat"}),
+        ('A="b" timeout 9 sh "${FILE}"', {"timeout", "sh"}),
+        (
+            "if ! timeout 9 timeout 8 sh x; then\n  exit 1\nfi",
+            {"timeout", "sh", "exit"},
+        ),
+        ("# sh x\necho 'sh; sh' | cat", {"echo", "cat"}),
+    ],
+)
+def test_every_command_that_a_script_starts_is_seen(script, commands):
+    assert started(script) == commands
 
 
 def test_the_sign_job_has_these_steps_and_starts_these_commands(workflow):
@@ -544,6 +569,153 @@ def test_the_sign_job_has_these_steps_and_starts_these_commands(workflow):
     script = "\n".join(step.get("run", "") for step in sign["steps"])
     assert re.findall(r"\bbash .*", script) == ['bash -n "${record}/${name}.sh"']
     assert "GITHUB_PATH" not in script and "GITHUB_ENV" not in script
+
+
+ON_A_TAG = "${{ github.event_name == 'push' }}"
+EVIDENCE_DIFFERS = "${{ steps.evidence.outputs.docs != '0' }}"
+
+
+def test_no_other_step_is_ever_passed_over(workflow):
+    """A step with an ``if:`` that is false is skipped, and the job goes on."""
+    found = {
+        (job, step["name"]): step["if"]
+        for job in workflow["jobs"]
+        for step in workflow["jobs"][job]["steps"]
+        if "if" in step
+    }
+    assert found == {
+        ("validate", "Refuse a published release"): ON_A_TAG,
+        (
+            "validate",
+            "Check the documentation the evidence run did not see",
+        ): EVIDENCE_DIFFERS,
+        (
+            "validate",
+            "Re-check the tree for another product's changes",
+        ): EVIDENCE_DIFFERS,
+        ("publish", "Refuse a published release"): ON_A_TAG,
+        ("sign", "Refuse a published release"): ON_A_TAG,
+        (
+            "sign",
+            "See whether anybody can pull the rehearsal's image",
+        ): "${{ github.event_name != 'push' }}",
+    }
+
+
+def test_what_starts_the_workflow_and_where_its_jobs_run(workflow):
+    """Another event could be a stranger's, and another runner somebody else's."""
+    assert set(workflow[True]) == {"push", "workflow_dispatch"}
+    assert set(workflow[True]["workflow_dispatch"]["inputs"]) == {"mode"}
+    assert {job["runs-on"] for job in workflow["jobs"].values()} == {"ubuntu-24.04"}
+
+
+def test_each_action_and_cosign_is_the_one_that_every_workflow_uses(workflow):
+    """One commit for each action in all workflows, as Dependabot moves them, so none
+    is changed here alone; and the cosign that Sync's own tools use."""
+    pins = {}
+    for path in WORKFLOW.parent.glob("*.yml"):
+        for action, pin in re.findall(r"uses: (\S+)@(\S+ # \S+)", path.read_text()):
+            pins.setdefault(action, set()).add(pin)
+    used = re.findall(r"uses: (\S+)@", WORKFLOW.read_text())
+    assert used and {action: len(pins[action]) for action in used} == dict.fromkeys(
+        used, 1
+    )
+    tool = (ROOT / "src/parishkit/sync/host/release.py").read_text()
+    (version,) = re.findall(r'^COSIGN_VERSION = "(.+)"$', tool, re.M)
+    assert workflow["env"]["COSIGN_VERSION"] == version
+    cosign = steps(workflow["jobs"]["sign"])["Install cosign"]
+    assert cosign["with"] == {"cosign-release": "${{ env.COSIGN_VERSION }}"}
+
+
+def test_the_environment_of_what_signs_is_this_alone(workflow):
+    """bash runs the file that BASH_ENV names before each step's own script."""
+    assert set(workflow["env"]) == {
+        "PARISHKIT_CONTAINER_TESTS",
+        *("SYNC_IMAGE", "SYNC_REHEARSAL_IMAGE", "SIGNER", "OIDC_ISSUER"),
+        *("COSIGN_VERSION", "GRYPE_VERSION", "GRYPE_SHA256"),
+    }
+    assert not any("env" in job for job in workflow["jobs"].values())
+    token = {"GH_TOKEN": "${{ github.token }}"}
+    version = {"VERSION": VERSION}
+    pushed = {"REFERENCE": NEEDS % ("publish", "reference")}
+    previous = {"PREVIOUS": NEEDS % ("validate", "previous")}
+    image = {
+        "DIGEST": NEEDS % ("publish", "digest"),
+        "UPDATER_SHA256": NEEDS % ("publish", "updater_sha256"),
+    }
+    sign = workflow["jobs"]["sign"]["steps"]
+    assert {step["name"]: step["env"] for step in sign if "env" in step} == {
+        "Refuse a published release": token,
+        "Check the version and the release before it again": token | version | previous,
+        "Check that the SBOM is the one the build job made": {
+            "SBOM_SHA256": NEEDS % ("build", "sbom")
+        },
+        "Make the release's files": image
+        | version
+        | previous
+        | {
+            "INSTALLER": NEEDS % ("build", "installer"),
+            "SCRIPT": NEEDS % ("build", "script"),
+        },
+        "Log in to GHCR": token,
+        "Sign the image": pushed,
+        "Keep each bundle beside what it attests": version
+        | {
+            name: f"${{{{ steps.attest-{step}.outputs.bundle-path }}}}"
+            for name, step in (
+                ("RECORD", "record"),
+                ("INSTALLER", "installer"),
+                ("SCRIPT", "script"),
+                ("SUMS", "sums"),
+            )
+        },
+        "Verify as the installer will": pushed | image | version,
+        "See whether anybody can pull the rehearsal's image": pushed,
+    }
+
+
+def test_each_output_and_the_releases_files_come_from_these_steps(workflow):
+    """What the later jobs compare with is only as good as where it comes from."""
+    jobs = workflow["jobs"]
+    of = "${{{{ steps.{} }}}}".format
+    assert jobs["build"]["outputs"] == {
+        "image_id": of("build.outputs.image"),
+        "sbom": of("sbom.outputs.sha256"),
+        "installer": of("trial.outputs.installer"),
+        "script": of("trial.outputs.script"),
+    }
+    assert jobs["sign"]["outputs"] == {"files": of("files.outputs.files")}
+    assert jobs["validate"]["outputs"] == {
+        "version": of("what.outputs.version"),
+        "previous": of("previous.outputs.previous"),
+        "evidence_run": of("evidence.outputs.run"),
+        "evidence_commit": of("evidence.outputs.commit"),
+        "evidence_docs": of("evidence.outputs.docs"),
+        "evidence_attempt": of("evidence.outputs.attempt"),
+        "docs_checks": of("docs.outputs.checks"),
+        "rechecks": of("recheck.outputs.checks"),
+        "recheck_warning": of("recheck.outputs.warning"),
+    }
+    assert not {"publish-gate", "release"} & {
+        name for name in jobs if "outputs" in jobs[name]
+    }
+    assert steps(jobs["sign"])["Upload the release's files"]["with"] == {
+        "name": "release-record",
+        "path": RECORD,
+        "retention-days": 35,
+        "if-no-files-found": "error",
+        "overwrite": True,
+    }
+    assert [step["name"] for step in jobs["release"]["steps"]] == [
+        "Require that anybody can pull the image",
+        "Download the release's files",
+        "Refuse a release older than a published one",
+        "Publish the GitHub Release",
+    ]
+    assert steps(jobs["release"])["Download the release's files"]["with"] == {
+        "name": "release-record",
+        "path": "release-record",
+    }
 
 
 def test_every_job_has_the_commit_that_the_run_was_started_for(workflow):
@@ -687,6 +859,168 @@ def test_each_bundle_is_kept_beside_the_file_that_it_attests(workflow, tmp_path)
     kept = {each.name: each.read_text() for each in tmp_path.glob("release-record/*")}
     names = [name.replace(VERSION, "1.2.3") for name in ATTESTED.values()]
     assert kept == {f"{name}.sigstore.json": name for name in names}
+
+
+# gh, whose answer is the file ${ANSWER} through its own --jq.
+GH = """
+timeout() { shift; "$@"; }
+gh() {
+  fake gh "$@" || return 1
+  while [ "$1" != --jq ]; do shift; done
+  jq -r "$2" "${ANSWER}"
+}
+"""
+
+
+def answered(step, where, answer, **env):
+    """Run a step whose gh gets ``answer``; return how it ended."""
+    (where / "answer").write_text(json.dumps(answer))
+    given = {"ANSWER": str(where / "answer"), "GITHUB_REPOSITORY": "o/r"}
+    return run(step, where, GH, **given, **env)
+
+
+@pytest.mark.parametrize(
+    ("rules", "reviewers"),
+    [
+        (None, 0),
+        ([], 0),
+        ([{"type": "wait_timer"}], 0),
+        ([{"type": "required_reviewers", "reviewers": []}], 0),
+        ([{"type": "required_reviewers", "reviewers": [{}]}], 1),
+        (
+            [{"type": "branch_policy"}]
+            + [{"type": "required_reviewers", "reviewers": [{}, {}]}],
+            2,
+        ),
+    ],
+)
+def test_the_gate_counts_the_environments_reviewers(
+    workflow, tmp_path, rules, reviewers
+):
+    (step,) = workflow["jobs"]["publish-gate"]["steps"]
+    answer = {} if rules is None else {"protection_rules": rules}
+    given = {"ENVIRONMENT": "sync-release"}
+    ended, calls, _ = answered(step, tmp_path, answer, **given)
+    assert len(calls) == 1 and calls[0].startswith(
+        "gh api repos/o/r/environments/sync-release --jq "
+    )
+    if reviewers:
+        assert ended.returncode == 0
+        assert ended.stdout == f"sync-release requires {reviewers} reviewer(s).\n"
+    else:
+        assert ended.returncode == 1 and "has no required reviewer" in ended.stdout
+    ended, _, _ = answered(step, tmp_path, answer, **given, REFUSED="gh*")
+    assert ended.returncode == 1 and "Cannot read the sync-release" in ended.stdout
+
+
+@pytest.mark.parametrize(
+    ("published", "tag", "newer"),
+    [
+        ([], "sync-v0.1.0", None),
+        (["sync-v0.9.0"], "sync-v0.10.0", None),
+        (["sync-v0.9.0", "sync-v0.10.0", "sync-v0.2.0"], "sync-v0.9.1", "sync-v0.10.0"),
+        (["sync-v1.2.4"], "sync-v1.2.3", "sync-v1.2.4"),
+        # Its own: the next step says that it is out already.
+        (["sync-v1.2.3", "sync-v1.2.2"], "sync-v1.2.3", None),
+        # No release of Sync's.
+        (["sync-v9.0.0-rc1", "xsync-v9.0.0"], "sync-v1.2.3", None),
+    ],
+)
+def test_no_release_comes_out_after_a_newer_one(
+    workflow, tmp_path, published, tag, newer
+):
+    """The job may be re-run alone, when a newer release is out already."""
+    step = steps(workflow["jobs"]["release"])[
+        "Refuse a release older than a published one"
+    ]
+    assert step.keys() == {"name", "env", "run"}
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    answer = [
+        {"tag_name": name, "draft": False}
+        for name in ("stewardship-v99.0.0", *published)
+    ]
+    answer += [{"tag_name": name, "draft": True} for name in (tag, "sync-v98.0.0")]
+    ended, calls, _ = answered(step, tmp_path, answer, GITHUB_REF_NAME=tag)
+    assert len(calls) == 1 and calls[0].startswith(
+        "gh api --paginate repos/o/r/releases?per_page=100 --jq "
+    )
+    if newer:
+        assert ended.returncode == 1
+        assert f"{newer} is published, and {tag} is older" in ended.stdout
+    else:
+        assert ended.returncode == 0 and ended.stdout == "", ended.stderr
+
+
+@pytest.mark.parametrize(
+    ("answer", "refused"), [([], ""), ({"message": "x"}, ""), ([], "gh*")]
+)
+def test_without_githubs_list_nothing_is_published(workflow, tmp_path, answer, refused):
+    step = steps(workflow["jobs"]["release"])[
+        "Refuse a release older than a published one"
+    ]
+    env = {"GITHUB_REF_NAME": "sync-v1.2.3", "REFUSED": refused or "nothing"}
+    ended, _, _ = answered(step, tmp_path, answer, **env)
+    assert ended.returncode == 1 and "did not list the published" in ended.stdout
+
+
+def test_only_a_finished_upload_counts_as_the_drafts(workflow):
+    script = steps(workflow["jobs"]["release"])["Publish the GitHub Release"]["run"]
+    (wanted,) = re.findall(r"--json assets \\\n\s+--jq '(.+)'", script)
+    states = {"assets": [{"name": name, "state": name} for name in ("new", "uploaded")]}
+    said = subprocess.run(
+        ["jq", "-r", wanted], input=json.dumps(states), capture_output=True, text=True
+    )
+    assert said.stdout == "uploaded\n"
+
+
+def test_each_login_is_to_githubs_registry(workflow):
+    login = (
+        "printf '%s' \"${GH_TOKEN}\" | {} login ghcr.io "
+        '--username "${GITHUB_ACTOR}" --password-stdin'
+    )
+    sign, publish = (
+        steps(workflow["jobs"][job])["Log in to GHCR"] for job in ("sign", "publish")
+    )
+    assert sign["run"] == login.replace("{}", "docker")
+    assert publish["run"].splitlines() == [
+        login.replace("{}", program) for program in ("docker", "podman")
+    ]
+
+
+@pytest.mark.parametrize("other", [None, "pyz", "sh"])
+def test_the_record_that_is_signed_names_syncs_own_package(workflow, tmp_path, other):
+    """Also in a rehearsal, by the digest that was pushed; and the installer and the
+    script must be the ones that the build job tried."""
+    step = steps(workflow["jobs"]["sign"])["Make the release's files"]
+    made = """
+python3() {
+  fake python3 "$@"
+  mkdir "${RUNNER_TEMP}/release-record"
+  cd "${RUNNER_TEMP}/release-record"
+  echo : > parishkit-sync-install-1.2.3.pyz
+  echo : > parishkit-sync-install-1.2.3.sh
+  echo > release.json
+  echo > SHA256SUMS
+  cd ..
+}
+# A Mac's has no --strict.
+sha256sum() { fake sha256sum "$@"; command sha256sum -c -; }
+"""
+    tried = hashlib.sha256(b":\n").hexdigest()
+    given = {"VERSION": "1.2.3", "PREVIOUS": "none", "DIGEST": "sha256:abc"}
+    given |= {"UPDATER_SHA256": "def", "INSTALLER": tried, "SCRIPT": tried}
+    if other:
+        given["INSTALLER" if other == "pyz" else "SCRIPT"] = "0" * 64
+    for name in ("SYNC_IMAGE", "SYNC_REHEARSAL_IMAGE"):
+        given[name] = workflow["env"][name]
+    ended, calls, _ = run(step, tmp_path, made, **given)
+    assert calls == [
+        f"python3 deploy/sync/release_assets.py --version 1.2.3 --image {REFERENCE} "
+        f"--updater-sha256 def --previous none --out {tmp_path}/release-record",
+        "sha256sum --check --strict",
+    ]
+    assert (ended.returncode == 0) is (other is None), ended.stderr
+    assert ended.stdout.count("FAILED") == (other is not None)
 
 
 REFERENCE = "ghcr.io/epiphany40223/parishkit-sync@sha256:abc"

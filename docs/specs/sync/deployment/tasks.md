@@ -1618,9 +1618,9 @@ also use; it merges outside the nightly release cutoff.
     refusal.
   - **No later job believes the first one** about the commit, the version or the
     release before: it runs the whole development lock.
-  - **Only the guide keeps an older release from coming out after a newer one** once
-    both are signed: the `release` job has the right to write to the repository, so
-    it gets no checkout, and so no check of this.
+  - **The `release` job asks once more whether a newer release is out,** since it
+    may be re-run alone. It has the right to write to the repository, so it gets no
+    checkout, and asks GitHub in a few lines of its own.
   - **Nothing asks whether Sync's floor is published,** as `release.yml` does of
     Stewardship's: it is `0.0.0`, which is never a release. Whoever raises it
     adds that question.

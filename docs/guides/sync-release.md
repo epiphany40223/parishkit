@@ -104,8 +104,8 @@ First look whether the release is published:
 is, and any change goes into the next version. The workflow refuses to run
 again for it.
 
-**Never re-run a release once a newer one is out.** `publish` and `sign` refuse,
-but `release` alone doesn't ask, and would publish the older one after the newer.
+Once a newer release is out, `publish`, `sign` and `release` refuse this one. It
+stays unpublished.
 
 Otherwise:
 

@@ -870,6 +870,25 @@ jobs:
           name: release-record
           path: release-record
 
+      # The publish and sign jobs asked this too, but this job may be re-run
+      # alone, long after them. It has no checkout, so it asks GitHub itself.
+      - name: Refuse a release older than a published one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The list has every product's releases, so an empty one is no answer.
+          if ! published="$(timeout 60 gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq '.[] | select(.draft == false) | .tag_name')" || test -z "${published}"; then
+            echo "::error::GitHub did not list the published releases. ${GITHUB_REF_NAME} stays unpublished; re-run this job."
+            exit 1
+          fi
+          newest="$(printf '%s\n' "${GITHUB_REF_NAME}" "${published}" |
+            grep -E '^sync-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if test "${newest}" != "${GITHUB_REF_NAME}"; then
+            echo "::error::${newest} is published, and ${GITHUB_REF_NAME} is older. It stays unpublished for good: do not re-run this, and release the next version if something is missing."
+            exit 1
+          fi
+
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

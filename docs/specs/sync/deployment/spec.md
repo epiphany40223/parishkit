@@ -29,12 +29,14 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   from a slim Python base with no build tools, then pulled back from the
   registry by digest and smoke-tested under Podman behind the paired Caddy
   (`deploy/sync/smoke.sh`), before it is signed.
-- **The image is the commit's:** before it is signed, the pushed image is
+- **The image's host files are the commit's:** before it is signed, the pushed image is
   compared with the tagged commit, without running it
   (`release_check.py image`). What it has for a host, below
   `/usr/local/share/parishkit-sync`, is exactly the units, the Caddyfile, the
   host command and the updater, byte for byte the commit's or built from it
   again, all root's; and its labels name this version, commit and Caddy image.
+  The application in the image, the contents list and the scan are only as good
+  as the build job, which runs third-party tools.
 - **One job pushes, another signs.** The job that signs never has the image
   and runs nothing of it, only the commit's own tools, GitHub's actions and
   `cosign`. Whatever goes from one job to another is compared with a job
@@ -45,8 +47,9 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   release before it out again, without packages (`release_check.py again`).
 - **Once published, never again:** a run for a published tag is refused,
   before its build, its push and its signature. A release must also be newer
-  than every published one, which is asked again at the push and the signature,
-  since an approval may come long after another release.
+  than every published one, which is asked again at the push, at the
+  signature and right before it is published, since an approval or a re-run may
+  come long after another release.
 - **Proof without a release:** a dispatch in `dry-run` mode runs every
   check, the build, the vulnerability gate, the SBOM and the smoke test,
   makes the release's files for a trial, and holds no permission to publish or
