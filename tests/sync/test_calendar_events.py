@@ -2,10 +2,16 @@
 
 import pytest
 
-from parishkit.sync.calendar_reservations.decide import Answer, Decision, Plan, Why
+from parishkit.sync.calendar_reservations.decide import (
+    Answer,
+    Decision,
+    Plan,
+    Why,
+    decide,
+)
 from parishkit.sync.calendar_reservations.events import read
 
-from .test_calendar_decide import ROOM, ZONE, raw
+from .test_calendar_decide import NOW, ROOM, ZONE, raw
 
 
 def test_an_answer_gets_what_it_needs():
@@ -33,11 +39,35 @@ def test_an_answer_gets_what_it_needs():
         ("x" * 200, "x" * 200),
         ("x" * 201, "x" * 199 + "…"),
         (None, ""),
+        ("\u3164 \u2800\u115f", ""),  # characters that look blank
+        ("Choir\u3164", "Choir"),
     ],
 )
 def test_a_title_is_one_short_line(title, kept):
     """Whoever books may write anything there, and the log will show it."""
     assert read(raw(summary=title), ROOM, ZONE).title == kept
+
+
+GUEST = {"email": "guest@example.org", "responseStatus": "accepted"}
+
+
+@pytest.mark.parametrize(
+    "more, unlisted",
+    [
+        ({"attendees": [GUEST]}, True),
+        ({"attendees": [], "attendeesOmitted": True}, True),
+        ({"attendees": [GUEST, {"email": ROOM}]}, False),
+        ({"attendees": [GUEST], "organizer": {"self": True}}, False),
+        ({"attendees": []}, False),  # nobody was invited
+    ],
+)
+def test_an_event_without_the_rooms_own_entry(more, unlisted):
+    """Somebody else's, with guests. The room may be waiting there, unseen."""
+    event = read(raw(**more), ROOM, ZONE)
+    assert event.unlisted is unlisted
+    plan = decide([event], domains=["example.org"], conflicts=True, now=NOW)
+    assert plan.unlisted == ((event,) if unlisted else ())
+    assert plan.decisions == ()
 
 
 def test_little_is_kept_and_less_is_shown():

@@ -21,6 +21,9 @@ from parishkit.sync.jobs import schedule
 WAITING = "needsAction"
 DECLINED = "declined"
 LONGEST = 200  # characters that are shown of a title or an address
+# Letters and signs by their kind, which nobody can see: Hangul's fillers and
+# Braille's empty cell.
+BLANK = str.maketrans(dict.fromkeys("\u115f\u1160\u2800\u3164\uffa0", " "))
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +36,9 @@ class Event:
     the ID that all dates of a series share, or the event's own. ``version``
     is Google's mark of the event's state when it was read, and ``updated`` the
     time of its last change, in UTC, as Google writes it.
+
+    ``unlisted`` is an event that has guests and comes from somebody else, while
+    the calendar's own entry isn't there. It can't be told whether it waits.
 
     ``cancelled`` is an event that is no more. Google may send little else of it.
 
@@ -52,6 +58,7 @@ class Event:
     start: datetime | None
     end: datetime | None
     near: str
+    unlisted: bool = False
     booker: str = field(default="", repr=False)
     title: str = field(default="", repr=False)
 
@@ -67,6 +74,7 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
     if not isinstance(event_id, str) or not event_id:
         raise ValueError("An event has no ID.")
     own = own_entry(raw, calendar)
+    guests = bool(raw.get("attendees") or raw.get("attendeesOmitted"))
     creator = raw.get("creator")
     booker = creator.get("email") if isinstance(creator, Mapping) else None
     try:
@@ -86,6 +94,7 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
         start=start,
         end=end,
         near=near(raw, zone),
+        unlisted=not own and guests and not organizes(raw),
         booker=booker if isinstance(booker, str) else "",
         title=shown(str(raw.get("summary") or "")),
     )
@@ -96,7 +105,7 @@ def shown(text: str) -> str:
     anything there, such as a line break, which would forge a line of the log,
     or a mark that turns the text after it round."""
     kept = "".join(char if char.isprintable() else " " for char in text)
-    line = " ".join(kept.split())
+    line = " ".join(kept.translate(BLANK).split())
     return line if len(line) <= LONGEST else line[: LONGEST - 1] + "…"
 
 
@@ -108,6 +117,13 @@ def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
         if isinstance(email, str) and email.casefold() == wanted:
             return entry
     return {}
+
+
+def organizes(raw: Mapping[str, Any]) -> bool:
+    """Whether the event is the calendar's own. Then it isn't among those
+    invited, and has nothing to answer."""
+    organizer = raw.get("organizer")
+    return isinstance(organizer, Mapping) and organizer.get("self") is True
 
 
 def moment(value: Mapping[str, str], zone: tzinfo) -> datetime:

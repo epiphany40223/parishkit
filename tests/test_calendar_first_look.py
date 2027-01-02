@@ -30,8 +30,26 @@ address = sys.argv.pop(1)
 bounded.SCHEMES = ("https", "http")
 google_calendar.TOKEN = address + "/token"
 google_calendar.API = address + "/calendar"
+# Today's tool logs who booked, if it is given a log: here it always does.
+import logging
+from parishkit import pk_validate_gcalendar_reservations as tool
+logging.basicConfig(level=logging.DEBUG, force=True)
+decisions = tool.reservation_decisions
+def told(events, *more):
+    logging.error("%s", events)
+    return decisions(events, *more)
+tool.reservation_decisions = told
 sys.path.insert(0, "tools")
 runpy.run_module("calendar_first_look", run_name="__main__")
+"""
+CONFIG = """
+google: {service_account_file: account.json, delegated_subject: pat@example.org}
+calendars:
+  acceptable_domains: [example.org]
+  timezone: America/New_York
+  calendars:
+    - {name: Parish Hall, calendar_id: hall@example.org}
+    - {name: Choir, calendar_id: choir@example.org, check_conflicts: false}
 """
 NOW = datetime.now(UTC).replace(microsecond=0)
 SECRETS = (
@@ -117,20 +135,14 @@ def look(tmp_path):
         )
     )
     config = tmp_path / "calendars.yaml"
-    config.write_text(
-        """
-google: {service_account_file: account.json, delegated_subject: pat@example.org}
-calendars:
-  acceptable_domains: [example.org]
-  timezone: America/New_York
-  calendars:
-    - {name: Parish Hall, calendar_id: hall@example.org}
-    - {name: Choir, calendar_id: choir@example.org, check_conflicts: false}
-"""
-    )
+    (tmp_path / "damaged.json").write_text("{")
+    (tmp_path / "list.json").write_text("[]")
 
-    def run(*events, keeps_own=True, role="writer"):
-        """One whole run."""
+    def run(*events, keeps_own=True, role="writer", change=(), say="--yes"):
+        """One whole run. ``change`` puts one text of the configuration in
+        another's place; ``say`` is the option or what the person types."""
+        config.write_text(CONFIG.replace(*change) if change else CONFIG)
+        option = [say] if say == "--yes" else []
         with ThreadingHTTPServer(("127.0.0.1", 0), Google) as server:
             server.events, server.keeps_own = events, keeps_own
             server.role, server.seen = role, []
@@ -138,8 +150,9 @@ calendars:
             thread.start()
             address = f"http://127.0.0.1:{server.server_address[1]}"
             done = subprocess.run(
-                [sys.executable, "-c", START, address, str(config)],
+                [sys.executable, "-c", START, address, str(config), *option],
                 cwd=ROOT,
+                input="" if option else say,
                 env={
                     **os.environ,
                     "PYTHONPATH": str(ROOT / "src"),
@@ -152,7 +165,9 @@ calendars:
             server.shutdown()
             thread.join(5)
         assert set(server.seen) <= {"GET", "POST"}  # a POST is for a token
+        run.asked = len(server.seen)
         said = done.stdout + done.stderr
+        assert "Traceback" not in said and str(tmp_path) not in said, said
         assert not [secret for secret in SECRETS if secret in said], said
         return done.returncode, said
 
@@ -194,6 +209,51 @@ def test_it_finds_a_difference_that_isnt_written_down(look):
     """Google sending a cancelled event, which today's tool would answer."""
     code, said = look(event("gone", 3, status="needsAction") | {"status": "cancelled"})
     assert code == 1 and "unexplained: 1" in said
+
+
+def test_it_finds_two_different_answers(look):
+    """Both tools answer, and not the same: a domain with other letters."""
+    code, said = look(
+        event("open", 3, booker="pat@xn--bcher-kva.example"),
+        change=("[example.org]", "[bücher.example]"),
+    )
+    assert "sync accepted: 1" in said and "today's tool declined: 1" in said
+    assert code == 1 and "unexplained: 1" in said
+
+
+@pytest.mark.parametrize("typed", ["yes\n", "no\n", "\n", ""])
+def test_it_says_what_it_will_do_and_waits_for_a_yes(look, typed):
+    """Nothing is asked before. Without a person there, nothing at all."""
+    code, said = look(event("open", 3), say=typed)
+    assert said.startswith("This asks Google for the events of each calendar")
+    assert "It changes nothing and answers nobody." in said
+    if typed == "yes\n":
+        assert code == 0 and look.asked
+    else:
+        assert code == 1 and look.asked == 0
+        assert said.rstrip().endswith("Nothing was asked.")
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (("account.json", "gone.json"), "google.service_account_file names"),
+        (("account.json", "damaged.json"), "google.service_account_file names"),
+        (("account.json", "list.json"), "google.service_account_file names"),
+        (("account.json", ""), "needs google.service_account_file"),
+        (("google: {", "google: [1]\nother: {"), "google must be a section"),
+        (("google: {", "common: [1]\ngoogle: {"), "common must be a section"),
+        ((CONFIG, "calendars: [1]"), "look at calendars."),
+        ((CONFIG, "{"), "configuration file is missing or can't be read"),
+        (("hall@example.org", "[1]"), "look at calendars.calendars[0]."),
+        (("America/New_York", "America/Nowhere"), "look at calendars.timezone."),
+        (("America/New_York", "America"), "look at calendars.timezone."),
+    ],
+)
+def test_a_fault_in_the_configuration_is_one_sentence(look, change, words):
+    """By the setting's place: no traceback, no path, no calendar's name."""
+    code, said = look(change=change)
+    assert code == 1 and words in said and look.asked == 0
 
 
 def test_it_says_when_the_rooms_own_answer_is_missing(look):

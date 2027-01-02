@@ -9,7 +9,8 @@ pasted into an issue.
 
     python tools/calendar_first_look.py CONFIG-FILE
 
-It answers what only Google can (docs/specs/sync/calendar-reservations/spec.md,
+It says what it will do and waits for a yes, unless it is given ``--yes``. It
+answers what only Google can (docs/specs/sync/calendar-reservations/spec.md,
 "The first real request"):
 
 * whether Sync's own narrow permissions are enough;
@@ -24,6 +25,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import resource
 import sys
 import time
@@ -34,18 +36,67 @@ from pathlib import Path
 SECONDS = 300  # for one calendar
 
 
+INTRODUCTION = """\
+This asks Google for the events of each calendar in the configuration and prints
+numbers. It changes nothing and answers nobody. It asks for the permission that
+Sync will need, which could also answer events, to prove that it was granted."""
+
+
+def part(config, name: str) -> dict:
+    """A section of the configuration, empty if it isn't there."""
+    found = config.get(name) or {}
+    if not isinstance(found, dict):
+        sys.exit(f"The configuration can't be used: {name} must be a section.")
+    return found
+
+
+def settings_of(path: Path):
+    """What today's tool makes of its configuration, and the file's content. A
+    fault is told by the setting's place alone: today's tool puts the
+    calendar's name beside it, and the file's path may have a name too."""
+    from parishkit import pk_validate_gcalendar_reservations as tool
+    from parishkit.cli_options import DEFAULT_TIMEZONE
+    from parishkit.config import load_yaml_config
+
+    try:
+        loaded = load_yaml_config(path, required=True)
+    except Exception:
+        sys.exit("The configuration file is missing or can't be read.")
+    zone = part(loaded, "common").get("timezone") or DEFAULT_TIMEZONE
+    try:
+        return tool.calendar_reservation_config(loaded, default_timezone=zone), loaded
+    except Exception as error:
+        place = re.match(r"calendars(\.[a-z_]+(\[[0-9]+\])?)*", str(error))
+        sys.exit(
+            "The configuration can't be used: look at "
+            f"{place[0] if place else 'calendars.timezone'}."
+        )
+
+
 def credential_of(config, base: Path) -> str:
     """The configuration's service account, as Sync stores one."""
     from parishkit.config import resolve_path
 
-    google = config.get("google") or {}
+    google = part(config, "google")
     name = "service_account_file"
     if not google.get(name) or not google.get("delegated_subject"):
         sys.exit(f"The configuration needs google.{name} and google.delegated_subject.")
-    key = resolve_path(google[name], f"google.{name}", base_dir=base)
-    return json.dumps(
-        {"key": json.loads(key.read_text()), "subject": google["delegated_subject"]}
-    )
+    try:
+        file = resolve_path(google[name], f"google.{name}", base_dir=base)
+        key = json.loads(file.read_text())
+    except Exception:
+        key = None
+    if not isinstance(key, dict):
+        sys.exit(f"The key file that google.{name} names is missing or damaged.")
+    return json.dumps({"key": key, "subject": google["delegated_subject"]})
+
+
+def agreed() -> bool:
+    """Whether the person says yes."""
+    try:
+        return input("Type yes to go on: ").strip().casefold() == "yes"
+    except EOFError:
+        return False
 
 
 def own_answers(events, calendar: str) -> dict[str, str]:
@@ -81,6 +132,7 @@ def compared(raw, calendar, config, now) -> Counter:
     for event in kept.values():
         found["series"] += event.series != event.id
         found["waiting"] += event.status == events.WAITING
+        found["own entry missing"] += event.unlisted
         found["no booker"] += not event.booker
         found["unreadable time"] += event.start is None
     for theirs in tool.reservation_decisions(raw, calendar, config):
@@ -142,27 +194,24 @@ def main(argv=None, say=print) -> int:
     other than Sync's plan says."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", type=Path, help="today's tool's configuration file")
-    path = parser.parse_args(argv).config
+    parser.add_argument("--yes", action="store_true", help="don't ask before it starts")
+    given = parser.parse_args(argv)
+    path = given.config
+    say(INTRODUCTION)
+    if not given.yes and not agreed():
+        sys.exit("Nothing was asked.")
 
     os.environ["DJANGO_SETTINGS_MODULE"] = "parishkit.sync.settings.test"
     import django
 
     django.setup()
-    from parishkit import pk_validate_gcalendar_reservations as tool
-    from parishkit.cli_options import DEFAULT_TIMEZONE
-    from parishkit.config import ConfigError, load_yaml_config
     from parishkit.sync.calendar_reservations.google import Google
     from parishkit.sync.modules import google_calendar
     from parishkit.sync.modules.lookups import Failed, quiet
 
     logging.disable()  # today's tool logs who booked
-    try:
-        loaded = load_yaml_config(path, required=True)
-        zone = (loaded.get("common") or {}).get("timezone") or DEFAULT_TIMEZONE
-        config = tool.calendar_reservation_config(loaded, default_timezone=zone)
-        credential = credential_of(loaded, path.parent)
-    except ConfigError as error:
-        sys.exit(f"The configuration can't be used: {error}")
+    config, loaded = settings_of(path)
+    credential = credential_of(loaded, path.parent)
     now = datetime.now(UTC)
     google = Google(credential)
     began = time.monotonic()

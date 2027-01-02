@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 import traceback
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -56,6 +57,9 @@ class MadeUp(ThreadingHTTPServer):
             if headers.get("If-Match") != event["etag"]:
                 return error(412, "conditionNotMet")
             return 200, {"id": event["id"]}
+        if not name.endswith("/events"):  # one event, as it is now
+            found = [e for e in self.items if name.endswith(f"/{e['id']}")]
+            return (200, found[0]) if found else error(404, "notFound")
         at = int(query.get("pageToken", ["0"])[0])
         following = at + self.page
         more = {"nextPageToken": str(following)} if following < len(self.items) else {}
@@ -146,7 +150,13 @@ def events(google, seconds=300, **more):
 def answer(google, accept=True, seconds=300):
     """Answer the room's first event, as it was read."""
     one = events(google)[0]
-    return google.answer(ROOM, one, accept, ends=time.monotonic() + seconds)
+    return send(google, one, accept, seconds)
+
+
+def send(google, one, accept=True, seconds=300):
+    """Answer this event, as it was read."""
+    ends = time.monotonic() + seconds
+    return google.answer(ROOM, one, accept, zone=ZONE, ends=ends)
 
 
 def names(made_up, method="GET"):
@@ -187,7 +197,7 @@ def test_little_is_asked_for(google, made_up):
         "fields": [
             "nextPageToken,accessRole,items(id,etag,status,recurringEventId,"
             "creator/email,created,updated,start,end,transparency,"
-            "attendees(email,responseStatus),summary)"
+            "organizer/self,attendeesOmitted,attendees(email,responseStatus),summary)"
         ],
     }
 
@@ -230,11 +240,145 @@ def test_an_event_that_changed_meanwhile_isnt_answered(google, made_up):
     made_up.items = [event()]
     one = events(google)[0]
     made_up.items[0]["etag"] = '"one-2"'
-    ends = time.monotonic() + 300
-    assert google.answer(ROOM, one, True, ends=ends) is Sent.CHANGED
+    assert send(google, one) is Sent.CHANGED
     for gone in (error(404, "notFound"), error(410, "deleted")):
         made_up.first[ONE] = [gone]
-        assert google.answer(ROOM, one, True, ends=ends) is Sent.CHANGED
+        assert send(google, one) is Sent.CHANGED
+    assert names(made_up) == [EVENTS]  # none was read again
+
+
+@pytest.fixture
+def series(google, made_up, monkeypatch):
+    """Three dates of a series, as they were read, and another event. Each
+    answer to one of them changes the version of all."""
+    made_up.items = [
+        event(f"s{day}", start=f"2027-03-0{day}", end=f"2027-03-0{day}", **more)
+        for day, more in ((4, SERIES), (5, SERIES), (6, SERIES), (7, {}))
+    ]
+    reply = made_up.reply
+
+    def changing(method, *more):
+        """As Google may do it."""
+        found = reply(method, *more)
+        if method == "PATCH" and found[0] == 200:
+            for each in made_up.items:
+                each["etag"] = each["etag"][:-1] + '+"'
+        return found
+
+    monkeypatch.setattr(made_up, "reply", changing)
+    return events(google)
+
+
+SERIES = {"recurringEventId": "s"}
+
+
+def test_a_series_is_answered_though_each_answer_changes_the_rest(
+    google, made_up, series
+):
+    """Each date alone, never the whole series, and once more at most."""
+    first, second, third, other = series
+    assert send(google, first) is Sent.DONE
+    assert send(google, second) is Sent.DONE
+    assert send(google, third, False) is Sent.DONE
+    assert send(google, other) is Sent.CHANGED  # no date of the series
+    sent = [name.rpartition("/")[2] for name in names(made_up, "PATCH")]
+    assert sent == ["s4", "s5", "s5", "s6", "s6", "s7"]
+    assert names(made_up)[1:] == [f"{EVENTS}/s5", f"{EVENTS}/s6"]
+    query = [query for how, _, query, _ in made_up.asked if how == "GET"][1]
+    assert query["maxAttendees"] == ["1"] and "summary" not in query["fields"][0]
+
+
+def test_an_event_in_two_rooms_is_answered_in_both(google, made_up, series):
+    """The first room's answer may change the version that the second has."""
+    *_, other = series
+    other_room = "library@example.org"
+    for room in (ROOM, other_room):
+        for each in made_up.items:
+            each["attendees"][1]["email"] = room
+        ends = time.monotonic() + 300
+        one = replace(other, address=room)
+        assert google.answer(room, one, True, zone=ZONE, ends=ends) is Sent.DONE
+    rooms = [name.split("/")[1] for name in names(made_up, "PATCH")]
+    assert rooms == [ROOM, other_room, other_room]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"start": {"dateTime": "2027-03-05T08:00:00-05:00"}},
+        {"end": {"dateTime": "2027-03-05T23:30:00-05:00"}},
+        {"attendees": [{"email": ROOM, "responseStatus": "accepted"}]},
+        {"creator": {"email": "sam@example.org"}},
+        {"transparency": "transparent"},
+        {"status": "cancelled"},
+        {"recurringEventId": "another"},
+        {"etag": "*"},
+        {"id": "another"},
+    ],
+)
+def test_a_date_of_which_more_has_changed_waits(google, made_up, series, change):
+    """What was decided may not hold for it any more."""
+    first, second, *_ = series
+    assert send(google, first) is Sent.DONE
+    made_up.first[f"{EVENTS}/s5"] = [
+        error(412, "conditionNotMet"),
+        (200, made_up.items[1] | change),
+    ]
+    assert send(google, second) is Sent.CHANGED
+    assert names(made_up, "PATCH") == [f"{EVENTS}/s4", f"{EVENTS}/s5"]
+
+
+def test_a_date_is_sent_once_more_and_not_again(google, made_up, series):
+    """It is left to the next run. So is one that Google doesn't show."""
+    first, second, third, _ = series
+    assert send(google, first) is Sent.DONE
+    refused = error(412, "conditionNotMet")
+    made_up.first[f"{EVENTS}/s5"] = [refused, (200, made_up.items[1]), refused]
+    assert send(google, second) is Sent.CHANGED
+    for nothing in (error(404, "notFound"), (200, PRIVATE), (200, [])):
+        made_up.first[f"{EVENTS}/s6"] = [refused, nothing]
+        assert send(google, third) is Sent.CHANGED
+    assert len(names(made_up, "PATCH")) == 6
+
+
+def test_an_answer_that_stalls_is_never_sent_again(google, made_up, monkeypatch):
+    """Google may have taken it before it fell silent."""
+    monkeypatch.setattr(client, "REQUEST", 0.5)
+    made_up.items = [event()]
+    release = threading.Event()
+    reply = made_up.reply
+
+    def hang(method, *more):
+        """No answer to an answer."""
+        if method == "PATCH":
+            release.wait(10)
+        return reply(method, *more)
+
+    monkeypatch.setattr(made_up, "reply", hang)
+    one = events(google)[0]
+    with pytest.raises(Failed) as raised:
+        send(google, one)
+    assert raised.value.words == client.BUSY
+    assert names(made_up, "PATCH") == [ONE]
+    release.set()
+
+
+BAD_VERSIONS = ["", "*", "one-1", '"one 1"', '"öne"', '"one\n"', '"a", "b"', 'W/"one"']
+
+
+@pytest.mark.parametrize("version", BAD_VERSIONS)
+def test_a_version_has_googles_form(google, made_up, version):
+    """Any other could stand for any state of the event. It is refused as the
+    list is read, and again before an answer is sent."""
+    made_up.items = [event()]
+    one = events(google)[0]
+    with pytest.raises(ValueError, match="waits"):
+        send(google, replace(one, version=version))
+    made_up.items[0]["etag"] = version
+    with pytest.raises(Unusable) as raised:
+        events(google)
+    assert raised.value.words == client.BAD_LIST
+    assert made_up.changes == []
 
 
 @pytest.mark.parametrize("status", ["accepted", "declined", "tentative"])
@@ -377,6 +521,7 @@ def test_one_request_has_its_own_limit(google, made_up, monkeypatch, waits):
         ((200, {}), client.BAD_LIST, Unusable),
         ((200, {"items": []}), client.BAD_LIST, Unusable),
         ((200, {"accessRole": "writer", "items": PRIVATE}), client.BAD_LIST, Unusable),
+        ((200, {"accessRole": "writer", "items": {}}), client.BAD_LIST, Unusable),
         ((200, {"accessRole": "writer", "items": ["x"]}), client.BAD_LIST, Unusable),
         ((200, {"accessRole": "writer", "items": [{}]}), client.BAD_LIST, Unusable),
         (
@@ -420,6 +565,19 @@ def test_a_second_page_that_fails_leaves_no_half_list(google, made_up, monkeypat
     monkeypatch.setattr(made_up, "reply", broken)
     with pytest.raises(Unusable):
         events(google)
+
+
+@pytest.mark.parametrize("token", [None, "", 2, ["2"], {}, "1"])
+def test_a_page_token_that_cant_be_one_is_no_end(google, made_up, token):
+    """Only a missing one is. One that was there before would never end."""
+    made_up.first[EVENTS] = [
+        (200, {"accessRole": "writer", "items": [event("a")], "nextPageToken": "1"}),
+        (200, {"accessRole": "writer", "items": [event("b")], "nextPageToken": token}),
+    ]
+    with pytest.raises(Unusable) as raised:
+        events(google)
+    assert raised.value.words == client.BAD_LIST
+    assert names(made_up) == [EVENTS] * 2
 
 
 def test_a_calendar_without_an_end_is_left(google, made_up, monkeypatch):

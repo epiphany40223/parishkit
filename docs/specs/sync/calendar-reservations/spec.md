@@ -104,6 +104,9 @@ limit.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
   each once for each version of the event.
+- **An event of somebody else's that has guests, but not the calendar's own
+  entry,** can't be answered, as it can't be told whether it waits. It takes the
+  room. The summary counts these and names them by day and time.
 - **The log has one line for each answer:** the room, the event's day and time,
   its title, who booked, the answer and the reason (the Administrator,
   2027-01-02). So an administrator can tell a person what became of a booking.
@@ -140,12 +143,21 @@ limit.
 - **Reading:** a calendar's events from now until 547 days ahead, a series as
   single dates, in pages of 250. Of each event Sync asks for its ID, version and
   series, who booked and when, its last change, whether it is cancelled, start and
-  end, free or busy, its title, and the calendar's own answer. Google is asked to
+  end, free or busy, its title, whether it is the calendar's own, whether guests
+  were left out, and the calendar's own answer. Google is asked to
   leave the guests out. Descriptions and places aren't asked for.
 - **Answering:** one request for one event, which sets the calendar's own answer
   and leaves every other guest as they are. It counts only if the event still has
   the version that was read: one that was moved or removed meanwhile is left to
-  the next run.
+  the next run. A version in another form than Google's is never sent, as it could
+  stand for any.
+- **An event may get another version by Sync's own answers:** to another date of its
+  series, or to the same event in another room. Only Google can show that. So if the
+  version is another, and this run has answered such a one, Sync reads that one event
+  again. It sends the
+  answer once more only if the times, the calendar's own answer, who booked, free or
+  busy, whether it is cancelled, and the series are as they were. The series is never
+  answered as a whole.
 - **An answer that may have arrived is never sent again in that run,** as people
   would get the same mail twice. Only Google's "too many requests" is tried again,
   after 2, 4, 8 and 16 seconds, as Google then did nothing. After any other failure
@@ -167,9 +179,12 @@ limit.
 
 Much of this is from Google's documentation, and no test asks Google. So the
 Administrator first runs `python tools/calendar_first_look.py` with the CLI
-tool's configuration file (approved on 2027-01-02, and his to start). It only
-reads, keeps nothing, and prints numbers: no name, address, title or ID. It
-shows:
+tool's configuration file (approved on 2027-01-02, and his to start). It says
+what it will do and that it changes nothing, and waits for a yes (`--yes` skips
+that). It asks for the permission that could also answer events, to prove that it
+was granted. It only reads, keeps nothing, and prints numbers: no name, address,
+title or ID. A fault in the configuration is told by the setting's place alone.
+It shows:
 
 - whether the three narrow scopes are enough;
 - whether a calendar's own answer comes along when the guests are left out;
@@ -180,8 +195,7 @@ shows:
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
 his word at that time. One question stands out: whether answering one date of a
-series changes the version of its other dates. If so, Google would refuse the
-rest of them in that run, and each run would answer one date.
+series changes the version of its other dates ([Asking Google](#asking-google)).
 
 ## What changes from the CLI tool
 

@@ -70,11 +70,15 @@ class Plan:
     so any booking might be on top of it. If an invitation waits that so can't
     be decided, the calendar is ``blocked``: it is left alone, and ``decisions``
     is empty.
+
+    ``unlisted`` are the events of which it can't be told whether they wait, as
+    Google didn't send the calendar's own entry. They take the room.
     """
 
     decisions: tuple[Decision, ...] = ()
     unreadable: Event | None = None
     blocked: bool = False
+    unlisted: tuple[Event, ...] = ()
 
 
 def decide(
@@ -97,10 +101,13 @@ def decide(
     decisions: list[Decision] = []
     waiting: list[Event] = []
     taken: list[Event] = []
+    unlisted: list[Event] = []
     for event in newest(events):
         over = event.end is not None and event.end <= now - LOOK_BACK
         if event.cancelled or over:
             continue
+        if event.unlisted:
+            unlisted.append(event)
         if event.status != WAITING:
             if event.status != DECLINED and not event.free:
                 taken.append(event)
@@ -114,7 +121,7 @@ def decide(
     if conflicts:
         unreadable = next((one for one in taken if one.start is None), None)
         if unreadable and any(one.start is not None for one in waiting):
-            return Plan(unreadable=unreadable, blocked=True)
+            return Plan((), unreadable, True, tuple(unlisted))
         waiting.sort(key=lambda event: event.created)
     for event in waiting:
         if event.start is None:
@@ -128,7 +135,7 @@ def decide(
             if not event.free:
                 taken.append(event)
         decisions.append(decision)
-    return Plan(tuple(decisions), unreadable)
+    return Plan(tuple(decisions), unreadable, False, tuple(unlisted))
 
 
 def newest(events: Iterable[Event]) -> Iterable[Event]:

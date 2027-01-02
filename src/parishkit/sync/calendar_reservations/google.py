@@ -17,9 +17,11 @@ name a person. What the client libraries log is kept out.
 Reads are tried again when Google is busy or out of reach. **An answer is tried
 again only when Google says "too many requests"**, as it then surely wasn't
 taken. After any other failure it may have been, and the people would get the
-same mail twice.
+same mail twice. The one other case is a version that Sync may have changed
+itself (``Google.answer``), where Google has said that it took nothing.
 """
 
+import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime, timedelta, tzinfo
@@ -52,7 +54,22 @@ MOST_PAGES = 400  # of one calendar: a page may hold fewer events than asked for
 # without. Guests, descriptions and places are never asked for.
 FIELDS = (
     "id,etag,status,recurringEventId,creator/email,created,updated,start,end,"
-    "transparency,attendees(email,responseStatus)"
+    "transparency,organizer/self,attendeesOmitted,attendees(email,responseStatus)"
+)
+# The form of Google's mark of an event's state. Another, such as "*", could
+# mean any state.
+VERSION = re.compile(r'"[!#-~]+"')
+# What must be the same for an answer that was decided to hold for an event whose
+# version is another.
+DECIDED_ON = (
+    "start",
+    "end",
+    "near",
+    "status",
+    "booker",
+    "free",
+    "cancelled",
+    "series",
 )
 # What the account may do with a calendar, where that isn't enough to answer.
 TOO_LITTLE = {"none", "freeBusyReader", "reader"}
@@ -110,6 +127,9 @@ class Google:
     def __init__(self, credential: str, *, alive: Callable[[], None] = lambda: None):
         self.credential, self.alive = credential, alive
         self.token = ""
+        # The series of what this run answered, or an event's own ID. An event has
+        # the same in each room.
+        self.answered: set[str] = set()
         self.requests = self.bytes = 0
 
     def events(
@@ -156,14 +176,19 @@ class Google:
             "maxAttendees": guests,
             "fields": f"nextPageToken,accessRole,items({fields})",
         }
+        seen = set()
         for _ in range(MOST_PAGES):
             reply = self.reading(
                 f"calendars/{quote(calendar, safe='')}/events", query, ends
             )
             page = self.list_in(reply)
             yield page.get("items", [])
-            if not (following := page.get("nextPageToken")):
+            if "nextPageToken" not in page:  # that alone is the end
                 return
+            following = page["nextPageToken"]
+            if not isinstance(following, str) or not following or following in seen:
+                raise Unusable(BAD_LIST)
+            seen.add(following)
             query["pageToken"] = following
         raise Unusable(TOO_MANY)
 
@@ -204,16 +229,47 @@ class Google:
             self.wait(wait, last, ends, words)
         raise AssertionError("The last try has no wait.")
 
-    def answer(self, calendar: str, event: Event, accept: bool, *, ends: float) -> Sent:
+    def answer(
+        self, calendar: str, event: Event, accept: bool, *, zone: tzinfo, ends: float
+    ) -> Sent:
         """Accept or decline one event for the calendar, if it still is as it
         was read. Nothing else of it is touched.
+
+        It may be that an answer to one date of a series changes the version of
+        the others, or an answer for one room that of the same event in another
+        room. Only Google can show that. So if this run answered such a one, and
+        this event is the same but for its version, the answer is sent once more.
 
         Raises ``Failed`` when Google can't be asked or doesn't say what it
         did. This answer may then have been taken, and no more are to be sent.
         """
+        sent = self.send(calendar, event, accept, ends)
+        if sent is Sent.CHANGED and event.series in self.answered:
+            now = self.again(calendar, event, zone, ends)
+            if now and answerable(now) and same(event, now):
+                sent = self.send(calendar, now, accept, ends)
+        if sent is Sent.DONE:
+            self.answered.add(event.series)
+        return sent
+
+    def again(
+        self, calendar: str, event: Event, zone: tzinfo, ends: float
+    ) -> Event | None:
+        """One event as it is now, or ``None`` if Google doesn't show it."""
+        query = {"maxAttendees": 1, "fields": FIELDS}
+        try:
+            reply = self.reading(address(calendar, event), query, ends)
+            found = content(reply) if reply.status_code == 200 else None
+            now = read(found, calendar, zone) if found else None
+        except (AttributeError, TypeError, ValueError, Unusable):
+            return None
+        return now if now and now.id == event.id else None
+
+    def send(self, calendar: str, event: Event, accept: bool, ends: float) -> Sent:
+        """Send one answer to the version of the event that was read."""
         if event.status != WAITING or not answerable(event):
             raise ValueError("Only an invitation that waits is answered.")
-        path = f"calendars/{quote(calendar, safe='')}/events/{quote(event.id, safe='')}"
+        path = address(calendar, event)
         sent = {
             "params": {"sendUpdates": "all", "fields": "id"},
             "headers": {"If-Match": event.version},
@@ -305,6 +361,14 @@ def asked_for(reply: Reply | None) -> float:
 def answerable(event: Event) -> bool:
     """Whether an event that waits has what an answer needs: Google's mark of
     its state, as it can be sent back. One that doesn't wait needs none."""
-    return event.status != WAITING or (
-        bool(event.version) and event.version.isascii() and event.version.isprintable()
-    )
+    return event.status != WAITING or bool(VERSION.fullmatch(event.version))
+
+
+def address(calendar: str, event: Event) -> str:
+    """Where Google has one event."""
+    return f"calendars/{quote(calendar, safe='')}/events/{quote(event.id, safe='')}"
+
+
+def same(event: Event, now: Event) -> bool:
+    """Whether all that an answer was decided on is as it was."""
+    return all(getattr(event, name) == getattr(now, name) for name in DECIDED_ON)
