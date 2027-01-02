@@ -81,7 +81,7 @@ data-logs-state element holds the address logs.js writes back
           <option value="">Any step</option>
           {% for value, text in steps %}<option value="{{ value }}"{% if value == form.step %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
-        <p class="help" id="lf-step-help">{% if not form.run.strip %}Enter a run first.{% elif steps %}The steps of run {{ form.run.strip }}.{% else %}Sync has no such run any more.{% endif %}</p>
+        <p class="help" id="lf-step-help">{% if not form.run.strip %}Enter a run first.{% elif run_found %}The steps of run {{ form.run.strip }}.{% else %}Sync has no such run any more.{% endif %}</p>
         {% include "sync/logs_field_error.html" with id="lf-step" message=errors.step %}
       </div>
       {% endif %}

@@ -16,6 +16,7 @@ from django.views.decorators.http import require_safe
 from parishkit.sync import inplace, maintenance
 
 from . import catalog, queue, views
+from .graph import JobKey
 from .models import Run, State, Step
 
 REGION = "history"
@@ -47,11 +48,14 @@ def past_runs(request):
     result = result if result in outcomes else ""
     every = Run.objects.filter(ended_at__isnull=False)
     found = every
-    if job:
-        module, _, name = job.partition(".")
-        steps = Step.objects.filter(run=OuterRef("pk"), module=module, job=name)
+    key = JobKey(*job.split(".", 1)) if job else None
+    if key:
+        # Its own result: a run that failed may have done this job well.
+        steps = Step.objects.filter(run=OuterRef("pk"), module=key.module, job=key.job)
+        if result:
+            steps = steps.filter(state__in=outcomes[result])
         found = found.filter(Exists(steps))
-    if result:
+    elif result:
         found = found.filter(outcome__in=outcomes[result])
     rows, newer, older = page(found, request.GET)
     filters = {
@@ -69,7 +73,7 @@ def past_runs(request):
             "results": [(value, words) for value, words, _ in RESULTS],
             "job": job,
             "result": result,
-            "rows": [summary(run, entries) for run in rows],
+            "rows": [summary(run, entries, key) for run in rows],
             "filters": filters.items(),
             "newer": newer,
             "older": older,
@@ -107,29 +111,48 @@ def number(text: str | None) -> int | None:
     return int(text) if known else None
 
 
-def summary(run, entries) -> dict:
-    """A run that has ended, as one row shows it. Its steps were fetched."""
+def summary(run, entries, key=None) -> dict:
+    """A run that has ended, as one row shows it. Its steps were fetched. Its
+    result is that of the job ``key``, if the list is of that job's runs."""
     steps = sorted(run.steps.all(), key=lambda step: step.position)
+    own = next((step for step in steps if queue.key_of(step) == key), None)
+    result = own.state if own else run.outcome
     counts: dict[str, int] = {}
     for step in steps:
         for name, count in step.counts.items():
             counts[name] = counts.get(name, 0) + count
-    bad = next((step for step in steps if step.state in views.BAD), None)
-    bad = bad or next((step for step in steps if step.reason), None)
     asked = [queue.title(queue.key_of(step), entries) for step in steps if step.asked]
+    differs = own and own.state != run.outcome
     return {
         "run": run,
         "title": ", ".join(asked),
-        "badge": views.BADGES[run.outcome],
-        "bad": run.outcome in views.BAD,
-        # The first thing that went wrong: the run's own page has each step's.
-        "words": bad.reason if bad and run.outcome != State.SUCCEEDED else "",
+        "badge": views.BADGES[result],
+        "bad": result in views.BAD,
+        "words": own.reason if own else reason(run, steps, entries),
+        "whole": views.BADGES[run.outcome][0].lower() if differs else "",
         "took": views.took(run),
         "changes": views.changes(counts),
         "memory": views.megabytes(
             max((step.peak_memory for step in steps if step.peak_memory), default=None)
         ),
     }
+
+
+def reason(run, steps, entries) -> str:
+    """What a row says under a run's result: the first thing that went wrong,
+    as the run's own page has each step's. In a run that succeeded, which of
+    the jobs asked for were skipped all the same."""
+    if run.outcome != State.SUCCEEDED:
+        bad = next((step for step in steps if step.state in views.BAD), None)
+        bad = bad or next((step for step in steps if step.reason), None)
+        return bad.reason if bad else ""
+    left = [step for step in steps if step.asked and step.state == State.SKIPPED]
+    if not left:
+        return ""
+    names = [queue.title(queue.key_of(step), entries) for step in left]
+    words = f"{' and '.join(names)} {'was' if len(left) == 1 else 'were'} skipped"
+    reasons = {step.reason for step in left}
+    return f"{words}: {reasons.pop()}" if len(reasons) == 1 else f"{words}."
 
 
 @never_cache

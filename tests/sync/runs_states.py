@@ -15,6 +15,7 @@ from parishkit.sync.logbook.models import LogRecord
 from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
 
 PAT = "pat@example.org"
+LONG = "communications-and-records-coordinator@parish-office.example.org"
 MIB = 2**20
 ON = [DOWNLOAD, GROUPS, ROSTERS, CONTACTS]
 PROGRESS = {
@@ -238,7 +239,14 @@ def past(loop, settings):
         elif number % 12 == 5:
             ended(fetched, (ROSTERS, "failed", 41, died), ago=ago)
         elif number % 12 == 7:
-            ended(fetched, (CONTACTS, "timed_out", 1800, slow), ago=ago, actor=PAT)
+            ended(fetched, (CONTACTS, "timed_out", 1800, slow), ago=ago, actor=LONG)
+        elif number % 12 == 11:
+            ended(
+                fetched,
+                (GROUPS, "succeeded", 96, done),
+                (ROSTERS, "skipped", None, {"reason": "It is paused."}),
+                ago=ago,
+            )
         elif number % 12 == 9:
             words = {"reason": f"{PAT} cancelled the run."}
             steps = ((key, "cancelled", None, words) for key in (DOWNLOAD, GROUPS))

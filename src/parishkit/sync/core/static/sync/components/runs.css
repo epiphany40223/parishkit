@@ -85,7 +85,8 @@
 /* ---- Past runs, and one of them -------------------------------------------- */
 .runs-filters { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
 .runs-filters .field { flex: 0 1 16rem; margin: 0; }
-.runs-past { table-layout: fixed; }
+/* Its columns are as wide as they are: an e-mail address breaks anywhere. */
+.runs-past { table-layout: fixed; overflow-wrap: anywhere; }
 .runs-past th:nth-child(1) { width: 11rem; }
 .runs-past th:nth-child(4) { width: 7.5rem; }
 .runs-past th:nth-child(5) { width: 12rem; }

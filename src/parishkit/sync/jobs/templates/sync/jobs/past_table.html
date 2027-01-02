@@ -10,7 +10,7 @@ phone, which takes a table's own roles away in some browsers.
       <tr role="row">
         <th class="primary-cell" role="rowheader" scope="row"><a id="runs-past-{{ row.run.pk }}" href="{% url 'sync:run' row.run.pk %}">{% if row.run.started_at %}{% local_time row.run.started_at %}{% else %}{% local_time row.run.queued_at %}{% endif %}<span class="visually-hidden">, run {{ row.run.pk }}</span></a></th>
         <td role="cell">{{ row.title }}<span class="cell-sub">{% if row.run.kind == "schedule" %}On schedule{% else %}{{ row.run.get_kind_display }} by {{ row.run.actor }}{% endif %}</span></td>
-        <td role="cell">{% include "sync/jobs/badge.html" with badge=row.badge %}{% if row.words %}<div class="runs-line{% if row.bad %} runs-bad{% endif %}">{{ row.words }}</div>{% endif %}</td>
+        <td role="cell">{% include "sync/jobs/badge.html" with badge=row.badge %}{% if row.words %}<div class="runs-line{% if row.bad %} runs-bad{% endif %}">{{ row.words }}</div>{% endif %}{% if row.whole %}<span class="cell-sub">The run as a whole: {{ row.whole }}</span>{% endif %}</td>
         <td class="num" role="cell">{% if row.took %}{{ row.took }}{% else %}<span class="muted">Did not start</span>{% endif %}</td>
         <td role="cell">{{ row.changes }}</td>
         <td class="num" role="cell">{{ row.memory }}</td>

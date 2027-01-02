@@ -174,7 +174,8 @@ def test_the_step_filter_lists_the_runs_steps(signed_in, planned):
     assert f'value="{second}" selected' in page
     number = run.pk
     run.delete()
-    assert shown(run=number, step=second)[0] == [(second, second)]
+    gone = ([(second, second)], "Sync has no such run any more.")
+    assert shown(run=number, step=second) == gone
 
 
 def test_the_custom_range_is_sent_with_its_offset_and_kept_as_sent(signed_in):

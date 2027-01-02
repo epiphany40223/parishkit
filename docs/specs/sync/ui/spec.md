@@ -864,12 +864,16 @@ its module's schema. The example's fields are illustrative; the
   the start of its reason, how long it took, what changed and the most memory.
   (The prototype still has this as History, below the live run.)
   - Its filters are the job and the result. Each applies as it is changed,
-    in place, and the address follows.
+    in place, and the address follows. One that changes while the last answer
+    is still awaited is sent once that has come.
+  - With a job chosen, the result is that job's own, in the filter and in the
+    rows. A row says how the run as a whole went if that is something else.
+  - A run that succeeded, but skipped a job that was asked for, says which.
   - They are in the order of their numbers, in which they came into the
     queue. They start in that order too, unless several jobs may run at
     once and one has to wait for its data.
   - Older and Newer go on from a run's number, so that no run that ends
-    meanwhile moves the page.
+    meanwhile moves the page. They show the list from its start.
   - Each row leads to **the run's own page**: its steps, with their whole
     reasons, and links to its log and to each step's. A run that has not
     ended leads to this page instead.
