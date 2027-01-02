@@ -630,8 +630,11 @@ prototype has them here too.
   no account yet.
 - **Outcomes:** each one re-renders the page with one notice, and the page
   title names it. They are:
-  - refused, with nothing about the account shown back, offering "Sign in
-    with a different account" and keeping the page the person asked for;
+  - refused, as the account isn't on the list. It shows the person the address
+    they used ("You used the email address …", or "… the Microsoft 365 sign-in
+    name …"), so that they can tell an administrator which one to add (the
+    Administrator, 2027-01-02). It offers "Sign in with a different account"
+    and keeps the page the person asked for;
   - the address now belongs to a different account;
   - signed out, a reminder that the person is still signed in to Google;
   - the session expired;

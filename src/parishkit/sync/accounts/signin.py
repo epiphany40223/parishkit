@@ -315,7 +315,10 @@ def admit(identity: Identity, provider: IdentityProvider) -> AllowlistEntry:
         entry = AllowlistEntry.objects.filter(address=identity.address).first()
         if entry is None:
             raise Refused(
-                "not_allowlisted", issuer=identity.issuer, subject=identity.subject
+                "not_allowlisted",
+                issuer=identity.issuer,
+                subject=identity.subject,
+                address=identity.address,
             )
         if entry.bound and (entry.issuer, entry.subject) != (
             identity.issuer,
@@ -345,6 +348,9 @@ def refuse(request, refusal: Refused):
     unreachable provider, a bad token) is logged instead. Anyone can send
     those to the unauthenticated callback, and auditing them would let
     them grow the append-only audit trail without limit.
+
+    The address of an account that isn't on the allowlist goes to the page
+    alone, for the person who used it.
     """
     if not refusal.issuer:
         LOGGER.info("sign-in refused before verification: %s", refusal.reason)
@@ -361,7 +367,7 @@ def refuse(request, refusal: Refused):
             "If the account was legitimately re-created, select Unlink account "
             "for the address in Settings; its next sign-in links the new account.",
         )
-    return refusal_page(request, refusal.reason)
+    return refusal_page(request, refusal.reason, address=refusal.address)
 
 
 def unavailable(current) -> bool:
@@ -382,7 +388,7 @@ def unavailable(current) -> bool:
 _NOT_GIVEN = object()
 
 
-def refusal_page(request, reason: str, current=_NOT_GIVEN):
+def refusal_page(request, reason: str, current=_NOT_GIVEN, *, address: str = ""):
     """Render the sign-in page reporting the refusal (``outcomes``).
 
     The page offers to try again: a new sign-in that keeps the page the
@@ -401,6 +407,7 @@ def refusal_page(request, reason: str, current=_NOT_GIVEN):
         next_url=safe_next(state.get("next") or request.POST.get("next")),
         provider=current[0] if current else None,
         unavailable=unavailable(current),
+        address=address,
     )
 
 

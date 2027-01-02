@@ -110,6 +110,8 @@ def test_each_outcome_shows_one_notice(
     expect(notices.locator(".notice-title")).to_have_text(notice)
     expect(notices.locator("svg.icon")).to_have_count(1)
     expect(page.locator(".signin-btn")).to_have_count(1)
+    used = page.locator(".signin-address")
+    expect(used).to_have_count(1 if outcome == "not_allowlisted" else 0)
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )

@@ -2,8 +2,10 @@
 
 There is one sign-in page. Every outcome re-renders it with one notice (an
 icon, a title and a body: UI-R-022) and a page title that names the
-outcome, so a screen reader announces it on arrival. Nothing about a
-refused account is shown back. The wording is the UI spec's prototype
+outcome, so a screen reader announces it on arrival. Of a refused account the
+page shows one thing, and only if it isn't on the allowlist: the address that
+the person used, so that they know which one to ask for. No other refusal
+shows any of it. The wording is the UI spec's prototype
 (``docs/specs/sync/ui/prototypes/signin.html``).
 
 Two outcomes are not refusals. Signing out, and a session that ended
@@ -15,8 +17,10 @@ and never sits in the address.
 from dataclasses import dataclass
 
 from django.shortcuts import render
+from django.utils.cache import add_never_cache_headers
 
 from .providers import AUTHORIZATION_ORIGINS, NAMES
+from .words import WORDS
 
 SESSION_KEY = "sync_sign_in_notice"
 SIGNED_OUT = "signed_out"
@@ -51,7 +55,7 @@ OUTCOMES = {
         "error",
         "This account can't sign in to Sync",
         "Only people a Sync administrator has added can sign in. Ask one of "
-        "them to add your address, or sign in with a different account.",
+        "them to add it just as it is here, or sign in with a different account.",
         403,
         RETRY,
     ),
@@ -114,6 +118,7 @@ def page(
     next_url: str,
     provider,
     unavailable: bool = False,
+    address: str = "",
 ):
     """Render the sign-in page, plainly or reporting ``reason``.
 
@@ -124,6 +129,8 @@ def page(
     ``unavailable`` says sign-in is set up but cannot work right now (its
     stored client secret cannot be read), so the card says that instead,
     in place of any refusal's notice (the status stays the refusal's).
+    ``address`` is that of an account that isn't on the allowlist, which the
+    notice then names. No browser keeps such a page.
     """
     name = NAMES[provider.kind] if provider else NO_PROVIDER
     context = {
@@ -150,6 +157,8 @@ def page(
                 "kind": found.kind,
                 "icon": found.icon,
                 "title": found.title,
+                "used": WORDS[provider.kind].used if provider and address else "",
+                "address": address,
                 # The generic provider name may open the sentence.
                 "body": body[0].upper() + body[1:],
             },
@@ -157,6 +166,8 @@ def page(
         )
         status = found.status
     response = render(request, "sync/sign_in.html", context, status=status)
+    if address:
+        add_never_cache_headers(response)
     if provider:
         # The button's POST redirects to the provider, and Chromium checks
         # form-action on the whole chain (UI-S-001; ``parishkit.sync.csp``):

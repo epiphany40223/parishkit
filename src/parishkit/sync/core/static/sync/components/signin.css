@@ -31,6 +31,8 @@
 .signin-parish { margin: var(--s3) auto var(--s1); font-weight: 600; color: var(--text-muted); font-size: var(--text-md); }
 .signin-lede { margin: 0 auto var(--s5); font-size: var(--text-md); color: var(--text-muted); }
 .signin-card .notice { margin-bottom: var(--s5); text-align: start; }
+/* The address that a refused person used: it may be long and has no spaces. */
+.signin-address { font-weight: 600; overflow-wrap: anywhere; }
 /* The family layer's .btn never wraps. On the card, the button's label can
    be long ("Sign in with a different account" after a refusal), and on a
    320 px screen it would stretch the card past the window. So this one

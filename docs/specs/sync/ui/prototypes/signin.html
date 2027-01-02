@@ -34,7 +34,7 @@
 <!-- ================================================================== -->
 <section class="signin-states" aria-labelledby="states-h">
   <h2 id="states-h">States</h2>
-  <p class="proto-note">Each outcome re-renders this page with one notice above the button. The page title names the outcome (for example "Can't sign in · ParishKit Sync") so a screen reader announces it on arrival. Nothing from the refused account is shown back.</p>
+  <p class="proto-note">Each outcome re-renders this page with one notice above the button. The page title names the outcome (for example "Can't sign in · ParishKit Sync") so a screen reader announces it on arrival. Of a refused account, only an address that isn't on the list is shown back.</p>
   <div class="proto-grid">
     <div>
       <p class="proto-label">Refused: address not on the administrator list</p>
@@ -44,7 +44,7 @@
         <h3 class="signin-heading">Sign in to ParishKit Sync</h3>
         <div class="notice notice-danger">
           <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
-          <div class="notice-body"><p class="notice-title">This account can't sign in to Sync</p><p>Only people a Sync administrator has added can sign in. Ask one of them to add your address, or sign in with a different account.</p></div>
+          <div class="notice-body"><p class="notice-title">This account can't sign in to Sync</p><p>You used the email address <b>pat@example.org</b>.</p><p>Only people a Sync administrator has added can sign in. Ask one of them to add it just as it is here, or sign in with a different account.</p></div>
         </div>
         <form method="post" action="#">
           <input type="hidden" name="csrfmiddlewaretoken" value="prototype">
