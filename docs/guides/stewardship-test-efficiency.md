@@ -516,7 +516,7 @@ all. So a Sync-only change runs `decide`, then `validate`'s lint beside
 Sync's jobs, then their aggregate, `sync`, and no Stewardship job but the
 gates. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
-(WebKit and Firefox in three shards, Chromium in two; each shard is its own
+(WebKit in five shards, Firefox in six, Chromium in four; each is its own
 job and pytest process, and WebKit's start first) in Stewardship's pinned
 Playwright image, with the same Python pins
 (`requirements/browser.txt`, which is therefore infrastructure
@@ -548,13 +548,13 @@ sets, so `sync-tests` never sees those tests; in the engine jobs, as in
 
 #### Sync's browser engines on pull requests
 
-A pull request's run tests Sync's UI in Chromium alone, in its two shards
+A pull request's run tests Sync's UI in Chromium alone, in its four shards
 (the Administrator, 2026-12-16,
 [#3334](https://github.com/epiphany40223/parishkit/issues/3334)), as
 Stewardship's has since #2788
 ([Chromium-only pull requests](stewardship-browser-ci.md#chromium-only-pull-requests-2788)).
 Every dispatch, so the [nightly run](#nightly-evidence) on `main` and the
-full runs Sync's releases require, tests every engine, all eight shards. An
+full runs Sync's releases require, tests every engine, all fifteen shards. An
 engine-specific break (WebKit's Tab order, Firefox's SVG geometry, date
 inputs) therefore shows within a day rather than on the pull request.
 
