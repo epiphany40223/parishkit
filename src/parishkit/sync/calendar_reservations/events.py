@@ -5,8 +5,10 @@ business here. ``read`` takes what the decision and the answer need, and the
 rest can go. The guests are looked through for the calendar's own entry, and
 never kept.
 
-``title`` and ``booker`` are personal data: only a Preview's list may show
-them, never a log line, a reason or a summary. So ``repr`` leaves them out.
+``title`` and ``booker`` are personal data, in words from outside. A Preview's
+list and the log line of an answer may show them, as one short line each
+(``shown``, which who booked still has to go through: it is kept as it came, for
+the decision); never a reason, a summary or an alert. So ``repr`` leaves them out.
 """
 
 from collections.abc import Mapping
@@ -18,6 +20,10 @@ from parishkit.sync.jobs import schedule
 
 WAITING = "needsAction"
 DECLINED = "declined"
+LONGEST = 200  # characters that are shown of a title or an address
+# Letters and signs by their kind, which nobody can see: Hangul's fillers and
+# Braille's empty cell.
+BLANK = str.maketrans(dict.fromkeys("\u115f\u1160\u2800\u3164\uffa0", " "))
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +36,10 @@ class Event:
     the ID that all dates of a series share, or the event's own. ``version``
     is Google's mark of the event's state when it was read, and ``updated`` the
     time of its last change, in UTC, as Google writes it.
+
+    ``unlisted`` is an event that has guests and comes from somebody else, while
+    the calendar's own entry isn't there, or can't be told from another. So
+    nobody knows whether it waits, or was declined.
 
     ``cancelled`` is an event that is no more. Google may send little else of it.
 
@@ -49,6 +59,7 @@ class Event:
     start: datetime | None
     end: datetime | None
     near: str
+    unlisted: bool = False
     booker: str = field(default="", repr=False)
     title: str = field(default="", repr=False)
 
@@ -64,6 +75,7 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
     if not isinstance(event_id, str) or not event_id:
         raise ValueError("An event has no ID.")
     own = own_entry(raw, calendar)
+    guests = bool(raw.get("attendees") or raw.get("attendeesOmitted"))
     creator = raw.get("creator")
     booker = creator.get("email") if isinstance(creator, Mapping) else None
     try:
@@ -83,19 +95,54 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
         start=start,
         end=end,
         near=near(raw, zone),
+        unlisted=not own and guests and not organizes(raw),
         booker=booker if isinstance(booker, str) else "",
-        title=str(raw.get("summary") or ""),
+        title=shown(str(raw.get("summary") or "")),
     )
 
 
+def shown(text: str) -> str:
+    """A title or an address as one short line: whoever books may write
+    anything there, such as a line break, which would forge a line of the log,
+    or a mark that turns the text after it round."""
+    kept = "".join(char if char.isprintable() else " " for char in text)
+    line = " ".join(kept.translate(BLANK).split())
+    return line if len(line) <= LONGEST else line[: LONGEST - 1] + "…"
+
+
 def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
-    """The calendar's own entry among those invited, or an empty one."""
-    wanted = calendar.casefold()
+    """The calendar's own entry among those invited, or an empty one: the one
+    that Google marks as such, else the one with the calendar's address. If
+    these are two, either may be somebody else's, and there is none."""
+    marked, addressed = own_entries(raw, calendar)
+    if marked and addressed and marked is not addressed:
+        return {}
+    return marked or addressed
+
+
+def own_entries(
+    raw: Mapping[str, Any], calendar: str
+) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """The entry that Google marks as the calendar's, and the one with its
+    address, each empty if there is none. One without an address is none, as
+    it couldn't be answered."""
+    marked, addressed, wanted = {}, {}, calendar.casefold()
     for entry in raw.get("attendees") or ():
         email = entry.get("email") if isinstance(entry, Mapping) else None
-        if isinstance(email, str) and email.casefold() == wanted:
-            return entry
-    return {}
+        if not isinstance(email, str) or not email:
+            continue
+        if entry.get("self") is True:
+            marked = marked or entry
+        if email.casefold() == wanted:
+            addressed = addressed or entry
+    return marked, addressed
+
+
+def organizes(raw: Mapping[str, Any]) -> bool:
+    """Whether the event is the calendar's own. Then it isn't among those
+    invited, and has nothing to answer."""
+    organizer = raw.get("organizer")
+    return isinstance(organizer, Mapping) and organizer.get("self") is True
 
 
 def moment(value: Mapping[str, str], zone: tzinfo) -> datetime:

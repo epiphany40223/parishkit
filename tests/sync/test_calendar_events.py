@@ -2,10 +2,16 @@
 
 import pytest
 
-from parishkit.sync.calendar_reservations.decide import Answer, Decision, Plan, Why
+from parishkit.sync.calendar_reservations.decide import (
+    Answer,
+    Decision,
+    Plan,
+    Why,
+    decide,
+)
 from parishkit.sync.calendar_reservations.events import read
 
-from .test_calendar_decide import ROOM, ZONE, raw
+from .test_calendar_decide import GUEST, NOW, ROOM, ZONE, raw
 
 
 def test_an_answer_gets_what_it_needs():
@@ -24,9 +30,66 @@ def test_an_answer_gets_what_it_needs():
     assert (event.address, event.status) == ("Room@Example.ORG", "needsAction")
 
 
+@pytest.mark.parametrize(
+    "title, kept",
+    [
+        ("Choir  practice ", "Choir practice"),
+        ("Choir\nERROR parishkit: forged", "Choir ERROR parishkit: forged"),
+        ("Choir\u2028\x1b[31m\u202eecitcarp", "Choir [31m ecitcarp"),
+        ("x" * 200, "x" * 200),
+        ("x" * 201, "x" * 199 + "…"),
+        (None, ""),
+        ("\u3164 \u2800\u115f", ""),  # characters that look blank
+        ("Choir\u3164", "Choir"),
+    ],
+)
+def test_a_title_is_one_short_line(title, kept):
+    """Whoever books may write anything there, and the log will show it."""
+    assert read(raw(summary=title), ROOM, ZONE).title == kept
+
+
+@pytest.mark.parametrize(
+    "more, unlisted",
+    [
+        ({"attendees": [GUEST]}, True),
+        ({"attendees": [], "attendeesOmitted": True}, True),
+        ({"attendees": [GUEST, {"email": ROOM}]}, False),
+        ({"attendees": [GUEST], "organizer": {"self": True}}, False),
+        ({"attendees": []}, False),  # nobody was invited
+    ],
+)
+def test_an_event_without_the_rooms_own_entry(more, unlisted):
+    """Somebody else's, with guests. The room may be waiting there, unseen."""
+    event = read(raw(**more), ROOM, ZONE)
+    assert event.unlisted is unlisted
+    plan = decide([event], domains=["example.org"], conflicts=True, now=NOW)
+    assert plan.unlisted == ((event,) if unlisted else ())
+    assert plan.decisions == ()
+
+
+def test_the_rooms_own_entry_is_the_one_that_google_marks():
+    """Whatever its place in the list. Without a mark it is the one with the
+    room's address. If these are two, nobody knows which one it is."""
+    marked = {"email": "alias@example.org", "responseStatus": "declined", "self": True}
+    named = {"email": ROOM, "responseStatus": "needsAction"}
+    for entries in ([marked, GUEST], [GUEST, marked]):
+        event = read(raw(attendees=entries), ROOM, ZONE)
+        assert (event.address, event.status) == ("alias@example.org", "declined")
+    for entries in ([marked, named], [named, marked]):
+        event = read(raw(attendees=[GUEST, *entries]), ROOM, ZONE)
+        assert event.unlisted and (event.address, event.status) == ("", "")
+    for other in (False, None, "true", 1):
+        event = read(raw(attendees=[marked | {"self": other}, named]), ROOM, ZONE)
+        assert event.address == ROOM
+    # It couldn't be answered without an address.
+    event = read(raw(attendees=[{"self": True, "responseStatus": "x"}]), ROOM, ZONE)
+    assert event.unlisted and event.status == ""
+
+
 def test_little_is_kept_and_less_is_shown():
     """Guests, places and words are dropped. Who booked and the title are for
-    a Preview alone, so nothing that prints an event shows them."""
+    a Preview's list and the log line of an answer, which ask for them by name:
+    nothing else that prints an event shows them."""
     event = read(
         raw(
             attendees=[

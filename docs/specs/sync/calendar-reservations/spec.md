@@ -28,10 +28,12 @@ tool exists.
 | Its time can't be read | none: left for a person |
 | Check for conflicts is off for this calendar | accepted |
 | It overlaps an event that takes the room | declined |
+| It overlaps an event of which Sync can't tell whether it does | none: left for a person |
 | Otherwise | accepted, and it takes the room |
 
 - **What takes the room:** every event on the calendar that it hasn't declined
-  and that isn't marked as free. One that is left for a person doesn't.
+  and that isn't marked as free. One that is left for a person doesn't, but a
+  later booking for its time is left too, if its time can be read.
 - **The booking made first gets the room.**
 - **Domains match exactly,** in any case: `staff.example.org` isn't
   `example.org`, and is entered by itself. Both sides are compared as mail servers
@@ -53,15 +55,15 @@ tool exists.
 
 ### Differences
 
-From today's tool. 1, 2 and the limit are *Proposed*, each one line in
-`calendar_reservations/decide.py` or the settings.
+From today's tool. The Administrator approved 1, 2 and the limit on 2027-01-02.
 
-1. *Proposed:* **an event that is over is let go.** It is neither answered nor
-   in the way of another. Today's tool answers up to 31 days back. One that is
-   under way is still answered.
-2. *Proposed:* **an invitation is left for a person when it doesn't say who
-   booked, or when its time can't be read.** Today's tool declines both. A
-   decline goes out by mail, and isn't looked at again.
+1. **An event that is over is let go.** It is neither answered nor in the way of
+   another. Today's tool answers up to 31 days back. One that is under way is
+   still answered.
+2. **An invitation is left for a person when it doesn't say who booked, or when
+   its time can't be read.** Today's tool declines both. A decline goes out by
+   mail, and isn't looked at again. Where nobody is named, a booking made later for
+   the same time is left for a person too, as the first may still get the room.
 3. **If the time of an event that takes the room can't be read, its whole
    calendar is left alone** and the run fails, as any booking might be on top of
    it. The others are answered
@@ -87,9 +89,21 @@ From today's tool. 1, 2 and the limit are *Proposed*, each one line in
 9. **An event whose time zone is a folder's name,** such as "America", has a time
    that can't be read, as with any unknown zone. On a server that takes its time
    zones from Python's own package, today's tool stops at such an event.
+10. **If Sync can't tell whether an event is in the way, the booking is left for a
+    person.** That is an event of somebody else's that has guests, but not the
+    calendar's own entry: the calendar may have declined it. Nobody is declined for
+    it, and a later booking doesn't get the time of the one that is left. Today's
+    tool declines such a booking.
+11. **The calendar's own entry is the one that Google marks as such** (`self`:
+    "whether this entry represents the calendar on which this copy of the event
+    appears"). Only without a mark it is the one with the calendar's address, which
+    is all that today's tool goes by. If the room was invited by another of its
+    addresses, today's tool leaves it waiting, and declines others for it. If one
+    entry has the mark and another the address, either may be somebody else's. Then
+    the event counts as one without the calendar's own entry, and isn't answered.
 
-*Proposed:* **a run that would decline more than a set number of reservations
-answers nothing at all,** and says so. A wrong domain would otherwise decline
+**A run that would decline more than a set number of reservations answers
+nothing at all,** and says so. A wrong domain would otherwise decline
 every waiting booking in every room. The setting starts at 25. All dates of a
 series count as one, and a booking of two rooms as two. Today's tool has no
 limit.
@@ -105,24 +119,102 @@ limit.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
   each once for each version of the event.
-- No reason, summary or log line has an event's title or who booked. Only a
-  Preview's list shows them. Nothing keeps the guests, the description or the
-  place.
+- **An event of somebody else's that has guests, but not the calendar's own
+  entry,** can't be answered, as it can't be told whether it waits. The summary
+  counts these and names them by day and time. A booking that only such an event
+  is in the way of is left for a person.
+- **The log has one line for each answer:** the room, the event's day and time,
+  its title, who booked, the answer and the reason (the Administrator,
+  2027-01-02). So an administrator can tell a person what became of a booking.
+  The title and the address come from outside: each is put on one line, without
+  characters that can't be seen, cut at 200 characters, and escaped on the page
+  and in exports like any text of the log.
+- **No person stands in a run's summary or reason, or in an alert.** A Preview's
+  list shows the title and who booked, as the log does.
+- **Nothing keeps** the guests, the description, the place, a link, the key or
+  Google's own words.
 
 ## Access
 
-- Credential slot: a Google service account with a delegated subject that can
-  read the calendars and update attendee responses on them (the full
-  Calendar scope the CLI tool uses), because the module accepts and declines
-  pending reservations, not just reads them.
+- Credential slot: a Google service account with a delegated subject. Two rights
+  are needed, and both must be there: the scopes say what the key may ask for,
+  and the sharing of each calendar says what the account may do there. That is
+  "Make changes to events", or more.
+- **The job asks for one scope,**
+  `https://www.googleapis.com/auth/calendar.events`: it reads events and answers
+  them. It can neither delete a calendar nor change who sees it, as the scope for
+  all of Google Calendar that the CLI tool uses could.
 - The [lookups](../modules/spec.md#lookups) of calendars' names use the same
   slot with the two narrowest scopes that read them:
   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (the
   account's list) and
   `https://www.googleapis.com/auth/calendar.calendars.readonly` (one calendar).
-  The Administrator grants both to the service account in the Google Admin
-  console (domain-wide delegation), beside the full scope: Google doesn't
-  document whether a wider scope that is granted covers a narrower one.
+  The Administrator grants all three to the service account in the Google Admin
+  console (domain-wide delegation). The CLI tool's full scope stays beside them
+  until that tool is off: Google doesn't document whether a wider scope that is
+  granted covers a narrower one.
+
+### Asking Google
+
+- **Reading:** a calendar's events from now until 547 days ahead, a series as
+  single dates, in pages of 250. Of each event Sync asks for its ID, version and
+  series, who booked and when, its last change, whether it is cancelled, start and
+  end, free or busy, its title, whether it is the calendar's own, whether guests
+  were left out, and the calendar's own entry with its answer. Google is asked to
+  leave the guests out. Descriptions and places aren't asked for.
+- **Answering:** one request for one event, which sets the calendar's own answer
+  and leaves every other guest as they are. It counts only if the event still has
+  the version that was read: one that was moved or removed meanwhile is left to
+  the next run. A version in another form than Google's is never sent, as it could
+  stand for any.
+- **An event may get another version by Sync's own answers:** to another date of its
+  series, or to the same event in another room. Only Google can show that. So if the
+  version is another, and this run has answered such a one, Sync reads that one event
+  again. It sends the
+  answer once more only if the times, the calendar's own answer, who booked, free or
+  busy, whether it is cancelled, and the series are as they were. The series is never
+  answered as a whole.
+- **An answer that may have arrived is never sent again in that run,** as people
+  would get the same mail twice. Only Google's "too many requests" is tried again,
+  after 2, 4, 8 and 16 seconds, as Google then did nothing. After any other failure
+  of Google or of the connection the run ends.
+- **A read is tried again** after 2, 6 and 18 seconds when Google is busy or out of
+  reach. If Google says how long to wait, that counts, up to a minute; beyond that
+  the next run tries.
+- **Limits:** 30 seconds for one request; 2 MB for one page; 20,000 events and 400
+  pages for one calendar.
+- **One calendar alone is left,** with a reason, and the others go on: when Google
+  doesn't have it, when the account may only read it, when it holds too much, or
+  when any part of its list can't be read. A part of a list is never used, as the
+  room would seem open where it isn't. An answer that doesn't say what the account
+  may do there isn't Google's list, and is never taken for an empty one.
+- Every failure has a sentence of Sync's own. Google's words, and what the client
+  libraries log, are kept out.
+
+### The first real request
+
+Much of this is from Google's documentation, and no test asks Google. So the
+Administrator first runs `python tools/calendar_first_look.py` with the CLI
+tool's configuration file (approved on 2027-01-02, and his to start). It says
+what it will do and that it changes nothing, and waits for a yes (`--yes` skips
+that). It asks for the permission that could also answer events, to prove that it
+was granted. It only reads, keeps nothing, and prints numbers: no name, address,
+title or ID. A fault in the configuration is told by the setting's place alone.
+It shows:
+
+- whether the three narrow scopes are enough;
+- whether a calendar's own answer comes along when the guests are left out;
+- how often Google marks the calendar's own entry, and whether that is the one with
+  its address. If another entry has the address, this isn't as planned. If none
+  has, a person should look before the first real answer;
+- whether Sync would do as the CLI tool does, but for the
+  [differences](#differences);
+- the time, requests and memory it takes.
+
+It can't show what an answer does, as it sends none. The first real answer shows
+that: to one made-up event, in a room that the Administrator names, and only on
+his word at that time. One question stands out: whether answering one date of a
+series changes the version of its other dates ([Asking Google](#asking-google)).
 
 ## What changes from the CLI tool
 
@@ -130,7 +222,8 @@ limit.
   the current calendar or resource name) with the conflict-check flag; module
   settings for who may book and for the most reservations to decline in one run.
   The timezone comes from core settings.
-- **Schedule:** every 15 minutes at first, *Proposed*.
+- **Schedule:** every 15 minutes at first, as today's tool runs (the
+  Administrator, 2027-01-02).
 - **Dry run** becomes Preview.
 
 Parity target: a real parish config with 18 calendars.

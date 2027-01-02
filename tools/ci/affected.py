@@ -330,6 +330,7 @@ SYNC_ROOTS = (
     "tests/test_ui_duid_wording.py",
     "tests/test_host_cosign_pins.py",
     "tests/test_aead.py",
+    "tests/test_calendar_first_look.py",
 )
 # Where the browser closure starts (#2665): what Sync's browser jobs
 # (pytest tests/sync/browser) can load, which is the Sync package but its
