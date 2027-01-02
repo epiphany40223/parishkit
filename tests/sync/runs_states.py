@@ -40,6 +40,16 @@ class FakeLoop:
         self.seen = {}
         self.woken = 0
         self.fails = False
+        self.seconds_unsure = 0
+        self.drains = None
+
+    def unsure(self):
+        """For how long it hasn't been able to use the database."""
+        return self.seconds_unsure
+
+    def drain_limit(self):
+        """How long an update that it has seen waits."""
+        return self.drains
 
     def live(self, step_id):
         """How a step is doing."""
@@ -77,11 +87,10 @@ def run_of(*steps, ago=0, actor="", started=True, **values):
             position=position,
             module=key.module,
             job=key.job,
-            preview=False,
             state=state,
             started_at=at if seconds is not None else None,
             ended_at=None if active else ends,
-            **{"asked": key != DOWNLOAD, **more},
+            **{"asked": key != DOWNLOAD, "preview": False, **more},
         )
         at = ends
     return run

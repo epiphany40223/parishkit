@@ -99,7 +99,12 @@ def test_a_run_that_did_only_part_of_its_work_says_so(past):
     )
     # The download wasn't asked for: that it had nothing to do is no news.
     ended((DOWNLOAD, "skipped", None, no), (CALENDARS, "succeeded", 9, {}))
-    none, two, one = rows(past())
+    ended(
+        (CALENDARS, "succeeded", 9, {}),
+        *((key, "skipped", None, no) for key in (GROUPS, ROSTERS, CONTACTS)),
+    )
+    three, none, two, one = rows(past())
+    assert "Google Groups sync, Ministry rosters sync and Constant" in three
     assert f"Succeeded Ministry rosters sync was skipped: {no['reason']} 9 s" in one
     names = "Ministry rosters sync and Constant Contact sync"
     assert f"Succeeded {names} were skipped. 9 s" in two
@@ -108,9 +113,10 @@ def test_a_run_that_did_only_part_of_its_work_says_so(past):
 
 def test_with_a_job_chosen_the_result_is_its_own(past):
     """In the filter and in the rows, which say how the run went if that is
-    something else. Its figures are the run's."""
-    bad = (ROSTERS, "failed", 5, {"reason": "No."})
-    mixed = ended((GROUPS, "succeeded", 9, {}), bad)
+    something else. The figures are its own too."""
+    done = {"counts": COUNTS, "peak_memory": 212 * MIB}
+    bad = (ROSTERS, "failed", 5, {"reason": "No.", "peak_memory": 90 * MIB})
+    mixed = ended((GROUPS, "succeeded", 9, done), bad)
     lost = ended(
         (DOWNLOAD, "failed", 22, {"reason": REFUSED}),
         (GROUPS, "skipped", None, {"reason": "ParishSoft download failed."}),
@@ -128,9 +134,14 @@ def test_with_a_job_chosen_the_result_is_its_own(past):
     assert numbers(past(result="badly")) == [lost.pk, mixed.pk]
     shown = rows(past(job="google-groups.sync"))
     assert "Succeeded 9 s" in shown[0]
-    said = "Skipped ParishSoft download failed. The run as a whole: failed 22 s"
+    said = (
+        "Skipped ParishSoft download failed. The run as a whole: failed Did not start"
+    )
     assert said in shown[1]
-    assert "Succeeded The run as a whole: failed 14 s" in shown[2]
+    figures = "9 s 14 added, 3 removed 212 MB"
+    assert f"Succeeded The run as a whole: failed {figures}" in shown[2]
+    (theirs,) = rows(past(job="rosters.sync"))
+    assert theirs.endswith("Failed No. 5 s 90 MB")
     assert "as a whole" not in past()
 
 

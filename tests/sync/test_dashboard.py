@@ -1,6 +1,7 @@
 """The Dashboard's view and its alerts (#2214 task 10.2)."""
 
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.db import connection
@@ -9,13 +10,23 @@ from django.utils import timezone
 
 from parishkit.sync import scheduler
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.jobs import alerts, catalog, queue
+from parishkit.sync.jobs import alerts, catalog, history, queue
+from parishkit.sync.jobs import dashboard as dash
 from parishkit.sync.jobs.models import JobClock, JobCrashes, Run, Step
 from parishkit.sync.logbook import health
 from parishkit.sync.logbook.models import LogHealth
 from parishkit.sync.modules.models import EntityName, ModuleState
 
-from .planned_jobs import CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
+from .planned_jobs import (
+    CONTACTS,
+    DOWNLOAD,
+    GROUPS,
+    NOW,
+    REPORT,
+    ROSTERS,
+    setting,
+    turn_on,
+)
 from .runs_states import REFUSED, ended, failed_download, run_of
 from .test_runs_page import loop, page, words  # noqa: F401
 
@@ -64,8 +75,9 @@ def test_all_well(dashboard):
     groups = row(html, "Google Groups")
     assert re.match(r"Google Groups On Succeeded .+ [AP]M ", groups)
     assert row(html, "ParishSoft download").endswith("When its data is needed")
-    assert row(html, "Calendars") == "Calendars Off No recent run Not scheduled"
-    assert dashboard.shown("dash-running") == "Nothing is running."
+    assert row(html, "Calendars") == "Calendars Off No run yet Not scheduled"
+    nothing = "Nothing is running. No run is in line."
+    assert dashboard.shown("dash-running") == nothing
     html = dashboard.read("dash-recent", address="/")
     assert html.count('id="runs-past-') == 3
     whole = dashboard.read(address="/")
@@ -89,9 +101,110 @@ def test_what_runs_now(dashboard):
     assert shown.startswith("Google Groups sync Comparing the members of 102 groups")
     assert "38 of 102 groups" in shown and "Running" in shown
     assert shown.endswith("1 run in line")
-    assert "Running since" in row(
-        dashboard.read("dash-modules", address="/"), "Google Groups"
+    # How its module did is still said, and by its own run alone.
+    html = dashboard.read("dash-modules", address="/")
+    assert row(html, "Google Groups").startswith("Google Groups On Succeeded")
+
+
+def test_between_two_steps(dashboard):
+    """The row is that of the step which the run goes on with."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    steps = [(DOWNLOAD, "succeeded", 4, {}), (GROUPS, "queued", None, {})]
+    run = run_of(*steps, (ROSTERS, "queued", None, {}))
+    shown = dashboard.shown("dash-running")
+    assert shown == "Google Groups sync Starts next. Waiting No run is in line."
+    run.steps.filter(position=2).update(state="running", started_at=timezone.now())
+    shown = dashboard.shown("dash-running")
+    assert shown == "Google Groups sync Running No run is in line."
+
+
+def test_a_module_of_two_jobs(dashboard, monkeypatch):
+    """The worst that either came to, not the latest, and the nearest time. A
+    job that waits or runs is judged by its run before. One that is off isn't
+    looked at, and no Preview is."""
+
+    def shown():
+        """Its row."""
+        html = dashboard.read("dash-modules", address="/")
+        return row(html, "Constant Contact")
+
+    turn_on(DOWNLOAD, CONTACTS, REPORT)
+    run_of((CONTACTS, "running", 0, {}), ago=9)
+    assert shown().startswith("Constant Contact On Running since")
+    Run.objects.all().delete()
+    ended((REPORT, "failed", 4, {"reason": "No."}), ago=8)
+    ended((CONTACTS, "succeeded", 4, {}), ago=7)
+    assert shown().startswith("Constant Contact On Failed")
+    run_of((REPORT, "queued", None, {}), started=False)
+    assert shown().startswith("Constant Contact On Failed")
+    Run.objects.filter(ended_at=None).delete()
+    ended((REPORT, "succeeded", 4, {}), ago=6)
+    preview = ended((REPORT, "failed", 4, {"preview": True}), ago=5)
+    Run.objects.filter(pk=preview.pk).update(kind="preview")
+    assert shown().startswith("Constant Contact On Succeeded")
+    assert standing() == []
+    ended((REPORT, "skipped", None, {"reason": "No."}), ago=4)
+    assert shown().startswith("Constant Contact On Skipped")
+    setting(REPORT, enabled=False)
+    assert shown().startswith("Constant Contact On Succeeded")
+    monkeypatch.setattr(dash.timezone, "now", lambda: NOW)
+    for soon, later in ((CONTACTS, REPORT), (REPORT, CONTACTS)):
+        setting(soon, enabled=True, schedule="daily 09:00")
+        setting(later, enabled=True, schedule="daily 15:00")
+        rows = {each["name"]: each for each in dash.modules(catalog.entries())}
+        # Nine o'clock in New York.
+        assert rows[CONTACTS.module]["next"].hour == 14
+
+
+def test_when_the_next_run_is_without_a_time(dashboard, monkeypatch):
+    """A paused download doesn't run as its data is needed."""
+
+    def shown(title):
+        """The last words of a module's row."""
+        return row(dashboard.read("dash-modules", address="/"), title)
+
+    turn_on(DOWNLOAD, GROUPS)
+    assert shown("ParishSoft download").endswith("When its data is needed")
+    paused = JobCrashes.objects.create(
+        module=DOWNLOAD.module, job=DOWNLOAD.job, crashes=3, paused_at=timezone.now()
     )
+    assert shown("ParishSoft download").endswith("Once it is turned back on")
+    JobCrashes.objects.filter(pk=paused.pk).update(module=GROUPS.module)
+    assert shown("Google Groups").endswith("Once it is turned back on")
+    JobCrashes.objects.all().delete()
+    monkeypatch.setattr(queue, "_reported_zone", None)
+    CoreSettings.objects.update(timezone="Mars/Olympus")
+    assert shown("Google Groups").endswith("Time zone not chosen")
+    assert shown("ParishSoft download").endswith("When its data is needed")
+
+
+def test_a_read_makes_only_its_own_region(dashboard, monkeypatch):
+    """Each reads again every few seconds."""
+    dashboard.enter("well")
+    made = []
+
+    def noted(name, makes):
+        """One of the page's parts, that says that it is made."""
+
+        def make(*values):
+            """Make it."""
+            made.append(name)
+            return makes(*values)
+
+        return make
+
+    parts = [
+        (alerts, "standing", "dash-alerts"),
+        (dash, "modules", "dash-modules"),
+        (dash, "running", "dash-running"),
+        (history, "latest", "dash-recent"),
+    ]
+    for where, name, region in parts:
+        monkeypatch.setattr(where, name, noted(region, getattr(where, name)))
+    for region in REGIONS:
+        made.clear()
+        dashboard.read(region, address="/")
+        assert made == [region]
 
 
 def test_a_failed_download_is_one_alert(dashboard):
@@ -109,17 +222,38 @@ def test_a_failed_download_is_one_alert(dashboard):
     [("failed", "failed"), ("timed_out", "timed out"), ("stalled", "stalled")],
 )
 def test_a_job_that_went_badly_the_last_time(loop, state, words):  # noqa: F811
-    """A cancelled or skipped run after it changes nothing; one that was
-    interrupted, or a job turned off, has none."""
+    """A run after it that was cancelled, skipped or interrupted, or a
+    Preview, changes nothing. A job turned off has none."""
     turn_on(GROUPS)
+    bad = (f"Google Groups sync {words}", "No answer.")
     ended((GROUPS, state, 4, {"reason": "No answer."}))
     ended((GROUPS, "skipped", None, {"reason": "Not now."}))
     ended((GROUPS, "cancelled", 1, {}))
-    assert standing() == [(f"Google Groups sync {words}", "No answer.")]
+    ended((GROUPS, "interrupted", None, {"reason": "Not started."}))
+    ended((GROUPS, "succeeded", 1, {"preview": True}))
+    assert standing() == [bad]
     turn_on(ROSTERS)
     assert standing() == []
     turn_on(GROUPS)
-    ended((GROUPS, "interrupted", 1, {"reason": "Sync ended."}))
+    ended((GROUPS, "succeeded", 1, {}))
+    assert standing() == []
+
+
+def test_a_job_that_was_cut_off(loop):  # noqa: F811
+    """What it did isn't known, and a person is to look, until it runs to an
+    end again. The failure before it still stands."""
+    turn_on(GROUPS)
+    cut = ("Google Groups sync was interrupted", queue.LEFT_RUNNING)
+    interrupted = (GROUPS, "interrupted", 1, {"reason": queue.LEFT_RUNNING})
+    ended((GROUPS, "succeeded", 4, {}))
+    ended(interrupted)
+    assert standing() == [cut]
+    ended((GROUPS, "failed", 4, {"reason": "No answer."}))
+    assert titles() == ["Google Groups sync failed"]
+    ended(interrupted)
+    ended((GROUPS, "interrupted", None, {"reason": "Not started."}))
+    assert standing() == [("Google Groups sync failed", "No answer."), cut]
+    ended((GROUPS, "succeeded", 4, {}))
     assert standing() == []
 
 
@@ -179,6 +313,101 @@ def test_three_skips_in_a_row(loop):  # noqa: F811
     assert titles() == ["ParishSoft download is paused"]
 
 
+def test_the_reason_of_skips_is_todays(loop):  # noqa: F811
+    """Not why the job was skipped once: that may be over. A time that was let
+    go is no skip, and its words are no reason."""
+    turn_on(DOWNLOAD, GROUPS)
+    skips(GROUPS, 3)
+    title = "Google Groups sync was skipped three times in a row"
+    over = "What was in the way then no longer is, so its next run can go ahead."
+    failed_download()
+    gone = {"reason": "It was due at 7:00 AM, but Sync couldn't start it then."}
+    ended((GROUPS, "skipped", None, gone))
+    assert standing()[1] == (title, f"ParishSoft download failed: {REFUSED}")
+    ended((DOWNLOAD, "timed_out", 4, {"reason": "Too slow."}))
+    assert standing()[1] == (title, "ParishSoft download timed out: Too slow.")
+    ended((DOWNLOAD, "succeeded", 4, {}))
+    assert standing() == [(title, over)]
+    setting(DOWNLOAD, enabled=False)
+    assert standing() == [(title, "ParishSoft download is off.")]
+    setting(DOWNLOAD, enabled=True)
+    run = run_of((GROUPS, "queued", None, {}), started=False)
+    words = f"Google Groups sync is still waiting to start in run {run.pk}."
+    assert standing() == [(title, words)]
+
+
+@pytest.fixture
+def late(loop, monkeypatch):  # noqa: F811
+    """Google Groups, due each hour, was last seen to this long ago, by a Sync
+    that has run for longer."""
+    now = datetime(2027, 1, 4, 13, 20, tzinfo=UTC)  # 8:20 in New York
+    monkeypatch.setattr(alerts.timezone, "now", lambda: now)
+    monkeypatch.setattr(alerts, "STARTED", now - timedelta(days=1))
+    turn_on(DOWNLOAD, GROUPS)
+    skips(GROUPS, 0)
+
+    def since(**ago):
+        """Set it."""
+        JobClock.objects.update(settled_at=now - timedelta(**ago))
+
+    since.now = now
+    return since
+
+
+def test_a_time_that_the_scheduler_did_not_see(late, monkeypatch):
+    """Only after ten minutes, as it looks every few seconds. Not for a time
+    before this Sync began, which is caught up or let go at its first look."""
+    alert = (
+        "Google Groups sync is late",
+        "It was due at 8:00 AM, and Sync hasn't started it. Ask your IT "
+        "administrator to restart Sync.",
+    )
+    late(minutes=19)
+    assert standing() == []
+    late(minutes=21)
+    assert standing() == [alert]
+    monkeypatch.setattr(alerts, "STARTED", late.now - timedelta(minutes=9))
+    assert standing() == []
+    monkeypatch.setattr(alerts, "STARTED", late.now - timedelta(minutes=11))
+    assert standing() == [alert]
+    # It counts from a new schedule once the scheduler has seen that.
+    setting(GROUPS, schedule="every 2h")
+    assert standing() == []
+    setting(GROUPS, enabled=False, schedule="every 1h")
+    assert standing() == []
+
+
+def test_an_update_makes_no_job_late(late, loop, settings):  # noqa: F811
+    """For as long as it may wait and then take, and a little longer: until
+    the scheduler has looked at the times again."""
+    CoreSettings.objects.update(drain_limit_minutes=60)
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating\n")
+    late(minutes=139)
+    assert standing() == []
+    late(minutes=141)
+    assert titles() == ["Google Groups sync is late"]
+    late(minutes=139)
+    settings.SYNC_MAINTENANCE_FILE.unlink()
+    loop.drains = 3600
+    assert standing() == []
+    loop.drains = None
+    assert titles() == ["Google Groups sync is late"]
+
+
+def test_the_database_can_not_be_used(late, loop):  # noqa: F811
+    """For longer than another writer holds it. Then no job can be called
+    late, and what the rest says may be old."""
+    late(minutes=90)
+    loop.seconds_unsure = 29
+    assert titles() == ["Google Groups sync is late"]
+    loop.seconds_unsure = 30
+    ((title, text),) = standing()
+    assert title == "No job can start" and "may be old" in text
+    setting(GROUPS, enabled=False)
+    setting(DOWNLOAD, enabled=False)
+    assert standing() == []
+
+
 def test_no_job_can_run(loop, monkeypatch):  # noqa: F811
     """Not in Sync's own container, or with a time zone that it doesn't know;
     with no job on, that is no matter."""
@@ -202,6 +431,12 @@ def test_something_a_rule_uses_is_missing(dashboard):
     assert "It is used by rule 'lectors@example.org'." in text
     assert text.endswith("fixed, a rule that uses it fails and removes nothing.")
     assert "Open Google Groups" in dashboard.shown()
+    # A module that is off runs no rule.
+    on = ModuleState.objects.filter(module=GROUPS.module)
+    on.update(enabled=False)
+    assert titles() == ["ParishSoft download failed"]
+    on.update(enabled=True)
+    assert len(titles()) == 2
     EntityName.objects.update(missing_since=None)
     assert titles() == ["ParishSoft download failed"]
 
@@ -217,6 +452,9 @@ def test_settings_that_were_not_updated(dashboard):
     assert text == "The rule 'Choir' has no group."
     shown = row(dashboard.read("dash-modules", address="/"), "Google Groups")
     assert shown.startswith("Google Groups Broken")
+    # Where the update is given up for it, the module stays on.
+    ModuleState.objects.filter(module=GROUPS.module).update(enabled=True)
+    assert titles() == ["Google Groups: its settings couldn't be updated"]
 
 
 def test_storage(loop):  # noqa: F811

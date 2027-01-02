@@ -3,7 +3,8 @@
 {% comment %}
 The Dashboard (Sync UI spec, "Dashboard"; jobs/dashboard.py): what needs
 attention first, then the modules, what runs now and what ran last. Each part
-reads itself again (UI-R-012), and links to where something can be done.
+reads itself again (UI-R-012), and links to where something can be done. An
+alert moves what is below it as it comes or goes, but not under a press.
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
 <script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
@@ -12,7 +13,7 @@ reads itself again (UI-R-012), and links to where something can be done.
 {% block content %}
 <section class="dash-alerts" aria-labelledby="dash-alerts-h" data-lines-declared>
   <h2 class="visually-hidden" id="dash-alerts-h" tabindex="-1">What needs attention</h2>
-  <div id="dash-alerts" aria-live="polite" data-poll data-poll-status="dash-line" data-poll-focus="dash-alerts-h">{% include "sync/jobs/dash_alerts.html" %}</div>
+  <div id="dash-alerts" aria-live="polite" data-poll data-poll-parts data-poll-moves data-poll-status="dash-line" data-poll-focus="dash-alerts-h">{% include "sync/jobs/dash_alerts.html" %}</div>
 </section>
 <section aria-labelledby="dash-modules-h">
   <div class="section-header"><h2 id="dash-modules-h" tabindex="-1">Modules</h2><a href="{% url 'sync:runs' %}">Runs</a></div>

@@ -304,7 +304,7 @@ Only a Linux test can show these:
 - [x] **10** History and the Dashboard (`pr/sync-jobs-history`, then `pr/sync-jobs-dashboard`, Refs #2214)
   - [x] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [x] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. The missing-references alert (`modules.missing.standing`) uses modules 4.1's `references.broken(uses)`.
+  - [x] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. So have a job that was interrupted after it started, one that the scheduler is late for, and a scheduler that can't use its database. Log retention keeps each job's last run with each result, which the alerts read. The missing-references alert (`modules.missing.standing`) uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_
   - [x] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 

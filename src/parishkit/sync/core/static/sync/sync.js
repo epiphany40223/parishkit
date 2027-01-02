@@ -3003,6 +3003,7 @@
         // or starts again if it had stopped.
         region.pkShown = contentKey(region);
         noteDetails(region);
+        noteParts(region);
         if (poll && poll.lost) {
           arm(poll, POLL_FAST_MS);
         }
@@ -3255,7 +3256,8 @@
    * from the person (UI-R-012): edits, a field they are in, focus that
    * can't be put back (no key, or nothing with it that can take focus in
    * ``content``), a press under way, selected text, an open dialog, or a
-   * refused save's errors.
+   * refused save's errors. A press anywhere on the page, for a region that
+   * moves what is below it as it is drawn (data-poll-moves).
    */
   function inUse(region, content) {
     var active = document.activeElement;
@@ -3264,7 +3266,7 @@
         return true;
       }
     }
-    return (!!pressed && region.contains(pressed)) ||
+    return (!!pressed && (region.hasAttribute("data-poll-moves") || region.contains(pressed))) ||
       selectedIn(region) ||
       !!region.querySelector("dialog[open]") ||
       (!!region.querySelector(".error-summary") && !content.querySelector(".error-summary")) ||
@@ -3343,6 +3345,48 @@
   }
 
   /**
+   * Notes what each part of ``root`` is, as the server sent it, if it is
+   * made of parts (``fill``).
+   */
+  function noteParts(root) {
+    Array.prototype.forEach.call(root.children, function (part) {
+      part.pkPart = part.outerHTML;
+    });
+  }
+
+  /**
+   * Puts ``content`` in ``region``. Where that is marked data-poll-parts,
+   * each of its children has an id, and those that are the same in
+   * ``content`` stay as they are: a live region then says only what is new.
+   */
+  function fill(region, content) {
+    if (!region.hasAttribute("data-poll-parts")) {
+      region.replaceChildren(content);
+      return;
+    }
+    noteParts(content);
+    var before = Array.from(region.children);
+    var parts = Array.from(content.children).map(function (part) {
+      return before.find(function (old) {
+        return old.id === part.id && old.pkPart === part.pkPart;
+      }) || part;
+    });
+    before.forEach(function (old) {
+      if (parts.indexOf(old) < 0) {
+        old.remove();
+      }
+    });
+    var next = region.firstElementChild;
+    parts.forEach(function (part) {
+      if (part === next) {
+        next = next.nextElementSibling;
+      } else {
+        region.insertBefore(part, next);
+      }
+    });
+  }
+
+  /**
    * Draws a read's ``content``, whose ``contentKey`` is ``shown``, in
    * ``region``: what the person had there (outcomes said, boxes scrolled,
    * focus on a control) is there again, and nothing else is focused,
@@ -3357,12 +3401,12 @@
     var drawOutcomes = keepOutcomes(region, content);
     var scrollBack = keepScroll(region);
     holdHeight(region);
-    region.replaceChildren(content);
+    fill(region, content);
     try {
       prepare(region);
       drawOutcomes();
       scrollBack();
-      if (focused) {
+      if (focused && !active.isConnected) {
         focused.focus({ preventScroll: true });
       }
     } catch (error) {

@@ -256,7 +256,9 @@ transaction, or an outer read), which it joins and leaves to its owner.
   `audit_max_age_days`).
 - **A run** of a module's jobs is deleted, with its steps, once it ended
   longer ago than the logs' age limit. The size cap deletes none: runs are
-  small, and say how each job did after the logs are gone.
+  small, and say how each job did after the logs are gone. For each job, the
+  last run with each result stays, whatever its age: how a job is doing is read
+  from them, and a failure doesn't end because it is old.
 - The size cap applies to the **whole database file**, not just the log
   table: logs, their full-text index, audit records, config revisions,
   credentials and module state together. Retention trims the oldest logs

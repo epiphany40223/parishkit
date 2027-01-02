@@ -302,28 +302,41 @@ def test_logs_go_at_their_age_and_audit_records_outlive_them(db_file):
 
 def test_runs_go_at_the_logs_age(db_file):
     """With their steps, by when they ended. One without an end stays, and
-    none goes for the size of the database."""
+    none goes for the size of the database. Nor does a job's last run with
+    each result, started or not, as a failure stands until one goes well: but
+    a Preview says nothing of the job."""
     now = timezone.now()
-    made = []
-    for days in [*[91] * (retention.RUNS + 5), 89, None]:
+
+    def run(days, state="succeeded", *, started=True, **values):
+        """One that ended so long ago, if it has."""
         ended_at = None if days is None else now - timedelta(days=days)
-        run = Run.objects.using(ALIAS).create(
-            kind="schedule", queued_at=now - timedelta(days=100), ended_at=ended_at
+        begun = now - timedelta(days=100)
+        made = Run.objects.using(ALIAS).create(
+            kind="schedule", queued_at=begun, ended_at=ended_at
         )
+        about = {"module": "m", "job": "j", "asked": True, "preview": False}
         Step.objects.using(ALIAS).create(
-            run_id=run.pk,
+            run_id=made.pk,
             position=1,
-            module="m",
-            job=f"j{run.pk}",
-            asked=True,
-            preview=False,
+            state=state,
+            started_at=begun if started else None,
+            **about | values,
         )
-        made.append(run.pk)
+        return made.pk
+
+    run(99, "failed")
+    kept = [run(98, "failed"), run(97, "failed", job="other"), run(96, "interrupted")]
+    kept.append(run(95, "interrupted", started=False))
+    run(94, "stalled", preview=True)
+    for _ in range(retention.RUNS + 3):
+        run(91)
+    kept += [run(89), run(None, "running")]
     result = retention.run_pass(ALIAS)
     assert result.finished and result.runs_by_age == retention.RUNS + 5
-    kept = Run.objects.using(ALIAS).order_by("pk")
-    assert [run.pk for run in kept] == made[-2:]
-    assert count(db_file, "sync_jobs_step") == 2
+    left = Run.objects.using(ALIAS).order_by("pk")
+    assert [each.pk for each in left] == kept
+    assert count(db_file, "sync_jobs_step") == len(kept)
+    assert retention.run_pass(ALIAS).runs_by_age == 0
 
 
 def test_the_size_cap_shrinks_the_file_and_keeps_audit_records(db_file):

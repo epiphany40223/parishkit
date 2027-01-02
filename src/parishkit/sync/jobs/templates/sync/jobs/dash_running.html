@@ -1,11 +1,14 @@
 {% comment %}
-What runs now, in one line for each step that does (jobs/views.py, ``runs``).
-The Runs page has the rest, and Cancel.
-{% endcomment %}{% if under_way %}<ul class="panel live-list">{% for each in started %}{% for step in each.steps %}{% if step.step.state == "running" %}
+What runs now (jobs/dashboard.py, ``running``): a row for each step that does,
+or for the one that a run goes on with. One row is always there, and the line
+below it, so that a step that starts or ends moves nothing. The Runs page has
+the rest, and Cancel.
+{% endcomment %}<ul class="panel live-list">{% for step in running %}
   <li class="live-row">
-    <div class="live-what"><a id="dash-step-{{ step.step.pk }}" href="{% url 'sync:runs' %}">{{ step.title }}</a>{% if step.progress %}<span class="live-step">{{ step.progress.phase }}</span>{% endif %}</div>
+    <div class="live-what"><a id="dash-step-{{ step.step.pk }}" href="{% url 'sync:runs' %}">{{ step.title }}</a><span class="live-step">{% if step.progress %}{{ step.progress.phase }}{% elif step.step.state == "queued" %}{{ step.words }}{% endif %}</span></div>
     <div class="runs-progress">{% if step.progress.total %}<div class="progress" role="progressbar" aria-label="{{ step.title }}" aria-valuemin="0" aria-valuemax="{{ step.progress.total|stringformat:'d' }}" aria-valuenow="{{ step.progress.done|stringformat:'d' }}" aria-valuetext="{{ step.progress.count }}"><span></span></div>{% endif %}<span class="runs-count">{{ step.progress.count }}</span></div>
     <div class="live-control">{% include "sync/jobs/badge.html" with badge=step.badge %}</div>
-  </li>{% endif %}{% endfor %}{% endfor %}
-</ul>{% else %}<p class="muted">Nothing is running.</p>{% endif %}
-{% if waiting %}<p class="runs-facts"><a id="dash-waiting" href="{% url 'sync:runs' %}">{{ waiting|length }} run{{ waiting|length|pluralize }} in line</a></p>{% endif %}
+  </li>{% empty %}
+  <li class="live-row"><span class="muted">Nothing is running.</span></li>{% endfor %}
+</ul>
+<p class="runs-facts">{% if waiting %}<a id="dash-waiting" href="{% url 'sync:runs' %}">{{ waiting }} run{{ waiting|pluralize }} in line</a>{% else %}No run is in line.{% endif %}</p>

@@ -15,7 +15,7 @@ takes a table's own roles away in some browsers.
       {% for job in jobs %}<tr role="row">
         <th class="primary-cell" role="rowheader" scope="row">{{ job.entry.title }}{% if job.entry.schedule %}<span class="cell-sub">{{ job.entry.schedule.words }}</span>{% endif %}</th>
         <td class="runs-status" role="cell">
-          <div class="runs-last">{% if job.last %}{% include "sync/jobs/badge.html" with badge=job.last.badge %}{% if job.last.see_log %}<a class="small" id="runs-log-{{ job.id }}" href="{% url 'sync:logs' %}?run={{ job.last.step.run_id }}&amp;step={{ job.last.step.pk }}&amp;range=all">See the log<span class="visually-hidden"> of {{ job.entry.title }}</span></a>{% endif %}{% else %}<span class="muted">No recent run</span>{% endif %}</div>
+          <div class="runs-last">{% if job.last %}{% include "sync/jobs/badge.html" with badge=job.last.badge %}{% if job.last.see_log %}<a class="small" id="runs-log-{{ job.id }}" href="{% url 'sync:logs' %}?run={{ job.last.step.run_id }}&amp;step={{ job.last.step.pk }}&amp;range=all">See the log<span class="visually-hidden"> of {{ job.entry.title }}</span></a>{% endif %}{% else %}<span class="muted">No run yet</span>{% endif %}</div>
           <div class="runs-line">{% if job.last.step.ended_at %}{% local_time job.last.step.ended_at %}{% if job.last.took %} · <span class="visually-hidden">took </span>{{ job.last.took }}{% endif %}{% elif job.before %}Last: {{ job.before.badge.0|lower }},{% endif %}</div>
           <div class="runs-line{% if job.last.bad %} runs-bad{% endif %}">{% if job.before %}{% local_time job.before.step.ended_at %}{% elif job.last.step.state != "succeeded" %}{{ job.last.words }}{% endif %}</div>
         </td>

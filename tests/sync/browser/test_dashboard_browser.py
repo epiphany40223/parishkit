@@ -1,13 +1,15 @@
 """The Dashboard in a browser (#2214 task 10)."""
 
 import pytest
+from django.utils import timezone
 from playwright.sync_api import expect
 
 from parishkit.sync import scheduler
+from parishkit.sync.jobs.models import Run, Step
 
-from ..planned_jobs import DOWNLOAD
+from ..planned_jobs import DOWNLOAD, GROUPS
 from ..runs_states import STATES, FakeLoop, ended
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, axe_violations, visit, where
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -18,6 +20,25 @@ FITS = "document.documentElement.scrollWidth <= window.innerWidth"
 OVER = """() => [...document.querySelectorAll("#main tbody > tr > *")]
   .filter((cell) => cell.scrollWidth > cell.clientWidth)
   .map((cell) => cell.textContent)"""
+# The states that leave their cell. They don't break, and may take the space at
+# its end, which Firefox counts as running over.
+OUTSIDE = """() => [...document.querySelectorAll("#main td .badge")]
+  .filter((state) => state.getBoundingClientRect().right >
+    state.closest("td").getBoundingClientRect().right)
+  .map((state) => state.textContent)"""
+# The modules' names that reach under the state beside them.
+UNDER = """() => [...document.querySelectorAll("#dash-modules tbody tr")]
+  .filter((row) => {
+    const name = row.querySelector("a").getBoundingClientRect();
+    const state = row.querySelector(".badge").getBoundingClientRect();
+    return name.right > state.left && name.bottom > state.top + 1;
+  })
+  .map((row) => row.textContent)"""
+
+
+def ALERTS(response):
+    """Whether this answers a read of the alerts."""
+    return response.request.headers.get("x-parishkit-region") == "dash-alerts"
 
 
 @pytest.fixture
@@ -60,6 +81,87 @@ def test_it_updates_itself(page, dashboard):
     expect(page.locator("#dash-alerts")).to_contain_text(well, timeout=15_000)
     expect(runs.first).not_to_have_text(first, timeout=15_000)
     expect(link).to_be_focused()
+
+
+def notice(page, key):
+    """An alert by its job."""
+    return page.locator(f"#dash-notice-bad-{key.module}-{key.job}")
+
+
+def test_only_an_alert_that_changed_is_drawn_again(page, dashboard):
+    """The others stay as they are, and the focus in one of them, so that a
+    screen reader says only what is new."""
+    dashboard("failed")
+    page.evaluate("document.querySelector('#dash-alerts .notice').kept = true")
+    link = notice(page, DOWNLOAD).get_by_role("link")
+    link.focus()
+    ended((GROUPS, "failed", 4, {"reason": "No answer."}))
+    expect(notice(page, GROUPS)).to_be_visible(timeout=15_000)
+    expect(link).to_be_focused()
+    first = "document.querySelector('#dash-alerts .notice').kept === true"
+    assert page.evaluate(first)
+    ended((DOWNLOAD, "failed", 4, {"reason": "Another reason."}))
+    expect(notice(page, DOWNLOAD)).to_contain_text("Another reason.", timeout=15_000)
+    assert not page.evaluate(first)
+    expect(link).to_be_focused()
+    expect(page.locator("#dash-alerts .notice")).to_have_count(2)
+    ended((GROUPS, "succeeded", 4, {}), (DOWNLOAD, "succeeded", 4, {}))
+    expect(page.locator("#dash-all-clear")).to_be_visible(timeout=15_000)
+    expect(page.locator("#dash-alerts .notice")).to_have_count(0)
+
+
+def test_an_alert_waits_for_a_press_to_end(page, dashboard):
+    """It moves what is below it, but not while a button is down there."""
+    dashboard("well")
+    page.locator("#dash-modules-h").hover()
+    page.mouse.down()
+    at = where(page, ["#dash-module-google-groups"])
+    with page.expect_response(ALERTS, timeout=15_000):
+        ended((GROUPS, "failed", 4, {"reason": "No answer."}))
+    with page.expect_response(ALERTS, timeout=15_000):
+        pass
+    assert where(page, ["#dash-module-google-groups"]) == at
+    expect(notice(page, GROUPS)).to_have_count(0)
+    page.mouse.up()
+    expect(notice(page, GROUPS)).to_be_visible(timeout=15_000)
+
+
+@pytest.mark.parametrize("width", [1280, 320])
+def test_a_step_that_starts_or_ends_moves_nothing(page, dashboard, width):
+    """Running now has one height with a step that runs, with the next one
+    about to start, and with nothing to do."""
+    page.set_viewport_size({"width": width, "height": 900})
+    dashboard("running")
+    part = page.locator("#dash-running")
+    height = part.bounding_box()["height"]
+    step = Step.objects.get(state="running")
+    Step.objects.filter(pk=step.pk).update(state="succeeded", ended_at=timezone.now())
+    expect(part).to_contain_text("Starts next.", timeout=15_000)
+    assert part.bounding_box()["height"] == height
+    Step.objects.filter(run=step.run_id).update(
+        state="succeeded", ended_at=timezone.now()
+    )
+    Run.objects.filter(pk=step.run_id).update(
+        ended_at=timezone.now(), outcome="succeeded"
+    )
+    expect(part).to_contain_text("Nothing is running.", timeout=15_000)
+    assert part.bounding_box()["height"] == height
+
+
+def test_long_words_and_large_text_fit(page, dashboard):
+    """An address in an alert breaks, and at 320 px and 200% no name goes
+    under its module's state."""
+    dashboard("well")
+    ended((GROUPS, "failed", 4, {"reason": f"No answer for {'x' * 90}."}))
+    page.reload()
+    for width in (1280, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate(FITS)
+        over = "(el) => el.scrollWidth > el.clientWidth"
+        assert not page.locator("#dash-alerts .notice-body").evaluate(over)
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    assert page.evaluate(FITS) and page.evaluate(OUTSIDE) == []
+    assert page.evaluate(UNDER) == []
 
 
 def test_an_alert_leads_to_where_it_is_put_right(page, dashboard):

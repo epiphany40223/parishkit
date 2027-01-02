@@ -64,6 +64,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import connections, transaction
+from django.db.models import BooleanField, ExpressionWrapper, Max, Q
 from django.utils import timezone
 
 from parishkit.sync import audit
@@ -324,12 +325,25 @@ def _by_age(using: str, table: str, before: str):
 
 def _runs_by_age(using: str, before):
     """Delete the runs that ended before ``before``, with their steps, a batch
-    per step: the log of each has gone by then. A run without an end stays."""
-    from parishkit.sync.jobs.models import Run
+    per step: the log of each has gone by then. A run without an end stays.
 
+    So does, for each job, the last run with each of its results, those that
+    started apart from those that didn't: how a job is doing is read from them
+    (``jobs.alerts``, ``jobs.views``), and a failure doesn't end because it is
+    old. They are few, as results are. Runs that end meanwhile can only make
+    one of them needless, until the next pass.
+    """
+    from parishkit.sync.jobs.models import Run, Step
+
+    begun = ExpressionWrapper(Q(started_at__isnull=False), BooleanField())
+    lasts = Step.objects.using(using).filter(preview=False).annotate(begun=begun)
+    lasts = lasts.order_by().values("module", "job", "state", "begun")
+    lasts = lasts.annotate(last=Max("run"))
+    kept = {each["last"] for each in lasts}
     while True:
         with transaction.atomic(using=using):
             old = Run.objects.using(using).filter(ended_at__lt=before)
+            old = old.exclude(pk__in=kept)
             old = list(old.order_by("ended_at").values_list("pk", flat=True)[:RUNS])
             Run.objects.using(using).filter(pk__in=old).delete()
         yield len(old)

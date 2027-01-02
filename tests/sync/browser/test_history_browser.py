@@ -141,6 +141,22 @@ def test_a_page_asked_for_before_the_filter_changed(page, past, held):
     assert len(held) == 3
 
 
+def test_older_after_a_filter_that_failed(page, past, held):
+    """The list is seen from its start, and is then what the filters say."""
+    past()
+    page.locator("#history-job").select_option("google-groups.sync")
+    sent(page, held, 1)
+    held[0].abort()
+    expect(page.locator(LINE)).not_to_have_text("Loading runs…")
+    page.locator("#history-older").click()
+    assert sent(page, held, 2).startswith("before=")
+    held[1].continue_()
+    assert sent(page, held, 3) == "job=google-groups.sync&result="
+    held[2].continue_()
+    expect(page).to_have_url(re.compile(r"\?job=google-groups\.sync$"))
+    expect(page.locator(ROWS).first).to_be_in_viewport()
+
+
 def test_older_and_newer(page, past):
     """A page at a time, in place, with its address; the button keeps the
     focus, also where it can't be used any more. The list is then seen from

@@ -3,27 +3,43 @@ Dashboard; #2214 task 10).
 
 Nothing is stored for it: each alert is read from what is true as the page is
 asked for, and so is gone once that is put right, without anyone dismissing
-it. The notifications, which are sent once, are ``notify``'s.
+it. The notifications, which are sent once, are ``notify``'s. What an alert
+reads of a job's runs is kept when old runs are deleted
+(``logbook.retention``).
 """
 
 from dataclasses import dataclass
-from itertools import groupby
+from datetime import datetime, timedelta
 
 from django.urls import reverse
+from django.utils import timezone
 
-from parishkit.sync import scheduler
+from parishkit.sync import maintenance, scheduler
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import health
 from parishkit.sync.modules import missing, registry
 from parishkit.sync.modules.models import ModuleState
 
 from . import graph, queue
+from .graph import JobKey
 from .models import JobClock, State, Step
 
-# What a job's last turn can have come to, other than being skipped or
-# cancelled, which says nothing of the job.
+# What says how a job is doing: whether it can do its work. That it was
+# skipped, cancelled or interrupted doesn't.
 BAD = (State.FAILED, State.TIMED_OUT, State.STALLED)
-TOLD = (State.SUCCEEDED, State.INTERRUPTED, *BAD)
+TOLD = (State.SUCCEEDED, *BAD)
 HEALTH = {health.LOW_DISK: "Disk space is low"}
+# Seconds without the database before it is said: another writer can hold it
+# for a few.
+TROUBLE = 30
+# How late the scheduler may see a job's time. It looks every few seconds, and
+# has seen it also where the job then waits in line or is caught up.
+LATE = timedelta(minutes=10)
+# It sees none during an update: while that waits for the jobs that run, for
+# as long as the setting says, and then for this long.
+UPDATE = timedelta(hours=1)
+# When this process began: a time that passed before it is no delay yet.
+STARTED = timezone.now()
 
 
 @dataclass(frozen=True)
@@ -38,107 +54,191 @@ class Alert:
     url: str
     action: str
     level: str = "danger"
-    at: object = None
+    at: datetime | None = None
 
 
 def standing(entries) -> list[Alert]:
     """Every alert that stands, those in red first."""
+    running = Step.objects.filter(state=State.RUNNING)
+    stuck = {queue.key_of(step): step for step in running if step.stuck}
+    lasts = {key: last_of(key, state__in=TOLD) for key in entries}
     found = [
-        *of_schedules(entries),
-        *of_jobs(entries),
+        *of_scheduler(entries),
+        *of_jobs(entries, stuck, lasts),
         *of_upgrades(),
-        *of_skips(entries),
+        *of_skips(entries, stuck, lasts),
         *of_references(),
         *of_storage(),
     ]
     return sorted(found, key=lambda each: each.level != "danger")
 
 
-def of_schedules(entries) -> list[Alert]:
-    """Why no job runs by itself, if none does."""
+def last_of(key: JobKey, **which) -> Step | None:
+    """A job's newest step of this kind, other than in a Preview."""
+    every = Step.objects.filter(module=key.module, job=key.job, preview=False)
+    return every.filter(**which).order_by("-pk").first()
+
+
+def both(names: list[str]) -> str:
+    """Names in a sentence: "A", "A and B" or "A, B and C"."""
+    *most, last = names
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def of_scheduler(entries) -> list[Alert]:
+    """Why no job runs by itself, if none does, or else which are late."""
     on = [entry for entry in entries.values() if entry.on]
-    if on and not scheduler.here():
+    if not on:
+        return []
+    runs = reverse("sync:runs")
+    if not scheduler.here():
         words = "Jobs run only in Sync's own container. Ask your IT administrator."
-        return [
-            Alert("here", "No job can run", words, reverse("sync:runs"), "Open Runs")
-        ]
-    if any(entry.schedule for entry in on) and queue.parish_zone() is None:
+        return [Alert("here", "No job can run", words, runs, "Open Runs")]
+    if scheduler.unsure() >= TROUBLE:
         words = (
-            "Sync doesn't know the time zone that is saved. Choose the parish's "
-            "time zone again."
+            "Sync can't use its database now, and goes on trying. Until it can, what "
+            "this page says of the jobs may be old. Ask your IT administrator, who "
+            "checks first whether the server's disk is full."
         )
-        url = reverse("sync:settings-parish")
-        return [Alert("zone", "No scheduled job can run", words, url, "Open Settings")]
-    return []
+        return [Alert("database", "No job can start", words, runs, "Open Runs")]
+    zone = queue.parish_zone()
+    if zone is not None:
+        return of_delays(entries, zone)
+    if not any(entry.schedule for entry in on):
+        return []
+    words = (
+        "Sync doesn't know the time zone that is saved. Choose the parish's time "
+        "zone again."
+    )
+    url = reverse("sync:settings-parish")
+    return [Alert("zone", "No scheduled job can run", words, url, "Open Settings")]
 
 
-def of_jobs(entries) -> list[Alert]:
+def of_delays(entries, zone) -> list[Alert]:
+    """The jobs whose time the scheduler should have seen and hasn't."""
+    now, late = timezone.now(), LATE
+    # The scheduler knows of an update until the look in which it also sees
+    # which times have passed, and the flag is gone a little sooner.
+    if maintenance.active() or scheduler.drain_limit() is not None:
+        late = timedelta(seconds=CoreSettings.drain_limit()) + UPDATE
+    clocks = {
+        JobKey(clock.module, clock.job): clock for clock in JobClock.objects.all()
+    }
+    names, since = [], []
+    for key, entry in entries.items():
+        clock = clocks.get(key)
+        if not (clock and entry.on and entry.schedule) or entry.paused:
+            continue
+        if clock.schedule != entry.schedule.text:
+            continue  # It was changed just now, and counts from then.
+        due = entry.schedule.next_due(clock.settled_at, zone)
+        if now - max(due, STARTED) > late:
+            names.append(entry.title)
+            since.append(due)
+    if not names:
+        return []
+    title = f"{both(names)} {'are' if names[1:] else 'is'} late"
+    it, them = ("The first", "them") if names[1:] else ("It", "it")
+    words = (
+        f"{it} was due {queue.at(min(since), now, zone)}, and Sync hasn't started "
+        f"{them}. Ask your IT administrator to restart Sync."
+    )
+    return [Alert("late", title, words, reverse("sync:runs"), "Open Runs")]
+
+
+def of_jobs(entries, stuck, lasts) -> list[Alert]:
     """Each job that is paused, couldn't be stopped, or went badly the last
-    time. A job that is off has none: nobody waits for it."""
+    time that it told; and each that was cut off since, as what it did then
+    isn't known. A job that is off has none: nobody waits for it."""
     found = []
-    running = Step.objects.filter(state=State.RUNNING)
-    stuck = {queue.key_of(step) for step in running if step.stuck}
+    runs = reverse("sync:runs")
     for key, entry in entries.items():
         if not entry.on:
             continue
         name = f"{key.module}-{key.job}"
-        every = Step.objects.filter(module=key.module, job=key.job, preview=False)
-        last = every.filter(state__in=TOLD).order_by("-pk").first()
+        last = lasts[key]
+        cut = last_of(key, state=State.INTERRUPTED, started_at__isnull=False)
+        if cut and last and last.pk > cut.pk:
+            cut = None
         if key in stuck:
             words = (
                 "It may still be running, so it won't run again until Sync is "
                 "restarted. Ask your IT administrator to do that."
             )
             title = f"{entry.title} could not be stopped"
-            url = reverse("sync:runs")
-            found.append(Alert(f"stuck-{name}", title, words, url, "Open Runs"))
-        elif entry.paused:
-            why = f"The last time: {last.reason} " if last and last.reason else ""
+            found.append(Alert(f"stuck-{name}", title, words, runs, "Open Runs"))
+            continue
+        if entry.paused:
+            ended = cut or last
+            why = f"The last time: {ended.reason} " if ended and ended.reason else ""
             words = (
                 f"It crashed three times in a row. {why}Once the cause is gone, "
                 "turn it back on."
             )
             title = f"{entry.title} is paused"
-            url = reverse("sync:runs")
-            found.append(Alert(f"paused-{name}", title, words, url, "Open Runs"))
-        elif last and last.state in BAD:
+            found.append(Alert(f"paused-{name}", title, words, runs, "Open Runs"))
+            continue
+        if last and last.state in BAD:
             title = f"{entry.title} {queue.ENDED[last.state]}"
-            url = reverse("sync:run", args=[last.run_id])
-            words = last.reason
-            at = last.ended_at
-            found.append(Alert(f"bad-{name}", title, words, url, "Open run", at=at))
+            found.append(of_step(f"bad-{name}", title, last))
+        if cut:
+            title = f"{entry.title} was interrupted"
+            found.append(of_step(f"cut-{name}", title, cut, level="warning"))
     return found
 
 
-def of_skips(entries) -> list[Alert]:
+def of_step(name: str, title: str, step: Step, **values) -> Alert:
+    """The alert that says how one step ended, which leads to its run."""
+    url = reverse("sync:run", args=[step.run_id])
+    return Alert(name, title, step.reason, url, "Open run", at=step.ended_at, **values)
+
+
+def of_skips(entries, stuck, lasts) -> list[Alert]:
     """The jobs skipped three times in a row: one alert for all those that
     have the same reason. None for one that waits for a paused job."""
     many = JobClock.objects.filter(skips__gte=queue.SKIPS_ALERT)
-    many = {graph.JobKey(clock.module, clock.job) for clock in many}
-    skipped = []
+    many = {JobKey(clock.module, clock.job) for clock in many}
+    active = queue.active_steps() if many else {}
+    found: dict[str, list[JobKey]] = {}
     for key, entry in entries.items():
         needs = graph.plan([key]) if key in many and entry.on else ()
         if needs and not any(entries[needed].paused for needed in needs):
-            every = Step.objects.filter(module=key.module, job=key.job, preview=False)
-            last = every.filter(state=State.SKIPPED).order_by("-pk").first()
-            skipped.append((last.reason if last else "", entry.title))
-    found = []
-    for why, jobs in groupby(sorted(skipped), key=lambda each: each[0]):
-        titles = [title for _, title in jobs]
-        names = (
-            ", ".join(titles[:-1]) + " and " + titles[-1] if titles[1:] else titles[0]
+            why = in_the_way(key, needs, entries, active, stuck, lasts)
+            found.setdefault(why, []).append(key)
+    url = reverse("sync:runs")
+    alerts = []
+    for why, keys in found.items():
+        names = [entries[key].title for key in keys]
+        title = (
+            f"{both(names)} {'were' if names[1:] else 'was'} skipped three times in a "
+            "row"
         )
-        verb = "were" if titles[1:] else "was"
-        title = f"{names} {verb} skipped three times in a row"
-        url = reverse("sync:runs")
-        name = f"skips-{len(found)}"
-        found.append(Alert(name, title, why, url, "Open Runs", level="warning"))
-    return found
+        name = f"skips-{keys[0].module}-{keys[0].job}"
+        alerts.append(Alert(name, title, why, url, "Open Runs", level="warning"))
+    return alerts
+
+
+def in_the_way(key, needs, entries, active, stuck, lasts) -> str:
+    """Why a job would be skipped if its time came now, and not why it was:
+    that may be over. The first cause alone, as in a skip's own reason."""
+    for needed in needs:
+        name = entries[needed].title
+        if needed in stuck or (needed == key and key in active):
+            return queue.still_active(name, stuck.get(needed) or active[key], "is")
+        if needed == key:
+            break
+        if not entries[needed].on:
+            return f"{name} is off."
+        last = lasts[needed]
+        if last and last.state in BAD:
+            return queue.lacks(needed, last.state, last.reason, entries)
+    return "What was in the way then no longer is, so its next run can go ahead."
 
 
 def of_references() -> list[Alert]:
-    """Each module whose rules use something that can't be found, for as long
-    as they do."""
+    """Each module that is on and whose rules use something that can't be
+    found, for as long as they do. One that is off runs no rule."""
+    on = set(ModuleState.objects.filter(enabled=True).values_list("module", flat=True))
     return [
         Alert(
             f"missing-{manifest.name}",
@@ -150,21 +250,27 @@ def of_references() -> list[Alert]:
             level="warning",
         )
         for manifest, words in missing.standing()
+        if manifest.name in on
     ]
 
 
+def sentence(words: str) -> str:
+    """These words with a capital letter."""
+    return words[:1].upper() + words[1:]
+
+
 def of_upgrades() -> list[Alert]:
-    """Each module whose settings an update couldn't take over."""
-    failed = dict(
-        ModuleState.objects.exclude(upgrade_error="").values_list(
-            "module", "upgrade_error"
-        )
-    )
+    """Each module whose settings an update couldn't take over. It is off for
+    that, unless the update itself is given up (``modules.upgrades``)."""
+    failed = {
+        state.module: state for state in ModuleState.objects.exclude(upgrade_error="")
+    }
     return [
         Alert(
             f"upgrade-{manifest.name}",
-            f"{manifest.title} is off: its settings couldn't be updated",
-            f"{failed[manifest.name][:1].upper()}{failed[manifest.name][1:]}",
+            f"{manifest.title}{'' if failed[manifest.name].enabled else ' is off'}: "
+            "its settings couldn't be updated",
+            sentence(failed[manifest.name].upgrade_error),
             reverse("sync:module", args=[manifest.name]),
             f"Open {manifest.title}",
         )
