@@ -28,7 +28,7 @@ from parishkit.pk_cron_runner import JobResult
 from parishkit.sync import audit, maintenance, notify, runtime
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.jobs import catalog, datasets, loop, queue, supervise
+from parishkit.sync.jobs import catalog, datasets, limits, loop, queue, supervise
 from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live, Outcome, StepThread
@@ -120,10 +120,11 @@ class Stage:
     def __init__(self, limit=1, after_a_crash=False):
         self.up, self.seconds, self.start = True, 1_000_000.0, NOW
         self.threads, self.given_up, self.no_thread = [], [], False
+        self.limit = limit
         self.loop = loop.Loop(
             PATHS,
             alive=lambda: self.up,
-            limit=limit,
+            limit=lambda: self.limit,
             after_a_crash=after_a_crash,
             step_thread=self.thread,
             clock=lambda: self.seconds,
@@ -299,6 +300,43 @@ def test_as_many_steps_run_as_the_limit_allows(stage):
     assert play.jobs() == [CALENDARS, DOWNLOAD] and play.loop.steps() == (2, 0)
 
 
+def test_the_limit_is_read_in_each_pass(stage):
+    """Raised, another step starts. Lowered, what runs goes on, and nothing
+    starts until few enough run."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS, CONTACTS)
+    for key in (CALENDARS, GROUPS):
+        queue.run_now(key, PAT, NOW)
+    play = stage()
+    play.look()
+    assert play.jobs() == [CALENDARS]
+    play.limit = 2
+    play.look(loop.EVERY)
+    assert play.jobs() == [CALENDARS, DOWNLOAD]
+    play.limit = 1
+    play.look(loop.EVERY)
+    assert play.loop.steps() == (2, 0)
+    play.threads[1].end()
+    play.look(loop.EVERY)
+    assert play.jobs() == [CALENDARS, DOWNLOAD] and play.loop.steps() == (1, 0)
+
+
+def test_the_tick_goes_by_the_limit_too(stage):
+    """A job waits behind a Preview and another job. With two at a time the
+    Preview has the place that it could have, so its next time isn't skipped."""
+    turn_on(DOWNLOAD, GROUPS)
+    play = stage(limit=2)
+    play.look()
+    planted(CONTACTS)
+    planted(CALENDARS, kind=Kind.PREVIEW)
+    play.look(3600)
+    waiting = Run.objects.get(kind=Kind.SCHEDULE)
+    play.look(3600)
+    assert Run.objects.get(kind=Kind.SCHEDULE) == waiting
+    play.limit = 1
+    play.look(3600)
+    assert Run.objects.filter(kind=Kind.SCHEDULE).count() == 2
+
+
 def test_somebody_who_asks_need_not_wait_for_the_next_pass(stage):
     """As Run now will, and every end of a step."""
     turn_on(CALENDARS, DOWNLOAD)
@@ -312,7 +350,7 @@ def test_somebody_who_asks_need_not_wait_for_the_next_pass(stage):
     assert len(play.threads) == 1
     # Once: the looks after it are no passes again.
     queue.run_now(DOWNLOAD, PAT, NOW)
-    play.loop._limit = 2
+    play.limit = 2
     play.look(0.25)
     assert len(play.threads) == 1
     play.look(loop.EVERY)
@@ -1337,9 +1375,16 @@ def test_a_stuck_step_is_recorded_and_told_of(stage, sent):
     ((subject, body),) = sent
     assert subject == "ParishSoft download could not be stopped"
     assert reason in body and "It ran for 635 seconds." in body
-    assert "30 seconds to end by itself and 5 more" in body and "a reboot" in body
+    assert "30 seconds to end by itself and 5 more" in body
+    assert body.endswith(
+        "No job of this module, and none that needs its data, runs until Sync has been "
+        "restarted, and the server may need a reboot for that. Other jobs go on."
+    )
     play.look(loop.EVERY)
     assert play.loop.steps() == (1, 1) and len(sent) == 1
+    play.threads[-1].end(State.TIMED_OUT, reason=reason, stuck=True)
+    play.look()
+    assert "more once it was killed. No job of this module runs until" in sent[1][1]
 
 
 @pytest.mark.parametrize(
@@ -1363,10 +1408,10 @@ def test_the_administrators_are_told_of_bad_ends(stage, sent, state, words):
     # As settling would end a Preview that waited.
     play.loop._settled = True
     play.look()
-    assert len(play.threads) == 2
-    for thread in play.threads:
-        thread.end(State(state), reason="Why.")
-    play.look()
+    for turn in (1, 2):  # one after the other, as they are of one module
+        assert len(play.threads) == turn
+        play.threads[-1].end(State(state), reason="Why.")
+        play.look()
     told = [(f"Calendars sync {words}", f"Run {play.threads[0].order.run}: Why.")]
     assert sent == (told if words else [])
 
@@ -1665,6 +1710,6 @@ def test_it_gives_up_by_the_real_last_resort():
     """And its thread can't hold up the end of the process."""
     made = loop.Loop(PATHS, alive=lambda: True)
     assert made._give_up is supervise.end_worker
-    assert made._step_thread is StepThread and made._limit == 1
+    assert made._step_thread is StepThread and made._limit is limits.in_force
     assert made.thread.daemon and not made.thread.is_alive()
     assert threading.current_thread() is not made.thread

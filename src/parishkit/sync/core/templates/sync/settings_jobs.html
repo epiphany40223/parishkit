@@ -1,13 +1,27 @@
-{% comment %}
-The Jobs section's region (jobs spec, During an update). The model's
-validators are the one rule (core.changes.set_numbers, UI-R-015).
+{% load static %}{% comment %}
+The Jobs section's region (jobs spec, Concurrency and During an update). The
+model's validators are the one rule (core.changes.set_numbers, UI-R-015). More
+than one job at a time is unavailable, with the reason (UI-R-013), on a server
+with too little memory: settings.js keeps such a choice from being made, and
+what was chosen before stays.
 {% endcomment %}
 <form method="post" action="{% url 'sync:settings-jobs' %}" novalidate data-inplace data-inplace-region="jobs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
-  {% include "sync/settings_notices.html" with what="the wait time" reload=True %}
+  {% include "sync/settings_notices.html" with what="the job settings" reload=True %}
+  <fieldset class="field" aria-describedby="s-at-once-help s-at-once-memory s-at-once-small s-at-once-error">
+    <legend class="label">Jobs that run at the same time</legend>
+    <p class="help" id="s-at-once-help">One at a time is the default. More is faster when several are due, and needs more memory.</p>
+    {% for choice in at_once %}<label class="check"><input type="radio" id="s-at-once{% if not forloop.first %}-{{ choice.value }}{% endif %}" name="concurrent_runs" value="{{ choice.value }}"{% if choice.checked %} checked{% endif %}{% if choice.unavailable %} aria-disabled="true" aria-describedby="s-at-once-small"{% endif %}{% if at_once_error %} aria-invalid="true"{% endif %}><span>{{ choice.words }}</span></label>
+    {% endfor %}
+    <p class="help" id="s-at-once-memory">{{ memory }}</p>
+    <p class="help" id="s-at-once-small">{{ small }}</p>
+    <p class="field-error" id="s-at-once-error">{% if at_once_error %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ at_once_error }}{% endif %}</p>
+  </fieldset>
+  <h3>During an update</h3>
+  <p class="help settings-intro">While Sync installs an update, no new job starts. The update waits for the jobs that are running, and the others start after it.</p>
   {% for field in job_fields %}
   {% include "sync/settings_number.html" %}
   {% endfor %}
-  {% include "sync/settings_save.html" with id="jobs" label="Save wait time" %}
+  {% include "sync/settings_save.html" with id="jobs" label="Save job settings" %}
 </form>

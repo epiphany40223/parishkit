@@ -175,12 +175,10 @@ def of_jobs(entries, stuck, lasts) -> list[Alert]:
     for key, entry in entries.items():
         name = f"{key.module}-{key.job}"
         if key in stuck:
+            since = "may" if entry.on else "was turned off since, but may"
             words = (
-                "It may still be running, so it won't run again until Sync is "
-                "restarted. Ask your IT administrator to do that."
-                if entry.on
-                else "It was turned off since, but may still be running until Sync is "
-                "restarted. Ask your IT administrator to do that."
+                f"It {since} still be running. {queue.held_up_by_stuck(key.module)} "
+                "until Sync is restarted. Ask your IT administrator to do that."
             )
             title = f"{entry.title} could not be stopped"
             found.append(Alert(f"stuck-{name}", title, words, runs, "Open Runs"))
@@ -267,8 +265,10 @@ def in_the_way(key, needs, entries, active, stuck, lasts) -> str:
     that may be over. The first cause alone, as in a skip's own reason."""
     for needed in needs:
         name = entries[needed].title
-        if needed in stuck or (needed == key and key in active):
-            return queue.still_active(name, stuck.get(needed) or active[key], "is")
+        if left := queue.stuck_in(needed.module, stuck.values()):
+            return queue.still_active(queue.title(queue.key_of(left), entries), left)
+        if needed == key and key in active:
+            return queue.still_active(name, active[key], "is")
         if needed == key:
             break
         if not entries[needed].on:

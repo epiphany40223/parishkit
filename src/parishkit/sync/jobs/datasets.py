@@ -44,8 +44,9 @@ records in the order they were added::
 * **Name a collection that is empty too.** To read one that the dataset
   doesn't have is a mistake in the module (``KeyError``), never an empty list.
 * **Limits:** a record takes at most ``MAX_RECORD`` bytes as JSON, a dataset
-  ``MAX_DATASET``, and all that Sync holds at once ``MAX_IN_ALL``. Keep in
-  memory only what you need of each record.
+  ``MAX_DATASET``, and all that Sync holds at once ``MAX_IN_ALL``. A job
+  that makes one starts only when there is room for it beside the others'
+  (``queue.no_room``). Keep in memory only what you need of each record.
 * **Neither ``add`` nor ``read`` shows that the job is alive.** Long work on
   each record reports with ``ctx.count`` or ``phase.advance``, as elsewhere.
 * **It holds people's data**, so it is never kept: it goes when its run ends.
@@ -190,14 +191,15 @@ def why(error: OSError) -> str:
     return error.strerror or type(error).__name__
 
 
-def in_all() -> int:
-    """What the datasets of every run take now, in bytes."""
-    total = 0
+def kept() -> dict[str, int]:
+    """What the datasets of each run take now, in bytes, by its number."""
+    found: dict[str, int] = {}
     for path in (ROOT / "runs").glob("*/*"):
         # Another run's can go meanwhile.
         with suppress(FileNotFoundError):
-            total += path.lstat().st_size
-    return total
+            run = path.parent.name
+            found[run] = found.get(run, 0) + path.lstat().st_size
+    return found
 
 
 # ---- Writing -----------------------------------------------------------------
@@ -325,7 +327,7 @@ class Writer:
             if self._size >= self._looked:
                 self._looked = self._size + LOOK_EVERY
                 self._file.flush()
-                if in_all() > MAX_IN_ALL - LOOK_EVERY:
+                if sum(kept().values()) > MAX_IN_ALL - LOOK_EVERY:
                     raise self._failed(
                         f"has no room: all datasets together take {MAX_IN_ALL // MIB} "
                         "MiB at most"

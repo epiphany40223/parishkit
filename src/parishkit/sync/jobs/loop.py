@@ -29,7 +29,7 @@ from django.utils import timezone
 from parishkit.sync import audit, logbook, maintenance, notify, runtime
 from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 
-from . import catalog, datasets, previews, queue
+from . import catalog, datasets, limits, previews, queue
 from .catalog import Entry
 from .graph import JobKey
 from .models import Run, State, Step
@@ -103,7 +103,7 @@ class Loop:
         *,
         alive: Callable[[], bool],
         after_a_crash: bool = False,
-        limit: int = queue.CONCURRENCY,
+        limit: Callable[[], int] = limits.in_force,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = timezone.now,
@@ -387,7 +387,7 @@ class Loop:
         previews.forget_old(self._now())
         if not barrier:
             self._be_patient()
-            run = queue.tick(self._now(), self._limit)
+            run = queue.tick(self._now(), self._limit())
             if not self._ticked:
                 self._ticked, self._first_run = True, run
         if self._left:
@@ -523,9 +523,10 @@ class Loop:
         """Start every step that can. The row that says so is written first,
         so without the database nothing starts."""
         entries = catalog.entries()
+        limit = self._limit()  # afresh in each pass: a person can change it
         while self._alive():
             self._be_patient()
-            step = queue.start_next(self._now(), self._limit, new_runs=new_runs)
+            step = queue.start_next(self._now(), limit, new_runs=new_runs)
             if step is None:
                 return
             self._launch(step, entries)
@@ -650,10 +651,11 @@ class Loop:
         outcome, step = active.outcome, active.step
         if outcome.stuck:
             ran = self._clock() - active.started
-            where, goes_on = "", "Other jobs go on, but this one can't run"
+            where, others = "", " Other jobs go on."
+            held_up = queue.held_up_by_stuck(step.module)
             if step.preview:
-                where = " in a Preview"
-                goes_on = (
+                where, others = " in a Preview", ""
+                held_up = (
                     "All jobs go on, this one as well, but it may still be running"
                 )
             tell(
@@ -662,8 +664,8 @@ class Loop:
                 f"Run {step.run_id}: {queue.told(step, outcome.reason)} It ran for "
                 f"{ran:.0f} seconds. "
                 f"Sync gave it {GRACE:.0f} seconds to end by itself and "
-                f"{REAP_LIMIT:.0f} more once it was killed. {goes_on} until Sync has "
-                "been restarted, and the server may need a reboot for that.",
+                f"{REAP_LIMIT:.0f} more once it was killed. {held_up} until Sync has "
+                f"been restarted, and the server may need a reboot for that.{others}",
             )
         elif outcome.state in BAD and not step.preview:
             tell(

@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from parishkit.sync import jobs
 from parishkit.sync.audit.models import AuditRecord
-from parishkit.sync.jobs import alerts, history, previews, queue
+from parishkit.sync.jobs import alerts, datasets, history, previews, queue
 from parishkit.sync.jobs.catalog import entries
 from parishkit.sync.jobs.models import (
     JobClock,
@@ -32,7 +32,15 @@ from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.secrets import credentials, slots
 
-from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, ROSTERS, turn_on
+from .planned_jobs import (
+    CALENDARS,
+    DOWNLOAD,
+    GROUPS,
+    NOW,
+    ROSTERS,
+    planted,
+    turn_on,
+)
 from .revisions import rewrite_revision
 from .test_jobs_scheduler import nothing_real, sent, stage  # noqa: F401
 
@@ -673,6 +681,27 @@ def test_a_job_stands_in_line_once_behind_a_long_one(rule, limit, monkeypatch):
     assert [each.state for each in late.steps.all()] == [State.SKIPPED]
 
 
+@pytest.mark.parametrize("held", ["its turn", "the room"])
+def test_a_job_that_a_preview_keeps_waiting_with_a_place_free(rule, held, monkeypatch):
+    """Its module's turn is the Preview's, or the Preview's data takes the room
+    that its download needs."""
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(NOW, 3)
+    run = ask(rule)
+    step = queue.start_next(NOW, 3)
+    if held == "the room":
+        queue.finish(step, State.SUCCEEDED, NOW)
+        assert queue.start_next(NOW, 3).run_id == run.pk
+        full = {str(run.pk): datasets.MAX_IN_ALL}
+        monkeypatch.setattr(datasets, "kept", lambda: full)
+    first = queue.tick(NOW + HOUR, 3)
+    assert queue.start_next(NOW + HOUR, 3) is None
+    for hours in (2, 3, 4):
+        assert queue.tick(NOW + hours * HOUR, 3) is None
+    assert {step.state for step in first.steps.all()} == {State.QUEUED}
+    assert JobClock.objects.get(module=GROUPS.module).skips == 0
+
+
 def test_a_job_that_waits_for_more_than_a_preview_is_skipped(rule):
     """One that stands behind it is no reason."""
     turn_on(DOWNLOAD, GROUPS, CALENDARS)
@@ -744,6 +773,21 @@ def test_a_job_that_waits_for_its_data_is_skipped_beside_a_preview(rule):
     queue.start_next(NOW, 2)
     queue.run_now(GROUPS, PAT, NOW)
     assert "still waiting to start" in due_at(1, 2)
+
+
+@pytest.mark.parametrize("key", [GROUPS, DOWNLOAD])
+def test_it_is_refused_beside_a_stuck_job(rule, key):
+    """Of its module or of a producer's: it would only be skipped. A stuck
+    Preview is no reason, nor is another module's job."""
+    planted(ROSTERS, stuck=True)
+    planted(key, kind=Kind.PREVIEW, stuck=True)
+    assert previews.refusal(MODULE) is None
+    stuck = planted(key, stuck=True)
+    words = f"could not be stopped in run {stuck.run_id} and may still be running"
+    with pytest.raises(storage.Refused, match=words) as caught:
+        ask(rule)
+    assert caught.value.code == "blocked"
+    assert not Run.objects.filter(kind=Kind.PREVIEW, ended_at=None, actor=PAT).exists()
 
 
 def test_a_stuck_one_blocks_no_run(rule, monkeypatch):

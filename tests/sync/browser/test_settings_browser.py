@@ -5,12 +5,15 @@ form", "Collection table" and "Common states"; UI-R-004, UI-R-010,
 UI-R-013, UI-R-014, UI-R-015, UI-R-032, UI-A-002.
 """
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.accounts.providers import GOOGLE
 from parishkit.sync.core.models import CoreSettings
+from parishkit.sync.jobs import limits
 
 from .conftest import (
     ENGINES,
@@ -343,6 +346,40 @@ def test_a_section_saves_in_place(settings_page, app):
     assert len(posts) == 1
     assert posts[0].headers.get("x-parishkit-region") == "timezone-region"
     assert CoreSettings.load().timezone == "America/Denver"
+
+
+@pytest.mark.parametrize("megabytes", [961, 458])
+def test_how_many_jobs_run_at_once(
+    settings_page, app, tmp_path, monkeypatch, megabytes
+):
+    """Chosen and saved in place; on a small server more than one can't be
+    chosen, and the page says why."""
+    monkeypatch.setattr(limits, "MEMINFO", tmp_path / "meminfo")
+    limits.MEMINFO.write_text(f"MemTotal:  {megabytes * 1024} kB\n")
+    page = settings_page
+    visit(page, app.url(JOBS))
+    two = page.get_by_role("radio", name="Up to two")
+    save = page.locator("#jobs-save")
+    expect(save).to_have_attribute("aria-disabled", "true")
+    if megabytes < 900:
+        one = page.get_by_role("radio", name="One at a time")
+        expect(two).to_have_attribute("aria-disabled", "true")
+        expect(two).to_have_accessible_description(re.compile("sold with 1 GB"))
+        # By the keyboard it can be reached, to hear why, and not chosen.
+        one.focus()
+        page.keyboard.press("ArrowDown")
+        expect(two).to_be_focused()
+        expect(one).to_be_checked()
+        two.click(force=True)
+        expect(one).to_be_checked()
+        expect(save).to_have_attribute("aria-disabled", "true")
+        return
+    two.check()
+    expect(save).not_to_have_attribute("aria-disabled", "true")
+    save.click()
+    expect(page.locator("#jobs-status-outcome")).to_contain_text("This counts at once.")
+    expect(page.get_by_role("radio", name="Up to two")).to_be_checked()
+    assert limits.in_force() == 2
 
 
 def test_a_stale_save_is_refused_out_of_date(settings_page, app):

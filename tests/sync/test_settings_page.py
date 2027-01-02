@@ -9,13 +9,15 @@ notices) and UI-R-032 (row actions).
 
 import re
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
-from parishkit.sync import secrets
+from parishkit.sync import runtime, secrets
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.accounts.words import WORDS, address_words
 from parishkit.sync.audit.models import AuditRecord
@@ -23,6 +25,8 @@ from parishkit.sync.core import settings_page
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.core.settings_sections import administrators, jobs, parish, sign_in
 from parishkit.sync.core.settings_sections import logs as log_limits
+from parishkit.sync.jobs import limits
+from parishkit.sync.jobs.models import Kind, Run, Step
 
 from .lines import parts
 from .oidc import CLIENT_ID, TENANT
@@ -963,16 +967,30 @@ def test_the_addresses_before_the_pages_still_work(configured, old, url, region,
     assert version_for(url) != version
 
 
-# ---- The Jobs section (jobs spec, During an update) -------------------------
+# ---- The Jobs section (jobs spec, Concurrency and During an update) ---------
 
 
-def drain(client, minutes, version=None):
-    """Save the limit of an update's wait."""
+@pytest.fixture(autouse=True)
+def memory(monkeypatch, tmp_path):
+    """Says how many MB the server has: 1 GB, until a test says otherwise."""
+    monkeypatch.setattr(limits, "MEMINFO", tmp_path / "meminfo")
+
+    def has(megabytes):
+        """The server has so much."""
+        words = f"MemTotal:       {megabytes * 1024} kB\nMemFree:  1 kB\n"
+        limits.MEMINFO.write_text(words)
+
+    has(961)
+    return has
+
+
+def drain(client, minutes, version=None, at_once="1"):
+    """Save the limit of an update's wait, and how many jobs run at once."""
     given = {} if version is None else {"version": version}
     return post(
         client,
         "/settings/jobs/",
-        {"drain_limit_minutes": minutes},
+        {"drain_limit_minutes": minutes, "concurrent_runs": at_once},
         region="jobs-region",
         **given,
     )
@@ -984,7 +1002,7 @@ def test_change_how_long_an_update_waits(configured):
     page = configured.get("/settings/jobs/").content.decode()
     assert re.search(r'id="s-drain"[^>]*value="60"', page)
     assert "A job that still runs then is stopped." in page
-    assert "Save wait time</button>" in page
+    assert "Save job settings</button>" in page
     for minutes in (10, 120):
         response = drain(configured, str(minutes))
         assert response.status_code == 200
@@ -1012,6 +1030,174 @@ def test_a_stale_save_of_the_wait_is_refused(configured):
     drain(configured, "30")
     assert drain(configured, "90", old).status_code == 409
     assert CoreSettings.drain_limit() == 1800
+
+
+def at_once(body):
+    """The choices of how many jobs run at once: the one that is made, and
+    those that are unavailable."""
+    found = re.findall(r'<input[^>]*name="concurrent_runs" value="(\d)"([^>]*)>', body)
+    assert [value for value, _ in found] == ["1", "2", "3"]
+    (chosen,) = [value for value, rest in found if " checked" in rest]
+    assert not any(" disabled" in rest for _, rest in found)
+    for value, rest in found:
+        described = 'aria-describedby="s-at-once-small"' in rest
+        assert described == ('aria-disabled="true"' in rest), value
+    return chosen, [value for value, rest in found if "aria-disabled" in rest]
+
+
+def test_change_how_many_jobs_run_at_once(configured, monkeypatch):
+    """One by default. It holds at once, so the scheduler looks."""
+    woken = []
+    monkeypatch.setattr(jobs.scheduler, "wake", lambda: woken.append(1))
+    assert at_once(configured.get("/settings/jobs/").content.decode()) == ("1", [])
+    for many in ("3", "2"):
+        response = drain(configured, "60", at_once=many)
+        assert status_words(response) == (
+            "Saved. This counts at once. Jobs that are running go on."
+        )
+        assert at_once(response.content.decode()) == (many, [])
+        assert limits.in_force() == int(many)
+        assert last("settings.set").details == {"concurrent_runs": int(many)}
+    assert len(woken) == 2
+
+
+@pytest.mark.parametrize("many", ["0", "4", "", "two"])
+def test_no_other_number_of_jobs_at_once(configured, many):
+    """A page sends none of these; nothing else of the form is saved."""
+    response = drain(configured, "30", at_once=many)
+    assert response.status_code == 400
+    body = response.content.decode()
+    assert "Choose how many, from 1 to 3." in body
+    assert body.count('aria-invalid="true"') == 3
+    assert limits.in_force() == 1 and CoreSettings.drain_limit() == 3600
+
+
+def test_a_choice_stays_when_something_else_is_refused(configured):
+    """Shown as submitted, and not marked; nothing is saved."""
+    response = drain(configured, "5", at_once="3")
+    assert response.status_code == 400
+    body = response.content.decode()
+    assert at_once(body) == ("3", [])
+    assert body.count('aria-invalid="true"') == 1
+    assert CoreSettings.run_limit() == 1
+
+
+def test_a_stale_save_of_how_many_is_refused(configured):
+    """Somebody else has chosen since: the version counts this setting too."""
+    version = version_for("/settings/jobs/")
+    drain(configured, "60", at_once="3")
+    assert version_for("/settings/jobs/") != version
+    response = drain(configured, "60", version, at_once="2")
+    assert response.status_code == 409
+    assert CoreSettings.run_limit() == 3
+
+
+@pytest.mark.parametrize("stored, runs", [(0, 1), (4, 3), (70, 3)])
+def test_a_stored_number_out_of_bounds(configured, memory, stored, runs):
+    """It counts as the nearest that there is, which the page shows."""
+    CoreSettings.load()
+    CoreSettings.objects.update(concurrent_runs=stored)
+    assert limits.in_force() == runs
+    assert at_once(configured.get("/settings/jobs/").content.decode())[0] == str(runs)
+    memory(458)
+    assert limits.in_force() == 1
+
+
+def test_a_small_server_runs_one_job_at_a_time(configured, memory):
+    """More is unavailable with the reason, and refused to an older page. The
+    rest can be saved."""
+    memory(458)
+    body = configured.get("/settings/jobs/").content.decode()
+    assert at_once(body) == ("1", ["2", "3"])
+    need = "More than one at a time needs a server sold with 1 GB or more."
+    assert need in body and "This server has about 512 MB." in body
+    for many in ("2", " 2", "02", "3,"):
+        response = drain(configured, "30", at_once=many)
+        assert response.status_code == 400, many
+        body = response.content.decode()
+        assert body.count(need) > 1 and at_once(body) == ("1", ["2", "3"])
+        assert CoreSettings.run_limit() == 1 and CoreSettings.drain_limit() == 3600
+    assert drain(configured, "30").status_code == 200
+    assert CoreSettings.drain_limit() == 1800
+
+
+def test_a_server_that_was_made_smaller(configured, memory):
+    """One at a time at once, and the page says what was chosen. That stays,
+    whatever else is saved, and counts again with its memory back. Another
+    than that can't be chosen."""
+    drain(configured, "60", at_once="3")
+    memory(458)
+    assert limits.in_force() == 1
+    body = configured.get("/settings/jobs/").content.decode()
+    assert at_once(body) == ("3", ["2", "3"])
+    assert "Up to 3 was chosen before, but only one runs at a time now." in body
+    assert drain(configured, "30", at_once="3").status_code == 200
+    assert (limits.in_force(), CoreSettings.drain_limit()) == (1, 1800)
+    assert drain(configured, "30", at_once="2").status_code == 400
+    memory(961)
+    assert limits.in_force() == 3
+    memory(458)
+    assert drain(configured, "30", at_once="1").status_code == 200
+    memory(961)
+    assert limits.in_force() == 1
+
+
+@pytest.mark.parametrize(
+    "megabytes, small, words",
+    [
+        (230, True, "about 256 MB"),
+        (458, True, "about 512 MB"),
+        (700, True, "about 768 MB"),
+        (899, True, "about 850 MB"),
+        (900, False, "about 1 GB"),
+        (961, False, "about 1 GB"),
+        (1967, False, "about 2 GB"),
+        (7900, False, "about 8 GB"),
+    ],
+)
+def test_memory_as_people_know_it(configured, memory, megabytes, small, words):
+    """From exactly 900 MB it is enough, and never "1 GB" when it isn't."""
+    memory(megabytes)
+    assert (limits.too_small(), limits.server_memory_words()) == (small, words)
+    page = configured.get("/settings/jobs/").content.decode()
+    assert f"This server has {words}." in page
+
+
+def test_memory_that_can_not_be_read(configured):
+    """Nothing is claimed of the server, and the choice is the person's."""
+    limits.MEMINFO.unlink()
+    drain(configured, "60", at_once="2")
+    assert limits.in_force() == 2
+    body = configured.get("/settings/jobs/").content.decode()
+    assert at_once(body) == ("2", []) and "This server has" not in body
+
+
+def test_what_a_job_needs_in_memory(configured):
+    """The measured figure, until a job has run here."""
+    page = configured.get("/settings/jobs/").content.decode()
+    assert "A job needs about 140 MB of memory. This server has about 1 GB." in page
+    run = Run.objects.create(kind=Kind.MANUAL, queued_at=timezone.now())
+    for position, peak in enumerate((None, 90, 137, 31), 1):
+        Step.objects.create(
+            run=run,
+            position=position,
+            asked=True,
+            preview=False,
+            module="gone",
+            job=f"job{position}",
+            state="succeeded",
+            peak_memory=peak and peak * 1024 * 1024,
+        )
+    page = configured.get("/settings/jobs/").content.decode()
+    assert "The most memory a job has used here is 137 MB (" in page
+
+
+def test_the_installer_advises_the_same_memory():
+    """A server that it finds large enough can run more than one."""
+    # Read, never imported, as in test_cli_commands.py.
+    source = (Path(runtime.__file__).parent / "host/preflight.py").read_text()
+    found = re.search(r"ADVISED_MEMORY = .*, (\d+) \* 1024 \* 1024$", source, re.M)
+    assert int(found[1]) * jobs.MIB == limits.ENOUGH
 
 
 # ---- The Logs section (logging spec, Retention) -----------------------------

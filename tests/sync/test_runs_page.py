@@ -16,7 +16,7 @@ from django.utils import timezone
 from parishkit.sync import logbook, scheduler
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.jobs import catalog, queue, views
+from parishkit.sync.jobs import catalog, limits, queue, views
 from parishkit.sync.jobs.models import JobCrashes, Run, Step
 from parishkit.sync.logbook.models import LogRecord
 
@@ -26,6 +26,7 @@ from .planned_jobs import (
     DOWNLOAD,
     GROUPS,
     ROSTERS,
+    planted,
     setting,
     turn_on,
 )
@@ -323,6 +324,15 @@ def test_the_last_run_stands_in_for_none_under_way(page):
     now = words(page.read("runs-now"))
     assert now.startswith("Last run Google Groups sync") and "Cancel run" not in now
     assert "Downloaded 2,431 families" in page.read("runs-steps")
+
+
+def test_a_run_in_line_goes_by_the_limit_in_force(page, monkeypatch):
+    """Not by one at a time, whatever was chosen."""
+    monkeypatch.setattr(limits, "server_memory", lambda: 2 * 1024**3)
+    page.enter("waiting")
+    CoreSettings.objects.update(concurrent_runs=2)
+    planted(CALENDARS)
+    assert "Sync runs 2 jobs at a time, and" in words(page.read("runs-waiting"))
 
 
 def test_a_run_in_line(page):

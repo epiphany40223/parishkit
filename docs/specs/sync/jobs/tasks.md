@@ -316,7 +316,7 @@ Only a Linux test can show these:
 - [ ] **11** The Schedule tab and close out (`pr/sync-jobs-schedule`, Closes #2214)
   - [ ] **11.1** Each module's Schedule tab: On or Off, schedule (but for a job that makes a dataset) and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values. An update can leave a stored value that `JobSetting.clean` refuses: a schedule of a job that now makes a dataset, or in a form no longer read. The save clears such a schedule before it checks, so turning the job On or Off is never refused for a value the page doesn't even show.
     _Spec: spec.md#scheduling, ../modules/spec.md#manifest_
-  - [ ] **11.2** The Settings section for the maximum concurrent module runs (1 to 3, default 1), with what each needs in memory.
+  - [x] **11.2** The Settings section for the maximum concurrent module runs (1 to 3, default 1), with what each needs in memory.
     _Spec: spec.md#concurrency, ../core/spec.md#settings_
   - [ ] **11.3** Every placeholder of modules 4.3 and 4.4 for this issue is gone, with its pinning test.
   - [ ] **11.4** Measure memory on a 512 MB server with one step running (V7), and update the [footprint](../spec.md#footprint).

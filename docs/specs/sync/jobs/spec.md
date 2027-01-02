@@ -53,10 +53,10 @@ drain limit passed).
   too, or a busy server's queue would grow without end. This rule covers
   scheduled and Run now runs only. A producer is not skipped by it: its step
   waits (see [Datasets](#datasets)).
-  [Preview runs](#preview-runs) neither hold nor check it: they write
-  nothing upstream and use their own datasets, so a Preview never causes a
-  scheduled run to be skipped (it can only make one wait for a concurrency
-  slot).
+  [Preview runs](#preview-runs) neither count as such a run nor are refused
+  for one: they write nothing upstream and use their own datasets. A Preview
+  never causes a scheduled run to be skipped. It can only make one wait, for a
+  concurrency slot or for [its module's turn](#concurrency).
 - **Run now** is refused with the same reason instead of being recorded as
   skipped, since the person is there to be told.
 - **Jobs due together** run in one fixed order: a producer before its
@@ -295,6 +295,9 @@ counted, and it missed nothing. It runs at its next time.
     parish of 1,300 families takes 7.4 MB. At a limit, or when `/tmp` is full,
     the step fails and its reason names the dataset and the limit: "The dataset
     parishsoft.core is over 16 MiB."
+    - So one run can't hold two full datasets, as of two producers in a chain:
+      the second would reach the limit in all. Every other step would wait for
+      room while a stuck run holds more than 15 MiB.
   - **Ending a step for want of memory doesn't free its datasets' memory.** A
     step that the kernel kills cleans nothing up, and a dataset that is
     complete stays in any case. That memory comes back with the first sweep
@@ -317,8 +320,35 @@ counted, and it missed nothing. It runs at its next time.
   [Footprint](../spec.md#footprint)).
 - On a 1 GB VM it can be raised to 2–3, so independent consumers run in
   parallel once their producer finishes.
+- *Proposed:* **a server with less than 900 MB by its kernel's count runs one
+  step at a time,** whatever was chosen before it was made smaller. Two and
+  three can't be chosen there. 900 MB is also what the installer advises.
+  The choice made before stays stored, and counts again on a larger server.
+- **A change holds from the scheduler's next pass,** which saving it starts.
+  Lowered, it stops nothing that runs.
 - **First in, first out:** the earliest run's first step that can start takes
   a free slot. Steps behind one that has to wait may go ahead.
+- **One module runs one step at a time,** whatever the setting, a Preview's
+  steps included: its jobs may share a sign-in or write to the same place. The
+  second waits in line, and the Runs page says for which. It holds up no other
+  module's job behind it.
+  - This goes for a module that makes data too. So there is one ParishSoft
+    download at a time, and a Preview waits for a scheduled one.
+  - Beside a job that is [stuck](#never-twice-at-once), no step of its module
+    starts until Sync is restarted, a Preview's neither: it is skipped with that
+    reason, and so is each job that needs its data. The notification and the
+    alert say so. A stuck Preview holds nobody up, as it writes nothing.
+  - A job that is due again while it waits for another job of its module is
+    skipped, as for its own earlier run. It isn't when a Preview is in the way.
+- **A step that makes data waits until there is room for it:** for the most it
+  may write, beside all data there is and the most that the producers now
+  running may write ([the limits](#datasets)). So no job fails because others'
+  data takes the room.
+  - A larger room for more steps at a time would not do. A run keeps its data
+    until it ends, also while its next step waits for its module's turn. So
+    there can be more runs with data than steps at a time.
+  - While nothing else runs, such a step starts in any case, as no end would
+    make room for it.
 - The setting never means one module per VM; every module runs on the same
   VM.
 
@@ -384,14 +414,16 @@ counted, and it missed nothing. It runs at its next time.
   starts.
 - **One at a time for each module**, whoever asks and whichever record it is
   of. Another is refused, and says whose is under way. Any administrator can
-  cancel it. One that could not be stopped holds up no other, and no run of
+  cancel it. It waits while a job of the module runs, and a job while it runs
+  ([Concurrency](#concurrency)). One that could not be stopped holds up no
+  other, and no run of
   the job. It has a notification and an alert of its own, as it may still be
   running.
 - **It is refused before it is queued** when its edits could not be saved,
   when its settings or another part of the module's had a problem before that
   a save would leave, when the
-  module or one of its producers has no credential that it can use, and during
-  an update. So it is when the module's whole settings are larger than 2 MiB
+  module or one of its producers has no credential that it can use, when a job
+  of such a module is [stuck](#never-twice-at-once), and during an update. So it is when the module's whole settings are larger than 2 MiB
   (*Proposed*).
 - **One that waits goes on after an update or a restart.** If the update
   changed the module's `config_version`, its document is of the old one, so it
@@ -858,8 +890,9 @@ A job's scheduled and Run now runs never overlap, by four checks:
    file in the data volume while it lives, which the kernel drops when it
    ends. A second container on the same volume fails to start and says so,
    rather than run without a scheduler.
-3. **One running step per job.** The queue never starts a step whose job is
-   already running: it waits, or is skipped if that one is stuck. Behind it,
+3. **One running step per module.** The queue never starts a step while one
+   of the same module runs: it waits, or is skipped if that one is stuck.
+   Behind it,
    the database refuses a second row (a unique index over the running,
    non-Preview steps of a job), so a mistake there cannot start one.
 4. **A job is released only when its whole group is gone.** The step's
@@ -869,8 +902,9 @@ A job's scheduled and Run now runs never overlap, by four checks:
    one.
 
 **A group that KILL does not empty** (a process stuck in the kernel) keeps its
-step `running` and its job locked, and an alert says so, naming the job, the
-limit and the elapsed time. Other jobs go on, and so does the rest of its run:
+step `running` and its module's jobs locked, and an alert says so, naming the
+job, the limit and the elapsed time. Other modules' jobs go on, and so does the
+rest of its run:
 the jobs that need its data are skipped, and in a cancelled run every step left
 is cancelled. A step that reported success counts as failed then, with the
 reason that something it started could not be stopped, as that may still be

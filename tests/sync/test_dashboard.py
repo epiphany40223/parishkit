@@ -317,13 +317,35 @@ def test_a_job_that_could_not_be_stopped(loop):  # noqa: F811
     run_of((GROUPS, "running", 0, {"stuck": True}), ago=5)
     ((title, text),) = standing()
     assert title == "Google Groups sync could not be stopped"
-    assert "until Sync is restarted" in text
-    # It may be running all the same once it is off, and won't run again is no
-    # news then.
+    assert text.startswith(
+        "It may still be running. No job of this module runs until Sync is restarted."
+    )
+    # It may be running all the same once it is off.
     turn_on()
     ((title, text),) = standing()
     assert title == "Google Groups sync could not be stopped"
     assert text.startswith("It was turned off since, but may still be running")
+
+
+def test_a_download_that_could_not_be_stopped(loop):  # noqa: F811
+    """It holds up the jobs of other modules too."""
+    turn_on(DOWNLOAD)
+    planted(DOWNLOAD, stuck=True)
+    ((_, text),) = standing()
+    assert "No job of this module, and none that needs its data, runs until" in text
+
+
+def test_skips_behind_another_job_that_could_not_be_stopped(loop):  # noqa: F811
+    """The stuck job is of the same module, and not the one that is skipped."""
+    turn_on(DOWNLOAD, CONTACTS, REPORT)
+    stuck = planted(CONTACTS, stuck=True)
+    skips(REPORT, 3)
+    title, text = standing()[1]
+    assert title == "Unsubscribed report was skipped three times in a row"
+    assert text == (
+        f"Constant Contact sync could not be stopped in run {stuck.run_id} and may "
+        "still be running."
+    )
 
 
 def test_a_module_with_a_job_that_could_not_be_stopped(dashboard):
