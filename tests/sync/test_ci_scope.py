@@ -200,8 +200,10 @@ def test_sync_image_ships_no_documentation():
 # The decide output each Sync job follows, read from its `if`.
 OUTPUT = re.compile(r"needs\.decide\.outputs\.(sync\w*) != 'false'")
 # The test directories a job's pytest command runs, under tests/sync, and
-# the shared host modules' tests, which Sync's host jobs run (#3521).
-TARGET = re.compile(r"pytest((?: tests/(?:sync|hosttools)[\w/]*)+)")
+# the shared host modules' tests, which Sync's host jobs run (#3521). A job
+# with lanes names them where it starts each lane; what a lane ignores is not
+# one of them.
+TARGET = re.compile(r"(?:pytest|\blane [a-z]+)((?: tests/(?:sync|hosttools)[\w/]*)+)")
 
 
 def sync_job_targets():
@@ -230,7 +232,14 @@ def test_every_sync_job_runs_for_its_own_tests():
     checked too."""
     found = sync_job_targets()
     assert found == {
-        "sync-process": ("sync", ["tests/hosttools", "tests/sync/host"]),
+        "sync-tests": ("sync", ["tests/hosttools", "tests/sync/host"]),
+        "sync-process": (
+            "sync",
+            [
+                *("tests/hosttools", "tests/sync/host"),
+                *("tests/hosttools/process", "tests/sync/host/process"),
+            ],
+        ),
         "sync-podman": ("sync", ["tests/sync/host/podman"]),
         "sync-browser-engine": ("sync_browser", ["tests/sync/browser"]),
         "sync-image": ("sync_image", ["tests/sync/image"]),

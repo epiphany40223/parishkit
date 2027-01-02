@@ -1913,13 +1913,14 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     image comes through the registry mirror and apt retries a slow mirror
     (#892, #2053). It runs the whole of tests/sync/host and the shared
     host modules' tests (tests/hosttools, #3521) with no skip allowed,
-    bounded inside the step so a hang fails with its log (#2912), its
-    output in a file a leftover process cannot hold open, and the log,
-    results and leftovers kept whatever the end; then it checks the
-    process tests and the guard's were collected. Only the sync aggregate
-    needs it. It also runs the shared host modules' tier P, real cosign
-    on a recorded release (#3526), under a gate of its own that nothing
-    else sets, with the cosign the hosts pin installed by its sha256.
+    in two lanes at once, each bounded inside the step so a hang fails with
+    its log (#2912), its output in a file a leftover process cannot hold
+    open, and both logs, results and the leftovers kept whatever the end;
+    then it checks the process tests and the guard's were collected. Only
+    the sync aggregate needs it. It also runs the shared host modules' tier
+    P, real cosign on a recorded release (#3526), under a gate of its own
+    that nothing else sets, with the cosign the hosts pin installed by its
+    sha256.
     """
     workflow = ci_workflow()
     jobs = workflow["jobs"]
@@ -1965,17 +1966,40 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     # it was in, never the job's cancel, which keeps no log.
     limit = int(step["env"]["LIMIT"])
     assert 0 < limit <= job["timeout-minutes"] * 60 - 180
-    assert (
+    # The whole line, so that nothing in it leaves a test out or ends early.
+    # timeout gives its command INT's default back; env is a safeguard.
+    assert [
+        line.strip() for line in run.splitlines() if "pytest" in line.split("#")[0]
+    ] == [
         'timeout --signal=INT --kill-after=60 "$LIMIT" '
-        "python -m pytest tests/hosttools tests/sync/host " in run
-    )
-    assert "--ds=parishkit.sync.settings.test" in run
-    assert "--require-no-skips" in run
-    assert "--durations=30" in run
-    assert 'exit "$status"' in run
+        'env --default-signal=INT python -m pytest "$@" '
+        '--basetemp "/tmp/sync-process-$name" '
+        "--ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips "
+        '-v --durations=30 --junitxml="test-results/sync-process-$name.xml" '
+        '>"test-results/sync-process-$name.log" 2>&1 || status=$?'
+    ]
+    # Its failure is the job's, and nothing keeps it from running.
+    assert not {"if", "continue-on-error"} & step.keys()
+    assert "continue-on-error" not in job
+    # Two lanes at once. The second is the whole run without exactly the
+    # first's paths, so each test is in one of them, and in one only. The
+    # first is in the foreground, as its tests are about signals.
+    process = ["tests/hosttools/process", "tests/sync/host/process"]
+    others = ["tests/hosttools", "tests/sync/host"]
+    others += [f"--ignore={path}" for path in process]
+    assert all((ROOT / path).is_dir() for path in process)
+    lines = run.splitlines()
+    assert lines[lines.index("}") + 1 :][:5] == [
+        f"lane others {' '.join(others)} &",
+        "others=$!",
+        f"lane process {' '.join(process)}",
+        'wait "$others" || true',
+        "for p in /proc/[0-9]*; do",  # What is left, once both have ended.
+    ]
+    assert 'exit "$failed"' in run
     # The stop is told by timeout's statuses (124, 137 after the kill),
     # never by elapsed time, which $SECONDS rounds down.
-    assert '[ "$status" -eq 124 ] || [ "$status" -eq 137 ]' in run
+    assert '[ "$status" = 124 ] || [ "$status" = 137 ]' in run
     assert '-ge "$LIMIT"' not in run
     # No watchdog thread in pytest: a tier P test forks from it (#2913).
     assert "faulthandler_timeout" not in run
@@ -1983,10 +2007,8 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     # test leaves behind would hold that open and the step never end
     # (#2912's second hang). What is left is listed from /proc, never
     # killed, and the log's end is shown.
-    assert ">test-results/sync-process.log 2>&1 || status=$?" in run
     assert "test-results/sync-process-left.txt" in run
-    assert "for p in /proc/[0-9]*" in run
-    assert "tail -n 300 test-results/sync-process.log" in run
+    assert 'tail -n 300 "test-results/sync-process-$name.log"' in run
     commands = [line for line in run.splitlines() if not line.lstrip().startswith("#")]
     assert not [line for line in commands if re.search(r"(?<![-\w])p?kill\s", line)]
     names = [step["name"] for step in job["steps"]]
@@ -1998,15 +2020,81 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert keep["uses"].startswith("actions/upload-artifact@")
     kept = set(keep["with"]["path"].split())
     assert kept == {
-        "test-results/sync-process.log",
-        "test-results/sync-process.xml",
+        *(
+            f"test-results/sync-process-{lane}.{kind}"
+            for lane in ("process", "others")
+            for kind in ("log", "xml")
+        ),
         "test-results/sync-process-left.txt",
     }
-    check = steps["Check the process tests were collected"]["run"]
-    assert "tests.sync.host.process." in check
-    assert 'classname="tests.hosttools.process.test_recorded_release"' in check
-    assert 'classname="tests.hosttools.test_guard"' in check
+    # Each in the results of its own lane, so both have to be there.
+    check = steps["Check the process tests were collected"]["run"].splitlines()
+    assert check == [
+        f"grep -q 'classname=\"{module}\"' test-results/sync-process-{lane}.xml"
+        for module, lane in (
+            ("tests.sync.host.process.test_syscalls", "process"),
+            ("tests.hosttools.process.test_recorded_release", "process"),
+            ("tests.hosttools.test_guard", "others"),
+        )
+    ]
     assert needed_by(jobs, "sync-process") == ["sync"]
+
+
+@pytest.mark.parametrize(
+    ("process", "others", "failed"),
+    [
+        *((0, 0, 0), (1, 0, 1), (0, 1, 1), (124, 2, 1), (2, 137, 1)),
+        # No test was collected.
+        *((5, 0, 1), (0, 5, 1)),
+        *((0, None, 1), (None, 0, 1)),
+    ],
+)
+def test_a_failure_in_either_lane_of_sync_process_fails_it(
+    tmp_path, process, others, failed
+):
+    """The step itself, as CI's bash runs it, with a pytest that only answers:
+    both lanes end and are shown, whatever the other's end. With None the lane
+    cannot write how it ended."""
+    ends = {
+        lane: f"mkdir test-results/sync-process-{lane}.end"
+        if status is None
+        else f"exit {status}"
+        for lane, status in (("process", process), ("others", others))
+    }
+    fakes = {
+        # As timeout's own: the program's status, or its own at the limit.
+        "timeout": 'echo "limit $*"\nshift 3\nexec "$@"\n',
+        "env": 'shift\nexec "$@"\n',
+        "python": 'echo "ran $*"\ncase "$*" in\n'
+        f"*--ignore=*) sleep 1; {ends['others']} ;;\n"
+        f"*) {ends['process']} ;;\nesac\n",
+    }
+    for name, script in fakes.items():
+        (tmp_path / name).write_text(f"#!/bin/bash\n{script}")
+        (tmp_path / name).chmod(0o755)
+    steps = {step["name"]: step for step in workflow_jobs()["sync-process"]["steps"]}
+    step = steps["Sync host tests, process tests included"]
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**step["env"], "PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    said = result.stdout
+    assert result.returncode == failed, said + result.stderr
+    for lane, status in (("process", process), ("others", others)):
+        assert f"== lane {lane}: status {'none' if status is None else status} " in said
+        stopped = f"::error::Sync host tests, lane {lane}, stopped: "
+        assert (stopped in said) is (status in (124, 137))
+        assert (
+            "ran -m pytest tests/hosttools"
+            in (tmp_path / f"test-results/sync-process-{lane}.log").read_text()
+        )
+    # The list of what is left comes last, once both lanes have ended.
+    assert "== processes still in the container" in said.split("== lane process")[1]
 
 
 def test_sync_process_installs_the_cosign_the_hosts_pin():
