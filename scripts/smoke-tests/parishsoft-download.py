@@ -7,7 +7,8 @@ which ones the key opens, and shows their names and numbers.
 
 It only reads. It writes no file, and prints counts, sizes and seconds, the
 parish's name, and ParishSoft's names of fields: no person, ministry or
-workgroup, and no word of an error that ParishSoft sends.
+workgroup, and no word of an error that ParishSoft sends. However it ends, it
+says so in a sentence of its own, without a path, the key, or a traceback.
 """
 
 from __future__ import annotations
@@ -23,12 +24,23 @@ import re
 import resource
 import sys
 import time
+import warnings
 from collections import Counter, defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
-import django
-import requests
+
+def quietly(kind, error, trace) -> None:
+    """What an end says that nothing else has told: its kind alone."""
+    stopped = issubclass(kind, KeyboardInterrupt)
+    print("\nStopped." if stopped else f"\nIt ended with {kind.__name__}.")
+
+
+if __name__ == "__main__":
+    sys.excepthook = quietly  # also while the next lines are read
+
+import django  # noqa: E402
+import requests  # noqa: E402
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "parishkit.sync.settings.test")
 django.setup()
@@ -75,10 +87,17 @@ PERSON = {
     MEMBER_WORKGROUP: ("memberDUID", "memberId"),
     FAMILY_WORKGROUP: ("familyDUID", "familyId"),
 }
+# The client's words for a key that doesn't open the named organization.
+NOT_OPENED = "the ParishSoft key does not reach organization {}"
+PAGES = ("PageNumber", "startRowIndex", "Offset")  # each list's name for it
 # Each row names its organization here, where ParishSoft gives that.
 OWNER = {name: field for name, (field, _) in ORGANIZATION_FIELDS.items()} | {
     "members/contact/list": "ownerOrganizationID"
 }
+
+
+class Unusable(Exception):
+    """Something given to this program that it can't use, in fixed words."""
 
 
 class Refused(Exception):
@@ -86,20 +105,38 @@ class Refused(Exception):
 
 
 @dataclasses.dataclass
-class Seen:
-    """What one list answered, in numbers. A list is many: all the rosters of
-    ministries are one here."""
+class Rows:
+    """The rows of one list, or of several added up."""
 
-    requests: int = 0
     rows: int = 0
-    size: int = 0
-    largest: int = 0
-    seconds: float = 0.0
     owners: Counter = dataclasses.field(default_factory=Counter)
     filled: Counter = dataclasses.field(default_factory=Counter)
     empty: Counter = dataclasses.field(default_factory=Counter)
     nobody: int = 0
     no_rows: Counter = dataclasses.field(default_factory=Counter)
+
+
+@dataclasses.dataclass
+class Seen:
+    """What the lists of one name answered: all the rosters of ministries are
+    one here. ``lists`` has the rows of each by its address, of its last reading
+    only, as the client reads a list again that changed meanwhile."""
+
+    requests: int = 0
+    size: int = 0
+    largest: int = 0
+    seconds: float = 0.0
+    lists: dict[str, Rows] = dataclasses.field(default_factory=dict)
+
+    def all(self) -> Rows:
+        """The rows of every list."""
+        whole = Rows()
+        for each in self.lists.values():
+            whole.rows += each.rows
+            whole.nobody += each.nobody
+            for name in ("owners", "filled", "empty", "no_rows"):
+                getattr(whole, name).update(getattr(each, name))
+        return whole
 
 
 class Watched(requests.Session):
@@ -112,6 +149,7 @@ class Watched(requests.Session):
         self.seen: dict[str, Seen] = defaultdict(Seen)
         self.failed: Counter = Counter()
         self.names: dict[int, str] = {}  # of the organizations
+        self.last = "nothing"  # the list that was asked last
 
     def request(self, method, url, **options):
         """Send one request, if it is one of ``READS``."""
@@ -119,6 +157,7 @@ class Watched(requests.Session):
         if (method.upper(), name) not in READS:
             raise Refused(f"{method.upper()} {name}")
         options["allow_redirects"] = False  # the key goes nowhere else
+        self.last = name
         began = time.monotonic()
         try:
             answer = super().request(method, url, **options)
@@ -130,15 +169,20 @@ class Watched(requests.Session):
         seen.seconds += time.monotonic() - began
         seen.size += len(answer.content)
         seen.largest = max(seen.largest, len(answer.content))
-        if answer.status_code == 200:
-            asked = {**(options.get("params") or {}), **(options.get("json") or {})}
-            self.count(name, seen, answer.json() if answer.content else [], asked)
-        else:
+        if answer.status_code != 200:
             self.failed[f"HTTP {answer.status_code}"] += 1
+            return answer
+        asked = {**(options.get("params") or {}), **(options.get("json") or {})}
+        first = all(asked.get(page, 1) == 1 for page in PAGES)
+        if first or url not in seen.lists:
+            seen.lists[url] = Rows()
+        with contextlib.suppress(ValueError):  # no JSON: the client says so
+            given = answer.json() if answer.content else []
+            self.count(name, seen.lists[url], given, first)
         return answer
 
-    def count(self, name: str, seen: Seen, answer, asked: dict) -> None:
-        """Count one page's rows."""
+    def count(self, name: str, seen: Rows, answer, first: bool) -> None:
+        """Count one page's rows; ``first`` if it is the first one."""
         envelope = isinstance(answer, dict)
         rows = (answer.get("data") if envelope else answer) or []
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -149,7 +193,7 @@ class Watched(requests.Session):
                 row.get("organizationID"): row.get("organizationReportName")
                 for row in rows
             }
-        if name in PERSON and not rows and asked.get("PageNumber") == 1:
+        if name in PERSON and not rows and first:
             total = (answer.get("pagingInfo") or {}) if envelope else {}
             seen.no_rows[total.get("totalRecords") if envelope else "a bare list"] += 1
         for row in rows:
@@ -193,32 +237,37 @@ def memory() -> int:
 def report(session: Watched, organization: int | None) -> list[str]:
     """Print what came, and return what isn't as Sync expects."""
     wrong = []
+    lists = {name: seen.all() for name, seen in session.seen.items()}
     print("\nList, requests, rows, size, largest answer, seconds:")
     for name, seen in session.seen.items():
         print(
-            f"  {name}: {seen.requests}, {seen.rows}, {megabytes(seen.size)}, "
+            f"  {name}: {seen.requests}, {lists[name].rows}, {megabytes(seen.size)}, "
             f"{megabytes(seen.largest)}, {seen.seconds:.1f}"
         )
     each = session.seen.values()
     print(
-        f"  All: {sum(s.requests for s in each)}, {sum(s.rows for s in each)}, "
+        f"  All: {sum(s.requests for s in each)}, "
+        f"{sum(rows.rows for rows in lists.values())}, "
         f"{megabytes(sum(s.size for s in each))}"
     )
+    print("  Of a list that was read again, the rows are those of the last time.")
     print(f"  Requests that failed: {dict(session.failed) or 'none'}")
 
     print("\nRows that name this organization, another, none:")
     for name, field in OWNER.items():
-        owners = session.seen[name].owners if name in session.seen else Counter()
+        owners = lists[name].owners if name in lists else Counter()
         if owners and organization is not None:
             own, none = owners[str(organization)], owners["None"]
             other = owners.total() - own - none
             print(f"  {name} ({field}): {own}, {other}, {none}")
-            if other or none:
+            # A key that opens several brings the others' rows: they are dropped.
+            if none or (other and len(session.names) < 2):
                 wrong.append(f"{name}: not every row names this organization")
+    print("  Families, family groups and the rosters name none.")
 
     print("\nFields that Sync needs: filled, empty, left out:")
     for name, fields in FIELDS.items():
-        if name not in session.seen or not (seen := session.seen[name]).rows:
+        if name not in lists or not (seen := lists[name]).rows:
             continue
         for field in sorted(fields):
             full, empty = seen.filled[field], seen.empty[field]
@@ -228,8 +277,8 @@ def report(session: Watched, organization: int | None) -> list[str]:
 
     print("\nRosters without a row, by the total that ParishSoft gives:")
     for name in PERSON:
-        if name in session.seen:
-            seen = session.seen[name]
+        if name in lists:
+            seen = lists[name]
             print(f"  {name}: {dict(seen.no_rows) or 'none'}")
             print(f"  {name}, rows that name nobody: {seen.nobody}")
             if set(seen.no_rows) - {0}:
@@ -241,7 +290,7 @@ def report(session: Watched, organization: int | None) -> list[str]:
 
 def judge(loaded, today: dt.date) -> list[str]:
     """Do with the data what Sync's download does, print what it finds, and
-    return what it refuses."""
+    return what Sync would refuse or not use."""
     contacts = sum("py contactInfo" in each for each in loaded.members.values())
     print(f"\nActive: {len(loaded.families)} families, {len(loaded.members)} members")
     print(f"  Members without a contact row: {len(loaded.members) - contacts}")
@@ -271,6 +320,9 @@ def judge(loaded, today: dt.date) -> list[str]:
     print(f"  Rosters that Sync would not use: {counts.unusable}")
     print(f"  Rosters with a row that names nobody: {unread}")
 
+    wrong = []
+    if counts.unusable:
+        wrong.append(f"{counts.unusable} rosters that Sync would not use")
     chosen = RosterChoice(
         ministries=kinds[data.MINISTRY].keys(),
         member_workgroups=kinds[data.MEMBER_WORKGROUP].keys(),
@@ -284,55 +336,110 @@ def judge(loaded, today: dt.date) -> list[str]:
             today=today,
         )
     except StepFailed as error:
-        # Sync's own words: counts, fields, and a roster's number.
-        return [f"Sync's download would fail: {error.reason}"]
-    print(f"\nSync's download would succeed, and keep {megabytes(out.size)}.")
-    return []
+        # Sync's own words: counts and fields, and a roster's number, which goes.
+        reason = re.sub(
+            r"is in \w[\w ]* \d+ has", "is in one of them has", error.reason
+        )
+        words = f"With every roster chosen, Sync's download would fail: {reason}"
+        return [*wrong, words.removesuffix(".")]
+    print(
+        "\nWith every roster chosen, Sync's download would succeed, and keep "
+        f"{megabytes(out.size)}."
+    )
+    return wrong
+
+
+class Arguments(argparse.ArgumentParser):
+    """Says what is wrong without repeating it: it may be the key."""
+
+    def error(self, message: str):
+        """End, in fixed words."""
+        raise Unusable(
+            "Give --api-key-file and the key's file, --organization-id and your "
+            "parish's number once you know it, and --send."
+        )
+
+
+def key_of(path: Path) -> str:
+    """The key in a file."""
+    try:
+        key = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        raise Unusable("The key's file isn't a text file.") from None
+    except (OSError, ValueError):
+        raise Unusable(
+            "The key's file can't be read. Is its path after --api-key-file right?"
+        ) from None
+    if not key:
+        raise Unusable("The key's file is empty.")
+    if not key.isascii() or not key.isprintable() or " " in key:
+        raise Unusable("The key's file has more in it than a key.")
+    return key
+
+
+def number_of(text: str | None) -> int | None:
+    """The organization's number, or None if none was given."""
+    if text is None:
+        return None
+    if text.isascii() and text.isdigit() and len(text) <= 10 and 0 < int(text) < 2**31:
+        return int(text)
+    raise Unusable("After --organization-id stands your parish's number, above 0.")
 
 
 def main(arguments: list[str] | None = None) -> int:
+    """Look, and end in a fixed sentence whatever happens: a traceback, or what an
+    error says, would show paths, the key or a person, and this is sent on."""
+    logging.disable()  # the client's own lines
+    warnings.simplefilter("ignore")
+    try:
+        return look(arguments)
+    except Unusable as error:
+        print(error)
+        return 2
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    except Exception as error:
+        print(f"\nIt ended with {type(error).__name__}.")
+    return 1
+
+
+def look(arguments: list[str] | None) -> int:
     """Load once, and report."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = Arguments(description=__doc__)
     parser.add_argument("--api-key-file", required=True, type=Path)
     parser.add_argument(
-        "--organization-id", type=int, help="the parish's number; nothing else loads"
+        "--organization-id", help="the parish's number; nothing else loads"
     )
     parser.add_argument("--send", action="store_true", help="really ask ParishSoft")
     args = parser.parse_args(arguments)
+    number = number_of(args.organization_id)
     if not args.send:
         print("Nothing was asked. Add --send to load from ParishSoft, read-only:")
         for method, name in sorted(READS):
             print(f"  {method} {name}")
         return 0
 
-    logging.disable()  # the client's own lines
     config = ParishSoftConfig(
-        api_key=args.api_key_file.read_text(encoding="utf-8").strip(),
+        api_key=key_of(args.api_key_file),
         cache_dir=Path("."),
         cache_enabled=False,  # nothing is written
-        organization_id=args.organization_id,
+        organization_id=number,
     )
     session = Watched(config.api_base_url)
     client = ParishSoftClient(config, session=session)
     today, before, began = dt.date.today(), memory(), time.monotonic()
-    loaded, organization, failed = None, None, ""
-
-    def progress(what: str, count: int) -> None:
-        """Show that it goes on."""
-        if what != "ministry_roster":
-            print(f"  loaded {what}: {count}", flush=True)
-
+    loaded, failed = None, ""
     try:
-        if args.organization_id is None:
+        if number is None:
             # The client would take "none" for "any", and so another parish's.
             client.post_uncached("organizations/search", {})
             print("The key opens:")
-            for number, name in session.names.items():
-                print(f"  {name}: --organization-id {number}")
+            for each, name in session.names.items():
+                print(f"  {name}: --organization-id {each}")
             print("Nothing else was asked. Repeat it with your parish's number.")
             return 0
-        organization = client.validate_organization()
-        print(f"Parish: {session.names.get(organization)}")
+        client.validate_organization()
+        print(f"Parish: {session.names.get(number)}")
         print(f"Organizations that the key reaches: {client.organizations_reached}")
         print("Loading. This takes a minute or two.", flush=True)
         loaded = load_families_and_members(
@@ -343,31 +450,52 @@ def main(arguments: list[str] | None = None) -> int:
             rows_follow_member=True,
             progress=progress,
         )
-    except ParishSoftAPIError as error:
-        # An answer's text may hold anybody's data; only after a 200 it is the
-        # client's own.
-        own = f": {error.response_text}" if error.status_code == 200 else ""
-        failed = f"The load failed with HTTP {error.status_code}{own}"
-    except ConfigError as error:
-        # Before the first list it says what is wrong with the organization.
-        own = f": {error}" if organization is None else ""
-        failed = f"The load failed with ConfigError{own}"
-    except Refused as error:
-        failed = f"The load wanted something that isn't a known read: {error}"
-    except Exception as error:  # its words may hold a person's data
-        failed = f"The load failed with {type(error).__name__}"
+    except KeyboardInterrupt:
+        failed = "Stopped: the numbers are of what had come by then"
+    except Exception as error:
+        failed = f"The load failed: {words_of(error, number)}"
+    if failed:
+        failed += f". The last list asked was {session.last}"
     print(f"\nSeconds: {time.monotonic() - began:.0f}")
-    print(f"Memory: {megabytes(before)} before, at most {megabytes(memory())}")
     print(f"Lists that were read again: {client._rereads}")
 
+    after = memory()
     wrong = [failed] if failed else []
-    wrong += report(session, organization)
+    wrong += report(session, number)
     if loaded is not None:
         wrong += judge(loaded, today)
+    print(
+        f"\nMemory: {megabytes(before)} before, at most {megabytes(after)} while "
+        f"loading, {megabytes(memory())} in all."
+    )
     print("\nNot as Sync expects:" if wrong else "\nAll is as Sync expects.")
     for each in wrong:
-        print(f"  {each}")
+        print(f"  {each}.")
     return 1 if wrong else 0
+
+
+def progress(what: str, count: int) -> None:
+    """Show that it goes on."""
+    if what != "ministry_roster":
+        print(f"  loaded {what}: {count}", flush=True)
+
+
+def words_of(error: Exception, number: int | None) -> str:
+    """What ended the load, without a word that isn't this program's or the
+    client's own: an answer, or what an error says of one, may hold anybody's
+    data."""
+    if isinstance(error, Refused):
+        return f"it wanted {error}, which isn't a known read"
+    if isinstance(error, ParishSoftAPIError):
+        if error.endpoint == "pagination":  # the client calls it HTTP 500
+            return "an answer had an unexpected shape"
+        # After a 200 the words are the client's: counts, or that it isn't JSON.
+        own = f", {error.response_text}" if error.status_code == 200 else ""
+        return f"HTTP {error.status_code}{own}"
+    if isinstance(error, ConfigError) and str(error) == NOT_OPENED.format(number):
+        return f"the key doesn't open organization {number}"
+    last = getattr(error, "last_exception", None) or error
+    return type(last).__name__
 
 
 if __name__ == "__main__":

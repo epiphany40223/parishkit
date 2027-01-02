@@ -64,6 +64,13 @@ def asked(monkeypatch):
         pages = ("PageNumber", "startRowIndex", "Offset")
         page = next((int(v) for k, v in {**asks, **body}.items() if k in pages), 1)
         rows = parish.ANSWERS[name]
+        if isinstance(rows, BaseException):
+            raise rows
+        if isinstance(rows, bytes | dict):
+            answer._content = (
+                rows if isinstance(rows, bytes) else json.dumps(rows).encode()
+            )
+            return answer
         if isinstance(rows, int):
             answer.status_code = rows
             answer._content = b"Ann Example wrote this"
@@ -129,11 +136,11 @@ def test_another_parishs_key_loads_nothing(run, asked):
     """Only the first request is sent."""
     code, said = run("--send", number=6)
     assert code == 1 and len(asked) == 1
-    assert "the ParishSoft key does not reach organization 6" in said
+    assert "The load failed: the key doesn't open organization 6." in said
 
 
 def test_a_key_that_opens_two_loads_the_one_that_was_named(run, asked):
-    """Rows of the other one are told."""
+    """Rows of the other one are told, and dropped, so they are no fault."""
     both = {"organizationID": 6, "organizationReportName": "Other"}
     parish.ANSWERS["organizations/search"].insert(0, both)
     other = parish.member(15, 1, "Ann") | {"organizationID": 6}
@@ -146,7 +153,7 @@ def test_a_key_that_opens_two_loads_the_one_that_was_named(run, asked):
     assert all(
         b"6" not in r.body for r in asked if b"organizationIDs" in (r.body or b"")
     )
-    assert code == 1  # the rows of two parishes are for a person to look at
+    assert code == 0 and "All is as Sync expects." in said
 
 
 def test_a_parish_as_sync_expects_it(run, asked):
@@ -194,7 +201,7 @@ def change(name, **values):
 
 
 ROSTER = "ministry/300/minister/list"
-TYPES = "ministry/{}/minister/list"
+LAST = TYPES = "ministry/{}/minister/list"
 
 
 @pytest.mark.parametrize(
@@ -218,20 +225,40 @@ TYPES = "ministry/{}/minister/list"
         ),
         (
             lambda: parish.ANSWERS[ROSTER][0].update(memberId=None),
-            "The load failed with TypeError",
+            f"The load failed: TypeError. The last list asked was {LAST}",
         ),
         (
             lambda: parish.ANSWERS[ROSTER][0].update(startDate="Ann"),
-            "The load failed with ConfigError",
+            f"The load failed: ConfigError. The last list asked was {LAST}",
         ),
         (
             lambda: parish.ANSWERS.update({ROSTER: 403}),
-            "The load failed with HTTP 403",
+            f"The load failed: HTTP 403. The last list asked was {LAST}",
         ),
         (
             lambda: parish.ANSWERS.update({"organizations/search": []}),
-            "The load failed with ConfigError: the ParishSoft key does not reach "
-            "organization 5",
+            "The load failed: the key doesn't open organization 5. The last list "
+            "asked was organizations/search",
+        ),
+        (
+            lambda: parish.ANSWERS.update({ROSTER: {"data": "Ann Example"}}),
+            "The load failed: an answer had an unexpected shape. The last list asked "
+            f"was {LAST}",
+        ),
+        (
+            lambda: parish.ANSWERS.update({ROSTER: b"<p>Ann Example</p>"}),
+            "The load failed: HTTP 200, invalid JSON response from ParishSoft: "
+            "Expecting value: line 1 column 1 (char 0). The last list asked was "
+            f"{LAST}",
+        ),
+        (
+            lambda: parish.ANSWERS.update({ROSTER: requests.ConnectTimeout("Ann")}),
+            f"The load failed: ConnectTimeout. The last list asked was {LAST}",
+        ),
+        (
+            lambda: parish.ANSWERS.update({ROSTER: KeyboardInterrupt("Ann")}),
+            "Stopped: the numbers are of what had come by then. The last list asked "
+            f"was {LAST}",
         ),
     ],
 )
@@ -240,17 +267,18 @@ def test_what_is_not_as_sync_expects(run, broken, said):
     broken()
     code, text = run("--send")
     end = text.partition("Not as Sync expects:\n")[2].splitlines()
-    assert code == 1 and f"  {said}" in end, text
+    assert code == 1 and f"  {said}." in end, text
     assert "Requests that failed: " in text
 
 
 def test_an_empty_roster_without_a_total(run, script, asked):
     """Sync takes a roster for empty only if ParishSoft says that it is."""
     session = script.Watched("https://x.example")
-    for answer in ([], {"data": [], "pagingInfo": {}}, {"data": []}):
-        session.count(TYPES, session.seen[TYPES], answer, {"PageNumber": 1})
-    session.count(TYPES, session.seen[TYPES], [], {"PageNumber": 2})
-    assert session.seen[TYPES].no_rows == {"a bare list": 1, None: 2}
+    for n, answer in enumerate(([], {"data": [], "pagingInfo": {}}, {"data": []})):
+        rows = session.seen[TYPES].lists[str(n)] = script.Rows()
+        session.count(TYPES, rows, answer, True)
+        session.count(TYPES, rows, [], False)
+    assert session.seen[TYPES].all().no_rows == {"a bare list": 1, None: 2}
     wrong = script.report(session, OWN)
     assert f"{TYPES}: an empty roster without a total of 0" in wrong
 
@@ -265,7 +293,198 @@ def test_it_counts_strangers(run):
     assert "  ps_ministry: 3 rosters, 14 rows, 12" in said
     assert "  Most in one roster: 12 of 13" in said
     assert "  Rosters that Sync would not use: 1" in said
-    assert "Sync's download would fail: ParishSoft's ministries name people" in said
+    end = said.partition("Not as Sync expects:\n")[2]
+    assert "  1 rosters that Sync would not use.\n" in end
+    assert (
+        "With every roster chosen, Sync's download would fail: ParishSoft's "
+        "ministries name people" in end
+    )
+
+
+def test_a_roster_that_sync_would_not_use_is_a_fault(run):
+    """Even if the download as a whole would succeed."""
+    parish.ANSWERS["ministry/301/minister/list"] = [
+        parish.term(14, "", "2000-01-01", "2999-01-01") for _ in range(900)
+    ]
+    parish.ANSWERS[ROSTER] = [
+        parish.term(who, "", "2000-01-01") for who in range(1000, 1012)
+    ]
+    code, said = run("--send")
+    assert code == 1
+    assert "With every roster chosen, Sync's download would succeed, and keep" in said
+    assert said.endswith("Not as Sync expects:\n  1 rosters that Sync would not use.\n")
+
+
+def test_what_it_counts(run):
+    """Terms without a date, and people who are gone but still in a family."""
+    parish.ANSWERS[ROSTER][2]["startDate"] = None
+    parish.ANSWERS["families/search"][1]["registeredOrganizationID"] = 77
+    _, said = run("--send")
+    assert "  Ministry terms without a date: 1" in said
+    assert "Active: 2 families, 3 members" in said  # also one registered elsewhere
+    size = re.search(r"  ministry/type/list: 1, 3, ([\d.]+) MB", said)
+    assert size
+
+
+def test_sizes_and_failures(run, monkeypatch):
+    """Each request counts, also one that is tried again."""
+    for row in parish.ANSWERS["members/search"]:
+        row["notes"] = "x" * 100_000
+    parish.ANSWERS[ROSTER] = 503
+    monkeypatch.setattr("parishkit.retry.time.sleep", lambda seconds: None)
+    code, said = run("--send")
+    assert "  members/search: 2, 4, 0.4 MB, 0.4 MB, 0.0" in said
+    assert "  Requests that failed: {'HTTP 503': 3}" in said
+    assert code == 1 and "The load failed: HTTP 503. " in said
+
+
+@pytest.mark.parametrize(
+    ("name", "fields"),
+    [
+        ("families/workgroup/100/list", ("familyDUID", "familyId")),
+        ("members/workgroup/201/list", ("memberDUID", "memberId")),
+        (ROSTER, ("memberDUID", "memberId")),
+    ],
+)
+def test_a_person_by_either_name(run, name, fields):
+    """ParishSoft uses both, and neither is missed."""
+    for field in fields:
+        for row in parish.ANSWERS[name]:
+            person = row.pop(fields[0], None) or row.pop(fields[1], None)
+            row[field] = person
+        _, said = run("--send")
+        assert "rows that name nobody: 0" in said
+        assert not re.search(r"rows that name nobody: [1-9]", said)
+
+
+def test_a_row_without_a_person_names_no_roster(run, script, monkeypatch):
+    """Not by its number either."""
+    monkeypatch.setattr(script, "load_families_and_members", without_a_person)
+    code, said = run("--send")
+    assert code == 1 and "  Rosters with a row that names nobody: 1" in said
+    assert "ParishSoft's list of who is in one of them has a row" in said
+    assert "300" not in said
+
+
+def without_a_person(client, *args, **options):
+    """What the shared loader makes of a row without an ID."""
+    loaded = parish.loaded(
+        rosters=None, **{k: v for k, v in options.items() if k == "today"}
+    )
+    del loaded.ministry_type_memberships[300]["membership"][0]["py member duid"]
+    return loaded
+
+
+def test_a_list_that_was_read_again_counts_once(run, script):
+    """The client reads it again when it changed meanwhile."""
+    session = script.Watched("https://x.example/api/v2")
+    parish.ANSWERS["ministry/type/list"] = [{"id": 1, "organizationId": OWN}]
+    for page in (1, 2, 1, 2):
+        session.get(
+            "https://x.example/api/v2/ministry/type/list",
+            params={"PageNumber": page},
+            headers={"x-api-key": KEY},
+        )
+    seen = session.seen["ministry/type/list"]
+    assert (seen.requests, seen.all().rows) == (4, 1)
+
+
+@pytest.mark.parametrize(
+    ("content", "words"),
+    [
+        (None, "The key's file can't be read."),
+        (b"", "The key's file is empty."),
+        (b" \n", "The key's file is empty."),
+        (b"\xff\xfe\x00", "The key's file isn't a text file."),
+        (b"made-up-key\nmade-up-key", "The key's file has more in it than a key."),
+        ("made-up-k\u0113y".encode(), "The key's file has more in it than a key."),
+    ],
+)
+def test_a_key_file_that_cannot_be_used(
+    script, asked, tmp_path, capsys, content, words
+):
+    """In fixed words, without its path."""
+    path = tmp_path / "secret-place"
+    if content is not None:
+        path.write_bytes(content)
+    assert script.main(["--api-key-file", str(path), "--send"]) == 2
+    said = "".join(capsys.readouterr())
+    assert said.startswith(words) and "secret-place" not in said and KEY not in said
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        ["--api-key-file", KEY, "--send"],
+        ["--api-key-file", KEY * 400, "--send"],
+        ["--api-key-file", "FILE", "--organization-id", KEY, "--send"],
+        ["--api-key-file", "FILE", "--organization-id", "0", "--send"],
+        ["--api-key-file", "FILE", "--organization-id", "2147483648", "--send"],
+        ["--api-key-file", "FILE", "--send", KEY],
+        ["--send", KEY],
+        ["--api-key-file", "FILE", f"--{KEY}", "--send"],
+    ],
+)
+def test_the_key_typed_in_the_wrong_place(script, asked, tmp_path, capsys, given):
+    """It isn't repeated, and nothing is asked."""
+    path = tmp_path / "secret-place"
+    path.write_text(KEY)
+    given = [str(path) if each == "FILE" else each for each in given]
+    assert script.main(given) == 2
+    said = "".join(capsys.readouterr())
+    assert said and KEY not in said and "secret-place" not in said
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (KeyboardInterrupt("Ann"), "Stopped."),
+        (OSError("Ann"), "It ended with OSError."),
+    ],
+)
+def test_an_end_that_nobody_foresaw(run, script, monkeypatch, error, words):
+    """Its kind alone, also where no request is made."""
+
+    def ends(*args):
+        """Fail."""
+        raise error
+
+    monkeypatch.setattr(script, "judge", ends)
+    code, said = run("--send")
+    assert code == 1 and said.endswith(f"\n{words}\n")
+    script.quietly(type(error), error, None)  # before or after all of that
+
+
+def test_the_words_of_what_python_shows_itself(script, capsys):
+    """While the program's own lines are still read."""
+    script.quietly(ImportError, ImportError("Ann"), None)
+    script.quietly(KeyboardInterrupt, KeyboardInterrupt(), None)
+    assert capsys.readouterr().out == "\nIt ended with ImportError.\n\nStopped.\n"
+
+
+def test_a_request_that_is_no_known_read(run, script, monkeypatch):
+    """Should the loader ask for something new one day."""
+    monkeypatch.setattr(script, "READS", script.READS - {("GET", "ministry/type/list")})
+    code, said = run("--send")
+    assert code == 1
+    assert (
+        "The load failed: it wanted GET ministry/type/list, which isn't a known read"
+        in said
+    )
+
+
+def test_what_may_be_asked_is_no_more_than_this(script):
+    """Eleven, and a change of the list shows here."""
+    assert len(script.READS) == 11
+    assert {name for method, name in script.READS if method != "GET"} == {
+        "organizations/search",
+        "families/search",
+        "members/search",
+        "members/contact/list",
+    }
+    assert {method for method, _ in script.READS} == {"GET", "POST"}
 
 
 @pytest.mark.parametrize(
