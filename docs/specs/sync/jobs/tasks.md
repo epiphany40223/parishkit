@@ -264,7 +264,7 @@ Only a Linux test can show these:
     - **A database that fails must not look like a job that runs.** `steps_running` is at least 1 then, so an update would wait for nothing. *Proposed:* `steps_unsure`, the whole seconds since the scheduler's passes began to fail, 0 while they succeed (`Loop.unsure`). `healthcheck --idle` gives 1 from 600 on, and its `database` check stays: that one is about reading, and a full disk or a lock doesn't fail it.
     - **The updater must learn the limit from the portal**, as it can now differ from one installation to another, and a number of its own could be shorter: `drain_limit`, in seconds. It is the limit of the drain under way, or else the setting. The updater takes the newest answer, as the scheduler may see the barrier a moment later.
   - [x] **7.3** Tests (any machine), in `test_jobs_scheduler.py`: a step that ends within the limit, and one that does not; a run of three steps with the barrier raised in the first, where all three run and `/health` is asked at every change and never says 0 in between; the same with the database locked as the first one ends; two runs at once; a run that waits, which starts only after the barrier is down; a step that gets stuck at the limit; a cancel during the drain; the setting changed during a drain; a barrier lifted during the drain and raised again; `drain_limit` before and during it; a step that ends well right at the limit; a barrier, or a setting, that can't be read. The test that no module is installed (6.5) stays until 8a.
-  - [ ] **7.4** In a small pull request of its own, at any time. From [#2672](https://github.com/epiphany40223/parishkit/issues/2672), item 4: Sync's existing tests that enforce a PS rule cite its ID in their docstrings, beside the R-PROC ID they cite now. They are in `tests/sync/host/` and the shared `tests/hosttools/`.
+  - [ ] **7.4** In a small pull request of its own, at any time ([#4596](https://github.com/epiphany40223/parishkit/issues/4596)). From [#2672](https://github.com/epiphany40223/parishkit/issues/2672), item 4: Sync's existing tests that enforce a PS rule cite its ID in their docstrings, beside the R-PROC ID they cite now. They are in `tests/sync/host/` and the shared `tests/hosttools/`.
 
 - [x] **7a** A job that crashes three times in a row is paused (`pr/sync-jobs-pause`, Refs #2214)
   - [x] **7a.1** What counts: the child's `result` says whether an exception that the job didn't foresee ended it (`crashed`), `supervise.Outcome` has the verdict on every end, and `scheduler.start` tells the loop whether the last Sync crashed, for `queue.settle`.
@@ -287,7 +287,7 @@ Only a Linux test can show these:
   - [x] **8.3** Run now and Cancel are audited with the administrator. What the scheduler does by itself is audited as `schedule`, and the Audit page's actor filter gains "Sync (on a schedule or the host)", matching that and the host's actors; the test that pins its absence goes. Scheduled runs are in the run history, not the audit trail.
   - [x] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype.
 
-- [ ] **9** Preview (`pr/sync-jobs-preview`, then `pr/sync-jobs-preview-page`, Refs #2214)
+- [x] **9** Preview (`pr/sync-jobs-preview`, then `pr/sync-jobs-preview-page`, Refs #2214)
 
   The first pull request (9a) has all but the pages: merging and checking the edits (`storage.draft`), asking (`previews.ask`), the results and their deletion, the credentials, the audit record, and the tests of these. The second (9b) has the URLs, the views, the form's reading and the panel, with its browser and axe tests.
   - [x] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:
@@ -304,7 +304,7 @@ Only a Linux test can show these:
     _Spec: spec.md#preview-runs_
   - [x] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. A list that was cut says so: "N more changes not shown". `protocol.Reader` drops a step's changes past 5,000 and tells only the log how many, so the number has to be kept with the Preview's results too. Results are kept as [Q3](#decided-questions) decides. When they go, the `progress`, `reason` and `summary` of that Preview's steps are cleared in the same transaction, in case a module put a person's name there after all.
     _Spec: ../ui/spec.md#configuration-form_
-  - [ ] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
+  - [x] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
 
 - [x] **10** History and the Dashboard (`pr/sync-jobs-history`, then `pr/sync-jobs-dashboard`, Refs #2214)
   - [x] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
@@ -313,13 +313,13 @@ Only a Linux test can show these:
     _Spec: ../ui/spec.md#dashboard_
   - [x] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 
-- [ ] **11** The Schedule tab and close out (`pr/sync-jobs-schedule`, Closes #2214)
-  - [ ] **11.1** Each module's Schedule tab: On or Off, schedule (but for a job that makes a dataset) and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values. An update can leave a stored value that `JobSetting.clean` refuses: a schedule of a job that now makes a dataset, or in a form no longer read. The save clears such a schedule before it checks, so turning the job On or Off is never refused for a value the page doesn't even show.
+- [x] **11** The Schedule tab and close out (`pr/sync-jobs-schedule`, then `pr/sync-jobs-close`, Closes #2214)
+  - [x] **11.1** Each module's Schedule tab: On or Off, schedule (but for a job that makes a dataset) and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values. An update can leave a stored value that `JobSetting.clean` refuses: a schedule of a job that now makes a dataset, or in a form no longer read. The save clears such a schedule before it checks, so turning the job On or Off is never refused for a value the page doesn't even show.
     _Spec: spec.md#scheduling, ../modules/spec.md#manifest_
   - [x] **11.2** The Settings section for the maximum concurrent module runs (1 to 3, default 1), with what each needs in memory.
     _Spec: spec.md#concurrency, ../core/spec.md#settings_
-  - [ ] **11.3** Every placeholder of modules 4.3 and 4.4 for this issue is gone, with its pinning test.
-  - [ ] **11.4** Measure memory on a 512 MB server with one step running (V7), and update the [footprint](../spec.md#footprint).
+  - [x] **11.3** Every placeholder of modules 4.3 and 4.4 for this issue is gone, with its pinning test.
+  - [x] **11.4** Measure memory with one step running (V7), and update the [footprint](../spec.md#footprint): with `tools/sync-memory`, in a container limited to 340 MB. A real server with the real download comes with [#2219](https://github.com/epiphany40223/parishkit/issues/2219).
 - [x] **12** A crash of Sync while several jobs ran (`pr/sync-jobs-suspect`, *Proposed*)
   - [x] **12.1** Each of them runs alone until it succeeds (`JobCrashes.alone`), and the crash counts for none: `queue.count_sync_crash`, `no_company` and `waits_alone`. After the third within a week Sync runs one at a time (`SharedCrash`, `count_shared_crash`).
     _Spec: spec.md#crashed-beside-others_

@@ -101,9 +101,9 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
     releases it.
   - Each pass has a 5-minute wall-clock limit. A pass that stops at the
     limit logs what it was doing, the limit and the time elapsed.
-  - Moving this onto the scheduler is
-    [#2214](https://github.com/epiphany40223/parishkit/issues/2214)'s
-    choice; the entry point stays the same.
+  - It stays off the scheduler
+    ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)), whose
+    thread a pass could hold up.
 - **Sizes:** the database size is `page_count × page_size`, plus the WAL
   file's size on disk. New databases are created with
   `auto_vacuum=INCREMENTAL`, so `PRAGMA incremental_vacuum` returns the

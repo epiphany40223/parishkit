@@ -50,8 +50,8 @@ database near its cap (``early_pass_due``, checked at most once a minute
 on the writer thread, which then only calls ``wake()``). When a pass
 could not bring the database back under that line (or empty a large WAL),
 early passes wait ``EARLY_QUIET_SECONDS``, since another pass a minute
-later could do no better; hourly passes go on. #2214 may move
-the passes onto the scheduler; ``run_pass`` stays the entry point.
+later could do no better; hourly passes go on. They have a thread of
+their own, so that no pass holds up the start of a job.
 """
 
 import logging

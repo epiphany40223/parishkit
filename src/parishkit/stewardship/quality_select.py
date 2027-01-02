@@ -338,6 +338,7 @@ SYNC_OWN = (
     "deploy/sync/*",
     "requirements/sync.txt",
     "requirements/sync-build.*",
+    "tools/sync-memory/*",
 )
 # Test code: non-database test modules, factories and helpers, in the
 # database tree or outside it (Sync's own tests are already left out by
