@@ -1282,9 +1282,10 @@ def module_enabled(request, name):
             alone = done.changed == (manifest,)
             words = f"{'Turned on.' if alone else words} {UPGRADED_RELOAD}"
             context["reload"] = UPGRADED_RELOAD
-        # All that it changed besides: each has its switch drawn again.
-        others = [each for each in done.changed if each.name != name]
-        context["others"] = [module_row(each) for each in others]
+        # Each that the question named has its switch drawn again, changed or not:
+        # somebody else may have turned it on or off since the page was drawn.
+        named = [each for each in registry.all() if each.name in told]
+        context["others"] = [module_row(each) for each in named if each != manifest]
         context["answered"] = bool(told)
     return inplace.respond(
         request,

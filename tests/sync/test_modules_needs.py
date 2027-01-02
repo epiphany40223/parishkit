@@ -10,7 +10,7 @@ import re
 import pytest
 
 from parishkit.sync.audit.models import AuditRecord
-from parishkit.sync.modules import needs, registry, runs, storage, upgrades
+from parishkit.sync.modules import needs, registry, runs, storage, upgrades, views
 from parishkit.sync.modules.models import ModuleState
 from parishkit.sync.secrets import credentials, slots
 
@@ -329,7 +329,9 @@ def test_the_answer_says_only_what_it_did(signed_in):
     turn(GROUPS, True, DOWNLOAD)
     response = choose(signed_in, GROUPS, "on", DOWNLOAD)
     assert status_words(response) == "Saved: Google Groups is on."
-    assert "data-inplace-also" not in response.content.decode()
+    assert 'id="switch-parishsoft-on" name="on" value="on" checked' in (
+        response.content.decode()
+    )
     turn(DOWNLOAD, False, GROUPS)
     response = choose(signed_in, GROUPS, "on", DOWNLOAD)
     assert status_words(response) == (
@@ -337,6 +339,34 @@ def test_the_answer_says_only_what_it_did(signed_in):
     )
     assert 'id="switch-parishsoft-on" name="on" value="on" checked' in (
         response.content.decode()
+    )
+    assert on() == {DOWNLOAD, GROUPS}
+
+
+@pytest.mark.parametrize(
+    "choice, name, other", [("on", GROUPS, DOWNLOAD), ("off", DOWNLOAD, GROUPS)]
+)
+def test_each_that_was_named_is_drawn_as_it_is_now(signed_in, choice, name, other):
+    """Somebody else turned the download on, or Google Groups off, since the
+    question came."""
+    turn(DOWNLOAD, True)
+    html = choose(signed_in, name, choice, other, "nope").content.decode()
+    assert f'id="switch-{other}-{choice}" name="on" value="{choice}" checked' in html
+    assert html.count("data-inplace-also") == 1
+
+
+def test_a_saved_upgrade_is_said_besides(signed_in, monkeypatch):
+    """The page's settings are out of date then, and both are on."""
+    ModuleState.objects.create(module=GROUPS, upgrade_error="step 2 failed")
+
+    def attempt(manifest):
+        """Save a revision, as an upgrade does."""
+        storage.current(manifest.name)
+
+    monkeypatch.setattr(upgrades, "attempt", attempt)
+    response = choose(signed_in, GROUPS, "on", DOWNLOAD)
+    assert status_words(response) == (
+        f"Turned on, and ParishSoft download too. {views.UPGRADED_RELOAD}"
     )
     assert on() == {DOWNLOAD, GROUPS}
 

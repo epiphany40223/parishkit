@@ -19,8 +19,8 @@ which config-form.js keeps current), and config-form.js makes the page's
 actions unavailable with those words until then. ``ask`` is the question that
 turning it on or off raises, as another module is concerned (switch_ask.html).
 Once it is ``answered`` the focus goes to the choice that holds now, and
-``others``, which were turned on with it, have their switches drawn again on a
-page that shows them.
+``others``, which the question named, have their switches drawn again, as they are
+by then, on a page that shows them.
 {% endcomment %}<form class="cf-switch" id="switch-form-{{ module.name }}" method="post" autocomplete="off" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="switch-{{ module.name }}" data-inplace-status="switch-status-{{ module.name }}" data-cf-switch>
   {% csrf_token %}
   <fieldset{% if module.upgrade_error or module.on_unavailable %} aria-describedby="{% if module.upgrade_error %}switch-error-{{ module.name }}{% endif %}{% if module.upgrade_error and module.on_unavailable %} {% endif %}{% if module.on_unavailable %}switch-on-reason-{{ module.name }}{% endif %}"{% endif %}>
