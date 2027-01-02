@@ -6,7 +6,7 @@ Sync is set up for is among them. Then it reads the one list. Unlike a
 calendar's, that list is all there is: an entity that isn't on it is gone.
 So nothing may pass for a list that isn't one. One that isn't shown to be whole
 by ParishSoft's own count, and a row that can't be read, are failures, each
-told in one of the sentences here (``lookups.Failed``), raised without the
+told in one of Sync's sentences (``lookups.Failed``), raised without the
 error that caused it: ParishSoft's words never reach anyone. And an empty list
 makes nothing missing.
 
@@ -31,6 +31,7 @@ from parishkit.parishsoft import (
     ParishSoftConfig,
 )
 from parishkit.retry import RetryPolicy
+from parishkit.sync.parishsoft.words import NOT_WHOLE, UNCLEAR, not_opened, total, why
 
 from . import bounded
 from .lookups import Answer, Failed
@@ -44,26 +45,10 @@ MOST_BYTES = 2 * 1024 * 1024  # of one lookup's answers together
 # One it refuses must never be confirmed, as no lookup could be made with it.
 LARGEST = 2**31 - 1
 
-REFUSED = "ParishSoft refused the key. It may have been replaced or withdrawn."
-# Not a word about the key itself: a site that is closed for now says the same.
-NOT_ALLOWED = (
-    "ParishSoft doesn't allow this now. If that stays so, ask ParishSoft what "
-    "the key may read."
-)
-ANOTHER = (
-    "The ParishSoft key doesn't open the organization that Sync is set up for. "
-    "Nothing was changed."
-)
 OPENS_NONE = (
     "This key opens no organization. Ask ParishSoft what the key may read, or "
     "choose another key."
 )
-BUSY = "ParishSoft can't answer now. Try again in a few minutes."
-NOT_WHOLE = (
-    "ParishSoft's list didn't come whole. It may have changed meanwhile. "
-    "Try again in a few minutes."
-)
-UNCLEAR = bounded.unclear("ParishSoft")
 
 
 class Kind(NamedTuple):
@@ -120,20 +105,6 @@ class Session(bounded.Session):
         if (count := total(reply)) is not None:
             self.total = count
         return reply
-
-
-def total(reply: bounded.Reply) -> int | None:
-    """How many rows ParishSoft says that the whole list has: beside the
-    rows, or in the first of them."""
-    try:
-        page = reply.json()
-        if isinstance(page, dict):
-            count = page["pagingInfo"]["totalRecords"]
-        else:
-            count = page[0]["recordCount"]
-    except (ValueError, LookupError, TypeError):
-        return None
-    return count if type(count) is int else None
 
 
 def client_for(session: Session, credential: str, organization: int | None) -> Client:
@@ -251,25 +222,4 @@ def check(client: ParishSoftClient, session: Session) -> None:
     try:
         client.validate_organization()
     except ConfigError:
-        listed = session.last.json() if session.last.content else None
-        known = isinstance(listed, list) and all(
-            isinstance(each, dict) and "organizationID" in each for each in listed
-        )
-        raise Failed(ANOTHER if known else UNCLEAR) from None
-
-
-def why(reply: bounded.Reply) -> str:
-    """The words for the newest answer, which the client didn't accept: by
-    its code, and by whether it is a page of a list at all."""
-    if reply.status_code == 401:
-        return REFUSED
-    if reply.status_code == 403:
-        return NOT_ALLOWED
-    if reply.status_code in (408, 429) or reply.status_code >= 500:
-        return BUSY
-    try:
-        page = reply.json()
-    except ValueError:
-        return UNCLEAR
-    rows = page.get("data") if isinstance(page, dict) else page
-    return NOT_WHOLE if isinstance(rows, list) else UNCLEAR
+        raise Failed(not_opened(session.last)) from None

@@ -25,6 +25,7 @@ from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.models import EntityName
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
+from parishkit.sync.parishsoft import words
 
 KEY = "made-up-key"
 OURS, OTHER = 7, 8
@@ -239,34 +240,34 @@ ONE = row("ps_ministry", 1)
 WRONG = {
     "another organization": (
         {"organizations": (200, [organization(OTHER)])},
-        parishsoft.ANOTHER,
+        words.ANOTHER,
     ),
-    "no organization": ({"organizations": (200, [])}, parishsoft.ANOTHER),
+    "no organization": ({"organizations": (200, [])}, words.ANOTHER),
     "the same twice": (
         {"organizations": (200, [organization(), organization()])},
-        parishsoft.ANOTHER,
+        words.ANOTHER,
     ),
     "organizations of no shape": (
         {"organizations": (200, {"message": PRIVATE})},
-        parishsoft.UNCLEAR,
+        words.UNCLEAR,
     ),
     "organizations as a page": (
         {"organizations": (200, f"<html>{PRIVATE}</html>")},
-        parishsoft.UNCLEAR,
+        words.UNCLEAR,
     ),
-    "organizations as nothing": ({"organizations": (200, "")}, parishsoft.UNCLEAR),
-    "a refused key": ({"organizations": (401, PRIVATE)}, parishsoft.REFUSED),
-    "no permission": ({"pages": [(403, PRIVATE)]}, parishsoft.NOT_ALLOWED),
-    "too many requests": ({"pages": [(429, PRIVATE)]}, parishsoft.BUSY),
-    "a fault of ParishSoft's": ({"pages": [(503, PRIVATE)]}, parishsoft.BUSY),
-    "a redirect": ({"pages": [(302, PRIVATE)]}, parishsoft.UNCLEAR),
-    "no such address": ({"pages": [(404, PRIVATE)]}, parishsoft.UNCLEAR),
+    "organizations as nothing": ({"organizations": (200, "")}, words.UNCLEAR),
+    "a refused key": ({"organizations": (401, PRIVATE)}, words.REFUSED),
+    "no permission": ({"pages": [(403, PRIVATE)]}, words.NOT_ALLOWED),
+    "too many requests": ({"pages": [(429, PRIVATE)]}, words.BUSY),
+    "a fault of ParishSoft's": ({"pages": [(503, PRIVATE)]}, words.BUSY),
+    "a redirect": ({"pages": [(302, PRIVATE)]}, words.UNCLEAR),
+    "no such address": ({"pages": [(404, PRIVATE)]}, words.UNCLEAR),
     "a page of a proxy": (
         {"pages": [(200, f"<html>{PRIVATE}</html>")]},
-        parishsoft.UNCLEAR,
+        words.UNCLEAR,
     ),
-    "an object": ({"pages": [(200, {"message": PRIVATE})]}, parishsoft.UNCLEAR),
-    "a row that is none": ({"pages": [page([ONE, 5])]}, parishsoft.UNCLEAR),
+    "an object": ({"pages": [(200, {"message": PRIVATE})]}, words.UNCLEAR),
+    "a row that is none": ({"pages": [page([ONE, 5])]}, words.UNCLEAR),
     "no connection": (
         {"pages": [requests.ConnectionError(PRIVATE)]},
         "Sync couldn't reach ParishSoft. Check this server's connection.",
@@ -282,25 +283,25 @@ WRONG = {
     ),
     "a second page that fails": (
         {"pages": [page([ONE], totalRecords=3, pageNumber=1), (500, PRIVATE)]},
-        parishsoft.BUSY,
+        words.BUSY,
     ),
     "the same page for ever": (
         {"pages": [page([ONE], totalRecords=3, pageNumber=1)]},
         "whole",
     ),
     "a row too many": ({"pages": [page([ONE], totalRecords=0)]}, "whole"),
-    "an empty page": ({"pages": [(200, [])]}, parishsoft.UNCLEAR),
-    "an empty list without its number": ({"pages": [page([])]}, parishsoft.UNCLEAR),
-    "nothing": ({"pages": [(200, "")]}, parishsoft.UNCLEAR),
+    "an empty page": ({"pages": [(200, [])]}, words.UNCLEAR),
+    "an empty list without its number": ({"pages": [page([])]}, words.UNCLEAR),
+    "nothing": ({"pages": [(200, "")]}, words.UNCLEAR),
     "an empty list that says it has rows": (
         {"pages": [page([], totalRecords=3, pageNumber=1)]},
         "whole",
     ),
     "a row without an ID": ({"rows": broken_row(id=None)}, "whole"),
-    "an ID in words": ({"rows": broken_row(id=PRIVATE)}, parishsoft.UNCLEAR),
-    "an ID that is no number": ({"rows": broken_row(id="2")}, parishsoft.UNCLEAR),
-    "an ID of zero": ({"rows": broken_row(id=0)}, parishsoft.UNCLEAR),
-    "a row without a name": ({"rows": broken_row(name=None)}, parishsoft.UNCLEAR),
+    "an ID in words": ({"rows": broken_row(id=PRIVATE)}, words.UNCLEAR),
+    "an ID that is no number": ({"rows": broken_row(id="2")}, words.UNCLEAR),
+    "an ID of zero": ({"rows": broken_row(id=0)}, words.UNCLEAR),
+    "a row without a name": ({"rows": broken_row(name=None)}, words.UNCLEAR),
 }
 
 
@@ -501,23 +502,23 @@ def test_the_client_takes_each_number_that_is_accepted(service):
     "answer, said",
     [
         ((200, []), parishsoft.OPENS_NONE),
-        ((200, ""), parishsoft.UNCLEAR),
-        ((200, "<html>"), parishsoft.UNCLEAR),
-        ((200, {"data": [1]}), parishsoft.UNCLEAR),
-        ((200, [7]), parishsoft.UNCLEAR),
-        ((200, [{"organizationID": 7}]), parishsoft.UNCLEAR),
-        ((200, [organization("7")]), parishsoft.UNCLEAR),
-        ((200, [organization(0)]), parishsoft.UNCLEAR),
-        ((200, [organization(True)]), parishsoft.UNCLEAR),
-        ((200, [organization(2**31)]), parishsoft.UNCLEAR),  # the client refuses it
-        ((200, [organization(), organization()]), parishsoft.UNCLEAR),
+        ((200, ""), words.UNCLEAR),
+        ((200, "<html>"), words.UNCLEAR),
+        ((200, {"data": [1]}), words.UNCLEAR),
+        ((200, [7]), words.UNCLEAR),
+        ((200, [{"organizationID": 7}]), words.UNCLEAR),
+        ((200, [organization("7")]), words.UNCLEAR),
+        ((200, [organization(0)]), words.UNCLEAR),
+        ((200, [organization(True)]), words.UNCLEAR),
+        ((200, [organization(2**31)]), words.UNCLEAR),  # the client refuses it
+        ((200, [organization(), organization()]), words.UNCLEAR),
         (
             (200, [{"organizationID": 7, "organizationReportName": " "}]),
-            parishsoft.UNCLEAR,
+            words.UNCLEAR,
         ),
-        ((401, PRIVATE), parishsoft.REFUSED),
-        ((403, PRIVATE), parishsoft.NOT_ALLOWED),
-        ((503, PRIVATE), parishsoft.BUSY),
+        ((401, PRIVATE), words.REFUSED),
+        ((403, PRIVATE), words.NOT_ALLOWED),
+        ((503, PRIVATE), words.BUSY),
     ],
 )
 def test_an_answer_that_names_no_organization(service, answer, said):

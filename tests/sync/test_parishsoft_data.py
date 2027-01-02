@@ -38,6 +38,7 @@ def made_up(settings, monkeypatch, tmp_path):
     settings.SYNC_MODULES = parish.PATHS
     for name in ("made-up-parishsoft", "choirs"):
         ModuleState.objects.create(module=name, enabled=True)
+    parish.confirm()
     monkeypatch.setattr(datasets, "ROOT", tmp_path / "parishkit-sync")
     monkeypatch.setattr(parish, "ANSWERS", parish.answers())
     monkeypatch.setattr(parish, "CHOICE", ALL)
@@ -345,7 +346,8 @@ def failure():
 def counted(endpoint, *rows):
     """What the download counts with these rows more in a list."""
     parish.ANSWERS[endpoint] += rows
-    return data.store(ctx_of(), parish.loaded(), today=parish.TODAY)
+    counts = data.store(ctx_of(), parish.loaded(), today=parish.TODAY)
+    return dataclasses.replace(counts, families=0, members=0, rosters=0)
 
 
 def ctx_of():
@@ -526,7 +528,7 @@ def test_one_roster_of_nobody_but_strangers_can_not_be_used(kind, number, held, 
     strangers(kind, number, 97, 98, 99, 97)
     step, result = begin()
     assert result.status == "succeeded", result.reason
-    assert "unknown=4," in result.summary and "unusable=1)" in result.summary
+    assert "unknown=4," in result.summary and "unusable=1," in result.summary
     rosters = getattr(given_to(step), held)
     assert number in rosters and not missing._noted
     for ask in (rosters.__getitem__, lambda each: rosters.get(each, [])):
@@ -609,7 +611,7 @@ def test_the_reason_is_true_where_somebody_is_known():
     ]
     strangers("ministries", 300, *range(1000, 1079), 11)
     _, made = begin(("morning", 300), ("noon", 302))
-    assert made.status == "succeeded" and "unusable=1)" in made.summary
+    assert made.status == "succeeded" and "unusable=1," in made.summary
     step, result = run_next()
     assert result.status == "failed" and not result.crashed
     assert result.reason == (
@@ -639,7 +641,7 @@ def test_a_ministry_whose_terms_have_all_ended_is_an_ordinary_empty_one():
     emptied, as it should be."""
     strangers("ministries", 300, 11, 12, 14, end="2001-01-01")
     _, made = begin(("morning", 300))
-    assert "unknown=0," in made.summary and "unusable=0)" in made.summary
+    assert "unknown=0," in made.summary and "unusable=0," in made.summary
     step, result = run_next()
     assert result.status == "succeeded", result.reason
     assert parish.FILLED == {"morning": []}
@@ -781,14 +783,17 @@ def test_what_is_loaded_is_fixed(monkeypatch):
         lambda client, **options: asked.append((client, options)) or "loaded",
     )
     monkeypatch.setattr(data, "store", lambda ctx, loaded, today: (ctx, loaded, today))
+    monkeypatch.setattr(data, "store_names", lambda *given: None)
     uses = {Use("ps_ministry", 300), Use("ps_member_workgroup", 200)}
     uses |= {Use("ps_family_workgroup", 100), Use("google_group", "a@example.org")}
     ctx = SimpleNamespace(wanted=Wanted(frozenset(uses), {}))
-    given = data.make(ctx, "client", today=day, progress=print)
+    given = data.make(
+        ctx, parish.Client, source=data.source(), today=day, progress=print
+    )
     assert given == (ctx, "loaded", day)
     assert asked == [
         (
-            "client",
+            parish.Client,
             {
                 "active_only": True,
                 "parishioners_only": False,
@@ -834,6 +839,19 @@ def test_data_that_lost_rows_with_a_family_is_refused():
             parish.loaded(rows_follow_member=False),
             today=parish.TODAY,
         )
+
+
+def test_a_member_without_a_status_counts_as_active():
+    """As in the old tools, which leave out the inactive and the deceased alone. A
+    few of a real parish's members have none."""
+    for number, status in ((11, None), (12, "")):
+        found = parish.ANSWERS["members/search"][number - 11]
+        assert found["memberDUID"] == number
+        found["memberStatus"] = status
+    given = read()
+    assert list(given.members) == [11, 12, 14]
+    assert given.members[11]["memberStatus"] is None
+    assert [who for who, _ in people(given.ministries[300])] == [11, 11, 12]
 
 
 @pytest.mark.parametrize("who", ["members", "families"])

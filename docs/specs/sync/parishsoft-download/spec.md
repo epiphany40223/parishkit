@@ -21,10 +21,55 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
 - Updates the [current-names table](../modules/spec.md#current-names-table)
   for configured ParishSoft references and logs renames, but not in a
   [Preview](../jobs/spec.md#what-a-preview-may-not-do), which writes nothing.
+  What isn't on a list that was read whole is missing from then on.
 
-Measured: about 77 seconds (network-bound) and a 106 MB child peak for a
-parish of about 1,300 families; the serialized dataset was 7.4 MB (see
+## Whose data
+
+- **The organization is the one confirmed under Settings > ParishSoft**
+  ([core spec](../core/spec.md#the-parishsoft-connection)), by its number. While
+  none is confirmed, the download fails before it asks anything.
+- **The first request shows which organizations the key opens.** If the parish's
+  isn't among them, nothing else is asked. Of a key that opens several, only the
+  parish's people are loaded.
+- **The organization and the key are read again at the end,** and in the
+  transaction that stores the names. If either was changed meanwhile, the
+  download fails: no name is stored, and nobody gets the data.
+- **Whoever reads the data checks the number too.** Data of an organization that
+  isn't the confirmed one any more fails the reader's step, so nothing is filled
+  with another parish's people.
+
+## Time, limits and failures
+
+- **Each request has 30 seconds, and the whole load 10 minutes.** One answer may
+  have 8 MB, and all together 64 MB, which is enough for about 3,000 to 4,000
+  active families. A larger parish is told that this version of Sync doesn't take
+  its data. It only reads: any other request is refused before it is sent.
+- **An outage is waited for:** a request that gets no answer, or 429, 500, 502,
+  503 or 504, is sent up to 4 times, after 2, 6 and 18 seconds. A `Retry-After`
+  counts up to a minute.
+- **Each answer is a sign of life,** and so is every 5 seconds of a
+  `Retry-After`, as that wait has an end of its own.
+- **A load that fails is no crash,** whatever ended it, as three crashes would
+  pause every job that reads the data. The reason is a sentence of Sync's. What
+  ParishSoft sent is in no reason and no log. A mistake in the code is logged
+  with its type and place.
+- The run's page counts the ministries as they are loaded, and says in the end
+  how many families, members and rosters there are. The log has more numbers:
+  see [The data](#the-data).
+
+Measured for a parish of about 1,300 families, with every roster: 52 seconds,
+484 requests and 20.7 MB of answers, of which the dataset keeps 2.5 MB (see
 [Footprint](../spec.md#footprint)).
+
+**Of each row only the fields that are used are kept as it arrives,** as whole
+rows take most of the memory. To ask a family, a member or a list for another
+field is an error and never reads as empty. Measured on Linux with one processor
+and made-up data, every roster, and ParishSoft's own time left out:
+
+| Families | Answers | Most memory of the job's process | With whole rows |
+|---|---|---|---|
+| 1,300 | 28 MB | 105 MB | 160 MB |
+| 3,000 | 65 MB | 143 MB | 272 MB |
 
 ## Which rosters
 
@@ -89,8 +134,22 @@ options of the load and the parish's day can't differ from what is stored.
   - no active family, no active member, or no email address for any member;
   - a field of the table that no record has, or a start date, an end date or a
     role that no row of any ministry has: ParishSoft may have renamed it;
-  - a roster's row without the number of a member or family. *Proposed:* one
-    such row is enough, until a real answer has shown what is usual;
+  - a roster's row without the number of a member or family. One is enough: a
+    real parish had none;
+  - a list that is empty, other than a roster of which ParishSoft says that it
+    has 0 rows, or that didn't come whole by ParishSoft's own count;
+  - a list with pages that comes without that count, as some rows may be missing.
+    ParishSoft gives one with each of them
+    ([what it sends](../../stewardship/local-environment/spec.md)), other than
+    with the contact records. Nor does the list of family groups have one, which
+    comes at once;
+  - a number or a date that can't be read, and, of a key that opens one
+    organization, a row that names another. The reason names the list and the
+    field, and the log ParishSoft's number of the entry;
+  - more than 10 birthdays that can't be read. Up to 10 count as none, and the log
+    has ParishSoft's numbers of these members;
+  - no family that has the field of its family group, as the inactive families
+    would be back;
   - rows that name people who aren't among ParishSoft's active members or
     families. *Proposed:* at least 10 rows and more than 10% of them, or, where
     the rows name nobody known, at least 3 different people. This is judged for
@@ -98,6 +157,12 @@ options of the load and the parish's day can't differ from what is stored.
     itself, and then for all together. So a few workgroups can't hide behind
     many ministries, and one small old roster stops nothing. Fewer are left out,
     as in today's tools, and counted.
+- **A family whose group isn't on ParishSoft's list** counts as active, as in
+  today's tools. It may be an inactive one, if that list came short. The run's
+  summary and the log say how many there are. *To be seen in the next real look:*
+  if a healthy parish has none, this becomes a failure.
+- **A member without a status counts as active,** as in today's tools. A real
+  parish has a few.
 - **An inactive or deceased person on a roster stops nothing** and is left out
   without being counted: that is how old rosters look.
 - The log has the number of rows, of those that name somebody unknown or a

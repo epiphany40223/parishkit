@@ -388,6 +388,7 @@ GROUPS = World(
 def prepare_choirs() -> None:
     """A parish in which each rule brings somebody, and a download that asks
     for what the rules name."""
+    parish.confirm()
     parish.ANSWERS.clear()
     parish.ANSWERS.update(parish.answers())
     parish.CHOICE = RosterChoice(
