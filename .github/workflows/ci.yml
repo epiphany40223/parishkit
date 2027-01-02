@@ -978,30 +978,64 @@ jobs:
         # bash's, and another shell would make elapsed 0 and drop the error.
         shell: bash
         env:
-          # Seconds: well below the job's limit, at which GitHub cancels the
-          # job and keeps no log of the step (#2912's run, 2026-12-09).
+          # Each lane's own limit, in seconds: well below the job's, at which
+          # GitHub cancels the job and keeps no log of the step (#2912's
+          # run, 2026-12-09). Both begin at once, so the step takes at most
+          # this and the 60 seconds before the KILL.
           LIMIT: "600"
+        # Two lanes at once, as sync-tests has them (#4553). One after the
+        # other the tests no longer fit: on January 2, 2027 a run was stopped
+        # at the limit with 7,080 of 7,257 tests passed, after 184 s of
+        # process tests and 396 s of the others. The second lane is the whole
+        # run without exactly the first's paths, so a new file is always in
+        # one of them, and in one only (test_ci_affected.py). They share
+        # nothing but the machine:
+        #
+        # - every test outside the two process directories runs under the
+        #   guard (tests/hosttools/guard.py), which refuses to start or
+        #   signal a process, so that lane adds one pytest to /proc. Its
+        #   hosts are made up: it opens no socket, takes no lock, and writes
+        #   only in its temporary directory (recorded on January 2, 2027).
+        #   So the process tests alone use the container's fixed places,
+        #   such as /usr/bin/podman and ports 80 and 443;
+        # - each lane has a temporary directory, a log and results of its own.
+        #
+        # The process tests are in the foreground: bash ignores SIGINT in
+        # what it starts in the background, and they are about signals.
+        #
         # At the limit pytest gets an INT (a Ctrl-C), so it prints the test
         # it was in, with its traceback, and writes the results of the tests
         # that had ended; 60 seconds later, if it has not ended, it is
-        # killed. --durations=30 names the slowest, so time that adds up
-        # across many bounded waits shows too. No faulthandler_timeout: its
-        # watchdog thread would make pytest multi-threaded, and a test here
-        # forks from pytest (#2913).
+        # killed. timeout sets its own handler for INT before it starts its
+        # command, so the command has INT's default even in the background
+        # lane, where bash ignores it; env says so once more, as a safeguard.
+        # --durations=30 names the slowest, so time that adds up across many
+        # bounded waits shows too. No faulthandler_timeout: its watchdog
+        # thread would make pytest multi-threaded, and a test here forks
+        # from pytest (#2913).
         #
         # pytest writes to a file, never to this step's own output: a
         # process a test leaves behind (in a session or group of its own,
         # which timeout never signals) would hold that output open, and
         # GitHub ends a step only at its end (#2912's second hang, past
-        # #2918's limit). Then every process still in the container is
-        # listed from /proc (the image has no ps), never killed, so a leak
-        # is named; the log's end is shown; and the next step keeps both.
+        # #2918's limit). Once both lanes have ended, every process still in
+        # the container is listed from /proc (the image has no ps), never
+        # killed, so a leak is named; each log's end is shown; and the next
+        # step keeps it all.
         run: |
           mkdir -p test-results
-          status=0
-          start=$SECONDS
-          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/hosttools tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
-          elapsed=$((SECONDS - start))
+          lane() {
+            # Run one lane (NAME PYTEST-ARGUMENTS...). Its log, its results
+            # and how it ended are in files of its name.
+            local name=$1 started=$SECONDS status=0
+            shift
+            timeout --signal=INT --kill-after=60 "$LIMIT" env --default-signal=INT python -m pytest "$@" --basetemp "/tmp/sync-process-$name" --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml="test-results/sync-process-$name.xml" >"test-results/sync-process-$name.log" 2>&1 || status=$?
+            echo "$status $((SECONDS - started))" >"test-results/sync-process-$name.end" || true
+          }
+          lane others tests/hosttools tests/sync/host --ignore=tests/hosttools/process --ignore=tests/sync/host/process &
+          others=$!
+          lane process tests/hosttools/process tests/sync/host/process
+          wait "$others" || true
           for p in /proc/[0-9]*; do
             pid=${p#/proc/}
             [ "$pid" = "$$" ] && continue
@@ -1010,40 +1044,51 @@ jobs:
             set -- $rest
             echo "$pid ppid=$2 pgrp=$3 sid=$4 state=$1 | $(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)"
           done >test-results/sync-process-left.txt
-          tail -n 300 test-results/sync-process.log
-          echo "== processes still in the container after pytest (this step's own cat and tr may show)"
+          failed=0
+          for name in others process; do
+            # A lane that wrote no end was itself ended: that is a failure.
+            status=none elapsed=?
+            read -r status elapsed <"test-results/sync-process-$name.end" || true
+            echo "== lane $name: status $status after ${elapsed}s (limit ${LIMIT}s)"
+            tail -n 300 "test-results/sync-process-$name.log" || true
+            # timeout's own statuses: 124 at the limit, 137 when the kill
+            # came (no --preserve-status). Not elapsed against LIMIT:
+            # $SECONDS is whole seconds, so a stop at the limit can read 599.
+            if [ "$status" = 124 ] || [ "$status" = 137 ]; then
+              echo "::error::Sync host tests, lane $name, stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
+            fi
+            [ "$status" = 0 ] || failed=1
+          done
+          echo "== processes still in the container after both lanes (this step's own cat and tr may show)"
           cat test-results/sync-process-left.txt
-          # timeout's own statuses: 124 at the limit, 137 when the kill came
-          # (no --preserve-status). Not elapsed against LIMIT: $SECONDS is
-          # whole seconds, so a stop at the limit can read 599.
-          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-            echo "::error::Sync host tests stopped: limit ${LIMIT}s, elapsed ${elapsed}s (status $status)"
-          fi
-          exit "$status"
+          exit "$failed"
 
-      # Whatever the step's end, keep its whole log, its results and the
-      # processes left after it; the job's own view shows only the log's
-      # end. A path relative to the workspace is the same inside and
-      # outside the container.
+      # Whatever the step's end, keep both lanes' whole logs, their results
+      # and the processes left after them; the job's own view shows only
+      # each log's end. A path relative to the workspace is the same inside
+      # and outside the container.
       - name: Retain the host tests' log and results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sync-process
           path: |
-            test-results/sync-process.log
-            test-results/sync-process.xml
+            test-results/sync-process-process.log
+            test-results/sync-process-process.xml
+            test-results/sync-process-others.log
+            test-results/sync-process-others.xml
             test-results/sync-process-left.txt
           if-no-files-found: ignore
           retention-days: 7
 
-      # The guard's own tests too: they prove on the hosts' Python the
-      # audit events the guard relies on (tests/hosttools, #3521).
+      # Each in its own lane's results, which must both be there. The
+      # guard's own tests too: they prove on the hosts' Python the audit
+      # events the guard relies on (tests/hosttools, #3521).
       - name: Check the process tests were collected
         run: |
-          grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
-          grep -q 'classname="tests.hosttools.test_guard"' test-results/sync-process.xml
-          grep -q 'classname="tests.hosttools.process.test_recorded_release"' test-results/sync-process.xml
+          grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process-process.xml
+          grep -q 'classname="tests.hosttools.process.test_recorded_release"' test-results/sync-process-process.xml
+          grep -q 'classname="tests.hosttools.test_guard"' test-results/sync-process-others.xml
 
   # The Podman fact (#2225; host-tooling spec, Tiers): conmon and
   # aardvark-dns leave the Podman client's process group, on the runner's
