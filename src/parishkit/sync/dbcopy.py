@@ -23,10 +23,16 @@ directory it mounts for the one-off; no caller chooses it.
   portal is stopped meanwhile (the installer stops it first, 7.6), and a
   live database another connection still holds is refused before
   anything is written (``leave_wal``).
+- **Whether this release can use a copy** (``usable``) is asked first, and
+  alone by ``parishkit-sync restore --check PATH``. A whole database of a newer
+  release is refused: Django's ``migrate`` passes over a migration that it does
+  not know, and this release's code would then run on the newer tables. One of an
+  older release is good, as ``migrate``, which follows a restore, brings it up.
 """
 
 import contextlib
 import os
+import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import quote
@@ -35,6 +41,16 @@ from urllib.parse import quote
 # must have run.
 SYNC_TABLES = frozenset({"django_migrations", "sync_core_coresettings"})
 SYNC_APP = "sync_core"
+# A migration's app and name as they may be shown: a file to restore can hold any
+# text there.
+NAME = re.compile(r"[A-Za-z0-9_]{1,100}")
+
+
+def image_migrations():
+    """The migrations that this release has, as pairs of app and name."""
+    from django.db.migrations.loader import MigrationLoader
+
+    return frozenset(MigrationLoader(None, ignore_no_migrations=True).disk_migrations)
 
 
 class CopyError(Exception):
@@ -77,6 +93,51 @@ def not_sync(connection):
     except sqlite3.DatabaseError as error:
         return str(error)
     return None if ran else "it has none of Sync's migrations"
+
+
+def applied(connection):
+    """The migrations that a database of Sync's has had, as pairs."""
+    return set(connection.execute("SELECT app, name FROM django_migrations"))
+
+
+def named(pairs, most=3):
+    """Migrations for a message: the first ``most`` that have a name of the form
+    of one, and how many more there are."""
+    good = [
+        f"{app}.{name}"
+        for app, name in pairs
+        if all(isinstance(part, str) and NAME.fullmatch(part) for part in (app, name))
+    ]
+    shown = sorted(good)[:most]
+    if more := len(pairs) - len(shown):
+        shown.append(f"{more} more" if shown else f"{more} with no usable name")
+    return " and ".join(filter(None, [", ".join(shown[:-1]), shown[-1]]))
+
+
+def usable(copy, known):
+    """Refuse (``CopyError``) the open database ``copy`` unless it is a whole one of
+    Sync's and has had none but the ``known`` migrations. Return how many of those
+    it still lacks."""
+    if found := problem(copy) or not_sync(copy):
+        raise CopyError(
+            f"the file to restore is not a whole Sync database ({found}); "
+            "nothing was restored"
+        )
+    had = applied(copy)
+    if newer := had - known:
+        raise CopyError(
+            "the file to restore is a whole Sync database, but this release does not "
+            f"know all of its tables: another release, most likely a newer one, made "
+            f"these changes: {named(newer)}. Use a backup from before that release, or "
+            "the release that the backup is from; nothing was restored"
+        )
+    return len(known - had)
+
+
+def check(source, known):
+    """``usable`` of the file ``source`` alone: no other database is opened."""
+    with contextlib.closing(connect(source, "ro&immutable=1")) as copy:
+        return usable(copy, known)
 
 
 def backup(source, target):
@@ -137,18 +198,13 @@ def leave_wal(live):
         )
 
 
-def restore(source, target):
+def restore(source, target, known):
     """Restore the copy ``source`` into the database ``target``, once
-    ``source`` is shown to be a whole Sync database (``CopyError``
-    otherwise, before anything is written); ``CopyError`` too if the
-    restored database fails its check."""
+    ``source`` is shown to be a whole Sync database that this release, with its
+    ``known`` migrations, can use (``CopyError`` otherwise, before anything is
+    written); ``CopyError`` too if the restored database fails its check."""
     with contextlib.closing(connect(source, "ro&immutable=1")) as copy:
-        found = problem(copy) or not_sync(copy)
-        if found:
-            raise CopyError(
-                f"the file to restore is not a whole Sync database ({found}); "
-                "nothing was restored"
-            )
+        usable(copy, known)
         with contextlib.closing(connect(target, "rw")) as live:
             # The backup API cannot write a WAL database whose page size
             # differs from the copy's: out of WAL mode first, back after.

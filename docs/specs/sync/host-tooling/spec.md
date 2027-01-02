@@ -250,7 +250,7 @@ structural tests enforce.
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
 | `https` | the site asked for one page through its own proxy, until it answers or a limit ([HT-R-027](../../host-tooling/spec.md#snapshots-and-rollback)) |
 | `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
-| `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the recovery tool (14.5; see [Backup and restore](#backup-and-restore)) |
+| `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for going back by hand (14.5; see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `installer` | the installer's entry point: the parts that the shared one is given, and the check of every call ([The installer](#the-installer)) |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
@@ -991,6 +991,18 @@ install.
   empty file, like one with an unknown or repeated item or one that
   cannot be read, means everything is pending.
 
+- **`rollback/going-back.json`** says that a person had Sync go back. The
+  updater's `--go-back` writes it (14.5b), and until the release that runs
+  then is recorded, `state.json` still names the newer one. The host command is the
+  older release's by then, and would start the newer release's image on the older
+  database. So every release's host command reads three fields of it, from the
+  first release on; any other field is accepted:
+  - `format`: 1;
+  - `to_release`: the release that Sync goes back to, as in `state.json`;
+  - `step`: `copied` while only the backup's copy is made and Sync runs on, `begun`
+    from before the database is changed, and `ended` once that release runs.
+
+  The updater removes the file once what runs is recorded.
 - **`host-files.json`**, the record of what Sync installed from a release
   ([Host files](#host-files)), is a JSON object, each field at most once:
   - `files`, an object: each installed file's absolute path, and a list of one
@@ -1436,6 +1448,9 @@ the host command alike, by what is there, the first that applies:
 |---|---|
 | `state.json` lost or damaged, or a damaged `changing` record | Help: R-REF-2, R-REF-3 |
 | a first install's mark, and no `state.json` | Run the installer again |
+| `going-back.json` damaged | Help, and that file stays where it is |
+| `going-back.json` that says `begun`, or `copied` with Sync held | `sudo parishkit-sync-update --go-back` |
+| the same that says `ended`, while `state.json` names another release, or beside the record of the failed update that was undone | `sudo parishkit-sync-update --record-running` |
 | a `changing` record marked failed, whose new release `state.json` does not name | `sudo parishkit-sync-update --resume` |
 | any other `changing` record | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
 | the hold, or a pending list | The installer of the release that `state.json` names |
@@ -1444,8 +1459,7 @@ the host command alike, by what is there, the first that applies:
 The `changing` record comes before the hold and the pending list because an
 update starts its new release before `state.json` names it: killed there, it
 may leave neither. During an update, a hook that fails says only what failed,
-because the updater goes on to undo the change, and then says what to do. The
-recovery tool joins the table with the task that writes it (14.5).
+because the updater goes on to undo the change, and then says what to do.
 
 **A tool that is killed** leaves its call, which holds the locks until it ends:
 for at most 16 minutes if it waits for Sync to start, and 61 if it pulls an
@@ -2796,7 +2810,7 @@ record of each within its limit. A person then runs the newer updater's
 
 `backup DIR` (the host command's own flow, module `backup`) writes an
 online copy of Sync's database to a new file in DIR; the restore is the
-recovery tool's and the updater's (14.5, 13.4b, R-OTH-12), and only its one-off and staging live here.
+updater's (13.4b, 14.5, R-OTH-12), and only its one-off and staging live here.
 The rules below are the PM's decision of 2026-12-08. That day the PM
 also changed how the copy becomes root's (after the second local
 review): root publishes a copy of its own, made in DIR, never the image's
@@ -2920,7 +2934,7 @@ command: the refusal says so, with the database's size and the limit
 bytes) …"), and nothing is backed up. A database over the disk budget's
 1 GB but within 2 GiB is backed up, though its copies are larger than the
 budget counts (DIR needs twice its size free while the backup runs, and
-the recovery tool's copies of it, 14.5, are as large).
+the copies of it for going back by hand, 14.5, are as large).
 
 The copy is never made root's: giving the image's user's file to root
 would leave any descriptor or shared writable mapping that user opened
@@ -2997,7 +3011,7 @@ the host side, never a key's contents; an empty or unreadable keyring is
 a warning and status 1, since the backup's credentials could not be read.
 
 **The restore's one-off** (an update that [goes back](#going-back) runs it, by
-`calls`; `backup.restore_call` is for the recovery tool of task 14.5). The tool stages its copy at
+`calls`; `backup.restore_call` is for `--go-back`, 14.5). The tool stages its copy at
 `/var/lib/parishkit-sync/restoring/sync.sqlite3` (`backup.stage_restore`:
 SQLite's header checked first; the directory `root:10001` 0750, the copy
 `root:10001` 0440, made so and flushed with its directory, the copy
@@ -3008,7 +3022,10 @@ read-only, running `parishkit-sync restore
 opens the copy read-only and immutable and refuses it unless it passes
 `quick_check` and holds Sync's tables and core migrations (an empty or
 foreign SQLite file would pass SQLite's own checks and empty the live
-database); it puts the live database in DELETE mode, copies with the
+database), and has no migration that the image does not know (a newer release's
+database, which is whole and is not called damaged: the words name what is
+unknown). One that lacks some is taken, and `migrate`, which follows, brings it up.
+`restore --check` is this look alone. Then `restore` puts the live database in DELETE mode, copies with the
 backup API, puts it back in WAL mode (refusing, after the copy, if SQLite
 does not answer `wal`) and checks it, so a copy with another page size
 restores. SQLite cannot leave WAL mode while another connection has the
@@ -3024,7 +3041,7 @@ running never has a copy written under it.
 The staging is root's and not writable by the image's user, so the host
 works there by path. `backup.clear_restoring` removes the staging
 by those names only. The host command's hold mode refuses a restore's
-call; the recovery tool's will accept it (14.5).
+call; the updater's accepts it.
 
 ## Testing
 
@@ -3439,7 +3456,7 @@ makes unnecessary, kept so its number is not reused.
 
 - **R-LCK-1** The installer (and the updater) hold the deployment lock
   exclusively for their whole run; a host command holds it shared. *On the
-  shared tools* they, and the recovery tool, take the server-wide lock
+  shared tools* they, and `--go-back`, take the server-wide lock
   first.
 - **R-LCK-2** A second installer is refused, saying how to find the holder.
 - **R-LCK-3** While a host command holds the lock, the installer waits a
@@ -3578,9 +3595,11 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-REF-4** While a change is unfinished, only the run that finishes it
   or an allowed `--rollback` may go on.
 - **R-REF-5** No downgrade but by `--rollback BACKUP`.
-- **R-REF-6** `--rollback`'s backup must be Sync's database; a retry
-  restores the saved copy; a path that now holds something else is refused
-  before any change, naming the two ways on.
+- **R-REF-6** The backup that a person gives must be Sync's database, and no
+  newer release's than the one to go back to, which that release's own image
+  says; a retry, which names none, restores the saved copy. *Changed
+  (2027-01-02):* another backup given while going back is unfinished is a new
+  decision, and is allowed; the earlier copy is kept (R-DUR-13).
 - **R-REF-7** Test hooks exist only in test code and the test-stamped
   build: the published tools honour no environment variable or option that
   moves a path or skips a check.
@@ -3593,7 +3612,8 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-REF-10** A lookup answers "absent" only by the program's documented
   absent status; anything else refuses.
 - **R-REF-11** A host command refuses while a restart is pending, Sync is
-  held or a `changing` record exists, naming the command that ends it. The
+  held, a `changing` record exists or going back is not ended and recorded
+  (`going-back.json`), naming the command that ends it. The
   record alone is enough, since `state.json` may then name an older release
   than the database's.
 - **R-REF-12** Every refusal comes before any change of the run's own and
@@ -3651,8 +3671,8 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-OTH-11** Where the image's user can write, root re-checks before it
   acts and never follows a planted link.
 - **R-OTH-12** Only the installer restores (*on the shared tools*, the
-  updater's rollback and the recovery tool); a non-Sync file is refused
-  before copying; a database in WAL mode with another page size restores.
+  updater's rollback and its `--go-back`); a non-Sync file, and a newer
+  release's database, are refused before copying; a database in WAL mode with another page size restores.
 - **R-OTH-13** *(New)* A unit name the image ships must match the units'
   pattern; a unit no longer shipped is stopped and removed, if Sync's own record
   says that Sync installed it ([Host files](#host-files)).

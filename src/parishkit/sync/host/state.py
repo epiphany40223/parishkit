@@ -17,6 +17,9 @@ through ``durable`` as a plain, root's, whole file:
   install has none: what marks it unfinished is in the shared installer's
   saved answers (``began``). A damaged record is refused, naming the way
   out (R-REF-3).
+- ``going-back.json`` says that a person had Sync go back to an older release or
+  to a backup (``read_going_back``). ``state.json`` is not written for that, so it
+  names the newer release until somebody records what runs.
 - the hold: while it exists, systemd does not start Sync (its unit's
   ``ConditionPathExists=!``). Only its presence counts: anything at its
   name, a link or a directory included, holds Sync.
@@ -81,6 +84,8 @@ PENDING_ITEMS = ("daemon-reload", "restart")
 HOLD_TEXT = b"Sync is held stopped until a change of release finishes.\n"
 # Where a host held with state.json lost is sent (R-REF-2).
 HELP = "https://github.com/epiphany40223/parishkit/issues/2579"
+# How far going back has come (``read_going_back``).
+COPIED, BEGUN, ENDED = "copied", "begun", "ended"
 # The updater, as an administrator runs it.
 UPDATE = "sudo parishkit-sync-update"
 # What who helps needs to see. None of it holds a secret: the tools' log has
@@ -351,6 +356,22 @@ def unfinished(store):
             "Run the installer again.",
         )
     record, release = read_record(store), installed["release"]
+    if back := read_going_back(store):
+        to, step = back["to_release"], back["step"]
+        # While only the backup's copy is made, Sync runs on as it did.
+        if step == BEGUN or (step == COPIED and held(store)):
+            return (
+                f"Going back to {to} has not finished ({paths.GOING_BACK})",
+                f"Go on with it: {UPDATE} --go-back.",
+            )
+        # A failed update that was gone back from leaves its own record instead.
+        failed = record is not None and record["failed"]
+        undone = failed and record["from_release"] == to
+        if step == ENDED and (to != release or undone):
+            return (
+                f"Sync went back to {to}, which is not recorded yet",
+                f"Record what runs, once Sync is well: {UPDATE} --record-running.",
+            )
     if record is not None:
         change = f"{paths.CHANGING} records an update to {record['to_release']} that"
         if record["failed"] and record["to_release"] != release:
@@ -388,6 +409,42 @@ def _unusable_answers(store):
     except questions.Refused as refused:
         return _reason(refused)
     return f"{paths.FILES.answers} is not there" if found is None else ""
+
+
+def going_back_problem(fields):
+    """What is wrong with ``going-back.json``'s fields, or None."""
+    if not isinstance(fields, dict):
+        return "it is not a JSON object"
+    if type(fields.get("format")) is not int or fields["format"] != 1:
+        return "format is not 1"
+    if fields.get("step") not in (COPIED, BEGUN, ENDED):
+        return f"step is not one of {COPIED}, {BEGUN}, {ENDED}"
+    if not _matches(RELEASE)(fields.get("to_release")):
+        return "to_release is not valid"
+    return None
+
+
+def read_going_back(store):
+    """What ``going-back.json`` says, or None if nobody had Sync go back.
+
+    A later updater writes it, and after going back it is an older release's host
+    command that reads it. So its three fields are a contract: ``format``;
+    ``to_release``, which Sync goes back to; and ``step``: ``COPIED`` while nothing
+    of Sync's is changed yet, ``BEGUN`` from before the database is, and ``ENDED``
+    once that release runs. Any other field is accepted. A damaged one is refused:
+    the database may be the older release's."""
+    try:
+        return load(store, paths.GOING_BACK, going_back_problem)
+    except FileNotFoundError:
+        return None
+    except ValueError as error:
+        raise OwnWays(
+            f"{paths.GOING_BACK} cannot be used: {error}. It records that Sync goes "
+            f"back to an older release, so {paths.STATE} may not name the release "
+            "that Sync's database is for",
+            f"Do not move or remove that file. Stop here and ask for help: {HELP}. "
+            f"Have ready: {COLLECT}",
+        ) from None
 
 
 def read_record(store):

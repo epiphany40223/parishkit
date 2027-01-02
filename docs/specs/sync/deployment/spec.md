@@ -121,11 +121,15 @@ sections below:
   a newer release; the updater upgrades.
 - **Going back by hand** keeps its rules
   ([No downgrade](#installer)), but is no option of the shared installer.
-  It is a recovery tool of Sync's own, `parishkit-sync-recover`, which comes
-  before the second release, under the shared rules for such tools
+  It is a mode of the updater, `sudo parishkit-sync-update --go-back`, which
+  comes before the second release, under the shared rules for recovery tools
   ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). It never
   writes `state.json`; it ends by naming `parishkit-sync-update
-  --record-running`.
+  --record-running`. *Decided (2027-01-02):* no tool of its own. Going back
+  puts the older release's host files in place, so a separate one would replace
+  or remove itself; the updater stays at its newest release. `--go-back` alone
+  undoes an update that failed. With `--to X.Y.Z --backup FILE` it goes back to
+  an older release, or to an older database of the same one.
 - **When `state.json` changes.** The shared core writes it last, once the new
   release is healthy. Until then the `changing` record names the release the
   database is for. So the start hold is lifted once `migrate` has run, before
@@ -144,7 +148,7 @@ sections below:
   `migrate` began, the start hold, if it is still there, keeps Sync
   stopped; else the new release runs in maintenance mode. The next run
   restores nothing by itself. It marks the change failed, and a person runs
-  `parishkit-sync-update --resume` or the recovery tool. While Sync
+  `parishkit-sync-update --resume` or `--go-back`. While Sync
   is held, nothing outside the update log and the journal tells anybody: Sync
   sends no notifications yet, and its pages are down. How people are to be told
   is [open](tasks.md#questions-for-the-administrator), and until then automatic
@@ -232,7 +236,7 @@ the two differ, that section holds. The installer:
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)), once Sync
 is on the shared core its installer refuses a newer release: upgrades
 are the [updater's](#updater) (`parishkit-sync-update --now` by hand),
-and going back by hand stays, as a recovery tool.
+and going back by hand stays, as the updater's `--go-back`.
 
 **The start hold.** Every container unit of Sync's, Caddy's included, carries
 `ConditionPathExists=!/var/lib/parishkit-sync/hold`. While the file exists
@@ -256,17 +260,17 @@ R-REF-13).
 
 **No downgrade.** Before changing anything, the installer refuses a
 release older than the installed one: the older code cannot run on a
-database the newer release has changed (R-REF-5). The one way back is
-`--rollback BACKUP`, given a backup of the database taken while the older
-release ran (`parishkit-sync backup DIR`). The installer copies the
-backup into `/var/lib/parishkit-sync/rollback/` before Sync is stopped and
-restores that copy (so `--rollback` may name the snapshot itself), keeps
+database the newer release has changed (R-REF-5). The one way back by hand
+is the updater's `--go-back` (14.5), given a backup of the database taken while the
+older release ran (`parishkit-sync backup DIR`). The updater copies the
+backup into `/var/lib/parishkit-sync/rollback/` before Sync is stopped, has the
+older release's own image say that it is no newer release's, and
+restores that copy (so the backup may be the snapshot itself), keeps
 the current database as the snapshot, then runs the older release's
 `migrate`. The copy outlives a failed or interrupted run, so a retry
-restores the same copy even if the backup is gone; a backup path that now
-holds something else is refused, naming the two ways on (R-DUR-12,
+restores the same copy even if the backup is gone (R-DUR-12,
 R-REF-6). A copy that may be the last of its database is never deleted: it
-is kept as `kept-TIME-RELEASE-NAME`, and the installer says where and the
+is kept as `kept-TIME-RELEASE-NAME`, and the updater says where and the
 release to restore it with (R-DUR-13). Rolling back a failed update
 automatically is the [updater's](#updater).
 
@@ -532,6 +536,7 @@ later release may add any of them.
 | `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
+| `parishkit-sync restore --check /parishkit/restore/sync.sqlite3` | Only looks whether this release can use such a copy: a whole database of Sync's with no migration that this release does not know. One that lacks some is good, as `migrate` brings it up | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing in it | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
@@ -573,8 +578,13 @@ the host stops what passes it:
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
 | `schema-fingerprint` | A one-off with the data volume and the file, whether Sync runs or not | 60 s |
 | `backup` | A one-off, whether Sync runs or not | 1,800 s |
-| `restore` | A one-off, while Sync is stopped | 1,800 s |
+| `restore` | A one-off, while Sync is stopped. It first looks as `--check` does, and then changes nothing if the answer is no | 1,800 s |
+| `restore --check` | A one-off, whether Sync runs or not | 1,800 s |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
+
+**Only the older release can tell a newer database.** Its `migrate` passes over a
+migration that it does not know and ends with 0, and its code would then run on tables
+of a newer release. So every release has `restore --check` from the first one on.
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these

@@ -732,6 +732,56 @@ def test_what_is_unfinished_names_the_command_that_ends_it(host, planted, what, 
     assert what in said[0] and way in said[1]
 
 
+def back(step, to, **fields):
+    """``going-back.json`` at ``step``, to the release ``to``."""
+    fields = {"format": 1, "step": step, "to_release": to.tag, **fields}
+    return paths.GOING_BACK, json.dumps(fields).encode() + b"\n"
+
+
+@pytest.mark.parametrize(
+    ("planted", "what", "way"),
+    [
+        # Cut before anything was changed but the hold: no installer's work.
+        ([back("copied", ONE), (paths.HOLD, b"")], "has not finished", "--go-back"),
+        ([back("begun", ONE), (paths.HOLD, b"")], "has not finished", "--go-back"),
+        # Of a failed update: state.json has named the older one all along.
+        ([back("begun", ONE), (paths.CHANGING, FAILED)], "not finished", "--go-back"),
+        (
+            [back("ended", ONE), (paths.CHANGING, FAILED)],
+            "is not recorded yet",
+            "--record-running",
+        ),
+        # A later update that was cut is the updater's to end.
+        ([back("ended", ONE), (paths.CHANGING, CUT)], "was cut short", "--now --to"),
+        ([back("copied", ONE), (paths.CHANGING, FAILED)], "failed", "--resume"),
+    ],
+)
+def test_a_going_back_is_ended_by_the_updater(host, planted, what, way):
+    said = told(host, *planted)
+    assert what in said[0] and f"{state.UPDATE} {way}" in said[1]
+
+
+@pytest.mark.parametrize(
+    ("content", "why"),
+    [
+        (b"", "it is empty"),
+        (b"{}", "it is cut short"),
+        (b"[]\n", "it is not a JSON object"),
+        (back("ended", ONE, format=2)[1], "format is not 1"),
+        (back("ended", ONE, format=True)[1], "format is not 1"),
+        (back("later", ONE)[1], "step is not one of copied, begun, ended"),
+        (back([], ONE)[1], "step is not one of copied, begun, ended"),
+        (back("ended", ONE, to_release="1.0.0")[1], "to_release is not valid"),
+    ],
+)
+def test_a_damaged_record_of_going_back_is_never_taken_for_none(host, content, why):
+    with pytest.raises(state.Refused) as refused:
+        told(host, (paths.GOING_BACK, content))
+    said = str(refused.value)
+    assert f"{paths.GOING_BACK} cannot be used: {why}. " in said
+    assert "Do not move or remove" in said and state.HELP in said
+
+
 def test_a_change_that_finished_is_settled_whatever_its_mark_says(host):
     # Only its record is left: the updater's next run removes it.
     fields = {"release": TWO.tag, "version": TWO.version, "sync_image": TWO.image}

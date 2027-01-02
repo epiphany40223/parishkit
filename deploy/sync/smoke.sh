@@ -60,7 +60,7 @@ WORK=$(mktemp -d)
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
     "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-restore"
-    "$TAG-maintenance" "$TAG-schema")
+    "$TAG-restore-check" "$TAG-maintenance" "$TAG-schema")
 # A shell command as the root of a container (the runtime may itself run without
 # root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
@@ -339,6 +339,9 @@ expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
 event back true
 limited "having the backup be root's" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
     'cd /first/backup && chown 0:10001 . * && chmod 0750 . && chmod 0440 *'
+one_off restore-check -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
+# The look alone changed nothing: the event is there still.
+event back false
 one_off restore -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
 event back true
 limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'

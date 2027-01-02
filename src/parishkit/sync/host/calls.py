@@ -169,6 +169,15 @@ CALLS = {
             *("--volume", f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro"),
         ),
     ),
+    # The same, but it only looks whether the image can use that copy.
+    "restore check": one_off_call(
+        *("restore", "--check", str(paths.IMAGE_RESTORE / paths.DATABASE)),
+        mounts=(
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+            *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+            *("--volume", f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro"),
+        ),
+    ),
     "migrate": one_off_call("migrate"),
     # It only reads; but a file beside the database is needed for that, which SQLite
     # makes if Sync does not run.
@@ -221,7 +230,8 @@ CALLS = {
 # "The time limits of the hooks that wait" adds them up.
 LIMITS = {
     "pull": oneoff.PULL_LIMIT,
-    **dict.fromkeys(("backup", "restore", "migrate", "collectstatic"), 1800.0),
+    **dict.fromkeys(("backup", "restore", "restore check"), 1800.0),
+    **dict.fromkeys(("migrate", "collectstatic"), 1800.0),
     # Each of the pair's units has 45 s to stop (``TimeoutStopSec``), and Sync's
     # stops after Caddy's.
     "wait down": 90.0,

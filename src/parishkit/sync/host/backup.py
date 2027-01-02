@@ -99,8 +99,8 @@ The host-tooling spec's Backup and restore (decided by the PM on
   (no network, the data volume, ``sync.yaml`` read-only, the staged copy
   read-only, no keyring), whose Sync ``restore`` checks the file is Sync's
   before it copies anything. The host command's hold mode never accepts
-  that call. No tool restores yet: the updater's rollback
-  (13.4) and the recovery tool (14.5) will.
+  that call. The updater's rollback (13.4) restores through ``calls``; its
+  ``--go-back`` (14.5) will too.
 
 Pure logic over ``durable`` and a ``run`` it is given, as ``oneoff``, so
 all of it is tested against the fake host.

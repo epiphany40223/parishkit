@@ -21,15 +21,18 @@ from urllib.parse import quote
 import pytest
 from django.core.management import CommandError, call_command
 
-from parishkit.sync import dbcopy, runtime
+from parishkit.sync import cli, dbcopy, runtime
 
 PEOPLE = [("Ann",), ("Bob",)]
+# The migrations of ``made``'s databases, and of the release that restores them.
+FIRST, SECOND = ("sync_core", "0001_initial"), ("sync_core", "0002_more")
+KNOWN = frozenset({FIRST, SECOND})
 
 
-def made(path, page_size=4096, wal=True, sync=True, people=PEOPLE):
+def made(path, page_size=4096, wal=True, sync=True, people=PEOPLE, more=()):
     """An SQLite database at ``path`` shaped as Sync's (its migration
     table with a core migration, its core settings table), WAL like the
-    live one, with ``people``; return its path."""
+    live one, with ``people`` and ``more`` migrations; return its path."""
     connection = sqlite3.connect(path)
     connection.execute(f"PRAGMA page_size={page_size}")
     if wal:
@@ -45,6 +48,10 @@ def made(path, page_size=4096, wal=True, sync=True, people=PEOPLE):
             "INSERT INTO django_migrations (app, name, applied) "
             "VALUES ('sync_core', '0001_initial', 'now')"
         )
+    connection.executemany(
+        "INSERT INTO django_migrations (app, name, applied) VALUES (?, ?, 'now')",
+        more,
+    )
     connection.executemany("INSERT INTO person VALUES (?)", people)
     connection.commit()
     connection.close()
@@ -183,7 +190,7 @@ def test_a_backup_that_fails_its_check_leaves_no_file(tmp_path, live, monkeypatc
 def test_a_restore_puts_the_backup_in_place_and_wal_back(tmp_path, live):
     backup = tmp_path / "backup.sqlite3"
     dbcopy.backup(made(tmp_path / "old.sqlite3", people=[("Old",)]), backup)
-    dbcopy.restore(backup, live)
+    dbcopy.restore(backup, live, KNOWN)
     assert people(live) == ["Old"]
     assert pragma(live, "journal_mode") == "wal"
     assert pragma(live, "quick_check") == "ok"
@@ -201,7 +208,7 @@ def test_a_wal_database_restores_from_a_backup_of_another_page_size(tmp_path):
         pytest.raises(sqlite3.OperationalError, match="readonly"),
     ):
         copy.backup(target)
-    dbcopy.restore(backup, live)
+    dbcopy.restore(backup, live, KNOWN)
     assert people(live) == ["Old"]
     assert (pragma(live, "page_size"), pragma(live, "journal_mode")) == (8192, "wal")
 
@@ -233,10 +240,71 @@ def test_only_a_whole_sync_database_is_restored(tmp_path, live, make, said):
     make(other)
     before = live.read_bytes()
     with pytest.raises(dbcopy.CopyError, match="nothing was restored") as refused:
-        dbcopy.restore(other, live)
+        dbcopy.restore(other, live, KNOWN)
     assert said in str(refused.value)
     assert live.read_bytes() == before
     assert people(live) == ["Ann", "Bob"]
+
+
+@pytest.mark.parametrize(
+    ("more", "named"),
+    [
+        # Newer by one migration, be it of the same release's next build or later.
+        ([SECOND, ("sync_core", "0003_next")], "sync_core.0003_next."),
+        ([("sync_new", "0001_initial")], "sync_new.0001_initial."),
+        (
+            [("sync_core", f"000{number}_x") for number in range(3, 8)],
+            "sync_core.0003_x, sync_core.0004_x, sync_core.0005_x and 2 more.",
+        ),
+        # A name can be anything in a file that somebody gives: none is shown then.
+        ([("a\n\x1b[2J", "b")], "1 with no usable name."),
+        ([(None, b"\xff"), ("new", "0001_x")], "new.0001_x and 1 more."),
+    ],
+    ids=["one", "another-app", "several", "odd", "odd-and-good"],
+)
+@pytest.mark.parametrize("only_look", [True, False])
+def test_a_newer_releases_database_is_refused_but_never_called_damaged(
+    tmp_path, live, more, named, only_look
+):
+    # Django's migrate would pass over what it does not know.
+    newer = made(tmp_path / "newer.sqlite3", more=more)
+    before = live.read_bytes()
+    with pytest.raises(dbcopy.CopyError) as refused:
+        if only_look:
+            dbcopy.check(newer, KNOWN)
+        else:
+            dbcopy.restore(newer, live, KNOWN)
+    said = str(refused.value)
+    assert "is a whole Sync database, but" in said and "a newer one" in said
+    assert f"these changes: {named} Use a backup from before" in said
+    assert "damaged" not in said and "not a whole" not in said
+    assert said.isprintable() and said.endswith("nothing was restored")
+    assert live.read_bytes() == before
+
+
+@pytest.mark.parametrize(("more", "lacks"), [([], 1), ([SECOND], 0)])
+def test_a_database_with_fewer_migrations_is_for_migrate_to_bring_up(
+    tmp_path, live, more, lacks
+):
+    older = made(tmp_path / "older.sqlite3", people=[("Old",)], more=more)
+    assert dbcopy.check(older, KNOWN) == lacks
+    assert people(live) == ["Ann", "Bob"]
+    dbcopy.restore(older, live, KNOWN)
+    assert people(live) == ["Old"]
+
+
+def test_a_look_at_a_file_says_what_is_no_database_of_syncs(tmp_path):
+    other = tmp_path / "other.sqlite3"
+    other.write_bytes(b"")
+    with pytest.raises(dbcopy.CopyError, match="is not a whole Sync database"):
+        dbcopy.check(other, KNOWN)
+
+
+def test_the_images_own_migrations_are_those_of_its_apps():
+    known = dbcopy.image_migrations()
+    assert {FIRST, ("auth", "0001_initial"), ("sync_jobs", "0001_initial")} <= known
+    for app, name in known:
+        assert dbcopy.NAME.fullmatch(app) and dbcopy.NAME.fullmatch(name)
 
 
 def test_a_restore_that_fails_its_check_says_so(tmp_path, live, monkeypatch):
@@ -245,7 +313,7 @@ def test_a_restore_that_fails_its_check_says_so(tmp_path, live, monkeypatch):
     answers = iter([None, "row 1 missing from index"])
     monkeypatch.setattr(dbcopy, "problem", lambda connection: next(answers))
     with pytest.raises(dbcopy.CopyError, match="restored database failed its check"):
-        dbcopy.restore(backup, live)
+        dbcopy.restore(backup, live, KNOWN)
 
 
 def test_a_live_database_another_connection_holds_is_never_restored(tmp_path, live):
@@ -256,7 +324,7 @@ def test_a_live_database_another_connection_holds_is_never_restored(tmp_path, li
     with contextlib.closing(sqlite3.connect(live, isolation_level=None)) as portal:
         assert portal.execute("SELECT count(*) FROM person").fetchone() == (2,)
         with pytest.raises(dbcopy.CopyError) as refused:
-            dbcopy.restore(backup, live)
+            dbcopy.restore(backup, live, KNOWN)
     assert "the live database is in use" in str(refused.value)
     assert "stop the portal; nothing was restored" in str(refused.value)
     assert people(live) == ["Ann", "Bob"]
@@ -289,7 +357,7 @@ def test_a_delete_mode_database_another_connection_holds_is_never_restored(
         started = time.monotonic()
         try:
             with pytest.raises(dbcopy.CopyError) as refused:
-                dbcopy.restore(backup, live)
+                dbcopy.restore(backup, live, KNOWN)
             # Never waiting for the lock (SQLite's default waits 5 s).
             assert time.monotonic() - started < 4
         finally:
@@ -304,7 +372,7 @@ def test_a_delete_mode_database_no_one_holds_restores(tmp_path):
     live = made(tmp_path / "sync.sqlite3", wal=False)
     backup = tmp_path / "backup.sqlite3"
     dbcopy.backup(made(tmp_path / "old.sqlite3", people=[("Old",)]), backup)
-    dbcopy.restore(backup, live)
+    dbcopy.restore(backup, live, KNOWN)
     assert people(live) == ["Old"]
     assert pragma(live, "journal_mode") == "wal"
 
@@ -337,7 +405,7 @@ def test_a_restore_that_does_not_return_to_wal_mode_says_so(
 
     monkeypatch.setattr(dbcopy, "connect", connect)
     with pytest.raises(dbcopy.CopyError) as failed:
-        dbcopy.restore(backup, live)
+        dbcopy.restore(backup, live, KNOWN)
     assert str(failed.value) == (
         "the restored database failed its check: it stayed in delete mode, not WAL"
     )
@@ -372,7 +440,7 @@ def test_a_switch_out_of_wal_that_sqlite_declined_quietly_restores_nothing(
 
     monkeypatch.setattr(dbcopy, "connect", connect)
     with pytest.raises(dbcopy.CopyError, match=r"in use \(wal\); stop the portal"):
-        dbcopy.restore(backup, live)
+        dbcopy.restore(backup, live, KNOWN)
     assert people(live) == ["Ann", "Bob"]
 
 
@@ -381,7 +449,7 @@ def test_a_restore_never_writes_its_source(tmp_path, live):
     dbcopy.backup(made(tmp_path / "old.sqlite3"), backup)
     backup.chmod(0o400)
     before = backup.read_bytes()
-    dbcopy.restore(backup, live)
+    dbcopy.restore(backup, live, KNOWN)
     assert backup.read_bytes() == before
     assert sorted(
         p.name for p in tmp_path.iterdir() if p.name.startswith("backup")
@@ -399,7 +467,7 @@ def test_a_wal_copy_restores_from_a_read_only_directory(tmp_path, live):
     assert pragma(copy, "journal_mode") == "wal"
     staged.chmod(0o555)
     try:
-        dbcopy.restore(copy, live)
+        dbcopy.restore(copy, live, KNOWN)
         assert sorted(p.name for p in staged.iterdir()) == ["sync.sqlite3"]
     finally:
         staged.chmod(0o755)
@@ -416,7 +484,7 @@ def test_a_path_with_uri_characters_is_read_as_a_path(tmp_path, live, odd):
     dbcopy.backup(live, copy)
     assert people(copy) == ["Ann", "Bob"]
     other = made(where / f"{odd}-live.sqlite3", people=[("Di",)])
-    dbcopy.restore(copy, other)
+    dbcopy.restore(copy, other, KNOWN)
     assert people(other) == ["Ann", "Bob"]
     # Nothing went to a name cut at the URI's characters.
     assert all(p.name.startswith(odd) for p in where.iterdir())
@@ -467,6 +535,30 @@ def test_the_restore_command_restores_and_refuses_what_is_not_syncs(tmp_path, cu
     with pytest.raises(CommandError, match="not a whole Sync database"):
         call_command("restore", str(other))
     assert people(current) == ["Old"]
+
+
+def test_the_restore_command_only_looks_if_it_is_told_to(tmp_path, current, capsys):
+    backup = made(tmp_path / "old.sqlite3", people=[("Old",)])
+    call_command("restore", "--check", str(backup))
+    assert "can use the backup, once migrate has" in capsys.readouterr().out
+    assert people(current) == ["Ann", "Bob"]
+    whole = made(tmp_path / "whole.sqlite3", more=dbcopy.image_migrations() - {FIRST})
+    call_command("restore", "--check", str(whole))
+    assert capsys.readouterr().out == "This release can use the backup.\n"
+
+
+@pytest.mark.parametrize("words", [("restore",), ("restore", "--check")])
+def test_a_newer_backup_ends_the_command_with_1_and_the_reason_last(
+    tmp_path, current, capsys, words
+):
+    newer = made(tmp_path / "newer.sqlite3", more=[("sync_core", "9999_later")])
+    with pytest.raises(SystemExit) as ended:
+        cli.run_command(words[0], [*words[1:], str(newer)])
+    assert ended.value.code == 1
+    # The host's tools show the last line, if it begins like this (``failed.OWN``).
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line.startswith("CommandError: ") and "sync_core.9999_later" in line
+    assert people(current) == ["Ann", "Bob"]
 
 
 def test_the_commands_are_syncs_and_run_no_check():

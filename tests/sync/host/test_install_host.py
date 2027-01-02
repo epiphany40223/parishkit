@@ -395,6 +395,9 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         "the host's migrate": ["migrate"],
         "migrate": ["migrate"],
         "restore": ["restore"],
+        # It only looks. But a person who reads the word leaves it alone, which
+        # does no harm, and the words stay simple.
+        "restore check": ["restore"],
     }
 
 
