@@ -2626,14 +2626,16 @@ one that went back. A run that changed nothing is not there.
 - **Two ends are in the log alone:** an update that the next run undid, as that run goes on
   with its own, and one whose run was cut after its end but before `notice.json` was there.
 
-**The log names the case** that a cut left for a person: the server was stopped or
-restarted, or the update was stopped or killed, after it had begun to change Sync's
-database. Then it says whether Sync stays stopped, and what to do. The first run that finds
-the change says it, once. After a shutdown that is the first hook of that run (`back.cut`):
-the engine marks such a change failed itself, and never asks `undo`. If only the end of
-going back was cut, the log says that the old Sync is back. Each later run that finds the
-change still there says how Sync is, as a `--resume` that was cut since leaves no trace of
-its own. A run never takes its own failure for a cut.
+**The log names the case** that a cut left for a person: the last update ended before it
+could record why, as the server or the update was stopped, or nothing could be written to
+the disk. An update that failed by itself on a full disk leaves the same as one that was
+cut. Then it says what had begun to change (Sync's database, or only Sync), whether Sync
+stays stopped, and what to do. The first run that finds the change says it, once. After
+a shutdown that is the first hook of that run (`back.cut`): the engine marks such a change
+failed itself, and never asks `undo`. If only the end of going back was cut, the log says
+that the old Sync is back. Each later run that finds the change still there says how Sync
+is, as a `--resume` that was cut since leaves no trace of its own. A run never takes its
+own failure for a cut.
 
 ### Cleaning up, room and releases
 

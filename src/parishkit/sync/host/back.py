@@ -50,9 +50,11 @@ LIMITS = {"undo": 1750.0, "rollback": 11700.0}
 TOOL = "sudo parishkit-sync-update"
 RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HELP}"
 
+# Of a change whose run left no word of its end. It may also have failed by itself on a
+# full disk, where neither its event nor its mark could be written.
 CUT = (
-    "The server was stopped or restarted, or the update was stopped or killed, after "
-    "it had begun to change"
+    "The last update ended before it could record why: the server or the update was "
+    "stopped, or nothing could be written to this server's disk. It had begun to change"
 )
 
 

@@ -180,7 +180,7 @@ def test_a_change_whose_run_was_killed_is_kept_by_the_next_one(host, tmp_path):
     made.plant(paths.CHANGING, json.dumps(record | {"run": "earlier"}).encode() + b"\n")
     _, said = run(made)
     assert owed(made) == [(FAILED, "earlier")] and sent(made) == []
-    assert "The server was stopped or restarted" in said
+    assert "the server or the update was stopped, or nothing could be written" in said
     assert "Sync stays stopped. Do not start it" in said and "--resume" in said
     run(made)
     assert owed(made) == [(FAILED, "earlier")]
@@ -402,13 +402,13 @@ def test_a_failure_keeps_its_own_message_and_step(host, monkeypatch, how, step, 
     (event,) = json.loads(host.read(NOTICE))["events"]
     assert (name, run_id, event["step"]) == (FAILED, RUN_ID, step), event
     assert why in event["message"] and event["held"] is True
-    assert "The server was stopped" not in said and "is back, with" not in said
+    assert "The last update ended before" not in said and "is back, with" not in said
     assert said.count("Sync stays stopped") <= 1
 
 
 # A change that was cut, and that no run has told of.
 
-CUT = "after it had begun to change Sync's database."
+CUT = "It had begun to change Sync's database."
 
 
 def going_back(host, tmp_path):
@@ -464,7 +464,7 @@ def test_a_cut_before_the_database_was_touched_is_not_said_to_have_changed_it(
     record = json.loads(made.read(paths.CHANGING))
     assert record["failed"] and record["migrations"] == "none"
     _, said = run(sends(again(made, tmp_path)))
-    assert "after it had begun to change Sync. Sync stays stopped. Do not" in said
+    assert "It had begun to change Sync. Sync stays stopped. Do not" in said
 
 
 def test_an_earlier_failure_of_the_release_does_not_hide_a_cut(host, tmp_path):
@@ -558,7 +558,7 @@ def test_a_resume_that_was_cut_is_followed_by_what_to_do(host, tmp_path, how):
     for _ in range(2):
         _, said = run(after)
         assert said.count("Sync stays stopped. Do not start it") == 1
-        assert "The server was stopped" not in said and owed(after) == kept
+        assert "The last update ended before" not in said and owed(after) == kept
     assert run(after, engine.RESUME)[0] == 0 and updated(after)
 
 
@@ -594,6 +594,29 @@ def test_a_failure_that_was_said_is_no_cut(host, tmp_path, monkeypatch):
     after = sends(again(host, tmp_path))
     _, said = run(after)
     assert owed(after) == [(FAILED, RUN_ID)] and "had begun to change" not in said
+
+
+def test_a_failure_that_nothing_could_be_written_of_is_said_in_words_that_fit(
+    host, tmp_path, monkeypatch
+):
+    """Neither its event nor its mark: the next run can't tell it from a cut."""
+    store = type(host.durable())
+    real = store.write
+
+    def write(self, at, *given, **more):
+        if at == NOTICE or at == paths.STATE:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, at, *given, **more)
+
+    fails(host, "migrate", output=b"CommandError: it is broken\n")
+    with monkeypatch.context() as full:
+        full.setattr(store, "write", write)
+        run(host)
+    assert json.loads(host.read(paths.CHANGING))["failed"] is True
+    after = sends(again(host, tmp_path))
+    _, said = run(after)
+    assert said.count("or nothing could be written to this server's disk") == 1
+    assert owed(after) == [(FAILED, RUN_ID)] and CUT in said
 
 
 # How long an event is tried.
