@@ -101,6 +101,8 @@ TABLE = {
     ),
     # The running job waited for: pure logic over the run it is given.
     "drain": set(),
+    # The updater's hooks up to Sync's stop: only what the modules above it do.
+    "barrier": set(),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
     # The updater's hooks, and its releases: only what the modules above them and the

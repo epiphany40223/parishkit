@@ -114,6 +114,8 @@ CALLS = {
     "drain begin": (*oneoff.DRAINING, oneoff.LOWER, "0", "<reason>"),
     "drain": (*oneoff.DRAINING, oneoff.LOWER, str(oneoff.TURN)),
     "drain theirs": (*oneoff.DRAINING, oneoff.LEAVE, str(oneoff.TURN)),
+    # A Sync that gave no answer asked again, until it gives one.
+    "health again": (*oneoff.DRAINING, oneoff.ASK_ONLY, str(oneoff.PATIENCE)),
     # By digest alone. Quiet, since its progress is no answer.
     "image exists": (_PODMAN, "image", "exists", "<pinned>"),
     "pull": (_PODMAN, "pull", "--quiet", "<pinned>"),
@@ -199,6 +201,7 @@ LIMITS = {
     "remove image": 120.0,
     # A turn, and time for its last questions on a slow server.
     **dict.fromkeys(("drain", "drain theirs"), oneoff.TURN + 65.0),
+    "health again": oneoff.PATIENCE + 65.0,
 }
 
 

@@ -1,0 +1,269 @@
+"""The updater's hooks up to Sync's stop, and the one that undoes them (the host-tooling
+spec, How an update waits for a job).
+
+- ``preflight`` looks at what would fail the update, while Sync still runs.
+- ``busy`` is asked before the barrier and behind it. A job that runs is no reason: an
+  update that waited for a moment without one might never come. Only one that cannot be
+  stopped is, and a Sync that cannot say what runs gives no answer.
+- ``barrier_on`` raises Sync's maintenance flag, behind which nothing starts.
+- ``quiesce`` waits until no job runs (``drain``), then holds and stops Sync.
+- ``barrier_off`` undoes both. The engine asks it when an update is put off or given up
+  before its change, and the timer's next run asks it after a cut.
+
+**The flag** is an update's own by its reason (``MINE``), so the next run knows it too.
+One that a repair left, which was killed, is taken over. Anybody else's stays up, with
+its reason, and the update goes on behind it.
+
+**A Sync that gives no answer** is no reason to stop it, unlike in a repair: the update
+waits until the longest that a job can take, and gives up.
+"""
+
+import re
+
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.output import SHOWN_LIMIT, shown
+from parishkit.hosttools.supervise import said, status
+
+from . import calls, drain, hostfiles, oneoff, paths, state, units
+
+REASON = (
+    "Updating to {} once the running job has ended, for which it waits {} minutes at "
+    "most."
+)
+VERSION = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9}){2}")
+MINE = re.compile(
+    re.escape(REASON)
+    .replace(r"\{\}", VERSION.pattern, 1)
+    .replace(r"\{\}", "[0-9]{1,3}")
+)
+# What a person can do about a flag that an update could not lower.
+BY_HAND = (
+    "Sync's maintenance mode may still be on because of this update, and then no job "
+    "starts. To turn it off, once Sync runs: sudo podman "
+    + " ".join(calls.argv("maintenance off")[1:])
+)
+# The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
+# longest limit that Sync's settings have, as no constant can follow a setting.
+LIMITS = {"barrier_on": 500.0, "quiesce": 7900.0}
+
+
+def preflight(context, target):
+    """Why the update would fail, while Sync still runs, or no reason.
+
+    A run that goes on with a failed change asks only the new release to read
+    ``sync.yaml``: it never goes back, and the old one may not be able to. Nor does it
+    ask for the network of a Sync that is held, which may be down."""
+    resumed = context.record is not None
+    if state.held(context.store) and not resumed:
+        return [f"Sync is held stopped ({paths.HOLD})"]
+    if reasons := one_offs(context):
+        return reasons
+    try:
+        _yaml_fits(context, [target] if resumed else [context.running, target])
+    except HookFailed as error:
+        if len(str(error)) > SHOWN_LIMIT:  # The engine cuts it there.
+            context.note(str(error))
+            raise HookFailed(f"{shown(error.reason, 120)}: see the log") from None
+        raise
+    return []
+
+
+def _yaml_fits(context, releases):
+    """Have ``sync.yaml`` be one that the update can use and each of ``releases`` can
+    read, or ``HookFailed``. It only looks."""
+    run, store = context.run, context.store
+    if not state.held(store):
+        recorded = hostfiles.read_record(store)[0]["subnets"]
+        hostfiles.edited(hostfiles.read_yaml(store), recorded, hostfiles.subnet(run))
+    made = calls.OneOffs(context.run_id)
+    for each in releases:
+        if not _there(run, each.image):
+            # Only if somebody removed it since this updater was taken out of it.
+            context.note(
+                f"The image of {shown(each.tag, 40)} is not on this server yet, so it "
+                f"was not asked whether it can read {paths.SYNC_YAML}."
+            )
+            continue
+        what = f"reading {paths.SYNC_YAML} as {shown(each.tag, 40)} does"
+        hostfiles.read_bootstrap(run, made, each.image, paths.SYNC_YAML, what)
+
+
+def _there(run, image):
+    """Whether Podman has ``image``."""
+    try:
+        return oneoff.image_exists(run, image)
+    except oneoff.OneOffError as error:
+        raise HookFailed(str(error)) from None
+
+
+def one_offs(context):
+    """Why an update cannot go on while one-off containers are there (R-LCK-12), or no
+    reason. What to do is long, so it is in the log."""
+    try:
+        names = oneoff.listing(context.run)
+    except oneoff.OneOffError as error:
+        raise HookFailed(str(error)) from None
+    if not names:
+        return []
+    why, todo = oneoff.left(names)
+    context.note(f"{why}. {todo}")
+    return [
+        "a container that one of Sync's tools started for one task is still there: the "
+        "log says what to do"
+    ]
+
+
+class Update(drain.Drain):
+    """An update's questions to Sync."""
+
+    def look(self):
+        """Sync's ``Answer``, asked again for up to a minute, or None if Sync is
+        stopped. ``HookFailed`` if it gives none."""
+        found, _ = self.once("health")
+        if found or self.down():
+            return found
+        found, ended = self.once("health again")
+        if found is None:
+            raise HookFailed(_silent(ended))
+        return found
+
+    def begin(self, limit):
+        """Raise the flag, for a job's ``limit`` in seconds; as ``once``."""
+        words = REASON.format(self.context.target.version, -(-limit // 60))
+        return self.once("drain begin", reason=words)
+
+    def refuse(self, why):
+        """Give up. The engine shows a short reason, so what to do is in the log too."""
+        self.context.note(f"{why[0]}. {why[1]}".strip())
+        raise HookFailed(f"{why[0]}, so nothing of Sync's was stopped")
+
+
+def _silent(ended):
+    """That Sync gives no answer, as the last call ``ended``."""
+    why = shown(said(ended, "it"), 90)
+    return f"Sync gives no answer that can be used ({why})"
+
+
+def _not_on(ended):
+    """That the flag did not go up, as the call ``ended``."""
+    why = shown(said(ended, "it"), 90)
+    return f"Sync did not say that its maintenance mode is on: {why}"
+
+
+def busy(context):
+    """Why Sync cannot be stopped now, or no reason. A job that runs is none."""
+    update = Update(context)
+    found = update.look()
+    if found is None:
+        return []
+    kind, why = drain.judge(found, False)
+    if kind == drain.REFUSED and why == drain.STUCK:
+        return [f"{why[0]}. To end it: {drain.RESTART}"]
+    update.hold_to((kind, why))
+    return []
+
+
+def ours(reason):
+    """Whether a flag with this ``reason`` is an update's to lower: an update's own, or
+    that of a repair, none of which can be at work now."""
+    if reason is None:  # It could not be read.
+        return False
+    return MINE.fullmatch(reason) is not None or drain.repairs(reason)
+
+
+def barrier_on(context):
+    """Have Sync start nothing more: raise its maintenance flag, unless somebody's is
+    up. A Sync that is stopped starts nothing."""
+    update = Update(context)
+    found = update.look()
+    if found is None:
+        return
+    reason = drain.flag(context) if found.up else ""
+    if found.up and not ours(reason):
+        context.note(f"{drain.theirs(reason)} The update goes on behind it.")
+        return
+    found, ended = update.begin(found.limit)
+    if found is None or not found.up:
+        raise HookFailed(_not_on(ended))
+
+
+def quiesce(context):
+    """Have Sync held and down, once no job of its runs."""
+    update = Update(context)
+    _wait(update)
+    if reasons := one_offs(context):
+        raise HookFailed(reasons[0])
+    units.hold_and_stop(context)
+
+
+def _wait(update):
+    """Return once no job runs, or if Sync is stopped. ``HookFailed`` if waiting is no
+    use, or if Sync gives no answer until the wait's end.
+
+    A turn that Podman holds to its limit lowers an update's own flag as it is ended.
+    So the flag goes up again then, once Sync answers, and a job that runs has its
+    whole time from there, as in Sync."""
+    ended = update.make("flag", "reading why Sync is in maintenance mode")
+    if status(ended) != 0 and update.down():
+        return
+    mine = ours(drain.reason_in(ended))
+    # Only its own flag may the call lower, once it is told to end.
+    name = "drain" if mine else "drain theirs"
+    limit = drain.LEAST  # Until the first answer says it.
+    fell = False  # Whether a turn that was ended may have lowered the flag.
+
+    def following():
+        nonlocal limit, fell
+        while True:
+            found, ended = update.once("health again" if fell else name)
+            if fell and found and not found.up:
+                found, ended = update.begin(found.limit)
+                if found:
+                    update.began = update.waited
+                elif not ended.ended.timed_out and not update.down():
+                    raise HookFailed(f"{_not_on(ended)}. Nothing was stopped")
+            if found:
+                limit, fell = found.limit, False
+                return found
+            if update.down():
+                return None
+            fell = fell or (mine and ended.ended.timed_out)
+            if update.waited - update.began > limit + drain.SLACK:
+                raise HookFailed(f"{_silent(ended)}, so nothing of Sync's was stopped")
+
+    update.until_idle(following(), following)
+
+
+def barrier_off(context):
+    """Have Sync run as before the barrier: started, if it was held or its start was cut
+    off, and with no flag of an update's. It fails if Sync gives no answer for a minute,
+    and the log then has the command for a person: in the timer's run its next run
+    tries again, but one by hand is then marked failed, and every later one refuses."""
+    try:
+        _undo(context)
+    except (HookFailed, OSError):  # The second as on a full disk.
+        context.note(BY_HAND)
+        raise
+
+
+def _undo(context):
+    store = context.store
+    if state.held(store) or "restart" in state.read_pending(store):
+        units.start(context)
+    update = Update(context)
+    found = update.look()
+    if found is None:
+        raise HookFailed("Sync is stopped, so its maintenance mode could not be seen")
+    if not found.up:
+        return
+    ended = update.make("flag", "reading why Sync is in maintenance mode")
+    if status(ended) != 0:  # It may be an update's, and nobody would lower it later.
+        raise HookFailed(
+            "Nothing says who turned Sync's maintenance mode on: "
+            + shown(said(ended, "it"), 90)
+        )
+    if not ours(drain.reason_in(ended)):
+        return
+    if why := drain.lower(context):
+        raise HookFailed(why)
+    context.note("Sync's maintenance mode is off again, so its jobs go on.")

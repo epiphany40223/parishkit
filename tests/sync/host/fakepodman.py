@@ -132,6 +132,18 @@ class Container:
         return "running" if self.running else self.ended
 
 
+def idle_status(said):
+    """What ``healthcheck --idle`` ends with when ``--json`` would say ``said``, by
+    the image's own rules: 1 if nobody can tell, 3 if a step runs, and 0."""
+    if said.status:
+        return 1
+    found = json.loads(said.output)
+    unsure = found.get("steps_unsure", 0) >= 600
+    if found.get("database") is not True or found.get("steps_stuck") or unsure:
+        return 1
+    return 3 if found.get("steps_running") else 0
+
+
 def untagged(image):
     """An image's name as Podman keeps it: a digest's, without a tag beside it."""
     return re.sub(r":[\w.-]+@", "@", image)
@@ -172,7 +184,7 @@ class FakePodman:
     also_named: set = field(default_factory=set)
     flag: str | None = None
     healthy: dict = field(default_factory=lambda: dict(WELL))
-    passes: Callable[[int], None] | None = None
+    passes: Callable[[int, Callable[[], bool]], float] | None = None
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is Podman's own argument list,
@@ -302,21 +314,42 @@ class FakePodman:
         raise AssertionError(f"the fake Podman does not model: podman exec {words}")
 
     def drain(self, argv, call):
-        """Bash's wait for the running job, without its clock."""
+        """Bash's wait for the running job, without its clock: it says how long it
+        took, by ``passes``, or else by five seconds for each of its pauses."""
         assert tuple(argv[: len(oneoff.DRAINING)]) == oneoff.DRAINING, argv
-        _, turn, *reason = argv[len(oneoff.DRAINING) :]
-        wrote = b""
+        told, turn, *reason = argv[len(oneoff.DRAINING) :]
+        wrote, took = b"", 0.0
         sync = oneoff.NETWORK  # Its container has the same name.
         if reason:
             raised = self._exec(sync, ("parishkit-sync", "maintenance", "on", *reason))
             if raised.status:
                 return ended(raised, call)
             wrote = raised.output
-        if int(turn) and self.passes:
-            self.passes(int(turn))
         healthcheck = ("python3", "-m", "parishkit.sync.healthcheck", "--json")
+
+        unsaid = False
+
+        def more():
+            """Whether the script pauses now, and does not end: for no answer; for a
+            job that runs; and once after an ``--idle`` that cannot say, before it
+            asks for the whole answer."""
+            nonlocal unsaid
+            said = self._exec(sync, healthcheck)
+            if unsaid or told == oneoff.ASK_ONLY:
+                unsaid = False
+                return bool(said.status)
+            idle = idle_status(said)
+            unsaid = idle not in (0, 3)
+            return idle != 0
+
+        if int(turn) and self.passes:
+            took = self.passes(int(turn), more)
+        elif int(turn):
+            while took < int(turn) and more():
+                took += 5
         said = self._exec(sync, healthcheck)
-        return ended(Outcome(said.status, wrote + said.output), call)
+        how = {"elapsed": float(took or 0)}
+        return ended(Outcome(said.status, wrote + said.output, **how), call)
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""

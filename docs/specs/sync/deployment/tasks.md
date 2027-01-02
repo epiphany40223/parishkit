@@ -1142,27 +1142,26 @@ goes through its rows. In the engine:
 
 - **The wait is `quiesce`'s**, not `busy`'s. `busy` changes nothing, so it
   has 300 s in all, less than the drain; `quiesce` declares its own limit.
-- **`quiesce` takes at most the drain limit and 555 s more**, each call counted with
+- **`quiesce` takes at most the drain limit and 615 s more**, each call counted with
   its 10 s grace as in [the limits below](#the-time-limits-of-the-hooks-that-wait):
 
   | Part | Seconds |
   |---|---|
-  | `drain_limit` read from `/health` | 70 |
-  | The wait for `steps_running` to be 0, beyond the drain limit: 60 for the scheduler to see the barrier, 35 to stop a step that overran the limit, 10 to end the wait itself | 105 |
+  | The wait for `steps_running` to be 0, beyond the drain limit: 60 for the scheduler to see the barrier, 35 to stop a step that overran the limit, 10 to end the wait itself. The flag's reason, which is read first, counts in it | 105 |
+  | A last turn of the wait, which begins just before that | 130 |
   | One-offs looked for again | 70 |
   | `units.hold_and_stop`: systemd's jobs, containers that outlived their service, the stop (70 each), and the wait until the pair is down (90 and 10) | 310 |
 
-  That makes 4,155 s with the default, and 7,755 with the longest setting. A hook's
+  That makes 4,215 s with the default, and 7,815 with the longest setting. A hook's
   limit is a constant, which cannot follow a setting. So **13.2 declares 7,900 s**,
-  for the longest, with a margin of 145; what ends the wait for a shorter setting
+  for the longest, with a margin of 85; what ends the wait for a shorter setting
   is the wait's own limit. Podman's 30 s in the pair's stop,
   `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
-  job runner that also gives gunicorn its `graceful_timeout = 20`. Whichever of
-  13.2 and jobs task 7 comes second adds a test that computes the limit from the
-  jobs' constants.
+  job runner that also gives gunicorn its `graceful_timeout = 20`. Tests compute the
+  limit from the jobs' constants.
 - **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
-  the longest setting about 595 of the 7,900 s remain for the rest, which takes
-  450.
+  the longest setting 595 of the 7,900 s remain for the rest, which takes at most
+  510.
 - **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
   update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
@@ -1200,17 +1199,21 @@ today's values, in seconds:
 |---|---|---|---|
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
 | `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
-| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,135 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 210 before its first answer, 210 while the flag is raised, and 280 after the last turn | 10,707 | 10,900 |
-| `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
+| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
+| `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
+| `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
+| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped | 7,815 | 7,900 |
+| `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first six sums are four
+Each call counts at its limit and its 10 s grace. The first nine sums are five
 tests', which make the calls and add them up (`test_install_setup.py`,
-`test_install_start.py`, `test_units.py` and `test_update_before.py`); the others are
+`test_install_start.py`, `test_units.py`, `test_update_before.py` and
+`test_barrier.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1704,26 +1707,30 @@ updater still refuses, so a host that took it over stays as it was.
   - **After a kill or a power cut during the wait the page says what to do**, and the
     next run lowers the flag. No timer does.
   - **Somebody else's flag stays up**, and the repair says so with its reason.
-- [ ] 13.2b **The updater's barrier and drain** (about 1,000; needs 13.1, 13.2a;
-  `Refs #2226`). `preflight` now refuses only for a reason (a one-off
-  exists, Sync held); `busy`, from `/health` inside the
-  container (a unit that systemd says is stopped is idle; any other failure is
-  no answer); `barrier_on` and `barrier_off` (the flag; `barrier_off` also
-  lifts the hold and starts the old pair, as an abandoned run needs); `quiesce`
-  ([the drain](#the-drain-and-the-shared-time-limits), one-offs looked for
-  again, the hold, then the stop). **To decide here:** what "as
-  before the barrier" means for a Sync that was in a crash loop before it. As
-  12.3 has it, `units.start`, and so `barrier_off`, then fails with "stopped
-  again after it was started", though Sync is as it was. The remaining hooks still
-  refuse, and above them all stays **the one refusal**: a constant that
-  `preflight` asks first, held by a test, which only 15.7 lifts.
-  **`preflight` also looks at `sync.yaml`**, so that a file that would fail the
-  update refuses it while Sync still runs: whether `trusted_proxies` could do its
-  work, asked of `hostfiles.edited` while the network is up; and whether the
-  target's image and the running release's can both read the file
-  (`hostfiles.read_bootstrap`). The running one must, or there would be no going
-  back (13.4). Not so in a `--resume`, which never goes back and may have to go on
-  with a file that only the target can read. R-LCK-12, R-OTH-11. Tier L.
+- [x] 13.2b **The updater's barrier and drain** (about 1,000; needs 13.1, 13.2a;
+  `Refs #2226`). `barrier` (new): `preflight`, `busy`, `barrier_on`, `quiesce` and
+  `barrier_off`. The host-tooling spec's [How an update waits for a
+  job](../host-tooling/spec.md#how-an-update-waits-for-a-job) has what each does. The
+  other hooks still refuse, and above them all stays **the one refusal**: the constant
+  `before.INSTALLS`, which `preflight` asks first. A test holds it, and only 15.7 lifts
+  it. R-LCK-12, R-OTH-11. Tiers L, P. Decided:
+  - **An update goes on behind a person's maintenance mode**, as a repair does, and
+    leaves it on. Else one that somebody forgot would stop all updates.
+  - **Ctrl-C on an update by hand lowers the flag at once.** What else there is to undo
+    waits for the timer's next run.
+  - **A Sync in a crash loop before the barrier** never gets to it: `busy` has no answer.
+    One that begins to crash behind it makes `barrier_off` fail, and the next run tries
+    again. So "as before the barrier" is always a Sync that answers.
+  - **`busy` stays "never" until 15.7**, so that a stuck job cannot keep a server from a
+    newer updater.
+
+  What the next tasks need to know:
+  - **13.2c, 13.3:** `preflight` counts its one-offs from 1. Each is gone before the
+    next hook begins, so a hook after it may make its own `calls.OneOffs`.
+  - **13.3:** `preflight` does not ask an image that is not here. `start` must not count
+    on both releases having read `sync.yaml`.
+  - **15.7:** from then on a job that cannot be stopped also puts a hand-over off, by
+    the engine's early `busy`. Decide there whether that is wanted.
 - [ ] 13.2c **The snapshot** (about 900; needs 11.2, 13.2b; `Refs #2226`).
   `schema_read`; and `backup` (`snapshot`, new: space counted again, the one-off's
   copy, root's own, the swap). R-DUR-4, 8 to 11. Tier L, with the power-cut sweep over

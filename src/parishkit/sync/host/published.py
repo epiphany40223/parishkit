@@ -120,7 +120,7 @@ class Releases:
     def fetch(self, target, references, updater=None):
         """Verify the target's own image, pull it, and take out of it the ``updater``
         that its record names; where that is. Only a run that hands over fetches:
-        ``before.preflight_refuses`` has refused any other."""
+        ``before.may_install`` has refused any other."""
         if updater is None:
             raise release.Refused("This updater fetches only a newer updater")
         self.check_image(target)

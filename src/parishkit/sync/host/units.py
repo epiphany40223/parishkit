@@ -47,7 +47,7 @@ from . import calls, hostfiles, oneoff, paths, state
 
 # The limits of the updater's hooks that start Sync, which a test adds up from every
 # call in them (the plan's "The time limits of the hooks that wait").
-LIMITS = {"start": 2100.0, "barrier_off": 1500.0}
+LIMITS = {"start": 2100.0, "barrier_off": 1700.0}
 # What a wait's line begins with, before the services it waits for.
 WAITING = "Waiting for "
 # What says which release runs, whichever of them is there.
