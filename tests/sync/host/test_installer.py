@@ -611,6 +611,25 @@ def firewalld(host):
     host.world.ends["is-active firewalld"] = Outcome(0, b"active\n")
 
 
+def nftables(host):
+    """nftables runs too, with a chain that drops all but what it allows."""
+    chain = {"family": "inet", "table": "filter", "name": "input"}
+    drops = {**chain, "type": "filter", "hook": "input", "policy": "drop"}
+    mine = {"family": "inet", "table": "filter", "chain": "input"}
+    rules = []
+
+    def nft(argv, call):
+        if distro.change(argv) == ():
+            rules.append({"rule": {**mine, "comment": distro.MARK}})
+            return ended(Outcome(0), call)
+        answer = {"nftables": [{"chain": drops}, *rules]}
+        return ended(Outcome(0, json.dumps(answer).encode() + b"\n"), call)
+
+    host.plant(layout.NFT, mode=0o755)
+    host.programs[str(layout.NFT)] = nft
+    host.world.ends["is-active nftables"] = Outcome(0, b"active\n")
+
+
 CHANGED = {
     "nothing": (lambda host: None, []),
     "packages": (
@@ -623,6 +642,7 @@ CHANGED = {
         firewalld,
         [OPENS.format("firewalld (if they are not open there yet)")],
     ),
+    "nftables": (nftables, [OPENS.format("nftables")]),
 }
 
 
@@ -639,9 +659,8 @@ def test_a_person_is_told_what_a_repair_changes_on_the_server(host, what):
     # And it does just that.
     status, said = run(host)
     assert status == 0 and server_lines(said) == lines, said
-    after = copy(host)
     if what != "another firewall":
-        assert server_lines(run(after)[1]) == []
+        assert server_lines(run(host)[1]) == []
 
 
 @pytest.mark.parametrize(

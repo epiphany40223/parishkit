@@ -1555,8 +1555,11 @@ also use; it merges outside the nightly release cutoff.
     installs, the firewall it opens, and the update timer if it turns that on.
   - **A server with a Stewardship site is refused**, also while that is stopped. One
     with only the older command-line tools in `/opt/parishkit` is not.
-  - **Left to the shared tools,** after 2027-01-12: the words after a download that
-    failed, which are in `parishkit.hosttools`.
+  - **Left to the shared tools,** after 2027-01-12, both in `parishkit.hosttools`:
+    - the words after a download that failed;
+    - a directory or file of a run that was killed before it flushed the parent. The
+      next run finds it there and does not flush it, so a later power cut can lose it
+      (the answers' directory in `questions`, `cosign`, `selfupdate.install_units`).
 
   What later tasks need to know:
   - **15.2** builds the installer as a release asset: the image does not have it.

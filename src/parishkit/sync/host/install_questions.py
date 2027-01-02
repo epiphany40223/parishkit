@@ -9,7 +9,13 @@ and for a repair's summary the packages, the firewalls and the updates' timer.
 import re
 
 from parishkit.hosttools import distro, layout, names, selfupdate
-from parishkit.hosttools.install_steps import ALWAYS, REPAIR, timer_calls
+from parishkit.hosttools.install_steps import (
+    ALWAYS,
+    NEW,
+    REPAIR,
+    UNFINISHED,
+    timer_calls,
+)
 from parishkit.hosttools.questions import Checked, Question, Wrong
 from parishkit.hosttools.supervise import Call, Ended, Result, status
 
@@ -181,15 +187,16 @@ def summary(kind, before, answer, warning=None, also=()):
     the name saved so far, and ``answer`` the one to use; ``warning`` is that of a
     repair without ``sync.yaml``, and ``also`` its ``server_changes``."""
     lines = [f"- {SHOWN} {answer.shown}"]
+    if kind == REPAIR and warning:
+        lines.append(f"- {warning}")
+    # An install that did not finish may have got as far as a Sync that runs.
+    if kind != NEW and before is not None and answer.value != before:
+        lines.append(
+            f"- Warning: the name changes from {before}, and that address stops "
+            "working. Add the new one to the settings of your sign-in provider "
+            "(Google or Microsoft) first, or nobody can sign in."
+        )
     if kind == REPAIR:
-        if warning:
-            lines.append(f"- {warning}")
-        if before is not None and answer.value != before:
-            lines.append(
-                f"- Warning: the name changes from {before}, and that address stops "
-                "working. Add the new one to the settings of your sign-in provider "
-                "(Google or Microsoft) first, or nobody can sign in."
-            )
         lines += [
             "- Every file, unit and setting of Sync's that is missing or differs from "
             "this release's is put back. A change that somebody made to one is lost.",
@@ -216,4 +223,9 @@ def summary(kind, before, answer, warning=None, also=()):
         f"boot, and the command {paths.HOST_COMMAND}.",
         "- Sync's updater and its timer, which install later releases by themselves.",
     ]
+    if kind == UNFINISHED:
+        lines.append(
+            "- Sync, if it runs already, stops for some minutes, and a job that runs "
+            "then is cut off."
+        )
     return "\n".join(lines)

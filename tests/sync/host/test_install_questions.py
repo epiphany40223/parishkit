@@ -227,7 +227,12 @@ def collected(host, kind, name, saved=SAVED):
 
 def test_the_summary_of_an_install_says_what_will_be_changed(host):
     said = collected(host, NEW, NAME, None)
-    assert said == collected(host, UNFINISHED, NAME)
+    # A run that was cut short may have started Sync already.
+    stops = (
+        "- Sync, if it runs already, stops for some minutes, and a job that runs then "
+        "is cut off."
+    )
+    assert collected(host, UNFINISHED, NAME) == f"{said}\n{stops}"
     assert said.startswith(f"- The portal's public name: {NAME}, at 203.0.113.7 (ch")
     for named in (
         "Podman",
@@ -269,7 +274,7 @@ def test_the_summary_of_a_repair_says_what_is_lost_and_what_is_kept(host):
         "the new one to the settings of your sign-in provider (Google or Microsoft) "
         "first, or nobody can sign in."
     )
-    changed = collected(host, REPAIR, OTHER)
-    assert changed.splitlines()[1] == warned
-    # With no name saved, nothing says that it changes.
-    assert "Warning" not in collected(host, REPAIR, NAME, None)
+    for kind in (REPAIR, UNFINISHED):
+        assert collected(host, kind, OTHER).splitlines()[1] == warned
+        # With no name saved, nothing says that it changes.
+        assert "Warning" not in collected(host, kind, NAME, None)

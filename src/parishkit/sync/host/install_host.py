@@ -83,6 +83,7 @@ def host_checks(context, kind):
         lambda: kind != REPAIR and has_podman and preflight.podman(store, look),
         lambda: kind == NEW and preflight.container(look),
         lambda: kind == NEW and preflight.memory(memory, context.note),
+        lambda: preflight.swap_line(store, table(store, paths.SWAPS)),
         lambda: preflight.disk(
             store,
             read=table(store, paths.SWAPS),

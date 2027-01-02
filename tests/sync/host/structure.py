@@ -69,7 +69,7 @@ TABLE = {
     "preflight": set(
         words(
             "import:ipaddress ipaddress.ip_address ipaddress.ip_network "
-            "import:stat stat.S_ISCHR stat.S_ISREG"
+            "import:stat stat.S_IMODE stat.S_ISCHR stat.S_ISREG"
         )
     ),
     # Two of the installer's hooks, and its question: pure logic over what the

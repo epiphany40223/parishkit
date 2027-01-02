@@ -19,9 +19,8 @@ not. Pure logic over the store and the run that the context gives.
 
 import stat
 
-from parishkit.hosttools import durable
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.output import reason, shown
+from parishkit.hosttools.output import reason
 from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import Call, said, status
 
@@ -81,8 +80,6 @@ PROGRAMS += (paths.LSATTR,)
 # The swapfile's line in fstab(5). With ``nofail`` a boot does not wait for it, and
 # goes on without it if it is missing or is no swap.
 LINE = f"{_SWAPFILE} none swap nofail 0 0\n".encode()
-# The most of /etc/fstab that is read. A server's has some ten lines.
-FSTAB_LIMIT = 256 * 1024
 # What a program says of a full disk: each one runs with ``LC_ALL=C.UTF-8``.
 NO_ROOM = "No space left on device"
 AGAIN = "Then run the installer again."
@@ -193,7 +190,7 @@ def swap(context):
     if using and _SWAPFILE.encode() not in [name for name, *_ in using]:
         return  # Somebody else's swap.
     preflight.swapfile(store)
-    found = fstab(store)
+    found = preflight.fstab(store)
     listed = _listed(found[0])
     if not listed:
         _writable(context)
@@ -248,27 +245,6 @@ def _make(context):
     return ""
 
 
-def fstab(store):
-    """``/etc/fstab``: its content, mode and group; an empty one if it is missing.
-    Refused unless it is a plain file that only root can change, a link included."""
-    path = paths.FSTAB
-    if not present(store, path):
-        return b"", 0o644, 0
-    try:
-        fd = store.open_trusted_file(path)
-    except durable.Untrusted as refusal:
-        raise _unusable(f"{refusal.component} {refusal.why}") from None
-    try:
-        found, data = store.fstat(fd), store.read_capped(fd, FSTAB_LIMIT)
-    except OSError as error:
-        raise _unusable(f"it cannot be read ({reason(error)})") from None
-    finally:
-        store.close(fd)
-    if len(data) > FSTAB_LIMIT:
-        raise _unusable(f"it is larger than {FSTAB_LIMIT // 1024} KiB")
-    return data, stat.S_IMODE(found.st_mode), found.st_gid
-
-
 def _writable(context):
     """Refuse if ``/etc/fstab`` or ``/etc`` has a mark of ``chattr`` against any
     change, by lsattr's first field: ``i`` or ``a``. A filesystem that knows no such
@@ -294,15 +270,6 @@ def _locked(why, name=paths.FSTAB):
     )
 
 
-def _unusable(why):
-    """The refusal of an ``/etc/fstab`` that is not to be written."""
-    return HookFailed(
-        f"{paths.FSTAB}, which says what this server mounts as it starts, is not one "
-        f"to add a line to: {shown(why, 300)}. It is left as it is",
-        advice=f"Make it a plain file that only root can change. {AGAIN}",
-    )
-
-
 def _listed(text):
     """Whether ``/etc/fstab`` has a line for the swapfile, whatever it says: it may
     be somebody's own."""
@@ -321,9 +288,9 @@ def _add_line(store, text, mode, gid):
     try:
         made = store.lstat(temp)
         kept = (stat.S_IMODE(made.st_mode), made.st_uid, made.st_gid) == (mode, 0, gid)
-        if not kept or store.read(temp, 2 * FSTAB_LIMIT) != new:
+        if not kept or store.read(temp, 2 * preflight.FSTAB_LIMIT) != new:
             raise HookFailed(f"The new {paths.FSTAB} did not read back as written")
-        if fstab(store) != (text, mode, gid):
+        if preflight.fstab(store) != (text, mode, gid):
             raise HookFailed(
                 f"{paths.FSTAB} was changed by somebody while this run was adding a "
                 "line to it, so it was left as it is now",
@@ -404,6 +371,7 @@ def _active(store, path):
 def _known(store, path):
     """Whether multipathd was told of a disk of its own, by a line that is no
     comment."""
-    lines = [line.strip() for line in store.read(path, FSTAB_LIMIT).splitlines()]
+    text = store.read(path, preflight.FSTAB_LIMIT)
+    lines = [line.strip() for line in text.splitlines()]
     known = any(line and not line.startswith(b"#") for line in lines)
     return f"{path} names a disk that it is for" if known else ""

@@ -1504,6 +1504,7 @@ never began on, *unfinished* one where a first install was cut short, and
 | `/dev/null`; the account and subordinate IDs; the ports | yes | yes | yes |
 | Podman, if it is there already, is new enough | yes | yes | no |
 | Not a container; memory | yes | no | no |
+| `/etc/fstab` can take a line, if the swapfile needs one | yes | yes | yes |
 | Free disk space | yes | yes | yes |
 
 The first five end the checks at the first that refuses, and it is said alone. On
@@ -1529,7 +1530,8 @@ install the packages, the firewall's ports, the account, the files, the swapfile
 `multipathd`, the units, the command and the updater's timer; on a repair, that
 what differs from the release is put back, the account, the directories and the
 swapfile too, and that Sync may stop for some minutes, which cuts off a job that
-runs then. For a new name it warns
+runs then. An unfinished install always stops a Sync that runs already, and says so.
+For another name than the saved one, both warn
 that the old address stops working, and that the new one must be added at the
 sign-in provider first.
 
@@ -1572,7 +1574,13 @@ any change, as it would later.
   Only whether each is there is looked at; nothing is read. The refusal names what was
   found, says to remove nothing and to use another server, and for a site that was
   taken down for good names the part of Stewardship's take-down guide that deletes its
-  data. A repair goes on: a Sync that is there already must not be kept from it.
+  data. This check does not stop a repair, since a Sync that is there already must not
+  be kept from it. But the shared platform check refuses a repair too, beside the
+  newer tools' `/etc/parishkit-stewardship` or `/var/lib/parishkit-stewardship`.
+  **What is left:** a stopped site that was set up by hand in another directory than
+  `/opt/parishkit` (its `RUNTIME_ROOT`) is found only by its deployment file, if that
+  is at the path above. Otherwise Sync is installed beside it. One that runs still
+  holds the ports, and is refused for them.
 - **One-off containers left** (R-LCK-12; `oneoff.listing`). One whose client was
   killed may still do its work, and write the database. So the advice is to wait
   some minutes and look again. Only one that stays is removed, and not if its
@@ -2049,7 +2057,8 @@ again.
 - It is refused, before any change, if it is a link or no plain file, has another
   name, is not root's, is writable by anybody else, or is over 256 KiB. `/etc`
   itself is every server's own: it is refused only for what lets another account
-  change it, not for a mode that Sync would not have chosen.
+  change it, not for a mode that Sync would not have chosen. `host_checks` says it
+  already, before the first change (`preflight.swap_line`), and `setup` looks again.
 - It is refused also if `lsattr` shows that `chattr` marked it or `/etc` as not to be
   changed (`i` or `a`), before the swapfile is made, with the command that ends
   that. Where `lsattr` gives no answer, a write or a rename that the server does not

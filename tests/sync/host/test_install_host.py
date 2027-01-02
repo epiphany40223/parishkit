@@ -529,6 +529,22 @@ def test_a_stranger_on_one_port_is_found_while_caddy_holds_the_other(
     assert f"listens on port {theirs} (nginx), and" in said
 
 
+@KINDS
+def test_an_fstab_that_is_a_link_is_refused_if_the_swapfile_needs_a_line(kind):
+    host = server(kind)
+    host.plant_link(paths.FSTAB, "/elsewhere")
+    (said,) = found(host, kind)
+    assert said.startswith("/etc/fstab, which says what this server mounts as it ")
+    assert "/etc/fstab is a link, which is never followed" in said
+    # With Sync's swapfile on, its line may still be missing.
+    line = b"%s file 1048572 0 -2\n"
+    host.plant("/proc/swaps", HEADING + line % b"/swapfile.parishkit-sync", mode=0o444)
+    assert found(host, kind) == [said]
+    # With somebody else's swap, Sync needs none of its own.
+    host.plant("/proc/swaps", HEADING + line % b"/swap.img", mode=0o444)
+    assert found(host, kind) == []
+
+
 def test_little_memory_is_a_warning_and_no_reason():
     host, notes = server(NEW), []
     host.plant("/proc/meminfo", b"MemTotal:  500000 kB\n", mode=0o444)

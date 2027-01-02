@@ -107,6 +107,8 @@ PRIVATE = tuple(
     for each in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
     + ("169.254.0.0/16", "fc00::0/7", "fe80::0/10")
 )
+# The most of /etc/fstab that is read. A server's has some ten lines.
+FSTAB_LIMIT = 256 * 1024
 # The most characters of an account's name in a list: more than Ubuntu's most.
 NAME_LIMIT = 40
 # The kernel's table of the swap in use (proc_swaps(5)): the most of
@@ -832,6 +834,48 @@ def swap_needed(store, read):
         and found.st_blocks * 512 >= SWAPFILE_SIZE
     )
     return using is None or (not using and not whole)
+
+
+def fstab(store):
+    """``/etc/fstab``: its content, mode and group; an empty one if it is missing.
+    Refused unless it is a plain file that only root can change, a link included."""
+    path = paths.FSTAB
+    if not records.present(store, path):
+        return b"", 0o644, 0
+    try:
+        fd = store.open_trusted_file(path)
+    except durable.Untrusted as refusal:
+        raise _unusable(f"{refusal.component} {refusal.why}") from None
+    try:
+        found, data = store.fstat(fd), store.read_capped(fd, FSTAB_LIMIT)
+    except OSError as error:
+        raise _unusable(f"it cannot be read ({reason(error)})") from None
+    finally:
+        store.close(fd)
+    if len(data) > FSTAB_LIMIT:
+        raise _unusable(f"it is larger than {FSTAB_LIMIT // 1024} KiB")
+    return data, stat.S_IMODE(found.st_mode), found.st_gid
+
+
+def _unusable(why):
+    """The refusal of an ``/etc/fstab`` that is not to be written."""
+    return Refused(
+        f"{paths.FSTAB}, which says what this server mounts as it starts, is not one "
+        f"to add a line to: {shown(why, 300)}. It is left as it is",
+        "Make it a plain file that only root can change. Then run the installer again.",
+    )
+
+
+def swap_line(store, read):
+    """Refuse an ``/etc/fstab`` that the swapfile's line could not go in, if this
+    server needs the swapfile (``install_server.swap``)."""
+    try:
+        using = swaps(read)
+    except Refused:
+        return  # The disk check says so.
+    ours = str(paths.SWAPFILE).encode()
+    if using is not None and (not using or ours in [name for name, *_ in using]):
+        fstab(store)
 
 
 def database_size(store):
