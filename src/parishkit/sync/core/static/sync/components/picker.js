@@ -260,6 +260,14 @@
     var gone = chips.length - held.length;
     sync.say(part(root, "number"), (held.length ? held.length + " chosen" : "None chosen") +
       (gone ? ", " + gone + " removed" : ""));
+    told(root);
+  }
+
+  /** What is chosen was written: the button's word fits it, and the form
+      hears of it. */
+  function told(root) {
+    var input = valueOf(root);
+    part(root, "verb").textContent = input.value ? "Change" : "Choose";
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -525,7 +533,7 @@
       if (part(root, "was") && !same) {
         part(root, "was").remove();
       }
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      told(root);
     }
     goTo(root, "change");
   }

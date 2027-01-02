@@ -920,6 +920,7 @@ def test_an_optional_one_can_be_taken_out(page, app, begun):
     unset.check()
     panel(page, "#f-spare").get_by_role("button", name="Done").click()
     expect(page.locator("#f-spare")).to_have_text("None chosen")
+    expect(page.locator("#f-spare-change [data-picker-verb]")).to_have_text("Choose")
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
     assert stored(record)["spare"] is None

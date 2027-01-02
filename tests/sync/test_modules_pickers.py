@@ -477,6 +477,15 @@ def test_what_cant_be_asked_says_why(signed_in, client, asked, maintenance_flag)
     assert asked == []
 
 
+def test_the_button_says_choose_while_nothing_is_chosen(signed_in):
+    html = body(signed_in.get(address(building())))
+    words = {
+        field: re.search(rf'id="{field}-change".*?data-picker-verb>(\w+)<', html)[1]
+        for field in ("f-main", "f-spare")
+    }
+    assert words == {"f-main": "Change", "f-spare": "Choose"}
+
+
 def test_change_is_unavailable_without_a_credential(signed_in):
     """With the reason on its line and a link to where one is chosen."""
     slots.unbind(MODULE, "google", actor=ADMIN)

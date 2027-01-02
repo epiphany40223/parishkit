@@ -82,7 +82,7 @@
 /* The error summary's list sits close under its title. */
 .settings .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
 /* Each entry's link is a 24 px target, even stacked under another (UI-A-004). */
-.settings .error-summary li a { display: inline-block; min-height: 1.5rem; padding-block: .125rem; }
+.settings .error-summary li a { display: inline-block; vertical-align: top; min-height: 1.5rem; padding-block: .125rem; }
 /* An edited field's entry goes away but keeps its space, so the fields
    below don't move under the pointer (UI-R-011). */
 .settings .error-summary li.is-cleared { visibility: hidden; }

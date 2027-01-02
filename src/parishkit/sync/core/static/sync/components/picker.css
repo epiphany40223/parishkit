@@ -7,6 +7,7 @@
 
 /* The value: a name, and under it what tells two of a name apart. */
 .picker-value { margin: var(--s1) 0 0; font-size: var(--text-md); }
+[data-picker-change] { min-width: 5.5rem; } /* one width for Choose and Change */
 .picker-name { display: block; font-weight: 500; overflow-wrap: anywhere; }
 .picker-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); overflow-wrap: anywhere; }
 .picker-missing { display: flex; align-items: flex-start; gap: var(--s1); margin: 0; font-size: var(--text-sm); color: var(--danger); }

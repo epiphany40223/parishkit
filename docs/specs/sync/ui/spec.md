@@ -934,7 +934,8 @@ its module's schema. The example's fields are illustrative; the
 - **Both pickers** differ from the prototype in these ways. What is said of
   the ticked entry holds for each one of several:
   - **The field** for one shows the name and, under it, what tells two of a
-    name apart (a calendar's ID), then Change. Without a usable credential Change
+    name apart (a calendar's ID), then Change. The button says Choose while
+    nothing is chosen; this spec calls it Change. Without a usable credential it
     is unavailable, with the reason and a link to where one is chosen. The
     [words for a missing entity](../modules/spec.md#missing-references) stand
     under the name, and it can stay.
