@@ -21,6 +21,7 @@ import time
 import traceback
 from email import message_from_bytes, policy
 from email.errors import HeaderWriteError
+from email.utils import getaddresses
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs
@@ -741,7 +742,18 @@ def test_a_proxy_is_not_used_where_it_is_not_wanted(google, key, lookup, monkeyp
 
 
 @pytest.mark.parametrize(
-    "address", ["https://p.example.org", "socks5://p.example.org", "http://:3", "x:y"]
+    "address",
+    [
+        "https://p.example.org",
+        "socks5://p.example.org",
+        "http://:3",
+        "x:y",
+        "http://my proxy:80",
+        "http://a\x01b:80",
+        "  ",
+        "http://us\udcffer:secret@p.example.org:80",
+    ],
+    ids=ascii,
 )
 def test_a_proxy_that_cant_be_used(google, key, monkeypatch, address):
     """It isn't passed by without a word, and the error doesn't repeat it."""
@@ -789,6 +801,7 @@ def test_only_the_smoke_test_may_hide_recipients():
         (f"{'Parish of a Saint ' * 9}<{TO}>", TO),
         (f'"{"Müller, " * 40}" <{TO}>', TO),
         (f"<{TO}>", TO),
+        (f'"Pat @ Home" <{TO}>', TO),
     ],
 )
 def test_who_it_goes_to(google, key, entry, address):
@@ -824,6 +837,8 @@ BAD = [
     "x@example.org <pat@example.org>",
     '"Pat" x@example.org <pat@example.org>',
     '"Pat\\" <pat@example.org>',
+    '"Pat \\" x@example.org, \\"" <pat@example.org>',
+    '"x@example.org \\\\" <pat@example.org>',
     "Pat <pat@example.org> x@example.org",
     "Pat <pat@example.org> <x@example.org>",
     "Pat (x@example.org) <pat@example.org>",
@@ -895,6 +910,23 @@ def test_the_finished_message_is_read_again(lookup, key, monkeypatch, header):
         return made
 
     monkeypatch.setattr(gmail_api, "build_message", careless)
+    assert refused(GmailProvider(key=key, mailbox=MAILBOX)).code == "bad_message"
+
+
+def test_both_ways_to_read_the_addresses_must_agree(lookup, key, monkeypatch):
+    """If either finds somebody else, nobody knows what Google would find."""
+    real = gmail_api.build_message
+
+    def careless(message):
+        """A message that goes to another."""
+        return real(dataclasses.replace(message, to=["x@example.org"]))
+
+    def fooled(texts):
+        """The older reader finds just those who were asked for."""
+        return [("", TO)] if "x@example.org" in texts else getaddresses(texts)
+
+    monkeypatch.setattr(gmail_api, "build_message", careless)
+    monkeypatch.setattr(gmail_api, "getaddresses", fooled)
     assert refused(GmailProvider(key=key, mailbox=MAILBOX)).code == "bad_message"
 
 

@@ -273,7 +273,8 @@ def _post(url: str, headers: Mapping[str, str], body: bytes, ends: float) -> _An
     for a proxy that can't be used."""
     try:
         line = _Line(url, ends)
-    except _BadProxy:
+    except (_BadProxy, http.client.InvalidURL, ValueError):
+        # The last two name the host or the user, which may be odd in any way.
         raise GmailError("bad_proxy") from None
     left = False
     try:
@@ -438,6 +439,9 @@ def plain(entry: str) -> str:
     if UNSEEN.search(entry):
         raise ValueError("An entry has a character that can't be seen.")
     named = NAMED.match(entry)
+    if named and {"\\", "@"} <= set(entry[: named.start(1)]):
+        # A reader that knows no escape in quotes could find an address there.
+        raise ValueError("A name has a backslash and an @.")
     address = named[1] if named else entry
     if not ADDRESS.match(address):
         raise ValueError("An entry is not one plain address.")
