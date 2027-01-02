@@ -54,6 +54,9 @@ EVENT = STATE_DIR / "event.json"
 # they wrote into ``sync.yaml`` (``hostfiles``).
 HOST_FILES = STATE_DIR / "host-files.json"
 ROLLBACK_DIR = STATE_DIR / "rollback"
+# What says that a person had Sync go back to an older release, or to a backup:
+# until that has ended and is recorded (``state.read_going_back``).
+GOING_BACK = ROLLBACK_DIR / "going-back.json"
 # Where the installer's restore one-off reads the copy it restores: a
 # directory root makes for it, root's with the image's group, and the copy
 # inside, which the image's user may read but neither write nor change

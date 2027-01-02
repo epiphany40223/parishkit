@@ -1075,7 +1075,7 @@ out.
 | R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2b |
 | R-DUR-25 | Done (`back`), as restated in the requirement |
 | R-DUR-26 | 11.1, called by `setup` (14.2a) and `prune` (13.1) |
-| R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for the recovery tool |
+| R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for `--go-back` |
 | R-LCK-5, 9, 16 | Done (the host command) |
 | R-LCK-12 | 13.2 (`preflight`, and again in `quiesce`), 14.1 (`host_checks`) |
 | R-LCK-15 | 15.3 |
@@ -1085,7 +1085,7 @@ out.
 | R-PROC-20 | 12.3; the wait before any change 14.1 |
 | R-REF-1, 3 | `Installer.load`, `engine.Update.load`; the host command's reader 11.1 |
 | R-REF-2 | `Installer.unrecorded`; Sync's own marks 14.1 |
-| R-REF-4 | `Installer.look`, `engine.Update.records`; the recovery tool 14.5 |
+| R-REF-4 | `Installer.look`, `engine.Update.records`; `--go-back` 14.5 |
 | R-REF-5 | `Installer.look`, which refuses an older and a newer release; the walk in `resolve` finds only newer ones |
 | R-REF-6 | 14.5 |
 | R-REF-7 | Done (structural tests); the published bytes 15.2 |
@@ -1862,7 +1862,7 @@ updater still refuses, so a host that took it over stays as it was.
   - **14.5:** `snapshot.checked` and `snapshot.restore` are what a rollback with the
     snapshot needs.
   - **15.4:** the rehearsal has to go back with a real database once, also to a release
-    that has no recovery tool. It has to show, with the real Podman:
+    that has no `--go-back`. It has to show, with the real Podman:
     - `restore`, as the image's user 10001, reads root's read-only copy;
     - the flag's inode number and change time stay as they are over a start, a restart
       and a reboot;
@@ -1908,25 +1908,73 @@ updater still refuses, so a host that took it over stays as it was.
   update would raise its own flag, could not read it, and would leave maintenance mode on.
   `deploy/sync/smoke.sh` runs the command in each image before it is published, and
   `tests/sync/host/test_calls.py` holds that it does.
-- [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4b; shared paths:
-  `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
-  FILE`, a host file of the image, in place of the installer's `--rollback`.
+- 14.5 **Going back by hand**, in four pull requests: `sudo parishkit-sync-update
+  --go-back`, a mode of the updater in place of the installer's `--rollback`.
   It follows HT-R-033: the server-wide, intent and deployment locks, in that
   order; refused while a `changing` record is not marked failed;
   `state.json` never written; its last line names `parishkit-sync-update
-  --record-running`. It verifies the older release, keeps the backup's copy,
-  takes a snapshot, then reuses 13.4b's steps through `backup.stage_restore`,
-  `restore_call` and `clear_restoring`, and lowers the maintenance flag.
-  Every copy is counted at its real size, and `stage_restore` refuses more
-  than `backup.LARGEST`, as the backup does. R-DUR-7, 10, 12, 13, R-LCK-1,
-  R-REF-4, 6, R-OTH-12. Tier L, with the power-cut sweep.
+  --record-running`. It refuses until `INSTALLS` is switched on (15.7).
+  - [x] 14.5a **What the release that a server goes back to must have** (about 500;
+    needs 13.4b; shared paths: `deploy/sync/`; `Refs #2225`). **The first release
+    needs it.** `restore` refuses a newer release's database, and `restore --check`
+    only looks; `deploy/sync/smoke.sh` runs both in each image before it is
+    published. The host command and the installer refuse until going back has ended
+    and is recorded (`state.going_back`; the file's form is the spec's). R-OTH-12, R-REF-6, 11.
+    Tier L, and the built image in CI.
+  - [ ] 14.5d **A start on a database that does not fit** (about 400; needs 14.5a;
+    shared paths: `deploy/sync/`; `Refs #2225`). **The first release needs it.**
+    *Decided (2027-01-02, the Administrator):* Sync does not start on a newer
+    release's database.
+    Before Sync serves, migrates or runs another command that writes, it compares
+    the applied migrations with its image's. One that it does not know, or that is
+    missing, ends it with words for a person and nothing written. It has a list of
+    the migrations that have left Sync, empty at first, and a test that holds the
+    list against those that were ever released, each with its file's sha256 (three
+    merged ones were once edited in place), Django's and allauth's too: without
+    them a later release would refuse its own snapshot in a rollback. The list
+    counts for `restore` as well (`dbcopy`), or a good backup would be refused once
+    a module has gone. A command of the image only says whether its database fits.
+    Both it and the start ask `dbcopy.unknown`, so a module's settings in a newer
+    form count as well as the migrations. The updater asks the release that runs
+    whether it can use its own snapshot (`restore --check`) before it changes
+    anything.
+    Tier L, and the built image.
+    **`INSTALLS` may not be switched on (15.7) before the updater can take a Sync
+    that refuses its database** as one without jobs, by that command (14.5b). Until
+    then the first release is no dead end: its updater hands over without asking
+    Sync for its jobs. One that installs asks first, and could not be helped later.
+  - [ ] 14.5b **After an update that failed** (about 900; needs 14.5a; `Refs #2225`).
+    `--go-back` alone undoes it, and goes on after a cut, from `ended` too if Sync is
+    held. It needs no internet. It never writes `state.json`, which a test holds byte
+    for byte, and leaves the failed `changing` record to `--record-running`. After a
+    restore that was cut, nothing opens the database read-only before something has
+    opened it to write: only that puts an unfinished copy right. It also has the
+    updater take a Sync that refuses its database (14.5d) as one without jobs.
+    Where jobs of the newer release may have run, a copy of the present database is
+    kept, and maintenance mode stays on at the end; else the jobs go on. Tier L, with
+    the power-cut sweep.
+  - [ ] 14.5c **To a backup** (about 1,100; needs 14.5b; `Refs #2225`).
+    `--to X.Y.Z --backup FILE`, also with the release that runs. It verifies the older
+    release, keeps the backup's copy, has that release's image look at it, takes a
+    snapshot (`--without-copy` if that cannot be made), then reuses 13.4b's steps.
+    Every copy is counted at its real size, and none over `backup.LARGEST` is taken.
+    The host refuses a file that has a `-wal` beside it: what is in there is missing.
+    A live database that is damaged beyond reading has to have a way on too, as that
+    is when a backup is wanted. A backup that is missing or cannot be read is named
+    by the path that the person gave, not by the one in the container.
+    **Maintenance mode stays on at the end** (*decided 2027-01-02, the
+    Administrator*), with `--yes` too: older settings could
+    take people out of groups and lists before anybody has looked. The question says so
+    beforehand, and the last lines say what to look at and the command that turns it
+    off. R-DUR-7, 10, 12, 13, R-LCK-1, R-REF-4, 6, R-OTH-12. Tier L, with the
+    power-cut sweep.
 - [ ] 15.4 **A whole update in CI** (about 1,200; needs 15.3, 13.5, 14.5;
   shared paths: `.github/workflows/`; `Refs #2226`). On the same machine: an
   update **from 0.0.1**, by the hand-over of its own updater, built from its
   tag with the test's stand-in pin, since a published one accepts only signed
   releases; a release that never turns healthy, rolled back; an update killed
   while files are copied, undone by the next run; one killed during `migrate`,
-  held, then `--resume`; a rollback with the recovery tool from a real `backup
+  held, then `--resume`; `--go-back` from a real `backup
   DIR`; a host command refused during the update. Tier E. Until 15.7 the test's
   own build lifts the refusal, as it swaps cosign's pin; the published tool has
   no such switch (R-REF-7).
@@ -1963,6 +2011,11 @@ drains too.
   prototype and the UI conventions' review, so it is planned apart. Until
   then the default policy applies, and `update --now` works.
 
+- [ ] 15.9 **A page while Sync is down** (about 100; needs nothing; shared paths:
+  `deploy/sync/`; `Refs #2225`). Whenever Sync does not answer, Caddy gives visitors an
+  empty page with the status 502. The Caddyfile gives them a plain page instead: Sync is
+  down at the moment, and whom to ask. Its words follow the UI conventions.
+
 ### Order
 
 14.4 first, then 11.1; then 12.2 and 12.3, with 14.1 beside them; 13.1 and
@@ -1972,12 +2025,12 @@ in production, and 15.7 is last.
 
 | Needed for | Tasks | Pull requests |
 |---|---|---|
-| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2 (a, b), 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5 (with a and b), 14.5, 15.4, 15.7 | 15 |
-| Later | 11.3, 13.7 (counted as one) | 2 |
+| The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, 14.5 (a, d), and the version change of 15.5 | 19 |
+| The second release, which updates hosts | 11.2 (a, b), 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5 (with a and b), 14.5 (b, c), 15.4, 15.7 | 16 |
+| Later | 11.3, 13.7 (counted as one), 15.9 | 3 |
 
-That is 34 pull requests, 13.2, 13.5 and 14.2 being three of them each, and 11.2, 13.1,
-13.3, 13.4 and 14.3 two each. 15.6 is a person's run, not code.
+That is 38 pull requests, 14.5 being four of them, 13.2, 13.5 and 14.2 three each,
+and 11.2, 13.1, 13.3, 13.4 and 14.3 two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.
@@ -2005,7 +2058,7 @@ counted.
 
 Settled on 2027-01-01, as they follow from earlier decisions: Podman stays in
 Sync's hooks, with no shared runtime interface yet; Ubuntu 24.04 first, 26.04
-after its own test install; going back by hand is a recovery tool, before the
+after its own test install; going back by hand is a mode of the updater, before the
 second release; the first release's `min_from_version` is `0.0.0`; a running
 step puts no update off, but is drained behind the barrier; `sudo parishkit-sync
 setup` shows the setup code; a schema that differs after an update is only reported at first, as

@@ -11,14 +11,18 @@ import json
 import re
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
+from parishkit.sync import dbcopy
+from parishkit.sync.core.management.commands import restore
 from parishkit.sync.host import (
     calls,
     command,
+    failed,
     install_config,
     oneoff,
     paths,
@@ -166,6 +170,7 @@ def test_each_calls_limit_is_its_own():
         "pull": 3600,
         "backup": 1800,
         "restore": 1800,
+        "restore check": 1800,
         "migrate": 1800,
         "collectstatic": 1800,
         "wait down": 90,
@@ -235,6 +240,8 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "flag": "parishkit-sync maintenance reason",
         "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
         "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
+        "restore check": "parishkit-sync restore --check "
+        f"{paths.IMAGE_RESTORE / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
         "schema": "parishkit-sync schema-fingerprint",
         "collectstatic": "parishkit-sync collectstatic --noinput",
@@ -245,6 +252,35 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]
     commands = re.findall(r"^\| `((?:parishkit-sync|python3) [^`]+)` \|", section, re.M)
     assert sorted(commands) == sorted(set(asked.values()))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "*** in database main ***\nTree 5 page 9: btreeInitPage() returns error",
+        "row 1 missing from index x",
+    ],
+)
+def test_why_a_backup_is_refused_reaches_the_person(answer):
+    # The tools show one line of what the image wrote, if it begins as one of its own.
+    class Copy:
+        def execute(self, _):
+            return SimpleNamespace(fetchone=lambda: (answer,))
+
+    with pytest.raises(dbcopy.CopyError) as refused:
+        dbcopy.usable(Copy(), dbcopy.Release(frozenset(), {}))
+    wrote = f"CommandError: {refused.value}\n".encode()
+    ended = SimpleNamespace(status=1, timed_out=False, overflowed=False)
+    said = failed.words(SimpleNamespace(output=wrote, ended=ended), "it")
+    assert answer.splitlines()[-1] in said and "Nothing was changed." in said
+
+
+def test_a_newer_backups_status_is_in_the_contract_and_is_nobody_elses():
+    spec = (ROOT / SPEC).read_text()
+    (row,) = re.findall(rf"^\| {restore.NEWER} \| (.*)$", spec, re.M)
+    assert row.startswith("`restore` alone, also with `--check`")
+    # Podman's own are from 125 up, a shell's too; and a signal's from 128.
+    assert restore.NEWER not in (0, 1, 2, 3, calls.UNKNOWN) and restore.NEWER < 125
 
 
 def test_no_call_needs_a_terminal_or_an_answer():
@@ -273,6 +309,25 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     assert f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro" in calls.CALLS["restore"]
     mount = f'"$WORK/first/backup:{paths.IMAGE_RESTORE}:ro"'
     assert f"\none_off restore -v {mount} >/dev/null\n" in SMOKE
+    # The look comes first. The first release must have it: it is the one that a
+    # server goes back to, and only its own image can tell a newer database.
+    assert f"\none_off restore-check -v {mount} >/dev/null\n" in SMOKE
+    looks, puts = calls.CALLS["restore check"], calls.CALLS["restore"]
+    # It cannot write Sync's data, here and there.
+    data = f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"
+    assert f"{data}:ro" in looks and data in puts
+    plain = [data if word == f"{data}:ro" else word for word in looks]
+    assert tuple(word for word in plain if word != "--check") == puts
+    assert f'-v "$TAG-data:{paths.IMAGE_DATA}"\n' in SMOKE
+    only = f'mounts=("${{mounts[@]/%":{paths.IMAGE_DATA}"/:{paths.IMAGE_DATA}:ro}}")'
+    assert f'[ "$command" != restore-check ] || {only}\n' in SMOKE
+    # It changed nothing: the same event is not new after it, but after the restore.
+    check, puts_back = (
+        SMOKE.index("\none_off restore-check"),
+        SMOKE.index("\none_off restore -v"),
+    )
+    assert "\nevent back false\n" in SMOKE[check : puts_back + 1]
+    assert SMOKE[puts_back:].split("\n")[2] == "event back true"
     words = calls.inside("create key", table=install_config.CALLS)
     assert words == ("--keyring-dir", str(paths.KEYRING), "create-key")
     assert '-v "$WORK/first/new:${WORDS[1]}:rw"' in SMOKE

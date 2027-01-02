@@ -60,7 +60,7 @@ WORK=$(mktemp -d)
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
     "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-restore"
-    "$TAG-maintenance" "$TAG-schema")
+    "$TAG-restore-check" "$TAG-maintenance" "$TAG-schema")
 # A shell command as the root of a container (the runtime may itself run without
 # root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
@@ -268,12 +268,14 @@ print(*calls.inside(sys.argv[1], table=table, **fields), sep="\n")' "$@" >"$WORK
 # One named, hardened, offline run of a parishkit-sync command: as the table
 # has it, but create-key, which the host command runs.
 one_off() {
-    local command=$1
+    local command=$1 mounts=("${SYNC_MOUNTS[@]}")
     shift
     WORDS=("$command")
     [ "$command" = create-key ] || asked "${command/-/ }"
+    # What only looks can only read, in the table too.
+    [ "$command" != restore-check ] || mounts=("${mounts[@]/%":/parishkit/sync"/:/parishkit/sync:ro}")
     limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
-        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${WORDS[@]}"
+        --network none "${HARDENED[@]}" "${mounts[@]}" "$@" "$IMAGE" "${WORDS[@]}"
 }
 # The event of an update called $1 is recorded; whether that is new is $2.
 event() {
@@ -339,6 +341,9 @@ expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
 event back true
 limited "having the backup be root's" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
     'cd /first/backup && chown 0:10001 . * && chmod 0750 . && chmod 0440 *'
+one_off restore-check -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
+# The look alone changed nothing: the event is there still.
+event back false
 one_off restore -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
 event back true
 limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'

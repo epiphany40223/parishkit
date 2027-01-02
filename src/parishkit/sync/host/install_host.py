@@ -71,6 +71,7 @@ def host_checks(context, kind):
     alone = (
         lambda: preflight.trusted_paths(store, *paths.OWN_DIRS),
         lambda: installation(store, look, kind, has_podman),
+        lambda: going_back(store),
         lambda: kind != REPAIR and preflight.stewardship(store),
         lambda: has_podman and one_offs(look),
         lambda: kind == NEW or jobs(context),
@@ -146,6 +147,16 @@ def installation(store, look, kind, has_podman):
     if asks and oneoff.volume_exists(look, oneoff.DATA_VOLUME):
         found = state.lost(store, found=[f"the volume {oneoff.DATA_VOLUME}"])
     if found is not None:
+        raise preflight.Refused(*found)
+
+
+def going_back(store):
+    """Refuse while going back is not finished or not recorded, as the host command
+    does (R-REF-11). ``state.json`` then names the newer release, and its installer
+    would put that one's files over the older release's database. And it would lift
+    the hold: Sync would run on a backup whose going back was cut, until somebody
+    went on with it, which would put the backup over all that came since."""
+    if found := state.going_back(store):
         raise preflight.Refused(*found)
 
 

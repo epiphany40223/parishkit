@@ -677,6 +677,12 @@ def changing(**fields):
 AGAIN = "Run the installer of sync-v1.2.3 again. Then run this again."
 
 
+def going_back(step, to="sync-v1.1.0", **fields):
+    """The record that Sync goes back to ``to``, as a later updater writes it."""
+    fields = {"format": 1, "step": step, "to_release": to, **fields}
+    return json.dumps(fields).encode() + b"\n"
+
+
 @pytest.mark.parametrize(
     ("planted", "content", "what", "way"),
     [
@@ -695,6 +701,19 @@ AGAIN = "Run the installer of sync-v1.2.3 again. Then run this again."
             *(paths.CHANGING, b"{}\n", f"{paths.CHANGING} cannot be used"),
             f"Stop here and ask for help: {state.HELP}",
         ),
+        # Until the older release is recorded, state.json names the newer one's image.
+        (
+            *(paths.GOING_BACK, going_back("begun"), "back to sync-v1.1.0 has not"),
+            "sudo parishkit-sync-update --go-back.",
+        ),
+        (
+            *(paths.GOING_BACK, going_back("ended", later=1), "is not recorded yet"),
+            "sudo parishkit-sync-update --record-running.",
+        ),
+        (
+            *(paths.GOING_BACK, b"{}\n", f"{paths.GOING_BACK} cannot be used"),
+            f"Stop here and ask for help: {state.HELP}",
+        ),
     ],
 )
 def test_an_unfinished_change_refuses_and_names_what_ends_it(
@@ -708,6 +727,17 @@ def test_an_unfinished_change_refuses_and_names_what_ends_it(
     assert what in out and way in out
     assert "recover" not in out
     assert locks_free(host)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [going_back("copied"), going_back("ended", "sync-v1.2.3")],
+    ids=["nothing-changed-yet", "recorded"],
+)
+def test_a_going_back_that_changed_nothing_or_is_recorded_refuses_nothing(host, record):
+    host.plant(paths.GOING_BACK, record)
+    host.podman.outcomes.append(Outcome(0))
+    assert host_command(host, "setup")[0] == 0
 
 
 def test_a_run_killed_after_the_new_release_started_runs_no_old_image(host):

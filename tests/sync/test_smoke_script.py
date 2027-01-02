@@ -100,7 +100,7 @@ def test_the_smoke_cleanup_removes_each_container_and_volume_alone(tmp_path):
     removed = [line for line in made if line.startswith(("rm ", "volume rm "))]
     containers = ["version", "create-key", "migrate", "collectstatic", "sync", "caddy"]
     containers += ["host-event", "bootstrap", "first-key", "first-key-host"]
-    containers += ["backup", "restore", "maintenance", "schema"]
+    containers += ["backup", "restore", "restore-check", "maintenance", "schema"]
     volumes = ["data", "static", "keys", "caddy-data", "caddy-config"]
     assert removed == [f"rm -fv {tag}-{name}" for name in containers] + [
         f"volume rm {tag}-{name}" for name in volumes
@@ -144,6 +144,33 @@ def test_a_redirected_call_still_reports_its_failure(tmp_path, command, expected
     )
     assert done.returncode == 1
     assert expected in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "ending"), [("restore-check", ":ro"), ("restore", "")]
+)
+def test_only_the_look_at_a_backup_has_syncs_data_read_only(command, ending):
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "TAG=t STEP_LIMIT=1 RT=podman IMAGE=image WORK=/w HARDENED=(--hard)",
+            'SYNC_MOUNTS=(-v "$TAG-data:/parishkit/sync"',
+            '    -v "$TAG-static:/parishkit/sync/static" -v "$WORK/y:/parishkit/y:ro")',
+            'asked() { WORDS=("$1"); }',
+            "limited() { printf '%s\\n' \"$@\"; }",
+            smoke_function("one_off"),
+            f"one_off {command} -v /backup:/parishkit/restore:ro",
+        ]
+    )
+    done = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, timeout=60, check=True
+    )
+    lines = done.stdout.splitlines()
+    assert lines[lines.index("--hard") + 1 :] == [
+        *("-v", f"t-data:/parishkit/sync{ending}"),
+        *("-v", "t-static:/parishkit/sync/static", "-v", "/w/y:/parishkit/y:ro"),
+        *("-v", "/backup:/parishkit/restore:ro", "image", command.replace("-", " ")),
+    ]
 
 
 @pytest.mark.parametrize(("busy", "status", "asked"), [(2, 0, 3), (9, 1, 5)])

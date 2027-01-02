@@ -25,12 +25,12 @@ from parishkit.sync.host import (
 
 from .fakepodman import Container, Outcome
 from .synchost import SyncHost
-from .test_command import FIELDS, IMAGE, LEFT
+from .test_command import FIELDS, IMAGE, LEFT, going_back
 from .test_preflight import HOST_LOOKS, MINDER, as_said, looked
 from .test_preflight_disk import HEADING, VOLUME
 from .test_state import ANSWERS, dumped
 from .test_state import UNFINISHED as BEGUN
-from .test_units import FRONT, SYNC, Hook, installed
+from .test_units import FRONT, ONE, SYNC, Hook, installed
 
 PODMAN = "/usr/bin/podman"
 LIST = (PODMAN, *("ps", "--all", "--filter", "name=^parishkit-sync-run-"))
@@ -349,6 +349,53 @@ def test_a_directory_that_another_can_change_is_refused_before_all_else(kind):
     assert host.calls == []
 
 
+@pytest.mark.parametrize(
+    ("record", "held", "why", "way"),
+    [
+        (going_back("begun"), True, "has not finished", "--go-back"),
+        (going_back("begun"), False, "has not finished", "--go-back"),
+        (going_back("copied"), True, "has not finished", "--go-back"),
+        # The newer release's files would go over the older one's database.
+        (going_back("ended"), False, "is not recorded yet", "--record-running"),
+        (going_back("ended"), True, "has not finished", "--go-back"),
+        (b"{}\n", False, f"{paths.GOING_BACK} cannot be used", state.HELP),
+    ],
+)
+def test_a_repair_lifts_no_hold_while_going_back_is_unfinished(record, held, why, way):
+    # Sync would run on the backup, and a later --go-back would put the backup over
+    # all that came since.
+    host = server(REPAIR)
+    host.plant(paths.GOING_BACK, record)
+    if held:
+        host.plant(paths.HOLD, b"")
+    (said,) = found(host, REPAIR)
+    assert why in said and "Nothing was changed." in said and way in said
+    assert host.calls == []
+    # In the host command's own words.
+    if record != b"{}\n":
+        assert list(state.unfinished(host.durable())) == said.split(
+            ". Nothing was changed. "
+        )
+
+
+@pytest.mark.parametrize("kind", [NEW, UNFINISHED])
+def test_no_first_install_passes_over_a_going_back_either(kind):
+    # To it the server is an installation that lost its state.json.
+    host = server(kind)
+    host.plant(paths.GOING_BACK, going_back("begun"))
+    (said,) = found(host, kind)
+    assert "Nothing was changed." in said and host.calls == []
+    assert said.startswith(f"{paths.STATE} is missing, but this host holds")
+    assert f"({paths.GOING_BACK})" in said
+
+
+@pytest.mark.parametrize("record", [going_back("copied"), going_back("ended", ONE.tag)])
+def test_a_going_back_that_changed_nothing_or_is_recorded_stops_no_repair(record):
+    host = server(REPAIR)
+    host.plant(paths.GOING_BACK, record)
+    assert found(host, REPAIR) == []
+
+
 @KINDS
 def test_a_one_off_that_is_left_is_waited_for_before_it_is_removed(kind):
     host = server(kind)
@@ -386,7 +433,7 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         for name, words in calls.CALLS.items()
         if "run" in words
     }
-    assert len(commands) == len(command.COMMANDS) + 1 + 8
+    assert len(commands) == len(command.COMMANDS) + 1 + 9
     whole = {
         name: [word for word in oneoff.WHOLE if word in " ".join(argv).split(IMAGE)[1]]
         for name, argv in commands.items()
@@ -395,6 +442,9 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         "the host's migrate": ["migrate"],
         "migrate": ["migrate"],
         "restore": ["restore"],
+        # It only looks. But a person who reads the word leaves it alone, which
+        # does no harm, and the words stay simple.
+        "restore check": ["restore"],
     }
 
 
