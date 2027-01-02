@@ -8,7 +8,8 @@ spec, How an update waits for a job).
 - ``barrier_on`` raises Sync's maintenance flag, behind which nothing starts.
 - ``quiesce`` waits until no job runs (``drain``), then holds and stops Sync. In a
   run that goes on with a change that failed before any migration, it then makes the
-  snapshot (``snapshot.again``): the engine asks for no ``backup`` then.
+  snapshot (``snapshot.again``): the engine asks for no ``backup`` then. If it can't,
+  it starts the old Sync again, as the engine undoes nothing of such a run.
 - ``barrier_off`` undoes both. The engine asks it when an update is put off or given up
   before its change, and the timer's next run asks it after a cut.
 
@@ -50,7 +51,7 @@ BY_HAND = (
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
-LIMITS = {"barrier_on": 500.0, "quiesce": 12500.0}
+LIMITS = {"barrier_on": 500.0, "quiesce": 14200.0}
 
 
 def preflight(context, target):
@@ -197,12 +198,46 @@ def quiesce(context):
     """Have Sync held and down, once no job of its runs; and its database copied, if
     only this hook can (``snapshot.again``)."""
     update = Update(context)
-    _wait(update)
+    held = state.held(context.store)
+    ran = _wait(update) and not held
     if reasons := one_offs(context):
         raise HookFailed(reasons[0])
     units.hold_and_stop(context)
-    if snapshot.again(context):
+    if not snapshot.again(context):
+        return
+    try:
         snapshot.backup(context)
+    except HookFailed:  # Not after a signal, which starts nothing more.
+        _started_again(context, ran)
+        raise
+
+
+def _started_again(context, ran):
+    """Have the old Sync run again after a copy that failed, if it ``ran`` and its unit
+    is still the old release's; the log says which. The copy's own failure is the
+    caller's to raise, whatever comes of this.
+
+    Nothing of this run has touched the database or the files. But an earlier one may
+    have failed while it put the new release's files in: they are then mixed, and only
+    going on puts that right."""
+    store, old = context.store, context.running
+    why = "Sync stays stopped, as it did not run before this"
+    if ran:
+        try:
+            if hostfiles.unit_image(store) == old.image:
+                barrier_off(context)
+                context.note(
+                    f"Sync {old.version} runs again, as before this run, so nothing of "
+                    "it is stopped now."
+                )
+                return
+            why = "Sync stays stopped, as its files may be partly the new release's"
+        except (HookFailed, OSError) as error:
+            why = f"Sync may be stopped, as it could not be brought back: {error}"
+    context.note(
+        f"{why}. Do not start it or lift its hold by hand. Put right what the copy "
+        f"failed on, then go on with --resume, or ask for help: {state.HELP}"
+    )
 
 
 def flag_up(context, made):
@@ -228,15 +263,15 @@ def flag_up(context, made):
 
 
 def _wait(update):
-    """Return once no job runs, or if Sync is stopped. ``HookFailed`` if waiting is no
-    use, or if Sync gives no answer until the wait's end.
+    """Return once no job runs, or if Sync is stopped: whether it ran when this began.
+    ``HookFailed`` if waiting is no use, or if Sync gives no answer until its end.
 
     A turn that Podman holds to its limit lowers an update's own flag as it is ended.
     So the flag goes up again then, once Sync answers, and a job that runs has its
     whole time from there, as in Sync."""
     ended = update.make("flag", "reading why Sync is in maintenance mode")
     if status(ended) != 0 and update.down():
-        return
+        return False
     mine = ours(drain.reason_in(ended))
     # Only its own flag may the call lower, once it is told to end.
     name = "drain" if mine else "drain theirs"
@@ -263,6 +298,7 @@ def _wait(update):
                 raise HookFailed(f"{_silent(ended)}, so nothing of Sync's was stopped")
 
     update.until_idle(following(), following)
+    return True
 
 
 def barrier_off(context):

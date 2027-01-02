@@ -414,7 +414,8 @@ place; from then on it replaces itself.
   2. Prune first, only under the deployment lock and once the checks of the
      installer's protocol above have passed (no one-off container, no
      `changing` record, no start hold: an unfinished change's snapshot is
-     its only way back, and is never pruned): delete the snapshot kept from
+     never pruned, as it is the only way back once a migration may have
+     begun): delete the snapshot kept from
      the previous update, its `snapshot.for` first, and every image except the
      running Sync and Caddy images. Then check free disk
      space for the new pair and one snapshot; refuse if too low. Pruning

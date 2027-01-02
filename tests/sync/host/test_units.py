@@ -794,13 +794,11 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
     state.record_pending(hook.store, ["daemon-reload"])
     begun = spent(host, lambda: units.start(hook))
     short = oneoff.CALL_LIMIT + oneoff.GRACE
-    # The maintenance flag, in a one-off that may have to be removed; and the two
-    # one-offs that read sync.yaml.
-    flag, removals = 2 * short, 2 * short
+    removals = 2 * short  # Of the two one-offs that read sync.yaml.
     sums = {
         # ``test_barrier.py`` makes those: five, one of which asks for a minute.
         "barrier_off": 4 * short + calls.limit("health again") + oneoff.GRACE + begun,
-        "start": networked + removals + begun + flag,
+        "start": networked + removals + begun,
     }
     assert sums == SUMS
     for name, total in sums.items():
@@ -811,4 +809,4 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
         assert re.search(row, plan), (name, total)
 
 
-SUMS = {"barrier_off": 1635, "start": 2020}
+SUMS = {"barrier_off": 1635, "start": 1880}

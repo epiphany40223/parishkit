@@ -428,7 +428,7 @@ def test_an_update_asks_the_same_in_its_own_way(host):
         said = answering(host, **fields)
         host.podman.answers["--json"] = lambda *_: said
         return health.problem(
-            *(hook, runs, lambda what: calls.result(hook.run, "health", what)),
+            *(hook, ONE, runs, lambda what: calls.result(hook.run, "health", what)),
             lambda: seen.append(1),
         )
 

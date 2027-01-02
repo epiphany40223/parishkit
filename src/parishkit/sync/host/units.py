@@ -16,6 +16,8 @@ flushed before the next:
   at once.
 - ``network``: still behind the hold. Podman's network is there for
   ``hostfiles.trusted_proxies``, which the caller calls next.
+- ``prepare``: still behind the hold, the database and the pages' files as an image
+  has them, by its own commands. The caller has the files in place by then.
 - ``start``: ``restart`` joins the pending list; what the next boot will run, and
   what says which release that is, is flushed (R-DUR-6); the hold is lifted;
   systemd's count of the services' restarts is reset; they are started; and the
@@ -43,11 +45,17 @@ from parishkit.hosttools.output import shown
 from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import said, status
 
-from . import calls, hostfiles, oneoff, paths, state
+from . import calls, failed, hostfiles, oneoff, paths, state
 
 # The limits of the updater's hooks that start Sync, which a test adds up from every
 # call in them (the plan's "The time limits of the hooks that wait").
 LIMITS = {"start": 2100.0, "barrier_off": 1700.0}
+# The commands of a release's image that come before its start, in this order, and
+# what each does, in words.
+PREPARE = (
+    ("migrate", "prepare its database"),
+    ("collectstatic", "put the files of its pages in place"),
+)
 # What a wait's line begins with, before the services it waits for.
 WAITING = "Waiting for "
 # What says which release runs, whichever of them is there.
@@ -202,6 +210,31 @@ def network(context):
     must(context, "wait up", "did not start", [service])
 
 
+def prepare(context, one_offs, image, more=""):
+    """Have ``image`` bring the database and the pages' files to its release, each in
+    one of ``one_offs``. ``more`` is what else the caller says to do if that fails.
+
+    All that a command wrote when it failed goes to the log (``failed.whole``). A hook
+    has no way to the log alone, so the terminal shows it too."""
+    store = context.store
+    if not state.held(store):
+        reason = "Sync is not held, so its database is left as it is"
+        raise failure(store, reason)
+    context.note("Preparing Sync's database and pages. This can take some minutes.")
+    for name, does in PREPARE:
+        ended = one_offs.result(context.run, name, f"having Sync {does}", image=image)
+        if status(ended) == 0:
+            continue
+        if lines := failed.whole(ended):
+            begins = (
+                "What Sync wrote, for whoever helps you (the reason is at the end):"
+            )
+            context.note("\n".join([begins, *lines]))
+        reason = f"Sync could not {does}: {failed.words(ended, 'it')}"
+        refusal = failure(store, reason)
+        raise HookFailed(reason, advice=f"{refusal.advice} {more}".strip())
+
+
 def start(context):
     """Lift the hold, and have Sync running and healthy."""
     store = context.store
@@ -247,4 +280,5 @@ def start(context):
                 f"{shown(each)} is not active. It is not from Sync as its record has "
                 "it, so this stops nothing."
             )
-    state.clear_pending(store, "restart")
+    # Nothing else is owed now, whatever a failed look at the list added to it.
+    state.record_pending(store, ())
