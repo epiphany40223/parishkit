@@ -91,14 +91,6 @@ def test_the_hooks_are_what_the_shared_engine_takes():
     assert hooks.defects(module) == []
 
 
-@pytest.mark.parametrize("name", before.REFUSES)
-def test_no_hook_of_a_change_does_anything(host, name):
-    before_it = host.snapshot()
-    with pytest.raises(HookFailed, match="This updater") as no:
-        before.HOOKS[name](Hook(host), None)
-    assert says(no) and host.calls == [] and host.snapshot() == before_it
-
-
 def test_an_update_that_no_newer_updater_takes_is_always_refused(host):
     reasons = before.HOOKS["preflight"](Hook(host), TWO)
     assert "only hands a run over" in reasons[0] and TWO.tag in reasons[0]

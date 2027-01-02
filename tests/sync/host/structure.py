@@ -114,6 +114,17 @@ TABLE = {
     "back": set(),
     # How an update ended, for Sync to record: pure logic over durable and the run.
     "notice": set(),
+    # The database's schema read and compared: pure logic over the run, and over the
+    # application's own format and comparison.
+    "schema": set(
+        words(
+            "parishkit.schema_fingerprint.CHANGED "
+            "parishkit.schema_fingerprint.EXTRA "
+            "parishkit.schema_fingerprint.MISSING "
+            "parishkit.schema_fingerprint.compare "
+            "parishkit.schema_fingerprint.parse"
+        )
+    ),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
     # The updater's hooks, and its releases: only what the modules above them and the

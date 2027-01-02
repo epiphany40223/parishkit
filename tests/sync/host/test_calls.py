@@ -236,6 +236,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
         "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
+        "schema": "parishkit-sync schema-fingerprint",
         "collectstatic": "parishkit-sync collectstatic --noinput",
         "bootstrap": "parishkit-sync bootstrap",
         "host event": "parishkit-sync host-event",
@@ -278,6 +279,12 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     lines = [line.strip() for line in SMOKE.splitlines()]
     for twice in ("one_off migrate >/dev/null", "one_off collectstatic >/dev/null"):
         assert lines.count(twice) == 2
+    # The schema is read while Sync is down, and while it runs.
+    started = lines.index(
+        'log "ok: /health answered through HTTPS after $((SECONDS - start))s"'
+    )
+    assert lines.index("SCHEMA=$(one_off schema)") < started
+    assert lines.index("got=$(one_off schema)") > started
     for once in (
         '"maintenance on" reason="Smoke test"',
         'answers "Smoke test" flag',
@@ -307,6 +314,10 @@ def test_one_offs_mount_what_the_smoke_test_mounts():
         assert [mount.split(":", 1)[1] for mount in mounted] == smoke
         assert not [mount for mount in mounted if str(paths.KEYRING) in mount]
         assert argv[argv.index("--network") + 1] == "none"
+    # What only reads the database has no static files, and cannot write the settings.
+    argv = filled("schema")
+    mounted = [argv[at + 1] for at, word in enumerate(argv) if word == "--volume"]
+    assert [mount.split(":", 1)[1] for mount in mounted] == [smoke[0], smoke[2]]
     # And what the contract tells a later updater's author.
     spec = (ROOT / SPEC).read_text()
     section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]

@@ -399,12 +399,8 @@ def test_a_release_that_failed_here_waits_for_its_name_or_a_newer_one(host, sour
 
 def test_what_this_updater_does_not_do_is_refused(host, source):
     host.calls.clear()
-    for ask in (
-        lambda: source.named(ONE.image),
-        lambda: source.check_schema(ONE, "x"),
-    ):
-        with pytest.raises(release.Refused, match="This updater"):
-            ask()
+    with pytest.raises(release.Refused, match="This updater"):
+        source.named(ONE.image)
     assert host.calls == []
 
 

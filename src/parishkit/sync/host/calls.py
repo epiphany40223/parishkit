@@ -170,6 +170,15 @@ CALLS = {
         ),
     ),
     "migrate": one_off_call("migrate"),
+    # It only reads; but a file beside the database is needed for that, which SQLite
+    # makes if Sync does not run.
+    "schema": one_off_call(
+        "schema-fingerprint",
+        mounts=(
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+            *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+        ),
+    ),
     # Without --noinput Django asks before it writes into a directory that is
     # not empty, as it is at every update, and a held call has no input.
     "collectstatic": one_off_call("collectstatic", "--noinput"),

@@ -9,8 +9,8 @@ removed, and room for the new ones. Sync goes on meanwhile.
 **The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
 handed over. Behind it are the hooks up to Sync's stop (``barrier``), the copy of its
 database (``snapshot``), and the change with what follows it (``change``). ``back``
-goes back, and ``notice`` has Sync record how an update ended. What reads the
-database's tables is not written yet.
+goes back, and ``notice`` has Sync record how an update ended. ``schema`` reads what
+tables the database has.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -36,16 +36,15 @@ from . import (
     paths,
     preflight,
     release,
+    schema,
     snapshot,
     state,
     units,
 )
 
 # Whether an updater may install a release itself. Task 15.7 alone changes this, once
-# every hook is written and tried.
+# every hook is tried.
 INSTALLS = False
-# The hooks that are not written yet.
-REFUSES = ("schema_read",)
 # Podman's words for a container that has a process. In any other state its service
 # tells.
 HAS_PROCESS = ("running", "paused", "stopping")
@@ -327,11 +326,6 @@ def renotify(context, given):
     notice.renotify(context, given)
 
 
-def refuses(context, *inputs):
-    """What a hook that is not written yet does."""
-    raise HookFailed("This updater cannot do that yet")
-
-
 HOOKS = {
     "running_release": running_release,
     "images": images,
@@ -353,5 +347,5 @@ HOOKS = {
     "undo": back.undo,
     "notify": notify,
     "renotify": renotify,
-    **dict.fromkeys(REFUSES, refuses),
+    "schema_read": schema.schema_read,
 }
