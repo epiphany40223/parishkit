@@ -703,8 +703,8 @@ def test_a_flag_that_does_not_go_down_fails(host):
 
 def test_a_flag_whose_reason_cannot_be_read_is_not_forgotten(host):
     _, hook = raised(host)
-    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
-    refused(hook, "Nothing says who .*no head", "barrier_off")
+    host.podman.answers["reason"] = lambda *_: Outcome(1, b"no answer\n")
+    refused(hook, "Nothing says who .*no answer", "barrier_off")
     assert host.podman.flag == OURS
 
 
@@ -751,7 +751,7 @@ def test_each_hook_has_time_for_every_call_in_it(host):
     barrier.quiesce(hook)
     last = calls.limit("drain") + oneoff.GRACE
     waits = [each for each in host.calls if oneoff.DRAIN in each.argv]
-    flag = [each for each in host.calls if str(paths.IMAGE_FLAG) in each.argv]
+    flag = [each for each in host.calls if each.argv == calls.argv("flag")]
     assert len(waits) == len(flag) == 1
     rest = longest(host.calls) - longest([*waits, *flag])  # Those are in the wait.
     # And in a run that goes on with a change that failed early, the snapshot, and the

@@ -1890,11 +1890,12 @@ updater still refuses, so a host that took it over stays as it was.
 
   A file that is missing, damaged or of a newer form gives no alert. Tier L;
   `tests/sync/test_host_files.py`.
-- [ ] 13.5a **The flag's path in the older hooks** (about 150; needs 13.5; `Refs #2226`).
+- [x] 13.5a **The flag's path in the older hooks** (about 120; needs 13.5; `Refs #2226`).
   `barrier_off`, `resume`, `serving` and the installer read why the flag is up at
   `/parishkit/sync/maintenance`. With another `maintenance_file` in `sync.yaml` they
-  can't, so an update's own flag stays up. They are to read it where `sync.yaml` says.
-  Tier L.
+  couldn't, so an update's own flag stayed up. Now they ask Sync: `maintenance reason`
+  reads it where `sync.yaml` says. The old release answers in an update, so the first
+  release must have that command. Tier L.
 - [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4b; shared paths:
   `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
   FILE`, a host file of the image, in place of the installer's `--rollback`.

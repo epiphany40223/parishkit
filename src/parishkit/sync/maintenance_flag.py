@@ -1,7 +1,11 @@
-"""``parishkit-sync maintenance on [REASON]`` and ``off``: the update flag.
+"""``parishkit-sync maintenance on [REASON]``, ``off`` and ``reason``: the update flag.
 
 ``on --keep REASON`` raises it only if it is down: one that is up keeps its
 reason. ``--keep`` with nothing after it is a reason, as any one word is.
+
+``reason`` prints the reason of a flag that is up, on a line of its own that is empty if
+there is none. It fails if the flag is down or its file cannot be read. So whoever asks
+need not know where ``sync.yaml`` has the file.
 
 The host's updater runs these in the image, so the flag file on the data
 volume is made and removed by the image's user, and root never writes where
@@ -37,7 +41,9 @@ REASON_LENGTH = 200
 # asked, so that asking again cannot help.
 DONE, FAILED, USAGE, UNKNOWN = 0, 1, 2, 4
 KEEP = "--keep"
-USAGE_TEXT = f"usage: parishkit-sync maintenance on [REASON] | on {KEEP} REASON | off"
+USAGE_TEXT = (
+    f"usage: parishkit-sync maintenance on [REASON] | on {KEEP} REASON | off | reason"
+)
 
 
 def up(path: Path) -> bool:
@@ -108,15 +114,20 @@ def change(path: Path, on: bool, reason: str = "", keep: bool = False) -> bool:
     return was != on
 
 
+def _text(path: Path) -> str:
+    """The start of the flag file's text; ``OSError`` if it is no plain file or cannot
+    be read. It follows no link and never waits (a FIFO)."""
+    file = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(file, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise OSError("the flag is no plain file")
+        return handle.read(4096).decode("utf-8", "replace")
+
+
 def read(path: Path) -> str:
-    """The start of the flag file's text, or ``""`` if it is no plain file or
-    cannot be read. It follows no link and never waits (a FIFO)."""
+    """``_text``, or ``""`` if there is none to read."""
     try:
-        file = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-        with os.fdopen(file, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return ""
-            return handle.read(4096).decode("utf-8", "replace")
+        return _text(path)
     except OSError:
         return ""
 
@@ -124,7 +135,7 @@ def read(path: Path) -> str:
 def main(path: Path, args: Sequence[str]) -> int:
     """Run the command for the flag file ``path``; return its status."""
     action, reason = (args[0] if args else None), list(args[1:])
-    if action not in ("on", "off"):
+    if action not in ("on", "off", "reason"):
         print(USAGE_TEXT, file=sys.stderr)
         return USAGE if action is None else UNKNOWN
     on = action == "on"
@@ -135,6 +146,9 @@ def main(path: Path, args: Sequence[str]) -> int:
         print(USAGE_TEXT, file=sys.stderr)
         return USAGE
     try:
+        if action == "reason":
+            print(clean(_text(path)), flush=True)
+            return DONE
         changed = change(path, on, clean("".join(reason)), keep)
         answer = {"format": FORMAT, "maintenance": on, "changed": changed}
         print(json.dumps(answer), flush=True)

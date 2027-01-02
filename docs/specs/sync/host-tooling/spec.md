@@ -2033,7 +2033,8 @@ nothing stopped, and the flag may stay up until the next run.
 | A job that could not be stopped; a Sync that has not known for 10 minutes what runs; somebody who lowers the flag; a job that even Sync does not stop at its limit | lowers the flag and refuses, with what to do. Nothing was stopped, and the jobs go on |
 
 **Whose the flag is** decides who lowers it. The reason of a repair has one form
-(`drain.MINE`), which the run reads from the flag's own file in the container:
+(`drain.MINE`), which the run asks of Sync (`maintenance reason`), wherever
+`maintenance_file` in `sync.yaml` has the flag:
 
 | The flag was up before, raised by | This repair |
 |---|---|

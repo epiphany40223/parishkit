@@ -66,7 +66,8 @@ DROPPED = paths.QUADLET_DIR / "parishkit-sync-dropped.container"
 
 
 # Sync's maintenance flag, where root finds it.
-FLAG = preflight.VOLUME / paths.VOLUME_DATA / paths.IMAGE_FLAG.name
+IMAGE_FLAG = paths.IMAGE_DATA / "maintenance"
+FLAG = preflight.VOLUME / paths.VOLUME_DATA / IMAGE_FLAG.name
 
 
 def of(target):
@@ -477,12 +478,12 @@ def test_the_flag_that_is_up_is_written_down_before_the_new_release_starts(
 
     def prepare(*_):
         named = json.loads(host.read(paths.SNAPSHOT_FOR))
-        seen.append((named["flag"], barrier.mark(host.durable(), paths.IMAGE_FLAG)))
+        seen.append((named["flag"], barrier.mark(host.durable(), IMAGE_FLAG)))
         raise HookFailed("enough")
 
     monkeypatch.setattr(units, "prepare", prepare)
     run(host)
-    path, mark = str(paths.IMAGE_FLAG), seen[0][1]
+    path, mark = str(IMAGE_FLAG), seen[0][1]
     assert mark and seen[0][0] == {"path": path, "mark": mark}
 
 
@@ -559,7 +560,7 @@ def test_a_flag_whose_reason_cannot_be_read_ends_the_update_only_if_it_is_up(hos
     real = host.podman._exec
 
     def answer(name, words):
-        return Outcome(1, b"no\n") if words[:1] == ("head",) else real(name, words)
+        return Outcome(1, b"no\n") if words[-1] == "reason" else real(name, words)
 
     host.podman._exec = answer
     hook = Hook(host)
@@ -570,7 +571,7 @@ def test_a_flag_whose_reason_cannot_be_read_ends_the_update_only_if_it_is_up(hos
         change.resume(Hook(host))
 
 
-@pytest.mark.parametrize("what", ["head", "off"])
+@pytest.mark.parametrize("what", ["reason", "off"])
 def test_one_call_that_failed_does_not_make_an_update_go_back(host, what):
     host.podman.flag, real, missed = OURS, host.podman._exec, []
 
@@ -702,7 +703,7 @@ def test_a_flag_whose_reason_cannot_be_read_is_not_recorded(host):
     """It may be an update's."""
     host.podman.flag, real = TOLD, host.podman._exec
     host.podman._exec = lambda name, words: (
-        Outcome(1, b"no\n") if words[:1] == ("head",) else real(name, words)
+        Outcome(1, b"no\n") if words[-1] == "reason" else real(name, words)
     )
     status, said = recorded(host)
     assert status != 0 and "maintenance off" in said

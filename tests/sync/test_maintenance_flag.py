@@ -82,6 +82,43 @@ def test_a_kept_flag_that_is_a_link_stays_one(flag, tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("Updating to 0.0.2\n", "Updating to 0.0.2"),
+        ("", ""),
+        ("by\n hand\x1b", "by hand"),
+    ],
+)
+def test_the_reason_is_read_where_the_configuration_has_the_flag(
+    tmp_path, capsys, text, said
+):
+    """Also with a key that only a newer release knows, as after an update; and a flag
+    that somebody made by hand is a line of plain text too."""
+    (tmp_path / "another").write_text(text)
+    config = tmp_path / "sync.yaml"
+    config.write_text(f"maintenance_file: {tmp_path}/another\nlater_key: 1\n")
+    assert cli.main(["--config", str(config), "maintenance", "reason"]) == 0
+    assert capsys.readouterr().out == f"{said}\n"
+    assert (tmp_path / "another").read_text() == text
+
+
+@pytest.mark.parametrize("how", ["down", "a link", "a directory", "a pipe"])
+def test_a_reason_that_cannot_be_read_is_a_failure(flag, tmp_path, capsys, how):
+    """Never an empty reason, which is an answer. No link is followed."""
+    (tmp_path / "other").write_text("theirs")
+    if how == "a link":
+        flag.symlink_to(tmp_path / "other")
+    elif how == "a directory":
+        flag.mkdir()
+    elif how == "a pipe":
+        os.mkfifo(flag)
+    assert run(flag, "reason") == 1
+    done = capsys.readouterr()
+    assert done.out == "" and "maintenance reason failed: " in done.err
+    assert maintenance.active() is (how != "down")
+
+
+@pytest.mark.parametrize(
     "reason", ["-x", "--help", "--version", "--config=/x", "--keep"]
 )
 def test_a_reason_is_never_read_as_an_option(flag, reason):
@@ -94,6 +131,7 @@ def test_a_reason_is_never_read_as_an_option(flag, reason):
     "args, status",
     [
         *(([], 2), (["on", "a", "b"], 2), (["off", "a"], 2), (["drain"], 4)),
+        *((["reason", "a"], 2), (["reasons"], 4)),
         *((["ON"], 4), (["on", "--other", "a"], 2), (["on", "a", "--keep"], 2)),
         *((["on", "--keep", "a", "b"], 2), (["off", "--keep", "a"], 2)),
     ],

@@ -525,7 +525,7 @@ later release may add any of them.
 | `parishkit-sync maintenance on [REASON]` | Raises the update flag, with the reason the portal shows | `{"format": 1, "maintenance": true, "changed": BOOL}` |
 | `parishkit-sync maintenance on --keep REASON` | The same, but a flag that is up already stays as it is, with its reason. `--keep` alone is a reason like any other word | The same, with `"changed": false` if it was up |
 | `parishkit-sync maintenance off` | Lowers it | `{"format": 1, "maintenance": false, "changed": BOOL}` |
-| `head -c 4096 /parishkit/sync/maintenance` | Reads why the flag is up, from its file | The reason on a line, or nothing if it has none |
+| `parishkit-sync maintenance reason` | Reads why the flag is up, from its file | The reason on a line, which is empty if it has none |
 | `python3 -m parishkit.sync.healthcheck --json` | Asks the portal's `/health` | `/health`'s answer |
 | `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
@@ -565,7 +565,7 @@ the host stops what passes it:
 
 | Command | Where | Allow |
 | --- | --- | --- |
-| `maintenance on`, `--json`, `--idle` | `podman exec` in the running container | 60 s |
+| `maintenance on`, `maintenance reason`, `--json`, `--idle` | `podman exec` in the running container | 60 s |
 | `maintenance on --keep` | A one-off while Sync is held stopped | 60 s |
 | `maintenance off` | In the running container, or a one-off while Sync is stopped | 60 s |
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
@@ -620,7 +620,9 @@ know gives 1, not 4, while the file cannot be read.
   `.maintenance.new`, flushed and renamed, so a crash leaves it whole or not
   there, and it is on the disk before the command answers. No link at either
   name is followed. A missing data directory is a failure: that volume is not
-  mounted. `off` also runs in a one-off while Sync is stopped.
+  mounted. `off` also runs in a one-off while Sync is stopped. `reason` changes
+  nothing. It fails (1) if the flag is down, or is no plain file that can be read: then
+  nobody knows whose the flag is, which an empty reason would hide.
 - **`--json` and `--idle`** make one request of at most 5 seconds and 64 KiB.
   `--json` exits 0 also when `/health` says that Sync is not well, since that
   is an answer. `--idle` is never 0 on an error: no answer, a bad one, a
