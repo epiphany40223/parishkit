@@ -345,7 +345,8 @@ def judge(loaded, today: dt.date) -> list[str]:
     out = Measured()
     try:
         data.store(
-            SimpleNamespace(datasets=out),
+            # The data also says whose settings it went by: here nobody's.
+            SimpleNamespace(datasets=out, wanted=SimpleNamespace(settings={})),
             dataclasses.replace(loaded, rosters=chosen),
             today=today,
         )
