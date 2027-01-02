@@ -44,7 +44,8 @@ def main() -> int:
         print("FAILED: the service account's key file can't be read.")
         return 1
     try:
-        GmailProvider(key=key, mailbox=args.mailbox).send(
+        # Only here: whether Google hides the second one is what this is to show.
+        GmailProvider(key=key, mailbox=args.mailbox, hidden=bool(args.bcc)).send(
             Email(
                 subject=args.subject,
                 sender=f"ParishKit <{args.mailbox}>",

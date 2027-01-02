@@ -90,16 +90,24 @@ Used by the [ministry rosters](../ministry-rosters/spec.md) module.
     mailbox and a port that some hosting companies block, and it has no time
     limit.
   - **One try within 30 seconds,** the request for a token included: a timer
-    ends the connection. Only finding Google's addresses (DNS) has no limit of
-    ours. Nothing waits and nothing is tried again, but for a token that Google
+    ends the connection, and without one nothing is sent. Only looking up names
+    (DNS) stands outside this limit. Nothing waits and nothing is tried again, but for a token that Google
     no longer accepts, which is renewed once. The caller decides the rest.
   - **Every failure is a `GmailError`** with a fixed text and a `code`, without
     an address, the key, or a word of Google's. `perhaps_sent` is true only for
     `delivery_unknown`: the request may have left, and no clear answer came (a
-    lost connection, 408 or any 5xx). In every other case the message was not
-    sent. `throttled` has `retry_after`.
-  - Google learns of hidden recipients from a `Bcc` header, which it takes out
-    of what people get. A message may have about 3.5 MB.
+    lost connection, 408, any 5xx, or a 2xx other than 200). In every other case
+    the message was not sent. `throttled` has `retry_after`, a day at most.
+  - **A name from outside can't redirect a message.** Google goes by the
+    message's own headers alone. So each entry gives exactly one plain ASCII
+    address, alone or as `Name <address>`, with quotes around a name that has a
+    comma. The finished message is read again before it is sent, and goes to
+    exactly those who were asked for. Anything else is refused.
+  - **No hidden recipients (`Bcc`) yet.** They are refused until a real message
+    has shown that Google takes them out of what the others get; only the smoke
+    test can switch them on. A message may have about 3.5 MB.
+  - A proxy in the server's environment (`HTTPS_PROXY`) is used, as by the
+    [lookups](../modules/spec.md#lookups), if its address begins with `http://`.
   - Smoke test: `scripts/smoke-tests/gmail-send-only.py`.
 - **Microsoft 365** (`parishkit.email.ms365.MS365Provider`): Graph
   `sendMail` as the sender's mailbox, with an app-only token from the

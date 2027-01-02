@@ -9,7 +9,8 @@ keep the other.
 
 **One try, within one time limit.** ``send`` ends after ``seconds``, the
 request for a token included, however slowly Google answers: a timer ends the
-connection. Only finding Google's addresses (DNS) has no limit of ours.
+connection. Only looking up names (DNS) stands outside this limit, as nothing
+can end that; the system's own limit counts there.
 Nothing is tried again here but once with a new token, when Google says that
 it didn't accept the old one.
 
@@ -25,11 +26,21 @@ names no address and repeats no word of Google's or of a library's.
 The place decides, not the kind of error: until a connection stands, TLS
 included, nothing of the message has left.
 
-Facts about Google that no test here can show (from its documentation and
-general knowledge, to be checked with the smoke test): recipients are read
-from the message's own ``To``, ``Cc`` and ``Bcc``, and ``Bcc`` is taken out
-of what they get; a ``From`` that is neither the mailbox nor one of its
-aliases is replaced by the mailbox.
+**The message's own headers are all that Google goes by**, as its API has no
+list of recipients beside them. So every entry must give exactly one plain
+address, and the finished message is read again: it goes to exactly those who
+were asked for, or it isn't sent. A name from outside can add nobody.
+
+**No hidden recipients yet.** Google is said to take ``Bcc`` out of what people
+get. Until a real message has shown that, ``bcc`` is refused; only the smoke
+test, which is to show it, can switch it on.
+
+A proxy that the environment names (``HTTPS_PROXY``, ``NO_PROXY``) is used, as
+by ``requests`` and so by the rest of Sync. It carries the encrypted
+connection, whose other end must show Google's certificate.
+
+Another fact about Google that no test here can show: a ``From`` that is
+neither the mailbox nor one of its aliases is replaced by the mailbox.
 """
 
 from __future__ import annotations
@@ -37,16 +48,21 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import math
+import re
 import socket
 import ssl
 import threading
 import time
 from collections.abc import Mapping
 from contextlib import suppress
-from email import policy
+from email import message_from_bytes, policy
+from email.utils import getaddresses
 from types import SimpleNamespace
 from typing import Any, NamedTuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
+
+from requests.utils import get_environ_proxies, select_proxy
 
 from parishkit.config import ConfigError
 from parishkit.email.base import Email, EmailMessage, EmailProvider, build_message
@@ -67,7 +83,18 @@ CONNECT = 10.0  # of them, for a connection to one of the addresses of a name
 # Google's documented way for larger messages is another one, an upload.
 MAX_MESSAGE_BYTES = 3_500_000
 MOST_BYTES = 256 * 1024  # of an answer
+LONGEST_PAUSE = 24 * 3600.0  # seconds; Google's longest quota is one of a day
 BUSY_CODES = (408, 429)
+# One plain address: what stands on both sides of its @ is ASCII, without quotes.
+ATOM = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+ADDRESS = re.compile(
+    rf"(?=.{{3,254}}\Z)(?=[^@]{{1,64}}@){ATOM}(?:\.{ATOM})*@{LABEL}(?:\.{LABEL})*\Z"
+)
+# An address after a name, which is in quotes if it holds a mark that could end
+# it. Nothing that can't be seen, and no "=?", with which an encoded word begins.
+NAMED = re.compile(r'(?:"(?:[^"\\]|\\.)*"|[^"\\()<>\[\]:;@,]*) ?<([^<>]*)>\Z')
+UNSEEN = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]|=\?")
 # The reasons Google gives with a 403 that only means "too much for now".
 TOO_MUCH = {
     "rateLimitExceeded",
@@ -93,7 +120,14 @@ WORDS = {
         "on there."
     ),
     "no_mailbox": "The account to send as doesn't use Gmail. Choose another mailbox.",
-    "bad_message": "The email can't be built. Check its subject and its addresses.",
+    "bad_message": (
+        "The email can't be built. Check its subject, its addresses and its files."
+    ),
+    "hidden": "An email through Google can't have hidden recipients (Bcc) yet.",
+    "bad_proxy": (
+        "The proxy that this server is set to use can't be used for email. Its "
+        "address must begin with http:// and name a host."
+    ),
     "too_large": "The email is too large for Gmail's API here (about 3.5 MB in all).",
     "refused_message": "Google refused this email. Check its addresses.",
     "throttled": "Google takes no more email for now. The email was not sent.",
@@ -128,6 +162,10 @@ class _Lost(Exception):
         self.left = left
 
 
+class _BadProxy(Exception):
+    """The environment names a proxy that this can't go through."""
+
+
 class _Answer(NamedTuple):
     """An answer of Google's. Its ``data`` is empty if it could not be read."""
 
@@ -144,6 +182,27 @@ class _Answer(NamedTuple):
         return found if isinstance(found, dict) else {}
 
 
+def _proxy(url: str) -> tuple[str, int, dict[str, str]] | None:
+    """The proxy for ``url``: its host, its port, and the header with its
+    password if it has one. Chosen as ``requests`` does it. Raises
+    ``_BadProxy``."""
+    found = select_proxy(url, get_environ_proxies(url))
+    if not found:
+        return None
+    try:
+        parts = urlsplit(found if "://" in found else f"http://{found}")
+        host, port = parts.hostname, parts.port or 80
+    except ValueError:
+        raise _BadProxy from None
+    if parts.scheme != "http" or not host:
+        raise _BadProxy
+    if parts.username is None:
+        return host, port, {}
+    who = f"{unquote(parts.username)}:{unquote(parts.password or '')}"
+    known = base64.b64encode(who.encode()).decode()
+    return host, port, {"Proxy-Authorization": f"Basic {known}"}
+
+
 class _Line(http.client.HTTPSConnection):
     """One connection, which a timer ends when the time is over.
 
@@ -151,28 +210,40 @@ class _Line(http.client.HTTPSConnection):
     that sends one now and then could hold the caller for ever.
     """
 
-    def __init__(self, host: str, ends: float):
-        # The server's certificate and its name are checked.
-        self._tls = ssl.create_default_context()
-        super().__init__(host, context=self._tls)
+    def __init__(self, url: str, ends: float):
+        host = urlsplit(url).hostname
+        proxy = _proxy(url)
+        # The server's certificate and its name are checked, also behind a proxy.
+        tls = ssl.create_default_context()
+        super().__init__(*(proxy[:2] if proxy else (host, 443)), context=tls)
+        if proxy:
+            self.set_tunnel(host, 443, headers=proxy[2])
         self._ends = ends
         self._handle: socket.socket | None = None
         self._timer: threading.Timer | None = None
+        # ``http.client`` connects with this, and then speaks to the proxy and
+        # starts TLS: both under the timer.
+        self._create_connection = self._watched
 
-    def connect(self) -> None:
-        """Connect to the first of the name's addresses that answers. They
-        share the time that is left."""
-        plain = self._reach()
-        # A second handle, as the first becomes TLS's own.
-        self._handle = plain.dup()
-        self._timer = threading.Timer(max(0, self._ends - time.monotonic()), self._cut)
-        self._timer.daemon = True
-        self._timer.start()
-        plain.settimeout(max(0.001, self._ends - time.monotonic()))
-        self.sock = self._tls.wrap_socket(plain, server_hostname=self.host)
+    def _watched(self, *_) -> socket.socket:
+        """A connection to the host or the proxy, with its timer."""
+        made = self._reach()
+        try:
+            # A second handle, as the first becomes TLS's own.
+            self._handle = made.dup()
+            left = self._ends - time.monotonic()
+            self._timer = threading.Timer(max(0, left), self._cut)
+            self._timer.daemon = True
+            self._timer.start()
+            made.settimeout(max(0.001, left))
+        except BaseException:
+            made.close()
+            raise
+        return made
 
     def _reach(self) -> socket.socket:
-        """A connection to the host, before TLS."""
+        """A connection to the first of the name's addresses that answers. They
+        share the time that is left."""
         found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         for *_, address in found:
             left = self._ends - time.monotonic()
@@ -198,14 +269,20 @@ class _Line(http.client.HTTPSConnection):
 
 
 def _post(url: str, headers: Mapping[str, str], body: bytes, ends: float) -> _Answer:
-    """One request, following no redirect. Raises ``_Lost``."""
-    parts = urlsplit(url)
-    line = _Line(parts.hostname, ends)
+    """One request, following no redirect. Raises ``_Lost``, and ``GmailError``
+    for a proxy that can't be used."""
+    try:
+        line = _Line(url, ends)
+    except _BadProxy:
+        raise GmailError("bad_proxy") from None
     left = False
     try:
-        line.connect()
+        try:
+            line.connect()
+        except RuntimeError:  # no thread is to be had for the timer
+            raise OSError from None
         left = True
-        line.request("POST", parts.path, body, dict(headers))
+        line.request("POST", urlsplit(url).path, body, dict(headers))
         response = line.getresponse()
         try:
             data = response.read(MOST_BYTES)
@@ -222,16 +299,27 @@ class GmailProvider(EmailProvider):
     """Send mail as one mailbox of a Google Workspace.
 
     ``key`` is the content of a service account's key file, ``mailbox`` the
-    address it sends as, and ``seconds`` the limit of a whole ``send``. Use
-    one from one thread at a time. It keeps its token for the next message.
+    address it sends as, and ``seconds`` the limit of a whole ``send``, except
+    for looking up names (DNS), which can take longer. ``hidden`` allows
+    ``bcc``, and is for the smoke test only. Use one from one thread at a time.
+    It keeps its token for the next message.
     """
 
     def __init__(
-        self, *, key: Mapping[str, Any], mailbox: str, seconds: float = SECONDS
+        self,
+        *,
+        key: Mapping[str, Any],
+        mailbox: str,
+        seconds: float = SECONDS,
+        hidden: bool = False,
     ) -> None:
-        """Check the key's form; nothing is asked of Google yet. Raises
-        ``GmailError`` (``bad_key``), which says nothing of the key."""
+        """Check the form of the key and the mailbox; nothing is asked of Google
+        yet. Raises ``GmailError`` (``bad_key``, ``no_mailbox``), which says
+        nothing of either."""
         self.seconds = seconds
+        self.hidden = hidden
+        if not (isinstance(mailbox, str) and ADDRESS.match(mailbox)):
+            raise GmailError("no_mailbox")
         try:
             wanted = {
                 name: key[name]
@@ -248,11 +336,11 @@ class GmailProvider(EmailProvider):
         return "GmailProvider()"
 
     def send(self, message: Email, *, dry_run: bool = False) -> EmailMessage:
-        """Send ``message``, or with ``dry_run`` only build it.
+        """Send ``message``, or with ``dry_run`` only build it, within
+        ``seconds`` but for looking up names.
 
-        Returns the message as it was given to Google, ``Bcc`` included.
-        Raises ``GmailError``, and ``build_message``'s ``ConfigError`` for an
-        email without a body or with an attachment that has no proper type.
+        Returns the message as it was given to Google. Raises ``GmailError``
+        and nothing else, also for what ``build_message`` refuses.
         """
         ends = time.monotonic() + self.seconds
         built, raw = self._build(message)
@@ -272,14 +360,31 @@ class GmailProvider(EmailProvider):
     def _build(self, message: Email) -> tuple[EmailMessage, bytes]:
         """The message, and its bytes as Google gets them."""
         try:
+            hidden = list(message.bcc)
+            if hidden and not self.hidden:
+                raise GmailError("hidden")
+            asked = {
+                "From": [plain(message.sender)],
+                "To": [plain(each) for each in message.to],
+                "Cc": [plain(each) for each in message.cc],
+                "Bcc": [plain(each) for each in hidden],
+            }
             built = build_message(message)
-            if message.bcc:
+            if hidden:
                 # The API has no envelope: this is how it learns of them.
-                built["Bcc"] = ", ".join(message.bcc)
-            return built, built.as_bytes(policy=policy.SMTP)
-        except ConfigError:
+                built["Bcc"] = ", ".join(hidden)
+            raw = built.as_bytes(policy=policy.SMTP)
+            if not (asked["To"] or asked["Cc"] or hidden):
+                raise ValueError("The email goes to nobody.")
+            head = raw.partition(b"\r\n\r\n")[0]
+            if headers(head) != built.keys() or addressees(head) != asked:
+                raise ValueError("The email reads otherwise than it was asked for.")
+            return built, raw
+        except GmailError:
             raise
-        except ValueError:  # a line break or another bad character in a header
+        except Exception:
+            # The libraries' errors are of many kinds, and name a header's text
+            # or a file. Nothing has been sent, whatever went wrong here.
             raise GmailError("bad_message") from None
 
     def _submit(self, body: bytes, ends: float) -> _Answer:
@@ -326,11 +431,55 @@ class GmailProvider(EmailProvider):
         return token
 
 
+def plain(entry: str) -> str:
+    """The address in ``entry``, which is one alone or ``Name <address>``.
+    Raises ``ValueError`` for anything that a reader could take for another or
+    for more than one."""
+    if UNSEEN.search(entry):
+        raise ValueError("An entry has a character that can't be seen.")
+    named = NAMED.match(entry)
+    address = named[1] if named else entry
+    if not ADDRESS.match(address):
+        raise ValueError("An entry is not one plain address.")
+    return address
+
+
+def headers(head: bytes) -> list[str]:
+    """The names of a finished message's headers, in their order."""
+    return message_from_bytes(head).keys()
+
+
+def addressees(head: bytes) -> dict[str, list[str]]:
+    """Who a finished message is from and to, by its headers, read in two ways
+    that must agree. Raises ``ValueError``."""
+    found = {}
+    old = message_from_bytes(head)
+    modern = message_from_bytes(head, policy=policy.default)
+    for name in ("From", "To", "Cc", "Bcc"):
+        text = old.get(name, "").replace("\r\n", "")
+        found[name] = [address for _, address in getaddresses([text]) if address]
+        header = modern[name]
+        again = [each.addr_spec for each in header.addresses] if header else []
+        if again != found[name]:
+            raise ValueError("The email's addresses can be read in two ways.")
+    return found
+
+
+def pause(answer: _Answer) -> float:
+    """The seconds that Google asks to wait, a day at most. A number without
+    an end is as good as none."""
+    try:
+        wanted = retry_after(answer)
+    except OverflowError:
+        wanted = math.inf
+    return min(wanted, LONGEST_PAUSE) if math.isfinite(wanted) else 5.0
+
+
 def no_token(answer: _Answer) -> GmailError:
     """Why Google gave no token. Only its own word says that the key is
     refused: a good one must not be replaced because of what a proxy said."""
     if answer.status in BUSY_CODES:
-        return GmailError("throttled", wait=retry_after(answer))
+        return GmailError("throttled", wait=pause(answer))
     if answer.status >= 500:
         return GmailError("unreachable")
     found = answer.json()
@@ -345,14 +494,14 @@ def no_token(answer: _Answer) -> GmailError:
 
 
 def refusal(answer: _Answer) -> GmailError:
-    """What an answer other than 200 to a message means. Google's own errors
-    (5xx) and a request that it gave up on (408) leave open whether it took
-    the message."""
-    if answer.status >= 500 or answer.status == 408:
+    """What an answer other than 200 to a message means. Another word of success
+    (2xx), Google's own errors (5xx) and a request that it gave up on (408) leave
+    open whether it took the message."""
+    if answer.status < 300 or answer.status >= 500 or answer.status == 408:
         return GmailError("delivery_unknown")
     why = reasons(answer)
     if answer.status == 429 or why & TOO_MUCH:
-        return GmailError("throttled", wait=retry_after(answer))
+        return GmailError("throttled", wait=pause(answer))
     if answer.status == 401:
         return GmailError("refused_key")
     if why & {"accessNotConfigured", "SERVICE_DISABLED"}:

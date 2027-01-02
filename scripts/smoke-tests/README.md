@@ -165,7 +165,8 @@ scripts/smoke-tests/gmail-send-only.py \
 ```
 
 Without `--send` it only shows what it would do. Add `--bcc` with a second address
-of yours to see that the first one's copy doesn't name it. A failure says what to
+of yours to see that the first one's copy doesn't name it. Nothing else can send to
+hidden recipients this way until that has been seen. A failure says what to
 fix, and never names the key or an address.
 
 ## Constant Contact (read-only)
