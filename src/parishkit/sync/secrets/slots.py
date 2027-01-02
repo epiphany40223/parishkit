@@ -316,8 +316,12 @@ def unbind(module: str, slot: str, *, actor: str) -> None:
             )
 
 
-def value_for(module: str, slot: str) -> str:
+def value_for(module: str, slot: str, *, for_preview: bool = False) -> str:
     """The value filling ``module``'s ``slot``, for that module's jobs.
+
+    ``for_preview`` serves a module that is off as well, as a module is tried
+    out before it is turned on. Only the context of a Preview's step sets it
+    (``jobs.context``), which a test checks.
 
     Raises ``SlotUnavailable`` when the module is disabled, the slot is not
     bound (or bound to a kind it no longer accepts), or its credential
@@ -326,7 +330,7 @@ def value_for(module: str, slot: str) -> str:
     (``note_use``).
     """
     declared(module, slot)  # an unknown one is a mistake in the caller
-    if module != CORE:
+    if module != CORE and not for_preview:
         from parishkit.sync.modules import storage
 
         if not storage.is_enabled(module):

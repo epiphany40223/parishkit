@@ -29,10 +29,10 @@ from django.utils import timezone
 from parishkit.sync import audit, logbook, maintenance, notify, runtime
 from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 
-from . import catalog, datasets, queue
+from . import catalog, datasets, previews, queue
 from .catalog import Entry
 from .graph import JobKey
-from .models import Kind, Run, State, Step
+from .models import Run, State, Step
 from .supervise import (
     GRACE,
     REAP_LIMIT,
@@ -382,9 +382,12 @@ class Loop:
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
+        # In each pass, as a day is a day, and not until the nightly retention.
+        self._be_patient()
+        previews.forget_old(self._now())
         if not barrier:
             self._be_patient()
-            run = queue.tick(self._now())
+            run = queue.tick(self._now(), self._limit)
             if not self._ticked:
                 self._ticked, self._first_run = True, run
         if self._left:
@@ -450,17 +453,20 @@ class Loop:
 
     def _settle(self) -> None:
         """End what the last container left, with a record for each step that
-        was running. Those processes are gone, so nothing is signalled."""
-        self._left = queue.settle(self._now(), crashed=self._after_a_crash)
+        was running. Those processes are gone, so nothing is signalled. The
+        administrators are told of them, but not of a Preview: it has changed
+        nothing that anyone should check."""
+        left = queue.settle(self._now(), crashed=self._after_a_crash)
+        self._left = [step for step in left if not step.preview]
         self._settled = True
-        for step in self._left:
+        for step in left:
             with tagged(step):
                 LOGGER.warning(
                     "Step %s of run %s, which started at %s, is interrupted. %s",
                     step.pk,
                     step.run_id,
                     step.started_at,
-                    step.reason,
+                    queue.told(step, step.reason),
                 )
 
     def _tell_what_was_left(self) -> None:
@@ -504,7 +510,8 @@ class Loop:
                 other = "other " if paused else ""
                 lines.append(f"Sync runs no {other}job again before its next time.")
             lines += [
-                f"{queue.title(queue.key_of(step), entries)}: {step.reason}"
+                f"{queue.title(queue.key_of(step), entries)}: "
+                f"{queue.told(step, step.reason)}"
                 for step in waits
             ]
         self._left = []
@@ -593,7 +600,7 @@ class Loop:
                 outcome.state.label.lower(),
                 ", and stuck" if outcome.stuck else "",
                 self._clock() - active.started,
-                outcome.reason or outcome.summary,
+                queue.told(active.step, outcome.reason or outcome.summary),
                 f" [{outcome.where}]" if outcome.where else "",
             )
 
@@ -630,6 +637,8 @@ class Loop:
         with transaction.atomic():
             values = kept(outcome.live) | {"summary": outcome.summary}
             Step.objects.filter(pk=step.pk).update(**values)
+            if step.preview and outcome.state == State.SUCCEEDED and not outcome.stuck:
+                previews.keep(step, outcome.changes, outcome.changes_dropped)
             end = (step, outcome.state, active.ended_at)
             if outcome.stuck:
                 return queue.stick(*end, reason=outcome.reason)
@@ -641,20 +650,26 @@ class Loop:
         outcome, step = active.outcome, active.step
         if outcome.stuck:
             ran = self._clock() - active.started
+            where, goes_on = "", "Other jobs go on, but this one can't run"
+            if step.preview:
+                where = " in a Preview"
+                goes_on = (
+                    "All jobs go on, this one as well, but it may still be running"
+                )
             tell(
                 logging.ERROR,
-                f"{active.title} could not be stopped",
-                f"Run {step.run_id}: {outcome.reason} It ran for {ran:.0f} seconds. "
+                f"{active.title} could not be stopped{where}",
+                f"Run {step.run_id}: {queue.told(step, outcome.reason)} It ran for "
+                f"{ran:.0f} seconds. "
                 f"Sync gave it {GRACE:.0f} seconds to end by itself and "
-                f"{REAP_LIMIT:.0f} more once it was killed. Other jobs go on, but this "
-                "one can't run until Sync has been restarted, and the server may need "
-                "a reboot for that.",
+                f"{REAP_LIMIT:.0f} more once it was killed. {goes_on} until Sync has "
+                "been restarted, and the server may need a reboot for that.",
             )
-        elif outcome.state in BAD and step.run.kind != Kind.PREVIEW:
+        elif outcome.state in BAD and not step.preview:
             tell(
                 logging.WARNING,
                 f"{active.title} {BAD[outcome.state]}",
-                f"Run {step.run_id}: {outcome.reason}",
+                f"Run {step.run_id}: {queue.told(step, outcome.reason)}",
             )
 
     def _say_what_is_lost(self) -> None:
@@ -669,7 +684,8 @@ class Loop:
                     active.step.run_id,
                     "it had not ended."
                     if outcome is None
-                    else f"{outcome.state.label.lower()}. {outcome.reason}",
+                    else f"{outcome.state.label.lower()}. "
+                    f"{queue.told(active.step, outcome.reason)}",
                 )
 
 

@@ -31,7 +31,8 @@ past about 1,500 is split before it is written. "4.1" to "4.4" are the
 | 8a | `pr/sync-jobs-live` | The Runs page: Run now, Cancel, the live run | 7a, [#2460](https://github.com/epiphany40223/parishkit/issues/2460) | Run now placeholder (4.3) | no | 1,100 |
 | 8b | `pr/sync-jobs-log` | The live log below it | 8a | none | no | 700 |
 | 10 | `pr/sync-jobs-history` | Run history, the Dashboard | 8b | `references.broken(uses)` (4.1) | no | 1,300 |
-| 9 | `pr/sync-jobs-preview` | Preview | 10 | the Preview include (4.3) | no | 1,200 |
+| 9a | `pr/sync-jobs-preview` | Preview without its page: asking, results, credentials | 10 | none | no | 900 |
+| 9b | `pr/sync-jobs-preview-page` | Preview on the module's pages | 9a | the Preview include (4.3) | no | 900 |
 | 11 | `pr/sync-jobs-schedule` | The Schedule tab, the concurrency setting, close out (Closes #2214) | 9, 10 | Schedule tab placeholder (4.3), placeholder tests (4.4) | no | 1,100 |
 
 Pull request 1 needs nothing from the modules work and can start now. No job
@@ -52,7 +53,8 @@ fake module.
 
 | Path | Holds |
 |---|---|
-| `jobs/models.py` | `JobSetting`, `JobClock`, `JobCrashes`, `Run`, `Step`, `PreviewDocument` |
+| `jobs/models.py` | `JobSetting`, `JobClock`, `JobCrashes`, `Run`, `Step`, `PreviewDocument`, `PreviewResult` |
+| `jobs/previews.py` | Asking for a Preview, its result and how long that is kept |
 | `jobs/catalog.py` | Each job's values in force: the manifest's or the administrator's |
 | `jobs/schedule.py` | Schedule text, due times |
 | `jobs/graph.py` | Which producers a run needs, and their order |
@@ -206,7 +208,7 @@ Only a Linux test can show these:
 
     `queue.settle` ends what the last container left, in one transaction, for 6.2 to call:
     - each step still `running` ends through `queue.finish` as `interrupted`, which ends the later steps of its run too. A stuck step is settled like any other, which gives its run its end at last;
-    - a run that has started but has no step running, and a queued Preview with its document, which `finish` doesn't reach, end too.
+    - a run that has started but has no step running, which `finish` doesn't reach, ends too. A queued Preview did as well until task 9, which lets it wait through a restart.
 
     Tests (any machine), `test_jobs_queue.py`:
     - several jobs with different schedules that each missed several times: one run, each job once, and one step of the producer they share;
@@ -285,7 +287,9 @@ Only a Linux test can show these:
   - [x] **8.3** Run now and Cancel are audited with the administrator. What the scheduler does by itself is audited as `schedule`, and the Audit page's actor filter gains "Sync (on a schedule or the host)", matching that and the host's actors; the test that pins its absence goes. Scheduled runs are in the run history, not the audit trail.
   - [x] **8.4** Tests: views and refusals; browser and axe tests for every state in the prototype.
 
-- [ ] **9** Preview (`pr/sync-jobs-preview`, Refs #2214)
+- [ ] **9** Preview (`pr/sync-jobs-preview`, then `pr/sync-jobs-preview-page`, Refs #2214)
+
+  The first pull request (9a) has all but the pages: merging and checking the edits (`storage.draft`), asking (`previews.ask`), the results and their deletion, the credentials, the audit record, and the tests of these. The second (9b) has the URLs, the views, the form's reading and the panel, with its browser and axe tests.
   - [ ] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:
     - the URLs and views to start one from a module's settings, a record's page and the Add page, and to read its state;
     - reading the form, with `forms.parse` against the revision the page showed, as Save does;
@@ -293,6 +297,7 @@ Only a Linux test can show these:
     - a function that takes the module, the job (always the first declared), the record's id or none, the whole edited document and the actor, stores the record's id and the document as a `PreviewDocument`, and queues a run by that actor with its own producers. The child gives the id to the job as `ctx.preview_record` (3.3);
     - the credentials of a module that is off, and of a producer in the Preview's run that is off. A Preview runs them all the same, but `slots.value_for` refuses a module that is off, so today its job fails with "The credential … is not available". It needs an argument by which `ctx.credentials` asks for a Preview, in the [credential store](../credential-store/spec.md#slots-and-binding) and its spec. The pickers' lookups get a function of their own for the like need (modules [task 5.2](../modules/tasks.md)), which serves nothing else, a Preview included;
     - on an Add page, one id for the unsaved record: made when the page is opened, sent with every Preview of it, and refused if a stored record has it. A Preview replaces the last one of the same id;
+    - a limit on the size of the document that the form may send;
     - refusals in the form's own words (invalid, out of date, damaged, an update), and an audit record.
 
     The document is deleted when the run ends and at start-up.

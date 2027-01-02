@@ -834,14 +834,15 @@ def test_a_tick_inside_another_transaction_is_refused():
 
 
 def test_settling_ends_what_the_last_container_left():
-    """Each step that was running, in any kind of run, the later ones of its
-    run, and a Preview that waited with its document. Other runs that had
-    not started stay. A second time there is nothing to do."""
+    """Each step that was running, in any kind of run, and the later ones of
+    its run, with a Preview's document. Runs that had not started stay, a
+    Preview as well. A second time there is nothing to do."""
     turn_on(*EVERY)
     run = tick_from()
     download = start()
     stuck = planted(ROSTERS, stuck=True, reason="Too slow.")
-    shown = preview(CALENDARS)
+    shown, tried = preview(CALENDARS), preview(GROUPS)
+    Run.objects.filter(pk=shown.pk).update(started_at=NOW)
     Step.objects.filter(run=run, module="calendars").update(state="succeeded")
     waits = queue.run_now(CALENDARS, "pat@example.org", NOW)
     assert [step.pk for step in queue.settle(NOW)] == [download.pk, stuck.pk]
@@ -862,7 +863,9 @@ def test_settling_ends_what_the_last_container_left():
         "Too slow.",
     )
     assert steps(shown) == [(CALENDARS, "interrupted")]
-    assert not PreviewDocument.objects.exists()
+    assert [each.run for each in PreviewDocument.objects.all()] == [tried]
+    assert steps(tried) == [(DOWNLOAD, "queued"), (GROUPS, "queued")]
+    queue.cancel(tried, "pat@example.org", NOW)
     for ended in (run, stuck.run, shown):
         ended.refresh_from_db()
         assert (ended.outcome, ended.ended_at) == ("interrupted", NOW)
@@ -876,7 +879,8 @@ def test_settling_that_fails_changes_nothing(monkeypatch):
     turn_on(DOWNLOAD, GROUPS)
     run = tick_from()
     start()
-    preview(GROUPS)
+    shown = preview(GROUPS)
+    Run.objects.filter(pk=shown.pk).update(started_at=NOW)
     real = queue.end_if_done
 
     def fails_late(run, now):

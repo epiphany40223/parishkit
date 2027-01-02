@@ -64,11 +64,14 @@ class Alert:
 def standing(entries) -> list[Alert]:
     """Every alert that stands, those in red first."""
     running = Step.objects.filter(state=State.RUNNING)
-    stuck = {queue.key_of(step): step for step in running if step.stuck}
+    stuck = {
+        queue.key_of(step): step for step in running if step.stuck and not step.preview
+    }
     lasts = {key: last_of(key, state__in=TOLD) for key in entries}
     found = [
         *of_scheduler(entries),
         *of_jobs(entries, stuck, lasts),
+        *of_previews(entries, running),
         *of_upgrades(),
         *of_skips(entries, stuck, lasts),
         *of_references(),
@@ -200,6 +203,26 @@ def of_jobs(entries, stuck, lasts) -> list[Alert]:
             title = f"{entry.title} was interrupted"
             found.append(of_step(f"cut-{name}", title, cut, level="warning"))
     return found
+
+
+def of_previews(entries, running) -> list[Alert]:
+    """Each job that couldn't be stopped in a Preview. Nothing waits for it,
+    but it may be running."""
+    keys = dict.fromkeys(
+        queue.key_of(step) for step in running if step.stuck and step.preview
+    )
+    return [
+        Alert(
+            f"stuck-preview-{key.module}-{key.job}",
+            f"{queue.title(key, entries)} could not be stopped in a Preview",
+            "It may still be running until Sync is restarted. Jobs and other Previews "
+            "go on. Ask your IT administrator to restart Sync.",
+            reverse("sync:runs"),
+            "Open Runs",
+            level="warning",
+        )
+        for key in keys
+    ]
 
 
 def of_step(name: str, title: str, step: Step, **values) -> Alert:

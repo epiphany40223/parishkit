@@ -273,5 +273,6 @@ def test_every_writer_is_covered_by_the_one_check():
 
     assert set(UNIQUE_COVERAGE) == set(storage.WRITERS)
     assert "schema.duplicates" in inspect.getsource(storage.validated)
-    assert "validate(name, changed)" in inspect.getsource(storage.write)
+    assert "applied(" in inspect.getsource(storage.write)
+    assert "validate(name, changed)" in inspect.getsource(storage.applied)
     assert "normalize(" in inspect.getsource(storage.upgrade_document)

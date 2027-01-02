@@ -171,6 +171,10 @@ Overview: [Sync spec](../spec.md).
     the value or name and dropped, and outside a transaction it waits at
     most a moment for the write lock, so a job's read never fails or waits
     because of it.
+    - `for_preview=True` lifts one refusal, that of a module that is off, as a
+      [Preview](../jobs/spec.md#preview-runs) runs whether or not its module
+      and producers are on. Only the job's `ctx` passes it, from its step's
+      own row, which a test checks.
   - `value_for_lookup(user, module, slot)` is for the
     [lookups](../modules/spec.md#lookups) that a page asks for, and for
     nothing else, which a test checks. It works like `value_for`, but also for

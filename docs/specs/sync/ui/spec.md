@@ -557,7 +557,9 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     none while that one is on and so has its own alert;
   - a job that could not be stopped, which stays locked until Sync is
     restarted ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is
-    turned off, as it may still be running;
+    turned off, as it may still be running. In a
+    [Preview](../jobs/spec.md#preview-runs) it blocks nothing, so its alert
+    says that it may still be running and that the jobs go on;
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;
@@ -579,7 +581,8 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
   with a text value ("31 of 76 sheets"), then how many runs wait. Between two
   steps of a run it is the next one's row. It keeps the height of one row, and
   of the line below, when nothing runs.
-- **Recent runs:** the last five, with a link to all past runs.
+- **Recent runs:** the last five, with a link to all past runs. Previews are
+  left out, as they say nothing of how the jobs do; Past runs has them.
 
 *Proposed:* the Dashboard shows, and the [Runs page](#runs) acts: Run now and
 Cancel run are there alone, where a run's whole state is in view. The

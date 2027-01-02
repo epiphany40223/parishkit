@@ -35,9 +35,11 @@ of date (UI-R-004).
 """
 
 import copy
+import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 
 from django.db import DatabaseError, transaction
@@ -551,40 +553,12 @@ def write(
     or reset), whose result must then pass today's checks in full; and
     no write may leave a broken shape behind.
     """
-    if maintenance.active():
-        raise Refused("maintenance", maintenance.refusal_text())
     manifest = registry.get(name)
     tree = registry.tree(name)
     with transaction.atomic():
-        latest = newest(name)
-        damage = structurally_sound(manifest, latest.document)
-        if kind in REPAIRS:
-            check_upgraded(manifest, latest)
-        elif (refusal := can_change(name, latest)) is not None:
-            raise refusal
-        if damage is None:
-            current_document, its_collections, stored_errors = renormalized(
-                manifest, tree, latest
-            )
-        else:
-            # A repair is compared with what is stored, never its
-            # normalized form: a validator may normalize the damage away
-            # (a collection stored as null read as []), and the repair
-            # must still be written.
-            current_document, its_collections, stored_errors = (
-                copy.deepcopy(latest.document),
-                latest.collections,
-                None,
-            )
-        changed = apply(copy.deepcopy(current_document), latest)
-        try:
-            document = validate(name, changed)
-        except Invalid as error:
-            if damage is not None:
-                raise  # a repair must pass today's checks, not part-fix
-            document = toward_valid(
-                tree, changed, error, stored_errors, current_document, items
-            )
+        latest, current_document, document, its_collections = applied(
+            name, apply, kind=kind, items=items
+        )
         if schema.same(document, current_document):
             return None
         changes = schema.diff(current_document, document, tree)
@@ -614,6 +588,53 @@ def write(
             module=name,
         )
     return revision
+
+
+def applied(
+    name: str,
+    apply: Callable[[dict, ConfigRevision], dict],
+    *,
+    kind: str,
+    items: tuple[str, dict[str, list[str]]] | None = None,
+) -> tuple[ConfigRevision, dict, dict, list[str] | None]:
+    """Everything of a ``write`` but the saving, in the caller's transaction:
+    the newest revision, its document as it is now, the changed one, checked,
+    and the collections to read the first with. What a save refuses is
+    refused here, so a Preview (``draft``) is refused the same."""
+    if maintenance.active():
+        raise Refused("maintenance", maintenance.refusal_text())
+    manifest = registry.get(name)
+    tree = registry.tree(name)
+    latest = newest(name)
+    damage = structurally_sound(manifest, latest.document)
+    if kind in REPAIRS:
+        check_upgraded(manifest, latest)
+    elif (refusal := can_change(name, latest)) is not None:
+        raise refusal
+    if damage is None:
+        current_document, its_collections, stored_errors = renormalized(
+            manifest, tree, latest
+        )
+    else:
+        # A repair is compared with what is stored, never its
+        # normalized form: a validator may normalize the damage away
+        # (a collection stored as null read as []), and the repair
+        # must still be written.
+        current_document, its_collections, stored_errors = (
+            copy.deepcopy(latest.document),
+            latest.collections,
+            None,
+        )
+    changed = apply(copy.deepcopy(current_document), latest)
+    try:
+        document = validate(name, changed)
+    except Invalid as error:
+        if damage is not None:
+            raise  # a repair must pass today's checks, not part-fix
+        document = toward_valid(
+            tree, changed, error, stored_errors, current_document, items
+        )
+    return latest, current_document, document, its_collections
 
 
 # The kinds of write allowed on damaged config: each replaces the whole
@@ -779,13 +800,22 @@ def summarize(changes: list[schema.Change]) -> str:
     return text
 
 
-@writer
-def save(
-    name: str, data: dict, *, actor: str, base: int, keys: dict | None = None
-) -> ConfigRevision | None:
-    """Save the module-level fields ``data`` (collections are saved record by
-    record). Refused as out of date when they changed since ``base``.
-    ``keys`` are a form's list items (``forms.parse``)."""
+@dataclass(frozen=True)
+class Edit:
+    """One form's change, to be saved (``write``) or tried (``draft``): how to
+    apply it, its kind of revision, the part a form changed and its list
+    items' keys, and the id of the record, empty for the module's own
+    fields."""
+
+    name: str
+    apply: Callable[[dict, ConfigRevision], dict]
+    kind: str
+    items: tuple[str, dict[str, list[str]]] | None = None
+    record: str = ""
+
+
+def edit_module(name: str, data: dict, *, base: int, keys: dict | None = None) -> Edit:
+    """The change that ``save`` makes."""
     tree = registry.tree(name)
     if set(data) & set(schema.collections(tree)):
         raise ValueError("collections are saved record by record")
@@ -795,7 +825,163 @@ def save(
         require_base(name, MODULE, base)
         return {**document, **data}
 
-    return write(name, apply, actor=actor, kind="save", items=(MODULE, keys or {}))
+    return Edit(name, apply, "save", (MODULE, keys or {}))
+
+
+def edit_record(
+    name: str,
+    collection: str,
+    record_id: str,
+    data: dict,
+    *,
+    base: int,
+    keys: dict | None = None,
+) -> Edit:
+    """The change that ``save_record`` makes."""
+    collection_of(name, collection)
+
+    def apply(document, latest):
+        """Replace this record only."""
+        index, record = find(document, collection, record_id)
+        if record is None:
+            raise Refused("not_found", NOT_FOUND)
+        require_base(name, record_id, base)
+        document[collection][index] = {**data, "id": record_id}
+        return document
+
+    return Edit(name, apply, "record", (record_id, keys or {}), record_id)
+
+
+def edit_new(
+    name: str,
+    collection: str,
+    data: dict,
+    *,
+    record_id: str,
+    source: tuple[str, int] | None = None,
+) -> Edit:
+    """The change that ``add_record`` makes, of a record that gets this id.
+    Refused if a stored record has it, as an Add page makes the id for its
+    Previews."""
+    collection_of(name, collection)
+    tree = registry.tree(name)
+
+    def apply(document, latest):
+        """Append the new record, once its source is known unchanged."""
+        if any(record_id in ids for ids in schema.record_ids(document, tree).values()):
+            raise Refused(
+                "exists", "This has been added already. Open it to change it."
+            )
+        if source is not None:
+            if find(document, collection, source[0])[1] is None:
+                raise Refused("not_found", NOT_FOUND)
+            require_base(name, source[0], source[1])
+        document.setdefault(collection, []).append({**data, "id": record_id})
+        return document
+
+    return Edit(name, apply, "record", record=record_id)
+
+
+@dataclass(frozen=True)
+class Draft:
+    """A document with a form's edits in it, which a Preview runs with: what a
+    save would store now, and nothing is stored. ``number`` is the revision
+    that it was made from, and ``mark`` its ``fingerprint``."""
+
+    name: str
+    record: str
+    document: dict
+    number: int
+    mark: str
+
+
+def draft(edit: Edit) -> Draft:
+    """What a save of this change would store. Refused as the save would be,
+    and also where a save may leave problems that were there before
+    (``toward_valid``), as no job runs with those: what the form shows is
+    marked there, as an edit of its own would be, and the rest is named."""
+    with transaction.atomic():
+        latest, _, document, _ = applied(
+            edit.name, edit.apply, kind=edit.kind, items=edit.items
+        )
+    manifest, tree = registry.get(edit.name), registry.tree(edit.name)
+    try:
+        validated(manifest, tree, copy.deepcopy(document))
+    except Invalid as error:
+        own = of_part(error, document, tree, edit.record)
+        if own:
+            raise Invalid(
+                {path: error.errors[path] for path in own},
+                {path: error.types[path] for path in own},
+                document=error.document,
+            ) from None
+        fields = ", ".join(schema.titled(path, tree) for path in error.errors)
+        raise Refused(
+            "invalid_config",
+            f"Other settings of this module don't pass the current checks ({fields}). "
+            "Fix them first.",
+        ) from None
+    mark = fingerprint(edit.name, document, edit.record)
+    return Draft(edit.name, edit.record, document, latest.number, mark)
+
+
+def of_part(error: Invalid, document: dict, tree: schema.Node, record: str) -> list:
+    """The paths of the problems in one record, or in the module-level fields
+    if it is empty: what one form shows."""
+    collections = schema.collections(tree)
+    own = []
+    for path in error.errors:
+        name, _, rest = path.partition(".")
+        if name not in collections:
+            if not record:
+                own.append(path)
+            continue
+        place = rest.partition(".")[0]
+        if record and place.isdigit():
+            items = items_of(document, name)
+            if int(place) < len(items) and schema.id_of(items[int(place)]) == record:
+                own.append(path)
+    return own
+
+
+def saved_mark(name: str, record: str = "") -> str:
+    """The ``fingerprint`` of what is saved now, read as a save reads it: with
+    the defaults of fields that an update has added since (``renormalized``).
+    A document whose shape is broken has the mark of what is stored."""
+    manifest, tree, latest = registry.get(name), registry.tree(name), newest(name)
+    document = latest.document
+    if structurally_sound(manifest, document) is None:
+        document, _, _ = renormalized(manifest, tree, latest)
+    return fingerprint(name, document, record)
+
+
+def fingerprint(name: str, document: dict, record: str = "") -> str:
+    """A mark of what a Preview of ``record`` goes by: that record and the
+    module-level fields, or without one the whole document. So another
+    record's change makes none out of date, nor does how a form spells the
+    same value."""
+    if record:
+        collections = schema.collections(registry.tree(name))
+        own = [
+            item
+            for key in collections
+            for item in items_of(document, key)
+            if isinstance(item, dict) and item.get("id") == record
+        ]
+        document = [module_part(document, collections), own]
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@writer
+def save(
+    name: str, data: dict, *, actor: str, base: int, keys: dict | None = None
+) -> ConfigRevision | None:
+    """Save the module-level fields ``data`` (collections are saved record by
+    record). Refused as out of date when they changed since ``base``.
+    ``keys`` are a form's list items (``forms.parse``)."""
+    edit = edit_module(name, data, base=base, keys=keys)
+    return write(name, edit.apply, actor=actor, kind=edit.kind, items=edit.items)
 
 
 @writer
@@ -812,19 +998,8 @@ def save_record(
     """Save one record of a collection, keeping its id. Refused as out of
     date when that record changed since ``base``, and as gone when it was
     deleted. ``keys`` are a form's list items (``forms.parse``)."""
-    collection_of(name, collection)
-
-    def apply(document, latest):
-        """Replace this record only."""
-        index, record = find(document, collection, record_id)
-        if record is None:
-            raise Refused("not_found", NOT_FOUND)
-        require_base(name, record_id, base)
-        document[collection][index] = {**data, "id": record_id}
-        return document
-
-    items = (record_id, keys or {})
-    return write(name, apply, actor=actor, kind="record", items=items)
+    edit = edit_record(name, collection, record_id, data, base=base, keys=keys)
+    return write(name, edit.apply, actor=actor, kind=edit.kind, items=edit.items)
 
 
 @writer
@@ -844,19 +1019,9 @@ def add_record(
     changed since (UI-R-004), or as gone when it was deleted, rather than
     silently copying what the page never showed, such as a field the form
     can't edit yet."""
-    collection_of(name, collection)
     record_id = schema.new_id()
-
-    def apply(document, latest):
-        """Append the new record, once its source is known unchanged."""
-        if source is not None:
-            if find(document, collection, source[0])[1] is None:
-                raise Refused("not_found", NOT_FOUND)
-            require_base(name, source[0], source[1])
-        document.setdefault(collection, []).append({**data, "id": record_id})
-        return document
-
-    return write(name, apply, actor=actor, kind="record"), record_id
+    edit = edit_new(name, collection, data, record_id=record_id, source=source)
+    return write(name, edit.apply, actor=actor, kind=edit.kind), record_id
 
 
 def checked(document: dict, collection: str, bases: dict[str, int], name: str):

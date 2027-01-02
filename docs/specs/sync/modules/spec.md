@@ -104,6 +104,8 @@ keeps its config.
     of union variants with their own `id` field, never counts as one.
   - A record may have an `enabled` field, which the collection table's Turn
     on and Turn off act on, and a `label` naming it in History and diffs.
+    A label never names a person: the log has it when something that a rule
+    uses can't be found, also in a Preview of edits that were never saved.
   - A record field marked `json_schema_extra={"unique": True}` identifies
     the record to people (such as a group address). Duplicate gives it
     its default (empty when it has none) instead of copying it, including
