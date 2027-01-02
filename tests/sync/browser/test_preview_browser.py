@@ -333,7 +333,7 @@ def test_a_new_record_is_added_once(page, app, fake_module):
         "() => [...new FormData(document.querySelector('#cf-form')).entries()]"
     )
     end()
-    expect(result).to_contain_text("edits that are not saved", timeout=15_000)
+    expect(result).to_contain_text("Nothing was saved.", timeout=15_000)
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Added as revision")
     expect(result).to_contain_text("what is saved now")

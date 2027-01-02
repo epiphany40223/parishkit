@@ -3,6 +3,7 @@ Preview runs; #2214 task 9), against the planned modules. Nothing here starts
 a process."""
 
 import ast
+import dataclasses
 import json
 import logging
 from datetime import timedelta
@@ -30,7 +31,6 @@ from parishkit.sync.logbook.models import LogRecord
 from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.secrets import credentials, slots
-from parishkit.sync.secrets.models import Credential
 
 from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, ROSTERS, turn_on
 from .revisions import rewrite_revision
@@ -260,7 +260,11 @@ def test_a_page_sees_only_that_a_credential_is_chosen(monkeypatch):
     assert previews.lacking(module) == "" and opened == []
     assert "has no credential that it can use" in previews.refusal(module).message
     assert opened == [(slots.CORE, "parishsoft")]
-    Credential.objects.update(kind="oauth_client")  # chosen for what it was
+    # Chosen when the slot took its kind, which it no longer does.
+    slot = dataclasses.replace(
+        slots.declared(slots.CORE, "parishsoft"), kinds=("slack_token",)
+    )
+    monkeypatch.setattr(slots, "declared", lambda *_: slot)
     assert "has no credential" in previews.lacking(module)
 
 

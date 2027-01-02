@@ -63,7 +63,7 @@ def greet(ctx: Context) -> str:
     if not wanted:
         raise StepFailed("The census lists no members.")
     for email, family in wanted:
-        ctx.change("Greet", email, family)
+        ctx.change("Greet", email, family, loses=False)
         if not ctx.preview:
             SENT.append(email)
         ctx.count(added=1)

@@ -772,10 +772,11 @@ its module's schema. The example's fields are illustrative; the
   updates itself and shows the queued (with its place), running, finished,
   out-of-date, cancelled and failed states.
   - A finished Preview reads "Adds 14, removes 2, 41 unchanged", with an
-    expandable list of people and why each changes, 50 to a page. A list that
-    was cut says how many are not shown.
-  - It says whether it tried edits that are not saved or what is saved now,
-    who asked for it and when it ended. It is shown for a day.
+    expandable list of people and why each changes, 50 to a page. What is
+    removed or overwritten comes first. A list that was cut says how many are
+    not shown.
+  - It says that nothing was saved, or that it tried what is saved now, who
+    asked for it and when it ended. It is shown for a day.
   - *Proposed:* "Out of date" means that the saved settings have changed
     since. If only the form on the page has, the panel says so in a line of
     its own, as the result is still right for what it tried.

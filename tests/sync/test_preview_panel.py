@@ -85,10 +85,7 @@ def test_the_page_shows_it_in_line_and_then_what_it_would_do(signed_in, rule, ur
     result.changes = [["Add", "<script>alert(1)</script>", "So it is"]]
     result.save()
     html = signed_in.get(url).content.decode()
-    assert (
-        "Adds\xa01, 3\xa0unchanged" in html
-        and "It tried edits that are not saved" in html
-    )
+    assert "Adds\xa01, 3\xa0unchanged" in html and "Nothing was saved." in html
     assert "<script>alert(1)" not in html and "&lt;script&gt;alert(1)" in html
 
 

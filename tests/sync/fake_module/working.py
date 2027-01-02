@@ -61,12 +61,16 @@ def sync_lists(ctx: Context) -> str:
         now, members = UPSTREAM[each.name], set(each.members)
         ctx.heartbeat()
         for person in sorted(members - now):
-            ctx.change(f"Add to {each.name}", person, "Named in the settings")
+            ctx.change(
+                f"Add to {each.name}", person, "Named in the settings", loses=False
+            )
             if not ctx.preview:
                 write(key, now.add, person)
             ctx.count(added=1)
         for person in sorted(now - members):
-            ctx.change(f"Remove from {each.name}", person, "Not in the settings")
+            ctx.change(
+                f"Remove from {each.name}", person, "Not in the settings", loses=True
+            )
             if not ctx.preview:
                 write(key, now.discard, person)
             ctx.count(removed=1)
