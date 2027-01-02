@@ -624,13 +624,15 @@ fields no picker.
   client library is loaded by the first lookup that needs it, not at the start.
 - **A thread can't be killed.** So a lookup is over for the person after 30
   seconds, whatever its thread does then. A late answer is dropped, a hung
-  thread doesn't hold up the next lookup, and past three of them no lookup
-  starts, with the reason. The thread ends then too, however slowly the
-  service sends: a client library's timeout starts anew with every byte, so a
-  timer ends the lookup's connections when its time is over, and connecting,
-  to however many addresses, gets no more than the time left. Only finding
-  the service's addresses (DNS) is outside both, which the system itself
-  bounds.
+  thread doesn't hold up the next lookup, and past five of them no lookup
+  starts, with the reason: a module can hold four kinds of references, each
+  with a lookup of its own. Five of ParishSoft's lists at once took 4 MB of
+  memory more at a usual length, and 21 MB at the most that is read. The
+  thread ends then too, however slowly the service sends: a client library's
+  timeout starts anew with every byte, so a timer ends the lookup's
+  connections when its time is over, and connecting, to however many
+  addresses, gets no more than the time left. Only finding the service's
+  addresses (DNS) is outside both, which the system itself bounds.
 - **Who may:** any signed-in administrator, as Sync has no lesser role.
 - **How often:** one lookup of a module's kind runs at a time, and whoever
   asks meanwhile joins it. The next may begin 30 seconds after the last one
@@ -647,13 +649,31 @@ fields no picker.
   missing or can't be used, the page says so beside a link to where it is
   chosen.
 - **What an answer means:** the names of what the config references go to the
-  [current-names table](#current-names-table). A list never counts as complete,
-  since a calendar need not be on the account's list to be shared with it. So
-  each referenced calendar that isn't on the list is asked for by itself, and
-  only the service's own "not found" for that one makes it
+  [current-names table](#current-names-table). A list of calendars never counts
+  as complete, since one need not be on the account's list to be shared with
+  it. So each referenced calendar that isn't on the list is asked for by
+  itself, and only the service's own "not found" for that one makes it
   [missing](#missing-references). It is found only by an answer that bears its
   ID. Any other answer about it leaves it as it was, and the page says how
   many there were.
+- **ParishSoft's lists are all there is:** a ministry or a workgroup that isn't
+  on its list is missing. So nothing may pass for a list that isn't one. Sync
+  first asks which organizations the key opens, and goes on only if the one it
+  is set up for is among them. It asks for that one's list, where ParishSoft
+  takes its number. The list counts only if as many rows came as ParishSoft
+  says there are, each of another entity, with an ID, a name and its
+  organization. Another organization's rows are left out if the key opens
+  several, and refused if it opens one. Anything else is a failure, which
+  changes nothing. A parish may have none of a kind, and then ParishSoft's empty
+  list is an answer. But it makes nothing missing: the page says that there was
+  no clear answer about what the config references.
+- **One change can go unseen** (accepted): if one entity is deleted and another
+  added between two pages of a list, the number stays the same, and a third
+  that moved to a page already read doesn't come. Sync then says that it is
+  missing until the next check finds it again. Nothing is removed and no job is
+  skipped or fails because of that mark: no job reads it. The mark only warns:
+  on the module's pages, on the Dashboard, and in one message to the
+  administrators.
 - **Why a lookup failed** is told from the service's own error codes alone.
   The page says that the credential was refused only if Google says so of it
   (`invalid_grant`, `invalid_client`), and asks for the scopes only if Google

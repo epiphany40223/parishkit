@@ -34,6 +34,7 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/lookups.py` | Lookups: their threads and limits, and what a page is told (5.2) |
 | `modules/bounded.py` | The connection of a service's reader: its own addresses only, and a limit on its time and on an answer's size (5.2) |
 | `modules/google_calendar.py` | Reads the names of calendars; loaded by the first lookup (5.2) |
+| `modules/parishsoft.py` | Reads the names of ministries and workgroups; no page uses it yet (5.6) |
 | `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
 | `modules/models.py` | `ModuleState`, `ConfigRevision`, `StateEntry` and `EntityName` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
@@ -219,4 +220,6 @@ Each is added to the spec in the pull request that implements it.
     - The tests have a made-up module with lists (`fake_module.planned.TEAMS`), as no kind but calendars can be listed until 5.6.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
   - [ ] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
-    _Spec: spec.md#references_
+    - The reader is there (`modules/parishsoft.py`), and takes the organization's number as an argument. It uses the shared ParishSoft client without its cache, its retries and its rereads, which would sleep past the lookup's time.
+    - Left: the setting, and then `lookups.READERS` and `LISTERS`, which make Check now and the picker work for these kinds.
+    _Spec: spec.md#lookups, spec.md#references_

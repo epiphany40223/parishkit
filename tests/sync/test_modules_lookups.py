@@ -305,6 +305,11 @@ def test_a_hung_lookup_ends_for_the_person(asked, reader, clock):
     assert references.broken({ROOM}) is None
 
 
+def test_a_module_can_look_up_all_its_kinds_at_once():
+    """Check now starts a lookup for each, and a module can hold four."""
+    assert lookups.THREADS >= 4
+
+
 def test_hung_threads_are_never_more_than_a_few(asked, reader, clock):
     """The next lookup waits for one to end."""
     for _ in range(lookups.THREADS):

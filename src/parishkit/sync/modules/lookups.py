@@ -52,13 +52,20 @@ READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
 # called as a reader is, but without IDs. A kind without one has no picker.
 LISTERS = {"calendar": "parishkit.sync.modules.google_calendar.every"}
 # The libraries the readers use, whose log records are kept out (``quiet``).
-LIBRARIES = {"charset_normalizer", "google", "requests", "urllib3"}
+LIBRARIES = (
+    "charset_normalizer",
+    "google",
+    "parishkit.parishsoft",
+    "parishkit.retry",
+    "requests",
+    "urllib3",
+)
 
 SECONDS = 30  # how long a lookup may take, as the person sees it
 AGAIN = 30  # seconds from one lookup's start to the next of the same kind
 SOON = 3  # the same in a picker, where a person waits to try again
 HELD = 300  # seconds that a picker's lookup is held in memory
-THREADS = 3  # the most lookup threads alive, hung ones included
+THREADS = 5  # the most lookup threads alive, hung ones included
 KEPT = 50  # how many of Check now's, and of the pickers', are remembered
 
 RUNNING, STORING, DONE, FAILED = "running", "storing", "done", "failed"
@@ -94,11 +101,13 @@ class Refused(Exception):
 class Answer:
     """What a service said: the names it ``found``, by ID; the IDs it says
     it doesn't have (``gone``); and the IDs it gave no clear answer about
-    (``unsure``), which stay as they were."""
+    (``unsure``), which stay as they were. ``whole`` says that ``found`` is
+    shown to be all there is, so that what isn't in it is missing."""
 
     found: dict[int | str, names.Found]
     gone: Collection[int | str] = ()
     unsure: Collection[int | str] = ()
+    whole: bool = False
 
 
 @dataclass(eq=False)
@@ -351,8 +360,9 @@ def run(lookup: Lookup, ids: frozenset | None, credential: str) -> None:
 
 def heard(record: logging.LogRecord) -> bool:
     """Whether a record may be logged: not a client library's of a lookup."""
-    library = record.name.partition(".")[0] in LIBRARIES
-    return not (library and getattr(_quiet, "on", False))
+    if not getattr(_quiet, "on", False):
+        return True
+    return not f"{record.name}.".startswith(tuple(f"{each}." for each in LIBRARIES))
 
 
 @contextmanager
@@ -390,12 +400,11 @@ def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
                 settle(lookup, FAILED, UPDATING)
                 return "dropped for an update"
             settle(lookup, STORING)
-        # Never complete: what the service shows is never all there is.
         names.saw(
             lookup.kind,
             answer.found,
             asked=asked,
-            complete=False,
+            complete=answer.whole,
             gone=answer.gone,
             unsure=answer.unsure,
         )
@@ -424,10 +433,10 @@ def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
 
 def said(lookup: Lookup, answer: Answer) -> str:
     """The words for a lookup that was answered."""
-    title = references.KINDS[lookup.kind].title.lower()
+    kind = references.KINDS[lookup.kind]
     if count := len(answer.unsure):
-        number = f"{count} {title}{'' if count == 1 else 's'}"
-        return f"{lookup.where} gave no clear answer about {number}."
+        what = kind.called if count == 1 else kind.several
+        return f"{lookup.where} gave no clear answer about {count} {what}."
     return f"Checked with {lookup.where}."
 
 
