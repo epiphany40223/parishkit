@@ -257,19 +257,30 @@ SERVICES = f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}"
 # told to end (Ctrl-C, a lost connection, a stop) it may start nothing, so the call
 # itself lowers the flag, if it is to (``$2``). Each command is in the background, so
 # that bash acts on the signal at once, and not when the command has ended.
-DRAIN = """podman=$1 told=$2 reason=${4-}
+#
+# The signal also ends Podman's client, but not what it started in the container. So a
+# "maintenance on" that was just asked for may still raise the flag after the "off".
+# Then "off" is asked again every second, as long as the call's grace (``GRACE``) lets
+# it. What is left in the container has none of the locks.
+DRAIN = """podman=$1 told=$2 reason=${4-} raising=
 run() { "$@" & wait $!; }
 lower() {
   trap "" HUP INT TERM
-  [ "$told" != lower ] ||
+  ends=$((SECONDS + 7))
+  while [ "$told" = lower ]; do
     "$podman" exec parishkit-sync parishkit-sync maintenance off
+    [ -n "$raising" ] && [ $SECONDS -lt $ends ] || break
+    sleep 1
+  done
   exit 1
 }
 trap lower HUP INT TERM
 until=$((SECONDS + $3))
 if [ -n "$reason" ]; then
+  raising=yes
   run "$podman" exec parishkit-sync parishkit-sync maintenance on "$reason" ||
     exit 1
+  raising=
 fi
 while [ $SECONDS -lt $until ]; do
   run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --idle

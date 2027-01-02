@@ -2032,8 +2032,10 @@ server's locks until it ends.
 **If the run ends while it waits**, Sync goes on with its jobs:
 
 - **Ctrl-C, a lost connection or a stop.** After a signal a hook may start nothing. So
-  the waiting call itself lowers the flag, for which it has its grace of 10 s. The
-  process tests show it with the real lock holder.
+  the waiting call itself lowers the flag, for which it has its grace of 10 s. If the
+  flag was just being raised, that may still happen afterwards: the signal ends Podman's
+  client, but not the command in the container. So the call then lowers the flag again
+  every second, for 7 s. The process tests show it with the real lock holder.
 - **A kill, a power cut, or a signal just between two calls**, or in the second between
   the job's end and the hold, leaves the flag up, so Sync starts no job. The reason on its pages says what to do: run the installer again.
   No timer does it, as one does for an update.

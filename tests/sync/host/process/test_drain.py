@@ -16,6 +16,7 @@ import os  # noqa: E402
 import signal  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
@@ -24,6 +25,7 @@ from parishkit.sync.host import calls, oneoff  # noqa: E402
 
 from .test_locks import (  # noqa: E402, F401 (fixtures)
     HOLDER,
+    LOCKS,
     TOOL_RUNS_A_HELD_CALL,
     conflicts,
     eventually,
@@ -42,6 +44,14 @@ from .test_terminal import terminal  # noqa: E402, F401 (a fixture)
 PODMAN = """#!/bin/bash
 echo "$@" >>{where}/asked
 sleep 0.3
+case "$*$(cat {where}/late 2>/dev/null)" in
+  *"maintenance on "*"left behind")
+    setsid bash -c '
+      echo $$ >"$0/left"; sleep 3; echo late >"$0/flag"; touch "$0/came"' {where} &
+    exec sleep 30 ;;
+  *"maintenance on "*"lives on")
+    trap "" TERM; sleep 3; echo late >{where}/flag; touch {where}/came; exit ;;
+esac
 case "$*" in
   *"maintenance on "*) echo "${{@: -1}}" >{where}/flag; echo raised ;;
   *"maintenance off") rm -f {where}/flag; echo lowered ;;
@@ -93,7 +103,7 @@ def lowered(sync, files):  # noqa: F811 (the fixture)
     """The flag is down by the call's own doing, and its locks are gone."""
     eventually(lambda: not conflicts(files.deployment), what="the call's end")
     assert not (sync / "flag").exists()
-    assert asked(sync, "maintenance off") == 1
+    assert asked(sync, "maintenance off") >= 1
     # It was asked last: nothing raised the flag again.
     assert (sync / "asked").read_text().splitlines()[-1].endswith("maintenance off")
 
@@ -116,7 +126,54 @@ def test_a_told_tools_call_lowers_the_flag(machine, files, sync, signum, when): 
     real.reap(child)
     assert group_empty(pid)
     lowered(sync, files)
-    assert took < oneoff.GRACE / 2
+    # Only behind an "on" that may still be at work is "off" asked again.
+    assert (asked(sync, "maintenance off") > 1) is (when == "raising")
+    assert took < (oneoff.GRACE if when == "raising" else oneoff.GRACE / 2)
+
+
+@pytest.mark.parametrize("late", ["left behind", "lives on"])
+def test_a_flag_that_goes_up_late_comes_down_again(machine, files, sync, late):  # noqa: F811
+    """The signal comes while "on" is at work, which goes on all the same: in the
+    container, once Podman's client is gone, or with a client that is slow to end."""
+    (sync / "late").write_text(late)
+    real = machine[0].syscalls
+    call = tool(TOOL_RUNS_A_HELD_CALL, spec_of(sync, files, waiting(sync)))
+    pid, handle = real.spawn(call)
+    child = Child(pid, handle, call, real.now())
+    eventually(lambda: asked(sync, "maintenance on"), what="the wait")
+    if late == "left behind":
+        eventually(lambda: (sync / "left").exists(), what="what is left")
+        # It has no lock: those go with the call's own group.
+        left = (sync / "left").read_text().strip()
+        held = {os.readlink(each) for each in Path(f"/proc/{left}/fd").iterdir()}
+        assert not {each for each in held if each.endswith(LOCKS)}
+    else:
+        time.sleep(0.5)
+    began = time.monotonic()
+    real.killpg(pid, signal.SIGINT)
+    # Not the flag itself, which may be lowered before this looks.
+    eventually(lambda: (sync / "came").exists(), what="the late flag")
+    wait_for_end(real, child)
+    real.reap(child)
+    assert time.monotonic() - began < oneoff.GRACE
+    eventually(lambda: not conflicts(files.deployment), what="the call's end")
+    assert not (sync / "flag").exists()
+
+
+def test_what_is_left_behind_keeps_no_lock(machine, files, sync):  # noqa: F811
+    """Also once the tool and its call are gone, and it still runs."""
+    (sync / "late").write_text("left behind")
+    real = machine[0].syscalls
+    call = tool(TOOL_RUNS_A_HELD_CALL, spec_of(sync, files, waiting(sync, "leave")))
+    pid, handle = real.spawn(call)
+    child = Child(pid, handle, call, real.now())
+    eventually(lambda: (sync / "left").exists(), what="what is left")
+    real.killpg(pid, signal.SIGINT)
+    wait_for_end(real, child)
+    real.reap(child)
+    eventually(lambda: not conflicts(files.deployment), 2, "the locks' release")
+    assert not (sync / "flag").exists()  # What is left still sleeps.
+    eventually(lambda: (sync / "flag").exists(), what="its end")
 
 
 # The tool as an administrator runs it: in the foreground of a terminal.
