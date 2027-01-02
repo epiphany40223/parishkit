@@ -405,6 +405,59 @@ def test_a_release_is_newer_than_every_published_one(listed, capsys):
         assert capsys.readouterr().out == "sync-v0.1.0\n"
 
 
+@pytest.fixture
+def again(listed, monkeypatch, tmp_path):
+    """``again``, in a checkout of version 0.1.1 and a run for its tag."""
+    listed.append(OTHERS + [["sync-v0.1.0", False], ["sync-v0.1.1", True]])
+    place = tmp_path / check.VERSION_FILE
+    place.parent.mkdir(parents=True)
+    place.write_text('VERSION = "0.1.1"\n')
+    event = {"GITHUB_EVENT_NAME": "push", "GITHUB_REF_NAME": "sync-v0.1.1"}
+    event["GITHUB_REPOSITORY"] = "o/r"
+
+    def asked(version="0.1.1", previous="sync-v0.1.0", **change):
+        return check.check_again(version, previous, event | change, tmp_path)
+
+    return asked
+
+
+def test_what_the_first_job_says_is_worked_out_again(again, listed, capsys):
+    """It runs many packages, and a bad one could name another version, or hide the
+    release before. A dry run or a rehearsal has no tag of a release."""
+    assert again() == 0
+    main = {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF_NAME": "main"}
+    assert again(**main) == 0
+    for wrong, said in (
+        ({"version": "0.1.2"}, "the validate job says '0.1.2'"),
+        ({"version": ""}, "the validate job says ''"),
+        ({"GITHUB_REF_NAME": "sync-v0.1.2"}, "the tag is sync-v0.1.2"),
+        ({"GITHUB_REF_NAME": "main"}, "the tag is main"),
+        ({"previous": "none"}, "is sync-v0.1.0, not 'none'"),
+        ({"previous": ""}, "is sync-v0.1.0, not ''"),
+    ):
+        capsys.readouterr()
+        assert again(**wrong) == 1
+        assert said in capsys.readouterr().err
+    listed[:] = [None]
+    assert again() == 1
+
+
+def test_an_older_release_does_not_follow_a_newer_one(again, listed, capsys):
+    """It waited for its approval meanwhile."""
+    listed[:] = [OTHERS + [["sync-v0.1.0", False], ["sync-v0.1.2", False]]]
+    assert again() == 1
+    assert "sync-v0.1.2 is published, and 0.1.1 is not" in capsys.readouterr().err
+
+
+def test_the_check_reads_this_checkouts_version(listed, monkeypatch):
+    listed.append(OTHERS)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    ours = check.runpy.run_path(str(ROOT / check.VERSION_FILE))["VERSION"]
+    assert check.main(["again", "--version", ours, "--previous", "none"]) == 0
+    assert check.main(["again", "--version", "0.0", "--previous", "none"]) == 1
+
+
 @pytest.mark.parametrize("bad", [None, [], [["sync-v0.1.0", None]], [["x"]], ["x"]])
 def test_no_answer_is_never_none(listed, capsys, bad):
     """Else a later release would say that none came before it."""

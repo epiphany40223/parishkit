@@ -816,9 +816,10 @@ the SBOM wait for the next tagged release, which a person watches.
   `gh release view TAG --json isDraft`: `false` means published. If that
   cannot be answered, delete nothing.
 - **A release that fails after its tag** normally stays a draft that nobody is
-  offered, and its run's summary says whether it did and what to do. When the
-  cause was not the code, re-run what failed. Otherwise its version number is
-  spent; leave its draft and its tag where they are, and fix forward
+  offered. For Stewardship, its run's summary says whether it did and what to do;
+  for Sync, [its guide](../../guides/sync-release.md#when-a-release-run-fails)
+  does. When the cause was not the code, re-run what failed. Otherwise its version
+  number is spent; leave its draft and its tag where they are, and fix forward
   ([#3339](https://github.com/epiphany40223/parishkit/issues/3339)):
   1. From now on never re-run the failed release or publish its draft: either
      would offer it as the latest release, even after its successor. Say so in

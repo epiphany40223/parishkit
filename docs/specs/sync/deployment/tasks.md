@@ -1616,6 +1616,11 @@ also use; it merges outside the nightly release cutoff.
     it from GitHub's published `sync-v` releases (`release_check.py previous`),
     and `none` only if there is none. A draft doesn't count, and no answer is a
     refusal.
+  - **No later job believes the first one** about the commit, the version or the
+    release before: it runs the whole development lock.
+  - **Only the guide keeps an older release from coming out after a newer one** once
+    both are signed: the `release` job has the right to write to the repository, so
+    it gets no checkout, and so no check of this.
   - **Nothing asks whether Sync's floor is published,** as `release.yml` does of
     Stewardship's: it is `0.0.0`, which is never a release. Whoever raises it
     adds that question.

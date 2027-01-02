@@ -28,7 +28,10 @@ name: Sync release
 # from one job to another is compared with a job output before it is used,
 # since an artifact could be replaced and an output can't
 # (deploy/sync/release_assets.py makes the release's files,
-# deploy/sync/release_check.py compares the image).
+# deploy/sync/release_check.py compares the image). The validate job runs many
+# packages, so no later job believes it about what is released: each takes the
+# commit that GitHub started the run for, and works the version and the release
+# before it out again (release_check.py again).
 #
 # Every action is pinned by commit SHA (tests/sync/test_release.py).
 
@@ -88,8 +91,6 @@ jobs:
       actions: read
       contents: read
     outputs:
-      mode: ${{ steps.what.outputs.mode }}
-      commit: ${{ steps.what.outputs.commit }}
       version: ${{ steps.what.outputs.version }}
       previous: ${{ steps.previous.outputs.previous }}
       evidence_run: ${{ steps.evidence.outputs.run }}
@@ -165,11 +166,7 @@ jobs:
           if ! git merge-base --is-ancestor "${commit}" origin/main && test "${mode}" != dry-run; then
             echo "::error::${commit} is not on main"; exit 1
           fi
-          {
-            echo "mode=${mode}"
-            echo "commit=${commit}"
-            echo "version=${version}"
-          } >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "Sync ${version} at ${commit} (${mode})"
 
       - name: Find the release before this one
@@ -196,7 +193,7 @@ jobs:
         timeout-minutes: 95
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ steps.what.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           # A full CI run ("CI (jobs: all)" or "CI (sync: all)") whose Sync
           # jobs, sync-image among them, passed on this commit or on one whose
@@ -234,7 +231,7 @@ jobs:
           # As in release.yml (#3445).
           GH_TOKEN: ${{ github.token }}
           EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
-          COMMIT: ${{ steps.what.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           # Refuses when Stewardship's own paths differ (they have no fast
           # re-check); dispatch a Sync full run on the commit instead.
@@ -247,7 +244,7 @@ jobs:
             echo "::warning::${warning}"
           fi
 
-  # The image, built once from the validated commit as CI's sync-image job
+  # The image, built once from the commit that was validated, as CI's sync-image job
   # builds it, then compared with the commit, gated, described and
   # smoke-tested before anything is published. The publish job pushes these
   # exact bytes. The release's files are made here too, for a trial: a fault
@@ -267,8 +264,16 @@ jobs:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.validate.outputs.commit }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      # No package has run here, as some had in the validate job.
+      - name: Check the version and the release before it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PREVIOUS: ${{ needs.validate.outputs.previous }}
+        run: python3 deploy/sync/release_check.py again --version "${VERSION}" --previous "${PREVIOUS}"
 
       - name: Pull Docker Hub images through a mirror
         # As ci.yml's sync-image job: the mirror (#892), the classic image
@@ -285,7 +290,7 @@ jobs:
         id: build
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-          COMMIT: ${{ needs.validate.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           docker build --file deploy/sync/Dockerfile \
             --build-arg CADDY_IMAGE="$(cat deploy/sync/caddy-image)" \
@@ -299,7 +304,7 @@ jobs:
         env:
           IMAGE_ID: ${{ steps.build.outputs.image }}
           VERSION: ${{ needs.validate.outputs.version }}
-          COMMIT: ${{ needs.validate.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           python3 deploy/sync/release_check.py image "${IMAGE_ID}" \
             --version "${VERSION}" --commit "${COMMIT}" --output "$GITHUB_OUTPUT"
@@ -466,7 +471,7 @@ jobs:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.validate.outputs.commit }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       # Such as by "Re-run all jobs" on a release that is out already, which
@@ -477,11 +482,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/release-unpublished.sh
 
+      # No package has run here, as some had in the validate job.
+      - name: Check the version and the release before it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PREVIOUS: ${{ needs.validate.outputs.previous }}
+        run: python3 deploy/sync/release_check.py again --version "${VERSION}" --previous "${PREVIOUS}"
+
       - name: Name the image
         id: name
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-          COMMIT: ${{ needs.validate.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           if test "${GITHUB_EVENT_NAME}" = push; then
             image="${SYNC_IMAGE}"
@@ -554,7 +567,7 @@ jobs:
           REFERENCE: ${{ steps.push.outputs.reference }}
           IMAGE_ID: ${{ needs.build.outputs.image_id }}
           VERSION: ${{ needs.validate.outputs.version }}
-          COMMIT: ${{ needs.validate.outputs.commit }}
+          COMMIT: ${{ github.sha }}
         run: |
           docker pull --quiet "${REFERENCE}"
           test "$(docker image inspect --format '{{.Id}}' "${REFERENCE}")" = "${IMAGE_ID}"
@@ -604,7 +617,7 @@ jobs:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.validate.outputs.commit }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       # Such as by "Re-run all jobs" on a release that is out already, which
@@ -614,6 +627,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/ci/release-unpublished.sh
+
+      # No package has run here, as some had in the validate job.
+      - name: Check the version and the release before it again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PREVIOUS: ${{ needs.validate.outputs.previous }}
+        run: python3 deploy/sync/release_check.py again --version "${VERSION}" --previous "${PREVIOUS}"
 
       - name: Download the SBOM
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -815,7 +836,7 @@ jobs:
           if DOCKER_CONFIG="${RUNNER_TEMP}/nobody" timeout 60 docker manifest inspect "${REFERENCE}" > /dev/null; then
             echo "Anybody can pull ${REFERENCE}."
           else
-            echo "::warning::Nobody can pull ${REFERENCE} without a login: GitHub made the package private, or did not answer. Expect the same of Sync's own package at its first release."
+            echo "::warning::Nobody can pull ${REFERENCE} without a login: the package is private, as GitHub makes each new one, or GitHub did not answer. Sync's own package has to be made public by hand at its first release."
           fi
 
   # The GitHub Release for a tag: the release's files, and notes naming the
@@ -833,8 +854,8 @@ jobs:
       contents: write
     steps:
       - name: Require that anybody can pull the image
-        # No job before this one logged this runner in. GitHub may make a new
-        # package private, and then no server could install the release.
+        # Nothing logged this runner in. GitHub makes a new package private,
+        # and until somebody changes that no server could install the release.
         env:
           REFERENCE: ${{ needs.publish.outputs.reference }}
         run: |
@@ -869,6 +890,10 @@ jobs:
           # in one call. A published release is never changed, and no asset
           # is ever replaced (host-tooling spec, HT-R-007 and P-23).
           draft="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft)" || draft=missing
+          if test "${draft}" = false; then
+            echo "::error::${GITHUB_REF_NAME} is published already, and it stands: delete nothing. If an earlier try of this job reported an error, GitHub published the release all the same. Look at its page; any change goes into the next version."
+            exit 1
+          fi
           if test "${draft}" != true; then
             echo "::error::${GITHUB_REF_NAME} has no draft release to publish (isDraft: ${draft}). If Release Please has not made it, run its workflow (gh workflow run release-please.yml), then re-run this job."
             exit 1

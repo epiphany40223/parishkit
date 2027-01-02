@@ -21,10 +21,10 @@ releases are independent of Stewardship's (`release.yml`, `release.sh`).
      them.
 2. Make sure that the organization allows public packages (its Settings,
    Packages, Package creation).
-3. After the first push of `parishkit-sync`, look whether GitHub has made it
-   private. If so, make it public (the package's settings, "Change
-   visibility"; this can't be undone), so servers can pull without a token.
-   The release stops before it publishes until anybody can pull the image.
+3. Expect the first release to stop in its `release` job: GitHub makes a new
+   package private, and no server could pull the image. Then make
+   `parishkit-sync` public (the package's settings, "Change visibility"; this
+   can't be undone), and re-run that job. Later releases need none of this.
 
 **The first release must have the command `parishkit-sync maintenance reason`** (task
 13.5a of the [deployment plan](../specs/sync/deployment/tasks.md)). A server with a release
@@ -81,7 +81,8 @@ Stewardship release or deployment window.
    - `release` adds the files to the draft and publishes it (not marked
      Latest).
 
-   If a job fails, see [below](#when-a-release-run-fails).
+   If a job fails, see [below](#when-a-release-run-fails). If a newer release
+   comes out while this one waits, refuse the approval: this one would be older.
 
 ### What a release publishes
 
@@ -101,14 +102,21 @@ and its two attestations.
 First look whether the release is published:
 `gh release view TAG --json isDraft`. A published one (`false`) stays as it
 is, and any change goes into the next version. The workflow refuses to run
-again for it. Otherwise:
+again for it.
+
+**Never re-run a release once a newer one is out.** `publish` and `sign` refuse,
+but `release` alone doesn't ask, and would publish the older one after the newer.
+
+Otherwise:
 
 | What failed | What to do |
 | --- | --- |
 | `validate`, `build` or `publish-gate`, for a reason outside the code | Put it right, and re-run the failed jobs |
+| `publish`: the approval was refused | To ask for it again, re-run the failed jobs, within 30 days of the run's start. Otherwise release the next version |
 | `publish`, at the push | Re-run the failed jobs. An image that is there already is unsigned, and every installer refuses it |
 | `sign` | Re-run the failed jobs. It signs the same image again and pushes none |
-| `release`: nobody can pull the image | Make the package public, and re-run the job |
+| Any job: "the release before X is Y, not Z" | Another release was published meanwhile. Re-run all jobs |
+| `release`: nobody can pull the image | Make the package public, and re-run the job. The first release always stops here |
 | `release`, at an upload | Re-run the job. A file that the draft already has must be the same one; if it isn't, the job stops and says what to delete |
 | The code is wrong: the comparison, the smoke test, or any fault that stays | Leave the draft and the tag, and fix forward as [A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases) says |
 
@@ -176,7 +184,8 @@ Sigstore's public log, stay. With the Administrator's approval:
 approve the waiting `sync-rehearsal` deployment in the run. The
 "Verify as the installer will" step must pass, including its check that
 another release's identity is refused. The last step of `sign` warns if nobody
-can pull the image: expect the same of Sync's own package then.
+can pull the image, as after the first rehearsal: GitHub makes a new package
+private.
 
 ## Checking a release by hand
 

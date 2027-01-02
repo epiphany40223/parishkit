@@ -39,9 +39,14 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   and runs nothing of it, only the commit's own tools, GitHub's actions and
   `cosign`. Whatever goes from one job to another is compared with a job
   output before it is used: the image by its ID, each file by its sha256.
+- **The commit is GitHub's word.** The first job runs the whole development
+  lock, and a bad package there could name another commit. So each later job
+  takes the commit that the run was started for, and works the version and the
+  release before it out again, without packages (`release_check.py again`).
 - **Once published, never again:** a run for a published tag is refused,
   before its build, its push and its signature. A release must also be newer
-  than every published one.
+  than every published one, which is asked again at the push and the signature,
+  since an approval may come long after another release.
 - **Proof without a release:** a dispatch in `dry-run` mode runs every
   check, the build, the vulnerability gate, the SBOM and the smoke test,
   makes the release's files for a trial, and holds no permission to publish or

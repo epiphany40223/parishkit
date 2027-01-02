@@ -1363,6 +1363,10 @@ def test_a_release_is_published_last_and_whole(tmp_path, product, assets, publis
     notes = (tmp_path / "notes.md").read_text()
     assert notes.startswith("## [1.2.3] The changelog\n\n")
     assert ("Application image: `x`" in notes) == (product == "stewardship")
+    if product == "sync":
+        # How a person checks the image: by the one workflow and this tag.
+        signer = "--certificate-identity signer@refs/tags/sync-v1.2.3"
+        assert f"cosign verify {signer} --certificate-oidc-issuer issuer x\n" in notes
 
 
 @pytest.mark.parametrize("product", PACKAGES)
@@ -1372,7 +1376,9 @@ def test_only_a_draft_is_ever_changed(tmp_path, product):
     for name, draft in (("published", "false"), ("missing", "")):
         result, calls = publish(tmp_path / name, product, DRAFT=draft)
         assert result.returncode == 1, name
-        assert "has no draft release to publish" in result.stdout
+        out = (product, draft) == ("sync", "false")
+        said = "is published already" if out else "has no draft release to publish"
+        assert said in result.stdout, name
         assert calls == [f"release view {product}-v1.2.3 --json isDraft --jq .isDraft"]
     result, calls = publish(tmp_path / "upload", product, FAIL_UPLOAD="1")
     assert result.returncode != 0
@@ -1451,6 +1457,15 @@ def test_a_sync_release_has_exactly_its_files(tmp_path, monkeypatch, files):
     assert result.returncode == 1
     assert "are not the ones the sign job made" in result.stdout
     assert calls == ["release view sync-v1.2.3 --json isDraft --jq .isDraft"]
+
+
+def test_syncs_release_that_is_out_is_said_to_be_out(tmp_path):
+    """GitHub may have published it and then reported an error, so the job is run
+    again. It must not say that the draft is missing, or to make one."""
+    result, calls = publish(tmp_path, "sync", DRAFT="false")
+    assert result.returncode == 1 and len(calls) == 1
+    assert "sync-v1.2.3 is published already, and it stands" in result.stdout
+    assert "no draft" not in result.stdout
 
 
 def test_a_re_run_finishes_syncs_draft_without_replacing_a_file(tmp_path):

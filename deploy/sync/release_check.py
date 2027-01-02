@@ -42,6 +42,11 @@ The updater's sha256, for the release's record, is printed and, given
 of published releases, or "none" before the first. A draft is none. With
 --releasing it refuses a version that is not newer than every published one.
 
+``again``: the version and the release before it, which an earlier job worked out
+and --version and --previous give, are what this checkout and GitHub say now. For
+a tag's run the tag names this version, and no release as new as it is published:
+an approval may come long after another release.
+
 Exit status: 0 when the check passes, 1 when it refuses (or its inputs
 cannot be read), 2 for a usage error. Standard library only.
 """
@@ -53,6 +58,7 @@ import io
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -67,6 +73,7 @@ SYNC_BUILD_LOCK = "requirements/sync-build.txt"
 # kept it shared, as the products' only build lock.
 BUILD_CONSTRAINT = "requirements/stewardship-build.txt"
 ACCEPTED = "deploy/sync/scan-accepted.json"
+VERSION_FILE = "src/parishkit/sync/version.py"
 IMAGES = ("sync", "caddy")
 GATED_SEVERITIES = ("High", "Critical")
 # Every severity and fix state grype reports. Anything else (null, a new
@@ -516,18 +523,49 @@ def numbers(version):
     return tuple(int(part) for part in version.split("."))
 
 
-def check_previous(version, releasing, repository):
-    """Exit status of ``previous``."""
+def before(version, releasing, repository):
+    """The tag of the release before ``version``, or ``none``; None, once it is said
+    why, if nothing says which, or if a ``releasing`` one is not the newest."""
     found = published(repository)
     if found is None:
         log("refused: nothing says which release came before; re-run the failed jobs")
-        return 1
+        return None
     if releasing and found and max(found) >= numbers(version):
         newest = ".".join(map(str, max(found)))
         log(f"refused: sync-v{newest} is published, and {version} is not newer")
-        return 1
+        return None
     older = [each for each in found if each < numbers(version)]
-    print("sync-v" + ".".join(map(str, max(older))) if older else "none")
+    return "sync-v" + ".".join(map(str, max(older))) if older else "none"
+
+
+def check_previous(version, releasing, repository):
+    """Exit status of ``previous``."""
+    found = before(version, releasing, repository)
+    if found is None:
+        return 1
+    print(found)
+    return 0
+
+
+def check_again(version, previous, environment, root=ROOT):
+    """Exit status of ``again``, in a run with the ``environment`` GitHub gives it."""
+    ours = runpy.run_path(str(root / VERSION_FILE))["VERSION"]
+    if version != ours:
+        log(f"refused: the validate job says {version!r}, and {VERSION_FILE} {ours}")
+        return 1
+    releasing = environment["GITHUB_EVENT_NAME"] == "push"
+    tag = environment["GITHUB_REF_NAME"]
+    if releasing and tag != f"sync-v{ours}":
+        log(f"refused: this commit is version {ours}, and the tag is {tag}")
+        return 1
+    found = before(ours, releasing, environment["GITHUB_REPOSITORY"])
+    if found is None:
+        return 1
+    if previous != found:
+        log(f"refused: the release before {ours} is {found}, not {previous!r}")
+        log("if one was published meanwhile, re-run all of this run's jobs")
+        return 1
+    log(f"this is version {ours}, and the release before it is {found}")
     return 0
 
 
@@ -549,12 +587,17 @@ def main(argv=None):
     previous = sub.add_parser("previous")
     previous.add_argument("--version", required=True)
     previous.add_argument("--releasing", action="store_true")
+    again = sub.add_parser("again")
+    again.add_argument("--version", required=True)
+    again.add_argument("--previous", required=True)
     args = parser.parse_args(argv)
     if args.command == "image":
         return check_image(args.name, args.version, args.commit, args.output)
     if args.command == "previous":
         repository = os.environ["GITHUB_REPOSITORY"]
         return check_previous(args.version, args.releasing, repository)
+    if args.command == "again":
+        return check_again(args.version, args.previous, os.environ)
     if args.command == "locks":
         return check_locks(args.root)
     today = datetime.datetime.now(datetime.UTC).date()

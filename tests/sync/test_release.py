@@ -15,7 +15,10 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -326,6 +329,7 @@ def test_nothing_of_the_image_runs_where_it_is_signed(workflow):
     }
     assert set(re.findall(r"\bpython3? (\S+)", script)) == {
         "deploy/sync/release_assets.py",
+        "deploy/sync/release_check.py",
         '"${GITHUB_WORKSPACE}/tools/ci/release_record.py"',
     }
     assert "pip" not in script and "curl" not in script
@@ -394,7 +398,7 @@ def test_the_image_is_compared_with_the_commit_before_it_is_signed(workflow):
         found = steps(jobs[job])[step]
         assert f'release_check.py image "${{{image}}}"' in found["run"]
         assert '--commit "${COMMIT}"' in found["run"]
-        assert found["env"]["COMMIT"] == "${{ needs.validate.outputs.commit }}"
+        assert found["env"]["COMMIT"] == "${{ github.sha }}"
     compared = steps(jobs["publish"])["Compare the pushed image with the commit"]["run"]
     assert 'docker pull --quiet "${REFERENCE}"' in compared
     made = steps(jobs["sign"])["Make the release's files"]["env"]
@@ -459,6 +463,504 @@ def test_a_release_that_nobody_can_pull_is_not_published(workflow):
     first = job["steps"][0]
     assert "docker manifest inspect" in first["run"] and "exit 1" in first["run"]
     assert "docker login" not in str(job)
+
+
+# ---------------------------------------------------------------------------
+# What is built, pushed and signed, and of which commit: the steps held whole, or run
+# against fakes.
+
+NEEDS = "${{ needs.%s.outputs.%s }}"
+VERSION = NEEDS % ("validate", "version")
+TEMP = "${{ runner.temp }}/"
+RECORD = TEMP + "release-record/"
+SCRIPT = f"parishkit-sync-install-{VERSION}"
+ATTEST = "actions/attest-build-provenance"
+# Each step of the sign job: what it uses, or the commands that its shell may start.
+SIGN = {
+    "Check out the release commit": "actions/checkout",
+    "Refuse a published release": {"tools/ci/release-unpublished.sh"},
+    "Check the version and the release before it again": {"python3"},
+    "Download the SBOM": "actions/download-artifact",
+    "Check that the SBOM is the one the build job made": {"echo", "sha256sum"},
+    "Make the release's files": {"python3", "bash", "printf", "sha256sum", "cat"},
+    "Log in to GHCR": {"printf", "docker"},
+    "Install cosign": "sigstore/cosign-installer",
+    "Sign the image": {"cosign"},
+    "Attest the image's build provenance": ATTEST,
+    "Attest the image's SBOM": "actions/attest",
+    "Attest the release record's build provenance": ATTEST,
+    "Attest the installer's build provenance": ATTEST,
+    "Attest the one-command script's build provenance": ATTEST,
+    "Attest the checksums' build provenance": ATTEST,
+    "Keep each bundle beside what it attests": {"cd", "cp"},
+    "Verify as the installer will": {"test", "cd", "cosign", "python3", "echo", "exit"},
+    "Note each file's checksum": {"cd", "export", "echo", "sha256sum"},
+    "Upload the release's files": "actions/upload-artifact",
+    "See whether anybody can pull the rehearsal's image": {
+        *("mkdir", "timeout", "echo"),
+    },
+}
+# The files that are attested, by the step that does it.
+ATTESTED = {
+    "attest-record": "release.json",
+    "attest-installer": f"{SCRIPT}.pyz",
+    "attest-script": f"{SCRIPT}.sh",
+    "attest-sums": "SHA256SUMS",
+}
+# The shell's own words, which come before a command.
+WORDS = {"if", "then", "else", "elif", "fi", "do", "done", "{", "}", "!", "time"}
+
+
+def started(script):
+    """The commands that a script of these workflows starts, by their first words."""
+    script = script.replace("\\\n", " ")
+    script = re.sub(r"(?m)(?:^|\s)#.*$", "", script)
+    # A command in another's words, then all quoted text, which starts nothing.
+    inner = re.findall(r"\$\(([^()]*)\)", script)
+    script = re.sub(r"\"[^\"]*\"|'[^']*'", "''", script)
+    found = set()
+    for part in re.split(r"\n|;|\|\|?|&&", script):
+        words = part.split()
+        while words and (words[0] in WORDS or re.match(r"\w+=", words[0])):
+            words.pop(0)
+        if words and words[0] not in ("for", "''", ">>"):
+            found.add(words[0])
+    return found.union(*map(started, inner))
+
+
+def test_the_sign_job_has_these_steps_and_starts_these_commands(workflow):
+    """Whoever runs something there can sign as Sync's release."""
+    sign = workflow["jobs"]["sign"]
+    assert not {"container", "services", "strategy", "uses", "env"} & set(sign)
+    found = {
+        step["name"]: step["uses"].partition("@")[0]
+        if "uses" in step
+        else started(step["run"])
+        for step in sign["steps"]
+    }
+    assert found == SIGN and list(found) == list(SIGN)
+    assert len(sign["steps"]) == len(SIGN)
+    # Of what bash is given, nothing runs; and no path is added to where commands are.
+    script = "\n".join(step.get("run", "") for step in sign["steps"])
+    assert re.findall(r"\bbash .*", script) == ['bash -n "${record}/${name}.sh"']
+    assert "GITHUB_PATH" not in script and "GITHUB_ENV" not in script
+
+
+def test_every_job_has_the_commit_that_the_run_was_started_for(workflow):
+    """The validate job runs many packages, and a bad one could name another commit.
+    What is compared later would agree, and be signed. No job keeps git's login."""
+    found = {}
+    for name, job in workflow["jobs"].items():
+        for step in job["steps"]:
+            if "actions/checkout" in step.get("uses", ""):
+                assert name not in found
+                found[name] = step["with"]
+            if "COMMIT" in step.get("env", {}):
+                assert step["env"]["COMMIT"] == "${{ github.sha }}", step["name"]
+    ours = {"ref": "${{ github.sha }}", "persist-credentials": False}
+    whole = {"fetch-depth": 0, "persist-credentials": False}
+    assert found == {"validate": whole, "build": ours, "publish": ours, "sign": ours}
+    assert "outputs.commit" not in WORKFLOW.read_text().replace(
+        "steps.evidence.outputs.commit", ""
+    ).replace("needs.validate.outputs.evidence_commit", "")
+    # What comes before the release, and its version, each of them asks again.
+    for name in ("build", "publish", "sign"):
+        again = steps(workflow["jobs"][name])
+        again = again["Check the version and the release before it again"]
+        assert again == {
+            "name": "Check the version and the release before it again",
+            "env": {
+                "GH_TOKEN": "${{ github.token }}",
+                "VERSION": VERSION,
+                "PREVIOUS": NEEDS % ("validate", "previous"),
+            },
+            "run": "python3 deploy/sync/release_check.py again "
+            '--version "${VERSION}" --previous "${PREVIOUS}"',
+        }
+
+
+def test_no_failure_is_passed_over_and_no_shell_has_githubs_words(workflow):
+    """``${{`` in a script is text that somebody else may have chosen, run as a
+    command; an environment variable is not."""
+    assert "continue-on-error" not in WORKFLOW.read_text()
+    assert workflow["concurrency"] == {
+        "group": "sync-release-${{ github.ref }}",
+        "cancel-in-progress": False,
+    }
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            run = step.get("run", "")
+            assert "${{" not in run, step["name"]
+            # Only for a line that may be missing.
+            for line in run.splitlines():
+                assert "|| true" not in line or "read -r" in line, line
+
+
+def test_what_is_signed_and_attested_is_what_was_pushed(workflow):
+    """The exact inputs of each step that signs."""
+    sign = steps(workflow["jobs"]["sign"])
+    reference = {"REFERENCE": NEEDS % ("publish", "reference")}
+    assert sign["Sign the image"] == {
+        "name": "Sign the image",
+        "timeout-minutes": 10,
+        "env": reference,
+        "run": 'cosign sign --yes "${REFERENCE}"',
+    }
+    image = {
+        "subject-name": NEEDS % ("publish", "image"),
+        "subject-digest": NEEDS % ("publish", "digest"),
+        "push-to-registry": True,
+        "create-storage-record": False,
+    }
+    assert sign["Attest the image's build provenance"]["with"] == image
+    sbom = {"sbom-path": TEMP + "sbom/sbom.spdx.json"}
+    assert sign["Attest the image's SBOM"]["with"] == image | sbom
+    assert sign["Download the SBOM"]["with"] == {
+        "name": "sync-sbom",
+        "path": TEMP + "sbom",
+    }
+    found = {
+        step["id"]: step["with"]
+        for step in sign.values()
+        if step.get("id", "").startswith("attest-")
+    }
+    assert found == {
+        step: {"subject-path": RECORD + name} for step, name in ATTESTED.items()
+    }
+    assert workflow["jobs"]["publish"]["outputs"] == {
+        "image": "${{ steps.name.outputs.image }}",
+        "reference": "${{ steps.push.outputs.reference }}",
+        "digest": "${{ steps.push.outputs.digest }}",
+        "updater_sha256": "${{ steps.compare.outputs.updater_sha256 }}",
+    }
+
+
+# A fake program: it notes each call, and refuses one that ${REFUSED} matches.
+FAKE = """
+fake() {
+  printf '%s\\n' "$*" >> "${CALLS}"
+  # shellcheck disable=SC2254
+  case "$*" in ${REFUSED:-nothing}) return 1 ;; esac
+}
+"""
+
+
+def run(step, where, fakes, **env):
+    """Run a step's own script in the directory ``where``, as GitHub does, with the
+    ``fakes`` before it; return how it ended, the calls of the fakes and its outputs."""
+    (where / "calls").write_text("")
+    (where / "outputs").write_text("")
+    ended = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c"]
+        + [FAKE + fakes + step["run"]],
+        cwd=where,
+        env={
+            "PATH": os.environ["PATH"],
+            "CALLS": str(where / "calls"),
+            "GITHUB_OUTPUT": str(where / "outputs"),
+            "RUNNER_TEMP": str(where),
+            "GITHUB_WORKSPACE": "/checkout",
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    calls = (where / "calls").read_text().splitlines()
+    return ended, calls, (where / "outputs").read_text()
+
+
+def test_each_bundle_is_kept_beside_the_file_that_it_attests(workflow, tmp_path):
+    """Each bundle here holds the name of its step's file."""
+    step = steps(workflow["jobs"]["sign"])["Keep each bundle beside what it attests"]
+    (tmp_path / "release-record").mkdir()
+    env = {"VERSION": "1.2.3"}
+    for name, value in step["env"].items():
+        if name == "VERSION":
+            continue
+        source = re.fullmatch(r"\$\{\{ steps\.(.+)\.outputs\.bundle-path \}\}", value)
+        file = ATTESTED[source[1]].replace(VERSION, "1.2.3")
+        (tmp_path / name).write_text(file)
+        env[name] = str(tmp_path / name)
+    ended, _, _ = run(step, tmp_path, "", **env)
+    assert ended.returncode == 0, ended.stderr
+    kept = {each.name: each.read_text() for each in tmp_path.glob("release-record/*")}
+    names = [name.replace(VERSION, "1.2.3") for name in ATTESTED.values()]
+    assert kept == {f"{name}.sigstore.json": name for name in names}
+
+
+REFERENCE = "ghcr.io/epiphany40223/parishkit-sync@sha256:abc"
+SIGNED_BY = "https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml@refs/"
+ISSUER = "https://token.actions.githubusercontent.com"
+COSIGN = """
+cosign() {
+  fake cosign "$@" || return 1
+  case "$*" in *"--certificate-identity ${RIGHT} "*) ;; *) return 1 ;; esac
+}
+python3() { fake python3 "$@"; }
+"""
+
+
+def verified(workflow, where, event="push", right="tags/sync-v1.2.3", **env):
+    """Run the verification, where cosign takes the identity ``right`` alone."""
+    step = steps(workflow["jobs"]["sign"])["Verify as the installer will"]
+    assert step["env"] == {
+        "REFERENCE": NEEDS % ("publish", "reference"),
+        "DIGEST": NEEDS % ("publish", "digest"),
+        "VERSION": VERSION,
+        "UPDATER_SHA256": NEEDS % ("publish", "updater_sha256"),
+    }
+    (where / "release-record").mkdir(exist_ok=True)
+    given = {"REFERENCE": REFERENCE, "DIGEST": "sha256:abc", "UPDATER_SHA256": "def"}
+    given |= {"VERSION": "1.2.3", "GITHUB_REF_NAME": "sync-v1.2.3"}
+    given |= {name: workflow["env"][name] for name in ("SIGNER", "OIDC_ISSUER")}
+    given |= {"SYNC_IMAGE": workflow["env"]["SYNC_IMAGE"], "GITHUB_EVENT_NAME": event}
+    ended, calls, _ = run(step, where, COSIGN, **given, RIGHT=SIGNED_BY + right, **env)
+    return ended, calls
+
+
+@pytest.mark.parametrize(
+    ("event", "right", "wrong"),
+    [
+        ("push", "tags/sync-v1.2.3", "tags/sync-v0.0.0"),
+        ("workflow_dispatch", "heads/main", "tags/sync-v1.2.3"),
+    ],
+)
+def test_all_that_is_published_is_verified_as_an_installer_does(
+    workflow, tmp_path, event, right, wrong
+):
+    """Each file with its own bundle, the record against what was pushed, and the
+    image's signature and two attestations; and each only for this release."""
+    ended, calls = verified(workflow, tmp_path, event, right)
+    assert ended.returncode == 0, ended.stdout + ended.stderr
+    by = f"--certificate-identity {SIGNED_BY}{{}} --certificate-oidc-issuer {ISSUER}"
+    slsa = "https://slsa.dev/provenance/v1"
+    blob = "cosign verify-blob-attestation --bundle {0}.sigstore.json --type " + slsa
+    script = "parishkit-sync-install-1.2.3"
+    files = ("SHA256SUMS", "release.json", f"{script}.pyz", f"{script}.sh")
+    attested = "cosign verify-attestation --type {}"
+    assert calls == [
+        *(f"{blob.format(name)} {by.format(right)} {name}" for name in files),
+        "python3 /checkout/tools/ci/release_record.py --product sync check --dir . "
+        f"--tag sync-v1.2.3 --image {REFERENCE} --updater-sha256 def",
+        f"cosign verify {by.format(right)} {REFERENCE}",
+        f"{attested.format(slsa)} {by.format(right)} {REFERENCE}",
+        f"{attested.format('https://spdx.dev/Document/v2.3')} {by.format(right)} "
+        + REFERENCE,
+        f"cosign verify {by.format(wrong)} {REFERENCE}",
+        f"{blob.format('release.json')} {by.format(wrong)} release.json",
+    ]
+
+
+@pytest.mark.parametrize("number", range(8))
+def test_what_does_not_verify_stops_the_release(workflow, tmp_path, number):
+    _, calls = verified(workflow, tmp_path)
+    # Quoted for the shell's pattern: a space would end it.
+    refused = calls[number].replace(" ", "?")
+    ended, again = verified(workflow, tmp_path, REFUSED=refused)
+    assert ended.returncode != 0 and again == calls[: number + 1]
+
+
+@pytest.mark.parametrize("what", ["the image", "release.json"])
+def test_a_cosign_that_takes_any_signer_stops_the_release(workflow, tmp_path, what):
+    """As one would that no longer compares the identity."""
+    sort = "verify" if what == "the image" else "verify-blob-attestation"
+    lax = f'[ "$1" = {sort} ] && return 0\n  case'
+    step = steps(workflow["jobs"]["sign"])["Verify as the installer will"]
+    fakes = COSIGN.replace("case", lax, 1)
+    (tmp_path / "release-record").mkdir()
+    given = {"REFERENCE": REFERENCE, "DIGEST": "sha256:abc", "UPDATER_SHA256": "def"}
+    given |= {name: workflow["env"][name] for name in ("SIGNER", "OIDC_ISSUER")}
+    given |= {"SYNC_IMAGE": "x", "GITHUB_EVENT_NAME": "push", "VERSION": "1.2.3"}
+    given |= {"GITHUB_REF_NAME": "sync-v1.2.3", "RIGHT": f"{SIGNED_BY}tags/sync-v1.2.3"}
+    ended, _, _ = run(step, tmp_path, fakes, **given)
+    assert ended.returncode == 1
+    assert f"another release's identity for {what}" in ended.stdout
+
+
+DOCKER = """
+docker() {
+  fake docker "$@" || return 1
+  case "$*" in
+    "inspect --format {{index .RepoDigests 0}} "*) echo "${PUSHED}" ;;
+    "image inspect "*) echo "${THERE}" ;;
+  esac
+}
+podman() { fake podman "$@" || return 1; echo "${THERE#sha256:}"; }
+timeout() { shift; "$@"; }
+python3() { fake python3 "$@"; }
+deploy/sync/smoke.sh() { fake smoke.sh "$@"; }
+"""
+
+
+@pytest.mark.parametrize(
+    ("event", "image", "wanted"),
+    [
+        ("push", "parishkit-sync", ["1.2.3", "c0ffee"]),
+        ("workflow_dispatch", "parishkit-sync-rehearsal", ["rehearsal-c0ffee"]),
+    ],
+)
+def test_the_image_is_pushed_under_these_names_alone(
+    workflow, tmp_path, event, image, wanted
+):
+    """Never as ``latest``, nor a rehearsal's as a release's."""
+    publish = steps(workflow["jobs"]["publish"])
+    names = {name: workflow["env"][name] for name in ("SYNC_IMAGE",)}
+    names["SYNC_REHEARSAL_IMAGE"] = workflow["env"]["SYNC_REHEARSAL_IMAGE"]
+    given = {"VERSION": "1.2.3", "COMMIT": "c0ffee", "GITHUB_EVENT_NAME": event}
+    ended, _, said = run(publish["Name the image"], tmp_path, "", **names, **given)
+    outputs = dict(line.split("=", 1) for line in said.splitlines())
+    image = f"ghcr.io/epiphany40223/{image}"
+    assert ended.returncode == 0 and set(outputs) == {"image", "tags"}
+    assert outputs == {"image": image, "tags": " ".join(wanted)}
+    push = publish["Push the image and record its digest"]
+    assert push["env"] == {
+        "IMAGE": "${{ steps.name.outputs.image }}",
+        "TAGS": "${{ steps.name.outputs.tags }}",
+        "IMAGE_ID": NEEDS % ("build", "image_id"),
+    }
+    given = {"IMAGE": image, "TAGS": outputs["tags"], "IMAGE_ID": "sha256:id"}
+    pushed = f"{image}@sha256:abc"
+    ended, calls, said = run(push, tmp_path, DOCKER, **given, PUSHED=pushed)
+    assert ended.returncode == 0, ended.stderr
+    assert calls[:-1] == [
+        call
+        for tag in wanted
+        for call in (
+            f"docker tag sha256:id {image}:{tag}",
+            f"docker push {image}:{tag}",
+        )
+    ]
+    assert said == f"reference={pushed}\ndigest=sha256:abc\n"
+    for other in ("", "ghcr.io/o/r@sha256:abc", image):
+        ended, _, said = run(push, tmp_path, DOCKER, **given, PUSHED=other)
+        assert ended.returncode == 1 and said == "", other
+
+
+@pytest.mark.parametrize(
+    ("name", "compared"),
+    [
+        (
+            "Compare the pushed image with the commit",
+            "python3 deploy/sync/release_check.py image REF --version 1.2.3 "
+            "--commit c0ffee --output OUTPUTS",
+        ),
+        (
+            "Smoke-test the pushed image, pulled by digest under Podman",
+            "smoke.sh REF 1.2.3",
+        ),
+    ],
+)
+def test_the_pushed_image_is_looked_at_by_its_digest(
+    workflow, tmp_path, name, compared
+):
+    """It is fetched again, must be the one that was built, and is then compared with
+    the commit and run."""
+    step = steps(workflow["jobs"]["publish"])[name]
+    env = {
+        "REFERENCE": "${{ steps.push.outputs.reference }}",
+        "IMAGE_ID": NEEDS % ("build", "image_id"),
+        "VERSION": VERSION,
+    }
+    last = {"COMMIT": "${{ github.sha }}"}
+    if name.startswith("Smoke"):
+        last = {"SYNC_IMAGE_RUNTIME": "podman"}
+    assert step["env"] == env | last
+    assert step.keys() <= {"name", "id", "timeout-minutes", "env", "run"}
+    given = {"REFERENCE": REFERENCE, "IMAGE_ID": "sha256:id", "VERSION": "1.2.3"}
+    given["COMMIT"] = "c0ffee"
+    ended, calls, _ = run(step, tmp_path, DOCKER, **given, THERE="sha256:id")
+    assert ended.returncode == 0, ended.stderr
+    compared = compared.replace("REF", REFERENCE)
+    compared = compared.replace("OUTPUTS", str(tmp_path / "outputs"))
+    assert len(calls) == 3 and calls[-1] == compared
+    assert calls[0].endswith(f" pull --quiet {REFERENCE}")
+    # Another image at that digest's name, and each call that fails.
+    ended, again, _ = run(step, tmp_path, DOCKER, **given, THERE="sha256:other")
+    assert ended.returncode != 0 and again == calls[:2]
+    for number, call in enumerate(calls):
+        refused = {"REFUSED": call.replace(" ", "?").replace("{", "?")}
+        ended, again, _ = run(
+            step, tmp_path, DOCKER, **given, THERE="sha256:id", **refused
+        )
+        assert ended.returncode != 0 and again == calls[: number + 1]
+
+
+GIT = """
+git() {
+  fake git "$@" || return 1
+  case "$*" in
+    "rev-list -n 1 "*) echo "${TAGGED}" ;;
+    "rev-parse HEAD") echo "${HEAD}" ;;
+  esac
+}
+python() { "${PYTHON}" "$@"; }
+"""
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({}, None),
+        ({"TAGGED": "moved"}, "now names moved, not the pushed c0ffee"),
+        ({"HEAD": "other"}, "a release tag never moves"),
+        ({"GITHUB_REF_NAME": "sync-v1.2.4"}, "does not match"),
+        ({"REFUSED": "git?merge-base*"}, "c0ffee is not on main"),
+        ({"REFUSED": "git?fetch*"}, ""),
+        ({"manifest": "1.2.2"}, "records Sync 1.2.2, not 1.2.3"),
+        # A rehearsal is main's; a dry run may be of any commit.
+        ({"MODE": "rehearsal", "GITHUB_REF": "refs/heads/main"}, None),
+        ({"MODE": "rehearsal", "GITHUB_REF": "refs/heads/x"}, "runs on main only"),
+        (
+            {"MODE": "rehearsal", "GITHUB_REF": "refs/heads/main"}
+            | {"REFUSED": "git?merge-base*"},
+            "c0ffee is not on main",
+        ),
+        ({"MODE": "dry-run", "REFUSED": "git?merge-base*"}, None),
+    ],
+)
+def test_only_a_commit_of_main_with_its_own_tag_is_released(
+    workflow, tmp_path, change, refusal
+):
+    """The tag may have moved since the run began, and a tag can be put anywhere."""
+    change = dict(change)
+    manifest = {"src/parishkit": change.pop("manifest", "1.2.3")}
+    (tmp_path / ".release-please-manifest.json").write_text(json.dumps(manifest))
+    for name, text in (
+        ("src/parishkit/sync/version.py", 'VERSION = "1.2.3"\n'),
+        ("tools/release_tags.py", 'SYNC_TAG_PREFIX = "sync-v"\n'),
+    ):
+        (tmp_path / name).parent.mkdir(parents=True)
+        (tmp_path / name).write_text(text)
+    given = {"GITHUB_EVENT_NAME": "workflow_dispatch" if "MODE" in change else "push"}
+    given |= {"GITHUB_REF": "refs/tags/sync-v1.2.3", "GITHUB_REF_NAME": "sync-v1.2.3"}
+    given |= {"GITHUB_SHA": "c0ffee", "TAGGED": "c0ffee", "HEAD": "c0ffee"}
+    step = steps(workflow["jobs"]["validate"])["Identify the release"]
+    given |= {"PYTHON": sys.executable, **change}
+    ended, calls, said = run(step, tmp_path, GIT, **given)
+    if refusal is None:
+        assert ended.returncode == 0 and said == "version=1.2.3\n", ended.stderr
+        assert "git merge-base --is-ancestor c0ffee origin/main" in calls
+        # The tag as it is now, not as it was fetched with the commit.
+        tag = "refs/tags/sync-v1.2.3"
+        fetched = f"git fetch --no-tags --force origin +{tag}:{tag}"
+        assert (fetched in calls) is ("MODE" not in change)
+    else:
+        assert ended.returncode != 0 and said == ""
+        assert refusal in ended.stdout
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_the_release_before_is_asked_for(workflow, tmp_path, event):
+    step = steps(workflow["jobs"]["validate"])["Find the release before this one"]
+    fakes = 'python() { fake python "$@" || return 1; echo sync-v1.2.2; }\n'
+    given = {"VERSION": "1.2.3", "GITHUB_EVENT_NAME": event}
+    ended, calls, said = run(step, tmp_path, fakes, **given)
+    asked = "python deploy/sync/release_check.py previous --version 1.2.3"
+    assert calls == [asked + (" --releasing" if event == "push" else "")]
+    assert ended.returncode == 0 and said == "previous=sync-v1.2.2\n"
+    ended, _, said = run(step, tmp_path, fakes, **given, REFUSED="python*")
+    assert ended.returncode != 0 and said == ""
 
 
 # ---------------------------------------------------------------------------
