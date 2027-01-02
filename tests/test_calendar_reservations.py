@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import ast
 import datetime as dt
 import logging
 from pathlib import Path
 
 import pytest
 
+from parishkit import pk_validate_gcalendar_reservations as tool
 from parishkit.config import ConfigError
 from parishkit.google.auth import GoogleAPIError
 from parishkit.pk_validate_gcalendar_reservations import (
@@ -17,6 +19,24 @@ from parishkit.pk_validate_gcalendar_reservations import (
 from parishkit.pk_validate_gcalendar_reservations import (
     main as calendar_reservations_main,
 )
+
+
+def test_syncs_copy_of_the_rules_is_word_for_word():
+    """Sync's tests compare its rules with a copy of this tool's, as they may
+    not load the tool (#2223). If a rule changes here, change the copy, run
+    tests/sync/test_calendar_decide.py, and bring Sync's rule along."""
+
+    def defined(path):
+        """Each function and class of a file, as its code."""
+        return {
+            node.name: ast.unparse(node)
+            for node in ast.parse(Path(path).read_text(encoding="utf-8")).body
+            if isinstance(node, ast.FunctionDef | ast.ClassDef)
+        }
+
+    copied = defined(Path(__file__).parent / "sync" / "calendar_tool.py")
+    assert "reservation_decisions" in copied
+    assert copied.items() <= defined(tool.__file__).items()
 
 
 class Request:

@@ -1,0 +1,123 @@
+"""What Sync keeps of one event that Google sent.
+
+An event as Google sends it can be large, and holds much that is nobody's
+business here. ``read`` takes what the decision and the answer need, and the
+rest can go. The guests are looked through for the calendar's own entry, and
+never kept.
+
+``title`` and ``booker`` are personal data: only a Preview's list may show
+them, never a log line, a reason or a summary. So ``repr`` leaves them out.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, tzinfo
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from parishkit.sync.jobs.schedule import clock_words
+
+WAITING = "needsAction"
+DECLINED = "declined"
+
+
+@dataclass(frozen=True, slots=True)
+class Event:
+    """One event, as one calendar sees it.
+
+    ``status`` is the calendar's own answer, or "" when it isn't among those
+    invited, as on an event of its own. ``address`` is the calendar's address
+    just as Google writes it there, which an answer must repeat. ``series`` is
+    the ID that all dates of a series share, or the event's own. ``version``
+    is Google's mark of the event's state when it was read.
+
+    ``start`` and ``end`` are both None when either can't be read. ``near`` is
+    then still what the event says of its time, for a person who looks for it.
+    """
+
+    id: str
+    version: str
+    series: str
+    status: str
+    address: str
+    free: bool
+    created: str
+    start: datetime | None
+    end: datetime | None
+    near: str
+    booker: str = field(default="", repr=False)
+    title: str = field(default="", repr=False)
+
+
+def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
+    """What Sync keeps of ``raw``, an event on the calendar with this ID.
+
+    A time without an offset or a zone, and a whole day, are the parish's:
+    ``zone``. Raises ``ValueError`` for an event without an ID, which nobody
+    could answer or find.
+    """
+    event_id = raw.get("id")
+    if not isinstance(event_id, str) or not event_id:
+        raise ValueError("An event has no ID.")
+    own = own_entry(raw, calendar)
+    creator = raw.get("creator")
+    booker = creator.get("email") if isinstance(creator, Mapping) else None
+    try:
+        start, end = moment(raw["start"], zone), moment(raw["end"], zone)
+    except (KeyError, TypeError, ValueError):  # an unknown zone is a KeyError
+        start = end = None
+    return Event(
+        id=event_id,
+        version=str(raw.get("etag") or ""),
+        series=str(raw.get("recurringEventId") or event_id),
+        status=str(own.get("responseStatus") or ""),
+        address=str(own.get("email") or ""),
+        free=raw.get("transparency") == "transparent",
+        created=str(raw.get("created", "")),
+        start=start,
+        end=end,
+        near=near(raw, zone),
+        booker=booker if isinstance(booker, str) else "",
+        title=str(raw.get("summary") or ""),
+    )
+
+
+def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
+    """The calendar's own entry among those invited, or an empty one."""
+    wanted = calendar.casefold()
+    for entry in raw.get("attendees") or ():
+        email = entry.get("email") if isinstance(entry, Mapping) else None
+        if isinstance(email, str) and email.casefold() == wanted:
+            return entry
+    return {}
+
+
+def moment(value: Mapping[str, str], zone: tzinfo) -> datetime:
+    """The moment that an event's start or end names."""
+    if "dateTime" not in value:
+        return datetime.combine(date.fromisoformat(value["date"]), time(), zone)
+    at = datetime.fromisoformat(value["dateTime"])
+    if at.tzinfo is not None:
+        return at
+    named = value.get("timeZone")
+    return at.replace(tzinfo=ZoneInfo(named) if named else zone)
+
+
+def near(raw: Mapping[str, Any], zone: tzinfo) -> str:
+    """When an event is, as far as it can be read: "Mar 4, 2027, 7:00 PM". If
+    it says nothing of its time, when it was added. The time is the parish's,
+    or the event's own where its zone can't be told.
+    """
+    for key, words in (("start", "{}"), ("end", "ends {}"), ("created", "added {}")):
+        value = raw.get(key)
+        parts = value.values() if isinstance(value, Mapping) else (value,)
+        for part in parts:
+            try:
+                at = datetime.fromisoformat(part)
+                at = at.astimezone(zone) if at.tzinfo else at
+            except (TypeError, ValueError, OverflowError):
+                continue
+            # A whole day is a date alone.
+            clock = f", {clock_words(at.time())}" if len(part) > 10 else ""
+            return words.format(f"{at:%b} {at.day}, {at.year}{clock}")
+    return "no day or time"
