@@ -122,7 +122,9 @@ def test_a_snapshot_is_roots_copy_and_says_whose_database_it_is(host):
     (made,) = [each for each in host.podman.started if each[3][0] == "backup"]
     _, image, options, command, _ = made
     assert image == ONE.image and options["--network"] == ["none"]
-    assert command == ("backup", str(paths.IMAGE_BACKUP / paths.DATABASE))
+    # Going back signs nobody out.
+    copy = str(paths.IMAGE_BACKUP / paths.DATABASE)
+    assert command == ("backup", "--keep-sessions", copy)
     assert not [each for each in options["--volume"] if str(paths.KEYRING) in each]
     assert str(paths.SNAPSHOT) in hook.notes[0] and not host._handles
 
@@ -324,7 +326,7 @@ def test_a_signal_ends_it_and_starts_nothing_more(host):
     )
     with pytest.raises(Interrupted):
         snapshot.backup(Hook(host))
-    assert host.calls[-1].argv[-2] == "backup" and not host._handles
+    assert host.calls[-1].argv[-3] == "backup" and not host._handles
     assert paths.SNAPSHOT_FOR not in left(host)
 
 

@@ -11,6 +11,12 @@ directory it mounts for the one-off; no caller chooses it.
   write-ahead log included). The copy is made one file (``journal_mode``
   DELETE, no write-ahead log) and must pass ``quick_check``; PATH must not
   exist, so a backup is never written over anything.
+- **A backup has no sessions** (#2590), or whoever reads one could go on as an
+  administrator who is signed in. Only an update's snapshot keeps them
+  (``sessions``). Deleting the rows is not enough: SQLite leaves what they held
+  in the file, even with ``secure_delete``, as rows move between pages. So they
+  are deleted in a first copy, and ``VACUUM INTO`` writes the backup from that:
+  a new file, of what is still there alone.
 - **The restore** (``restore``, R-OTH-12): only a Sync database is
   restored. SQLite opens an empty file, or another program's, as a
   database that passes its checks, and restoring that would empty the
@@ -33,6 +39,7 @@ directory it mounts for the one-off; no caller chooses it.
 
 import contextlib
 import dataclasses
+import errno
 import os
 import re
 import sqlite3
@@ -57,6 +64,13 @@ UNCHANGED = "Nothing was changed."
 # without this list this release would refuse its own. A name is never taken off
 # it (``tests/sync/test_migrations_list.py``).
 LEFT = frozenset()
+# Django's table of who is signed in: each row's key is as good as the cookie.
+SESSIONS = "django_session"
+# The largest backup, as root copies no more (``host.backup.LARGEST``).
+LARGEST = 2 * 1024**3
+MIB = 1024**2
+# What SQLite may leave beside a file that it could not finish.
+BESIDE = ("-journal", "-wal", "-shm")
 # SQLite's errors for a database that another connection has.
 IN_USE = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
@@ -266,33 +280,112 @@ def check(source, release):
         return usable(copy, release)
 
 
-def backup(source, target):
+@contextlib.contextmanager
+def new_file(path):
+    """An empty new file at ``path``, the user's alone, for what then fills it
+    (``FileExistsError`` if anything is there, a link included). If that fails, it
+    is removed, and what SQLite left beside it."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    os.close(os.open(path, flags, 0o600))
+    try:
+        yield
+    except BaseException:
+        for end in ("", *BESIDE):
+            with contextlib.suppress(OSError):
+                path.with_name(path.name + end).unlink()
+        raise
+
+
+def one_whole_file(copy):
+    """Have the new database ``copy`` be one file, and check it, or ``CopyError``."""
+    # It takes page 1, and so WAL mode, from a WAL source: it is one file only once
+    # SQLite says it left WAL mode.
+    mode = copy.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+    found = None if mode == "delete" else f"it stayed in {mode} mode"
+    if found := found or problem(copy):
+        raise CopyError(f"the backup failed its check: {found}")
+
+
+def copied(source, target):
+    """Fill the new file ``target`` with the database ``source`` as it is."""
+    with (
+        contextlib.closing(connect(source, "rw")) as live,
+        contextlib.closing(connect(target, "rw")) as copy,
+    ):
+        # One step (pages=-1): the copy is of one moment, the
+        # write-ahead log's committed pages included.
+        live.backup(copy)
+        one_whole_file(copy)
+
+
+def without_sessions(whole, target):
+    """Fill the new file ``target`` with the database ``whole``, a copy that is then
+    thrown away, but for its sessions."""
+    with contextlib.closing(connect(whole, "rw")) as first_copy:
+        there = first_copy.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (SESSIONS,),
+        ).fetchone()
+        if there:
+            first_copy.execute(f"DELETE FROM {SESSIONS}")
+            first_copy.commit()
+        first_copy.execute("VACUUM INTO ?", (str(target),))
+    with contextlib.closing(connect(target, "rw")) as copy:
+        one_whole_file(copy)
+
+
+def sizes(source):
+    """The bytes of the live database ``source``: all, and without its free pages."""
+    with contextlib.closing(connect(source, "rw")) as live:
+        page, pages, free = (
+            live.execute(f"PRAGMA {name}").fetchone()[0]
+            for name in ("page_size", "page_count", "freelist_count")
+        )
+    return page * pages, page * (pages - free)
+
+
+def full(error):
+    """Whether ``error`` says that a filesystem, or a quota, is full."""
+    if isinstance(error, OSError):
+        return error.errno in (errno.ENOSPC, errno.EDQUOT)
+    return getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+
+
+def backup(source, target, sessions=False):
     """Write an online, consistent copy of the database ``source`` to the
     new file ``target`` (``FileExistsError`` if anything is there, a link
-    included); ``CopyError`` if the copy fails its check. A copy that
-    fails is removed: no part of one is left at ``target``."""
+    included), without who is signed in unless ``sessions``; ``CopyError`` if the
+    copy fails its check, there is no room for it, or it would be over ``LARGEST``.
+    A copy that fails is removed: no part of one is left at ``target``, nor the
+    first copy beside it."""
     target = Path(target)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-    os.close(os.open(target, flags, 0o600))
+    size, used = sizes(source)
+    # Before two copies of it fill the disk. An update has looked for itself.
+    if not sessions and used > LARGEST:
+        raise CopyError(
+            f"the database has {used // MIB:,} MiB, and a backup at most "
+            f"{LARGEST // MIB:,} MiB"
+        )
     try:
-        with (
-            contextlib.closing(connect(source, "rw")) as live,
-            contextlib.closing(connect(target, "rw")) as copy,
-        ):
-            # One step (pages=-1): the copy is of one moment, the
-            # write-ahead log's committed pages included.
-            live.backup(copy)
-            # The copy takes page 1, and so WAL mode, from a WAL source:
-            # it is one file only once SQLite says it left WAL mode.
-            mode = copy.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
-            found = None if mode == "delete" else f"it stayed in {mode} mode"
-            found = found or problem(copy)
-        if found:
-            raise CopyError(f"the backup failed its check: {found}")
-    except BaseException:
-        with contextlib.suppress(OSError):
-            target.unlink()
-        raise
+        with new_file(target):
+            if sessions:
+                copied(source, target)
+                return
+            whole = target.with_name(f"{target.name}.whole")
+            with new_file(whole):
+                # Checked before anything of it is written anew, which could hide
+                # damage.
+                copied(source, whole)
+                without_sessions(whole, target)
+                whole.unlink()
+    except (sqlite3.Error, OSError) as error:
+        if not full(error):
+            raise
+        # Two copies at a time: these, or this one and root's.
+        raise CopyError(
+            "the disk is full; the backup's filesystem needs about twice the "
+            f"database's size free while a backup runs: {2 * size // MIB + 1:,} MiB"
+        ) from None
 
 
 def leave_wal(live):

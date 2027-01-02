@@ -479,7 +479,8 @@ class Backup:
             self.say(
                 f"Note: {listed} is another backup's working directory or "
                 "temporary copy (one killed outright, or one that runs now); "
-                "it is left as it is. Remove it once no backup runs."
+                "it is left as it is. It may hold who is signed in, so delete it "
+                "once no backup runs, and copy it nowhere."
             )
         self.work = work_name(one_off)
         try:

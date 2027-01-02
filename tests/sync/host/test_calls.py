@@ -240,7 +240,8 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "health": f"{health} --json",
         "idle": f"{health} --idle",
         "flag": "parishkit-sync maintenance reason",
-        "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
+        "backup": "parishkit-sync backup --keep-sessions "
+        f"{paths.IMAGE_BACKUP / paths.DATABASE}",
         "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
         "restore check": "parishkit-sync restore --check "
         f"{paths.IMAGE_RESTORE / paths.DATABASE}",

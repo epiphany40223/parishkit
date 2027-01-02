@@ -2018,11 +2018,13 @@ drains too.
 
 #### Later
 
-- [ ] 11.3 **Backup copies without sessions** (about 200; needs nothing;
+- [x] 11.3 **Backup copies without sessions** (about 200; needs nothing;
   `Closes #2590`). `backup DIR`'s copy has its `django_session` rows
-  removed before it is published. The updater's snapshot keeps them: it
+  removed, and every trace of them, before it is published. The updater's snapshot keeps them: it
   never leaves the state directory, and going back should not sign every
-  administrator out.
+  administrator out. **The first release must have this:** the updater asks the
+  release that runs for `backup --keep-sessions`. One that doesn't know the option
+  answers 2, and each of its updates would end there.
 - [ ] 13.7 **The portal's side** (its own design first; needs 13.5b;
   `Closes #2226`). The update settings (the policy file, P-9, P-21), whose
   directory the quadlet mounts so that the portal can write in it; the

@@ -315,7 +315,9 @@ too); make one with
 `sudo install -d -m 0700 /var/backups/parishkit-sync`. While a backup
 runs, DIR's filesystem holds both copies, so it needs about twice the
 backup's size free. Each backup is a new file, `sync-STAMP.sqlite3` (or `-2` to `-100`
-after it), root's and 0600, never written over anything; the command
+after it), root's and 0600, never written over anything. **No backup says who is
+signed in:** whoever reads one could otherwise go on as that administrator. So
+after such a backup is put back, everybody signs in again. The command
 lists every key ID in the keyring, by name only, as keys are escrowed
 separately (the host-tooling spec's
 [Backup and restore](../host-tooling/spec.md#backup-and-restore)). Each
@@ -538,7 +540,7 @@ later release may add any of them.
 | `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
 | `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
-| `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
+| `parishkit-sync backup --keep-sessions /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet. Without `--keep-sessions`, as `backup DIR` asks it, nobody is signed in in the copy | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
 | `parishkit-sync restore --check /parishkit/restore/sync.sqlite3` | Only looks whether this release can use such a copy: a whole database of Sync's with no migration, and no module's settings in a form, that this release does not know. One that lacks migrations is good, as `migrate` brings it up | Words for a person |
 | `parishkit-sync check-database` | Only says whether this release can use the database as it is, and so whether Sync would start on it | Words for a person |

@@ -10,6 +10,7 @@ restores into a WAL database of another page size. No process starts.
 """
 
 import contextlib
+import errno
 import shutil
 import sqlite3
 import threading
@@ -195,6 +196,197 @@ def test_a_backup_that_fails_its_check_leaves_no_file(tmp_path, live, monkeypatc
     with pytest.raises(dbcopy.CopyError, match="failed its check: page 3"):
         dbcopy.backup(live, copy)
     assert not copy.exists()
+
+
+# Who is signed in (#2590).
+
+KEY, SECRET = "k3y-of-a-session", "what-a-session-holds"
+
+
+def signed_in(path, many=400):
+    """Sessions in the database at ``path`` as use leaves them: some ended, some
+    written again in another size, some larger than a page; return the keys that are
+    there."""
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        connection.executescript(
+            f"CREATE TABLE {dbcopy.SESSIONS} (session_key VARCHAR(40) NOT NULL PRIMARY "
+            "KEY, session_data TEXT NOT NULL, expire_date DATETIME NOT NULL);"
+            f"CREATE INDEX ends ON {dbcopy.SESSIONS} (expire_date);"
+        )
+        keys = [f"{KEY}-{n:05}" for n in range(many)]
+        connection.executemany(
+            f"INSERT INTO {dbcopy.SESSIONS} VALUES (?, ?, ?)",
+            [(key, SECRET * (1 + n % 400), n) for n, key in enumerate(keys)],
+        )
+        connection.executemany(
+            f"DELETE FROM {dbcopy.SESSIONS} WHERE session_key = ?",
+            [(key,) for key in keys[::2]],
+        )
+        connection.executemany(
+            f"UPDATE {dbcopy.SESSIONS} SET session_data = ? WHERE session_key = ?",
+            [(SECRET * 9, key) for key in keys[1::4]],
+        )
+        connection.commit()
+    return keys[1::2]
+
+
+def sessions(path):
+    """The sessions' keys in the database at ``path``."""
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        rows = connection.execute(f"SELECT session_key FROM {dbcopy.SESSIONS}")
+        return sorted(key for (key,) in rows)
+
+
+def traces(path):
+    """How often a session's key or data is in the bytes of the file at ``path``."""
+    data = path.read_bytes()
+    return data.count(KEY.encode()) + data.count(SECRET.encode())
+
+
+def test_a_backup_has_no_trace_of_a_session(tmp_path, live):
+    keys = signed_in(live)
+    # The premise: the rows alone deleted, all of it can still be read in the file.
+    # (Debian's SQLite overwrites them unless it is told not to, but not all of it.)
+    deleted = tmp_path / "deleted.sqlite3"
+    dbcopy.backup(live, deleted, sessions=True)
+    with contextlib.closing(sqlite3.connect(deleted)) as connection:
+        connection.execute("PRAGMA secure_delete = OFF")
+        connection.execute(f"DELETE FROM {dbcopy.SESSIONS}")
+        connection.commit()
+    assert sessions(deleted) == [] and traces(deleted) > len(keys)
+    where = tmp_path / "backup"
+    where.mkdir()
+    copy = where / "sync.sqlite3"
+    dbcopy.backup(live, copy)
+    assert sessions(copy) == [] and traces(copy) == 0
+    assert people(copy) == ["Ann", "Bob"]
+    assert pragma(copy, "quick_check") == "ok"
+    assert copy.stat().st_mode & 0o777 == 0o600
+    # Nor is the first copy, which had them, left beside it.
+    assert [each.name for each in where.iterdir()] == ["sync.sqlite3"]
+    # Who is signed in now stays so.
+    assert sessions(live) == keys
+
+
+def test_an_updates_snapshot_keeps_who_is_signed_in(tmp_path, live):
+    keys = signed_in(live)
+    copy = tmp_path / "copy.sqlite3"
+    dbcopy.backup(live, copy, sessions=True)
+    assert sessions(copy) == keys
+    dbcopy.restore(copy, live, RELEASE)
+    assert sessions(live) == keys
+
+
+def test_after_a_backup_is_restored_everybody_signs_in_again(tmp_path, live):
+    signed_in(live)
+    copy = tmp_path / "copy.sqlite3"
+    dbcopy.backup(live, copy)
+    assert dbcopy.check(copy, RELEASE) == 1
+    dbcopy.restore(copy, live, RELEASE)
+    assert sessions(live) == [] and people(live) == ["Ann", "Bob"]
+
+
+@pytest.mark.parametrize("fails", ["first", "second"])
+def test_a_backup_that_fails_leaves_neither_copy(tmp_path, live, monkeypatch, fails):
+    signed_in(live)
+    where = tmp_path / "backup"
+    where.mkdir()
+    answers = iter(["page 3 is never used"] if fails == "first" else [None, "page 4"])
+
+    def problem(connection):
+        if found := next(answers):
+            # As SQLite leaves them on some full disks.
+            for name in ("sync.sqlite3", "sync.sqlite3.whole"):
+                (where / f"{name}-journal").write_bytes(bytes(1024))
+        return found
+
+    monkeypatch.setattr(dbcopy, "problem", problem)
+    with pytest.raises(dbcopy.CopyError, match="failed its check: page"):
+        dbcopy.backup(live, where / "sync.sqlite3")
+    assert list(where.iterdir()) == []
+
+
+@pytest.mark.parametrize("sessions", [False, True])
+def test_a_full_disk_is_told_with_the_room_that_a_backup_needs(
+    tmp_path, live, monkeypatch, sessions
+):
+    """SQLite's own error, from a copy that may not grow."""
+    where = tmp_path / "backup"
+    where.mkdir()
+    real = dbcopy.connect
+
+    def connect(path, mode):
+        connection = real(path, mode)
+        if Path(path).parent == where:
+            connection.execute("PRAGMA max_page_count = 1")
+        return connection
+
+    monkeypatch.setattr(dbcopy, "connect", connect)
+    with pytest.raises(dbcopy.CopyError, match="twice the database's size free.*1 MiB"):
+        dbcopy.backup(live, where / "sync.sqlite3", sessions=sessions)
+    assert list(where.iterdir()) == []
+
+
+def test_other_errors_keep_their_own_words():
+    other = sqlite3.OperationalError("disk I/O error")
+    other.sqlite_errorcode = sqlite3.SQLITE_IOERR
+    assert not dbcopy.full(other) and not dbcopy.full(sqlite3.Error("closed"))
+    assert dbcopy.full(OSError(errno.ENOSPC, "")) and dbcopy.full(
+        OSError(errno.EDQUOT, "")
+    )
+    assert not dbcopy.full(OSError(errno.EACCES, ""))
+
+
+def test_a_database_that_is_too_large_is_refused_before_it_is_copied(
+    tmp_path, live, monkeypatch
+):
+    """Its free pages don't count: the backup has none."""
+    with contextlib.closing(sqlite3.connect(live)) as connection:
+        connection.execute("CREATE TABLE gone AS SELECT zeroblob(100000) AS much")
+        connection.execute("DROP TABLE gone")
+        connection.commit()
+    size, used = dbcopy.sizes(live)
+    assert size > used + 90_000
+    copy = tmp_path / "copy.sqlite3"
+    monkeypatch.setattr(dbcopy, "LARGEST", used - 1)
+    with monkeypatch.context() as patched:
+        patched.setattr(dbcopy, "new_file", lambda path: pytest.fail("it began"))
+        with pytest.raises(dbcopy.CopyError, match="and a backup at most"):
+            dbcopy.backup(live, copy)
+    # An update has its own look, with words of its own.
+    dbcopy.backup(live, tmp_path / "snapshot.sqlite3", sessions=True)
+    monkeypatch.setattr(dbcopy, "LARGEST", used)
+    dbcopy.backup(live, copy)
+    assert people(copy) == ["Ann", "Bob"] and copy.stat().st_size <= used
+
+
+def test_a_backup_that_is_written_anew_keeps_the_files_own_settings(tmp_path):
+    """The removal of old logs relies on ``auto_vacuum`` (``logbook.retention``)."""
+    live = tmp_path / "live.sqlite3"
+    kept = {
+        "page_size": 8192,
+        "auto_vacuum": 2,
+        "user_version": 7,
+        "application_id": 9,
+    }
+    with contextlib.closing(sqlite3.connect(live)) as connection:
+        for name, value in kept.items():
+            connection.execute(f"PRAGMA {name} = {value}")
+    made(live, page_size=8192)
+    signed_in(live)
+    copy = tmp_path / "copy.sqlite3"
+    dbcopy.backup(live, copy)
+    for path in (live, copy):
+        assert {name: pragma(path, name) for name in kept} == kept
+
+
+def test_the_table_of_sessions_is_djangos():
+    """Under another name the sessions would stay in each backup, without a word."""
+    from django.conf import settings
+    from django.contrib.sessions.models import Session
+
+    assert Session._meta.db_table == dbcopy.SESSIONS
+    assert settings.SESSION_ENGINE == "django.contrib.sessions.backends.db"
 
 
 # The restore.
@@ -762,8 +954,12 @@ def current(monkeypatch, live):
 
 def test_the_backup_command_writes_the_copy(tmp_path, current):
     copy = tmp_path / "copy.sqlite3"
+    keys = signed_in(current)
     call_command("backup", str(copy))
-    assert people(copy) == ["Ann", "Bob"]
+    assert people(copy) == ["Ann", "Bob"] and sessions(copy) == []
+    kept = tmp_path / "kept.sqlite3"
+    call_command("backup", "--keep-sessions", str(kept))
+    assert sessions(kept) == keys
 
 
 def test_the_backup_command_refuses_a_path_that_exists(tmp_path, current):
