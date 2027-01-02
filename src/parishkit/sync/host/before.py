@@ -1,13 +1,14 @@
-"""The hooks of Sync's updater, which only hands a run over (the host-tooling spec,
-The updater).
+"""The hooks of Sync's updater, which so far only hands a run over (the host-tooling
+spec, The updater).
 
 A release's updater is always another than the one before it, so the shared engine
 takes the new updater out of the new release's image and lets it do the update. It
 asks this one's hooks only for what comes before that: which release runs, old images
 removed, and room for the new ones. Sync goes on meanwhile.
 
-The rest refuse, and make no call: ``preflight``, which the engine asks first when a
-run is not handed over, and every hook after it, as a second guard.
+**The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
+handed over. Behind it are the hooks up to Sync's stop (``barrier``). Those after that
+are not written yet: they refuse too, and make no call.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -23,12 +24,13 @@ from parishkit.hosttools.output import SHOWN_LIMIT, reason, shown
 from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import said, status
 
-from . import calls, hostfiles, oneoff, paths, preflight, release, state
+from . import barrier, calls, hostfiles, oneoff, paths, preflight, release, state, units
 
-# Each hook that the engine asks only of a run that is not handed over, or after one
-# that installed something.
-REFUSES = ("schema_read", "barrier_on", "barrier_off", "backup", "change")
-REFUSES += ("health", "page")
+# Whether an updater may install a release itself. Task 15.7 alone changes this, once
+# every hook is written and tried.
+INSTALLS = False
+# The hooks that are not written yet.
+REFUSES = ("schema_read", "backup", "change", "health", "page")
 # Podman's words for a container that has a process. In any other state its service
 # tells.
 HAS_PROCESS = ("running", "paused", "stopping")
@@ -45,11 +47,13 @@ MOST_REMOVED, MOST_TRIED = 4, 8
 # What a pull needs, in bytes, where Podman first puts what it downloads: one image
 # at a time, compressed, of the two that ``preflight.IMAGES`` counts.
 STAGED = preflight.IMAGES // 2
-# The limits of the hooks that change the host, in seconds. ``prune``'s is added up
-# from its calls by a test; the others make none.
+# The limits of the hooks that change the host, in seconds. Each is added up from its
+# calls by a test; the last two make none.
 LIMITS = {
     "prune": 2900.0,
-    **dict.fromkeys(("barrier_on", "barrier_off", "backup", "change"), hooks.SHORT),
+    **barrier.LIMITS,
+    "barrier_off": units.LIMITS["barrier_off"],
+    **dict.fromkeys(("backup", "change"), hooks.SHORT),
 }
 
 
@@ -119,8 +123,9 @@ def _unit_image(store):
 
 
 def busy(context):
-    """Never: a hand-over interrupts nothing, and the new updater asks for itself."""
-    return []
+    """Why Sync cannot be stopped now (``barrier.busy``), if this may stop it. A
+    hand-over interrupts nothing, and the new updater asks for itself."""
+    return barrier.busy(context) if INSTALLS else []
 
 
 def prune(context, running, target):
@@ -292,8 +297,12 @@ def images(context, target):
     return [target.image, *target.paired.values()]
 
 
-def preflight_refuses(context, target):
-    """Always a refusal: the engine asks only when no newer updater takes over."""
+def may_install(context, target):
+    """A refusal, unless an updater may install a release itself; then why the update
+    would fail (``barrier.preflight``). The engine asks only when no newer updater
+    takes over."""
+    if INSTALLS:
+        return barrier.preflight(context, target)
     return [
         "this updater only hands a run over to the updater of a newer release, and "
         f"{shown(target.tag, 40)} has none newer than this one",
@@ -314,10 +323,13 @@ def notify(context, notice):
 HOOKS = {
     "running_release": running_release,
     "images": images,
-    "preflight": preflight_refuses,
+    "preflight": may_install,
     "prune": prune,
     "disk_needs": disk_needs,
     "busy": busy,
+    "barrier_on": barrier.barrier_on,
+    "quiesce": barrier.quiesce,
+    "barrier_off": barrier.barrier_off,
     "notify": notify,
     **dict.fromkeys(REFUSES, refuses),
 }

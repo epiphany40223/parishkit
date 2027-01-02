@@ -118,6 +118,13 @@ def test_the_values_are_the_jobs_and_the_portals_own():
     )
     usual, shortest, longest = map(int, said.split(", "))
     assert (60 * shortest, 60 * longest) == (drain.LEAST, drain.MOST)
+    # A minute for the scheduler to see the flag, its grace for a step that it stops and
+    # its next pass, and 10 s to end the wait.
+    grace, every = (
+        float(re.findall(f"^{name} = ([0-9.]+)$", (SOURCE / at).read_text(), re.M)[0])
+        for name, at in (("GRACE", "jobs/supervise.py"), ("EVERY", "jobs/loop.py"))
+    )
+    assert 60 + grace + every + 10 == drain.SLACK
     # Each reason fits what the image keeps of one, and is known again.
     for limit in (shortest, usual, longest):
         reason = drain.REASON.format(limit)
@@ -146,6 +153,8 @@ def test_the_waiting_call_asks_what_the_image_knows():
         (oneoff.LOWER, "a[$(reboot)]", "x"),
         ("other", "55"),
         (oneoff.LOWER, "0", "x", "y"),
+        (oneoff.ASK_ONLY, "55"),
+        (oneoff.ASK_ONLY, "60", "x"),
     ],
 )
 def test_no_other_wait_is_held_or_passes_the_run_time_check(told):
@@ -201,25 +210,13 @@ class Jobs:
             self.left = self.line.pop(0)
             self.events.append(("started", self.now))
 
-    def turn(self, seconds):
-        """One waiting call: it asks every five seconds, and ends once none runs, or
-        five seconds after Sync could not say. (The process tests hold the script to
-        this.)"""
-        ends = self.now + seconds
-        while self.now < ends and (idle := self.idle()) != 0:
+    def turn(self, seconds, more):
+        """One waiting call: it asks every five seconds, while there is ``more`` to
+        wait for. How long it took."""
+        began = self.now
+        while self.now < began + seconds and more():
             self.tick(5)
-            if idle != 3:
-                break
-
-    def idle(self):
-        """What ``healthcheck --idle`` ends with, by its own rules."""
-        podman = self.host.podman
-        said, unsure = podman.healthy, podman.healthy.get("steps_unsure", 0)
-        if "--json" in podman.answers or not said["database"]:
-            return 1
-        if said["steps_stuck"] or unsure >= drain.UNSURE:
-            return 1
-        return 3 if said["steps_running"] else 0
+        return self.now - began
 
 
 @pytest.fixture
@@ -340,12 +337,13 @@ def test_while_sync_cannot_say_what_runs_no_job_is_said_to_run(host):
     jobs = Jobs(host, 9000)
     real, unsure = host.podman.passes, [60, 120, 0]
 
-    def passes(seconds):
+    def passes(*given):
         if unsure:
             host.podman.healthy["steps_unsure"] = unsure.pop(0)
-        real(seconds)
+        took = real(*given)
         if not unsure:
             jobs.left = 1
+        return took
 
     host.podman.passes, host.podman.healthy["steps_unsure"] = passes, 30
     hook, _ = waited(host, jobs)
@@ -360,11 +358,10 @@ def test_while_the_database_fails_it_waits_without_a_line_for_each_question(host
     jobs = Jobs(host, 9000)
     healthy, real, turns = host.podman.healthy, host.podman.passes, []
 
-    def passes(seconds):
-        began = jobs.now
-        real(seconds)
-        turns.append(jobs.now - began)
+    def passes(*given):
+        turns.append(real(*given))
         healthy["steps_unsure"] = jobs.now
+        return turns[-1]
 
     host.podman.passes, healthy["database"] = passes, False
     refused(host, "cannot say whether a job runs", jobs)
@@ -374,19 +371,24 @@ def test_while_the_database_fails_it_waits_without_a_line_for_each_question(host
     assert 9 <= len(left) <= 12
 
 
-@pytest.mark.parametrize("words", [drain.STUCK, drain.CANNOT_SAY])
-def test_what_to_do_is_shown_whole(words):
-    assert len(f"{words[0]}, so nothing of Sync's was stopped. {words[1]}") < 600
-    assert words != drain.CANNOT_SAY or "sudo systemctl stop parishkit-sync" in words[1]
+@pytest.mark.parametrize("field", ["steps_stuck", "steps_unsure"])
+def test_what_to_do_is_shown_whole(host, field):
+    Jobs(host, 9000)
+    host.podman.healthy[field] = 600
+    no = refused(host, "nothing of Sync's was stopped")
+    assert len(f"{no.reason} {no.advice}") < 600 and drain.THEN in no.advice
+    stop = "sudo systemctl stop parishkit-sync.service"
+    assert (stop in no.advice) is (field == "steps_unsure")
 
 
 def test_somebody_who_lowers_the_flag_ends_the_wait(host):
     jobs = Jobs(host, 9000)
     real = host.podman.passes
 
-    def passes(seconds):
-        real(seconds)
+    def passes(*given):
+        took = real(*given)
         host.podman.flag = None
+        return took
 
     host.podman.passes = passes
     refused(host, "somebody turned Sync's maintenance mode off", jobs)
@@ -404,13 +406,14 @@ def test_a_sync_that_gives_no_answer_for_a_minute_is_repaired(host, when):
     jobs.mute = when
     jobs.tick(1)
     hook, _ = fetched(host)
-    jobs.hook, left = hook, hook.left
+    jobs.hook = hook
     install_setup.setup(hook, given())
     assert state.held(host.durable()) and running(host) == set()
     assert (host.podman.flag is not None) is (when > 0)
     (said,) = [each for each in hook.notes if "cannot tell whether a job runs" in each]
     assert "healthcheck: no HTTP" in said
-    assert 60 <= left - hook.left - jobs.now + 1 <= 70
+    # A minute of asking; behind the flag the turn's own last questions come first.
+    assert 60 <= jobs.now - max(when, 1) <= 60 + oneoff.TURN
     # The repaired Sync answers, and the flag goes down.
     del host.podman.answers["--json"]
     start(host)
@@ -460,6 +463,7 @@ def test_a_sync_that_is_down_is_not_waited_for(host):
     left = hook.left
     install_setup.setup(hook, given())
     assert hook.left == left  # No wait for an answer.
+    assert not [each for each in host.calls if oneoff.DRAIN in each.argv]
     assert state.held(host.durable()) and host.podman.flag is None
 
 
@@ -526,9 +530,10 @@ def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host, reason):
     jobs = Jobs(host, 9000, stuck=100)
     real = host.podman.passes
 
-    def passes(seconds):
-        real(seconds)
+    def passes(*given):
+        took = real(*given)
         host.podman.flag = reason
+        return took
 
     host.podman.passes = passes
     hook, before = fetched(host)

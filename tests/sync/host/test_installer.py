@@ -948,7 +948,7 @@ def damaged(base):
 def working(host):
     """A job runs in Sync, and ends in the first call that waits for it."""
     host.world.health["steps_running"] = 1
-    host.podman.passes = lambda _: host.world.health.update(steps_running=0)
+    host.podman.passes = lambda *_: host.world.health.update(steps_running=0)
 
 
 SCENES = pytest.mark.parametrize("scene", ["new", "repair"])

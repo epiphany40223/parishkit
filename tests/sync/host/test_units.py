@@ -798,7 +798,7 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
     # one-offs that read sync.yaml.
     flag, removals = 2 * short, 2 * short
     sums = {
-        "barrier_off": flag + begun,
+        "barrier_off": 3 * short + begun,  # ``test_barrier.py`` makes those three.
         "start": networked + removals + begun + flag,
     }
     assert sums == SUMS
@@ -810,4 +810,4 @@ def test_each_hook_that_starts_sync_has_time_for_every_call_in_it(host):
         assert re.search(row, plan), (name, total)
 
 
-SUMS = {"barrier_off": 1360, "start": 2020}
+SUMS = {"barrier_off": 1430, "start": 2020}

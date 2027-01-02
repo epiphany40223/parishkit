@@ -52,6 +52,7 @@ case "$*$(cat {where}/late 2>/dev/null)" in
   *"maintenance on "*"lives on")
     trap "" TERM; sleep 3; echo late >{where}/flag; touch {where}/came; exit ;;
 esac
+case "$*" in *healthcheck*) [ -e {where}/mute ] && exit 1 ;; esac
 case "$*" in
   *"maintenance on "*) echo "${{@: -1}}" >{where}/flag; echo raised ;;
   *"maintenance off") rm -f {where}/flag; echo lowered ;;
@@ -247,6 +248,33 @@ def test_the_first_call_raises_the_flag_and_asks_at_once(machine, sync, output):
     result = supervisor.run(call_of(sync, output, seconds=0))
     assert result.status == 0 and read(output) == "raised\nrunning\n"
     assert asked(sync, "--idle") == 0 and time.monotonic() - began < 3
+
+
+@pytest.mark.parametrize("told", [oneoff.ASK_ONLY, oneoff.LEAVE])
+def test_a_sync_that_gives_no_answer_is_asked_again(machine, sync, output, told):
+    supervisor, _ = machine
+    (sync / "mute").touch()
+    speaks = threading.Timer(1, (sync / "mute").unlink)
+    if told == oneoff.LEAVE:
+        (sync / "job").unlink()
+    speaks.start()
+    result = supervisor.run(call_of(sync, output, told, reason=()))
+    speaks.join()
+    # Told to ask alone, it does not wait for the job that runs.
+    wanted = "running\n" if told == oneoff.ASK_ONLY else "none\n"
+    assert result.status == 0 and read(output) == wanted
+    # The wait asks for the whole answer, after its pause, before it asks --idle again.
+    wanted = (0, 2) if told == oneoff.ASK_ONLY else (1, 1)
+    assert (asked(sync, "--idle"), asked(sync, "--json")) == wanted
+
+
+def test_a_sync_that_never_answers_ends_the_call_with_a_failure(machine, sync, output):
+    supervisor, _ = machine
+    (sync / "mute").touch()
+    result = supervisor.run(
+        call_of(sync, output, oneoff.ASK_ONLY, seconds=6, reason=())
+    )
+    assert result.status == 1 and read(output) == "" and not result.timed_out
 
 
 @pytest.mark.parametrize("told", [oneoff.LOWER, oneoff.LEAVE])

@@ -1,0 +1,571 @@
+"""An update's wait for the running job, its barrier and Sync's stop (tier L).
+
+First each hook, then whole runs of the shared engine over the fake host, where ``Jobs``
+is Sync's job runner (``test_drain.py``, which also has each row of the spec's tables).
+No released updater gets that far before task 15.7, so these tests lift the one refusal
+for themselves. What is not written yet is the tests' own: the database is not read, and
+``backup`` still refuses, so each run is given up there, once Sync is stopped. No test
+reaches a real Sync, Podman or service.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from parishkit.hosttools import engine
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.output import SHOWN_LIMIT
+from parishkit.sync.host import (
+    barrier,
+    before,
+    calls,
+    drain,
+    oneoff,
+    paths,
+    published,
+    state,
+    units,
+)
+
+from . import test_update_before
+from .fakepodman import Container, Outcome
+from .test_drain import Jobs
+from .test_hostfiles import ONE, TWO
+from .test_install_config import RUN_ID, bootstrap
+from .test_install_setup import BOTH, Killed, Steps, mine, running
+from .test_update_published import THREE, engines, listed, server
+
+PLAN = Path(__file__).resolve().parents[3] / "docs/specs/sync/deployment/tasks.md"
+SERVICE = "parishkit-sync.service"
+OURS = barrier.REASON.format(TWO.version, 60)
+REPAIRS = drain.REASON.format(60)
+TOLD = "turned on by hand"
+SHORT = oneoff.CALL_LIMIT + oneoff.GRACE
+
+
+class Hook(test_update_before.Hook):
+    """What a hook of an update from ONE to TWO is given."""
+
+    def __init__(self, host, record=None):
+        super().__init__(host, record)
+        self.run_id, self.running, self.target = RUN_ID, ONE, TWO
+
+    def run(self, call):
+        assert len(self.host.calls) < 1000, "a wait that never ends"
+        return super().run(call)
+
+
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    """ONE installed and running, TWO published and its image here, and an updater that
+    may install."""
+    made = server(tmp_path, monkeypatch, Steps)
+    monkeypatch.setattr(before, "INSTALLS", True)
+    monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
+    made.podman.images.add(TWO.image)
+    made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
+    made.calls.clear()
+    return made
+
+
+def stops(host):
+    """The calls that stop something, and the hold."""
+    asked = [each for each in host.calls if each.argv[-2:-1] == ("stop",)]
+    return asked or state.held(host.durable())
+
+
+def silent(host, *statuses):
+    """Have Sync give no answer: always, or as often as there are ``statuses``."""
+    real, left = host.podman._exec, list(statuses)
+
+    def answer(name, words):
+        if words[-1] == "--json" and (not statuses or left):
+            return Outcome(left.pop(0) if left else 1, b"healthcheck: no HTTP\n")
+        return real(name, words)
+
+    host.podman._exec = answer
+
+
+def down(host):
+    """Somebody stopped Sync."""
+    host.systemctl.active.discard(SERVICE)
+    host.podman.containers.pop("parishkit-sync")
+
+
+# The one refusal.
+
+
+def test_no_updater_installs_anything_by_itself(host, monkeypatch):
+    """Only task 15.7 turns this round."""
+    monkeypatch.undo()
+    assert before.INSTALLS is False
+    (why, _) = before.HOOKS["preflight"](Hook(host), TWO)
+    assert "only hands a run over" in why
+    assert before.HOOKS["busy"](Hook(host)) == [] and host.calls == []
+
+
+# ``preflight``.
+
+
+def test_an_update_that_can_be_made_has_no_reason_against_it(host):
+    files = mine(host)
+    assert before.HOOKS["preflight"](Hook(host), TWO) == []
+    asked = [each.argv for each in host.calls if "bootstrap" in each.argv]
+    assert [argv[-2] for argv in asked] == [ONE.image, TWO.image]
+    assert mine(host) == files and running(host) == BOTH and not stops(host)
+
+
+def test_a_one_off_that_is_there_refuses_and_the_log_says_what_to_do(host):
+    host.podman.containers[oneoff.name(1, RUN_ID)] = Container(ONE.image)
+    hook = Hook(host)
+    (why,) = barrier.preflight(hook, TWO)
+    assert "is still there" in why and len(why) <= SHOWN_LIMIT
+    assert "Wait some minutes" in hook.notes[0]
+
+
+def test_a_sync_that_is_held_refuses(host):
+    state.place_hold(host.durable())
+    (why,) = barrier.preflight(Hook(host), TWO)
+    assert "held" in why and host.calls == []
+
+
+def refused(hook, words, name="preflight"):
+    """That the hook ``name`` fails in short words; whatever the log has too."""
+    with pytest.raises(HookFailed, match=words) as no:
+        before.HOOKS[name](hook, *([TWO] if name == "preflight" else []))
+    assert len(str(no.value)) <= SHOWN_LIMIT
+    return " ".join(hook.notes)
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        (b"trusted_proxies: [192.0.2.0/24]", "trusted_proxies"),
+        (b"trusted_proxies:", "trusted_proxies"),
+        (b"nonsense_of_mine: 1", "cannot read"),
+    ],
+)
+def test_a_sync_yaml_that_would_fail_the_update_refuses_it(host, line, words):
+    text = host.read(paths.SYNC_YAML)
+    kept = [each for each in text.split(b"\n") if b"trusted_proxies" not in each]
+    lines = text.split(b"\n") if b"mine" in line else kept
+    host.plant(paths.SYNC_YAML, b"\n".join([line, *lines]))
+    hook = Hook(host)
+    said = refused(hook, words)
+    assert not said or "sync.yaml" in said
+    assert running(host) == BOTH and not stops(host)
+
+
+def only_for(host, image):
+    """Have ``image`` alone read ``sync.yaml``."""
+    real = host.podman.answers["bootstrap"]
+    asked = []
+
+    def answer(options, words):
+        argv = host.calls[-1].argv
+        asked.append(next(each for each in (ONE.image, TWO.image) if each in argv))
+        if asked[-1] == image:
+            return real(options, words)
+        return Outcome(1, b"sync.yaml: an unknown key\n")
+
+    host.podman.answers["bootstrap"] = answer
+    return asked
+
+
+@pytest.mark.parametrize("reads", [ONE, TWO])
+def test_both_releases_must_read_sync_yaml(host, reads):
+    only_for(host, reads.image)
+    refused(Hook(host), "cannot read")
+
+
+def test_a_resume_asks_the_new_release_alone_and_no_network(host):
+    asked = only_for(host, TWO.image)
+    state.place_hold(host.durable())
+    host.podman.networks.clear()
+    assert barrier.preflight(Hook(host, {"failed": True}), TWO) == []
+    assert asked == [TWO.image]
+
+
+def test_an_image_that_is_not_here_is_not_asked_and_that_is_said(host):
+    host.podman.images.discard(TWO.image)
+    hook = Hook(host)
+    assert barrier.preflight(hook, TWO) == []
+    assert TWO.tag in hook.notes[0] and "was not asked" in hook.notes[0]
+
+
+# ``busy`` and ``barrier_on``.
+
+
+@pytest.mark.parametrize("behind", [True, False])
+def test_a_job_that_runs_puts_no_update_off(host, behind):
+    host.podman.healthy |= {"steps_running": 2}
+    host.podman.flag = OURS if behind else None
+    assert before.HOOKS["busy"](Hook(host)) == []
+    assert len(host.calls) == 1
+
+
+def test_a_job_that_cannot_be_stopped_is_busy(host):
+    host.podman.healthy |= {"steps_running": 1, "steps_stuck": 1}
+    (why,) = barrier.busy(Hook(host))
+    assert "could not be stopped" in why and drain.RESTART in why
+    assert len(why) <= SHOWN_LIMIT
+
+
+def test_a_sync_that_cannot_say_what_runs_gives_no_answer(host):
+    host.podman.healthy |= {"steps_unsure": 600}
+    assert "df -h" in refused(Hook(host), "cannot say whether a job runs", "busy")
+
+
+@pytest.mark.parametrize("name", ["busy", "barrier_on"])
+def test_a_silent_sync_is_asked_again_for_a_minute_and_then_gives_no_answer(host, name):
+    silent(host)
+    refused(Hook(host), "no answer that can be used .*no HTTP", name)
+    assert [each.argv[-2:] for each in host.calls[1:]][1] == (oneoff.ASK_ONLY, "60")
+    host.podman._exec = type(host.podman)._exec.__get__(host.podman)
+    silent(host, 1, 1)
+    assert not before.HOOKS[name](Hook(host))
+
+
+@pytest.mark.parametrize("name", ["busy", "barrier_on", "quiesce"])
+def test_a_sync_that_is_stopped_is_not_waited_for(host, name):
+    down(host)
+    assert not before.HOOKS[name](Hook(host))
+    assert not [each for each in host.calls if oneoff.DRAIN in each.argv]
+
+
+@pytest.mark.parametrize("limit", [600, 3600, 7200])
+def test_the_barriers_reason_says_to_what_and_how_long(host, limit):
+    host.podman.healthy |= {"drain_limit": limit}
+    barrier.barrier_on(Hook(host))
+    assert host.podman.flag == barrier.REASON.format(TWO.version, limit // 60)
+    assert barrier.MINE.fullmatch(host.podman.flag)
+    assert re.fullmatch(calls.FIELDS["reason"], host.podman.flag)
+    assert not drain.MINE.fullmatch(host.podman.flag)
+
+
+def test_each_tool_knows_its_own_reason_alone():
+    assert barrier.ours(OURS) and barrier.ours(REPAIRS)
+    for other in (TOLD, "", f"{OURS} ", "Updating to 1.0.0", OURS.replace("0", "x")):
+        assert not barrier.ours(other)
+
+
+@pytest.mark.parametrize("left", [OURS, REPAIRS])
+def test_a_flag_that_a_killed_run_left_is_taken_over(host, left):
+    host.podman.flag, host.podman.healthy["drain_limit"] = left, 600
+    hook = Hook(host)
+    barrier.barrier_on(hook)
+    assert host.podman.flag == barrier.REASON.format(TWO.version, 10)
+    barrier.barrier_off(hook)
+    assert host.podman.flag is None
+
+
+@pytest.mark.parametrize("reason", [TOLD, ""])
+def test_anybody_elses_flag_stays_and_the_update_goes_on_behind_it(host, reason):
+    host.podman.flag, hook = reason, Hook(host)
+    barrier.barrier_on(hook)
+    assert (reason or "with no reason") in hook.notes[0]
+    assert "goes on behind it" in hook.notes[0]
+    barrier.quiesce(hook)
+    assert state.held(hook.store) and running(host) == set()
+    barrier.barrier_off(hook)
+    assert host.podman.flag == reason and running(host) == BOTH
+    assert all(oneoff.LOWER not in each.argv for each in host.calls)
+
+
+def test_a_flag_that_cannot_be_raised_puts_the_update_off(host):
+    host.podman.answers[OURS] = lambda *_: Outcome(1, b"No space left\n")
+    refused(Hook(host), "did not say .* on: .*No space left", "barrier_on")
+    assert not stops(host)
+
+
+# ``quiesce``.
+
+
+def raised(host, *line, **more):
+    """Sync's jobs, with the barrier up; and the hook."""
+    jobs = Jobs(host, *line, **more)
+    hook = Hook(host)
+    barrier.barrier_on(hook)
+    return jobs, hook
+
+
+@pytest.mark.parametrize("limit", [600, 7200])
+def test_a_job_that_overruns_is_stopped_by_sync_and_the_update_goes_on(host, limit):
+    jobs, hook = raised(host, 100_000, 600, limit=limit)
+    barrier.quiesce(hook)
+    assert jobs.events[1][0] == "interrupted" and jobs.now <= limit + 10
+    assert state.held(hook.store) and running(host) == set() and len(jobs.line) == 1
+    assert f"for at most {limit // 60} minutes" in hook.notes[0]
+    assert "Ctrl-C" not in " ".join(hook.notes)
+    # Each call lowers the flag if it is told to end (``process/test_drain.py``).
+    told = [each.argv[-2] for each in host.calls if each.argv[-1] == str(oneoff.TURN)]
+    assert told and {*told} == {oneoff.LOWER}
+
+
+@pytest.mark.parametrize("when", [0, 100])
+def test_a_job_that_gets_stuck_gives_the_update_up(host, when):
+    jobs, hook = raised(host, 9000, stuck=when)
+    jobs.tick(1)
+    assert drain.RESTART in refused(hook, "could not be stopped", "quiesce")
+    assert not stops(host) and running(host) == BOTH
+
+
+def test_somebody_who_lowers_the_barrier_ends_the_wait(host):
+    _, hook = raised(host, 9000)
+    host.podman.flag = None
+    refused(hook, "somebody turned Sync's maintenance mode off", "quiesce")
+    assert not stops(host)
+
+
+@pytest.mark.parametrize("limit", [600, 7200])
+def test_a_sync_that_falls_silent_is_waited_for_to_the_end_and_not_stopped(host, limit):
+    jobs, hook = raised(host, 100_000, limit=limit)
+    jobs.mute = 60
+    refused(hook, "no answer that can be used", "quiesce")
+    assert limit + drain.SLACK < jobs.now <= limit + drain.SLACK + oneoff.TURN + 5
+    assert not stops(host) and running(host) == BOTH
+
+
+def test_a_sync_that_answers_again_is_waited_for(host):
+    jobs, hook = raised(host, 200, 600)
+    real = host.podman._exec
+
+    def answer(name, words):
+        if words[-1] == "--json" and 50 <= jobs.now < 170:
+            return Outcome(1, b"healthcheck: no HTTP\n")
+        return real(name, words)
+
+    host.podman._exec = answer
+    barrier.quiesce(hook)
+    assert jobs.events[1][0] == "ended" and state.held(hook.store)
+    assert len(jobs.line) == 1
+
+
+def test_a_job_that_even_sync_does_not_stop_is_given_up(host):
+    jobs, hook = raised(host, 9000, limit=600, stuck=10**9)
+    refused(hook, "goes on after its time limit", "quiesce")
+    assert jobs.now > 600 + drain.SLACK and not stops(host)
+
+
+def test_a_one_off_that_came_during_the_wait_is_not_cut_off(host):
+    _, hook = raised(host)
+    host.podman.containers[oneoff.name(1, RUN_ID)] = Container(ONE.image)
+    refused(hook, "is still there", "quiesce")
+    assert not stops(host) and running(host) > BOTH
+
+
+# ``barrier_off``.
+
+
+def test_a_sync_that_gives_no_answer_keeps_the_record_for_the_next_run(host):
+    _, hook = raised(host)
+    silent(host)
+    refused(hook, "could not be looked at", "barrier_off")
+    host.podman._exec = type(host.podman)._exec.__get__(host.podman)
+    barrier.barrier_off(hook)
+    assert host.podman.flag is None
+
+
+def test_a_flag_that_does_not_go_down_fails(host):
+    _, hook = raised(host)
+    host.podman.answers["off"] = lambda *_: Outcome(1, b"No space left\n")
+    refused(hook, "maintenance mode off failed.*No space left", "barrier_off")
+
+
+def test_a_flag_whose_reason_cannot_be_read_is_not_forgotten(host):
+    _, hook = raised(host)
+    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    refused(hook, "Nothing says who .*no head", "barrier_off")
+    assert host.podman.flag == OURS
+
+
+def test_a_start_that_was_cut_off_is_made_again(host):
+    _, hook = raised(host)
+    barrier.quiesce(hook)
+    state.record_pending(hook.store, ["restart"])
+    state.lift_hold(hook.store)
+    barrier.barrier_off(hook)
+    assert running(host) == BOTH and host.podman.flag is None
+    assert state.read_pending(hook.store) == ()
+
+
+# The limits.
+
+
+def longest(made):
+    return sum(call.limit + call.grace for call in made)
+
+
+def test_each_hook_has_time_for_every_call_in_it(host):
+    plan, hook = PLAN.read_text(), Hook(host)
+    # Silent before, somebody's flag to read, and its own to raise.
+    silent(host, 1)
+    host.podman.flag = OURS
+    barrier.barrier_on(hook)
+    sums = {"barrier_on": longest(host.calls)}
+    # A wait to the end of the longest limit, with a last turn that begins just before.
+    host.calls.clear()
+    barrier.quiesce(hook)
+    last = calls.limit("drain") + oneoff.GRACE
+    waits = [each for each in host.calls if oneoff.DRAIN in each.argv]
+    flag = [each for each in host.calls if str(paths.IMAGE_FLAG) in each.argv]
+    assert len(waits) == len(flag) == 1
+    rest = longest(host.calls) - longest([*waits, *flag])  # Those are in the wait.
+    sums["quiesce"] = drain.MOST + drain.SLACK + last + rest
+    state.record_pending(hook.store, ["daemon-reload"])
+    # A unit that is not Sync's is looked at too.
+    host.plant(
+        paths.QUADLET_DIR / "parishkit-sync-mine.container",
+        b"[Container]\nImage=example.org/mine\n",
+    )
+    host.calls.clear()
+    barrier.barrier_off(hook)
+    sums["barrier_off"] = longest(host.calls)
+    for name, total in sums.items():
+        limit = before.LIMITS[name]
+        assert total < limit, (name, total)
+        row = rf"\| `{name}` \| [^|]+ \| {total:,.0f} \| {limit:,.0f} \|"
+        assert re.search(row, plan), (name, total)
+    assert before.LIMITS["barrier_off"] == units.LIMITS["barrier_off"]
+
+
+def test_busy_fits_in_the_shared_limit(host):
+    silent(host, 1)
+    assert barrier.busy(Hook(host)) == []
+    assert longest(host.calls) < before.hooks.SHORT
+
+
+# Whole runs.
+
+
+class Source(published.Releases):
+    """The releases, with what a later task writes: the images are fetched, and no
+    database is compared."""
+
+    def fetch(self, target, references, updater=None):
+        self.run.host.podman.images |= {*references}
+        return None
+
+    def check_schema(self, release_of, live):
+        return "not compared"
+
+
+def run(host):
+    """One run with ``--now`` of an updater that installs TWO itself: its status and
+    what it said."""
+    made = engines(host, Source())
+    made.updater["release"], made.run_id = THREE.tag, RUN_ID
+    status = made.perform(engine.Wanted(None), None)
+    return status, " ".join(made.terminal.getvalue().split())
+
+
+def undone(host, files, flag=None):
+    """That Sync is as before the update, and its jobs can go on."""
+    assert mine(host) == files and running(host) == BOTH
+    assert not state.held(host.durable()) and host.podman.flag == flag
+    assert host.stat(paths.CHANGING) is None
+    assert json.loads(host.read(paths.STATE))["release"] == ONE.tag
+    assert state.read_pending(host.durable()) == ()
+
+
+def test_a_run_waits_for_the_job_then_stops_sync_and_none_in_line_starts(host):
+    files, jobs, seen = mine(host), Jobs(host, 130, 600, 600), []
+    real = before.HOOKS["backup"]
+
+    def backup(context, *given):
+        seen.append((running(host), [*jobs.events], len(jobs.line), host.podman.flag))
+        return real(context, *given)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setitem(before.HOOKS, "backup", backup)
+        status, said = run(host)
+    ((ran, events, waiting, flag),) = seen
+    assert ran == set() and [what for what, _ in events] == ["started", "ended"]
+    assert waiting == 2 and flag == OURS
+    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert "Still waiting: 1 job runs" in said
+    # Given up: Sync runs again, and the jobs in line start.
+    jobs.tick(1)
+    undone(host, files)
+    assert [what for what, _ in jobs.events[2:]] == ["started"]
+
+
+def test_a_run_behind_a_persons_maintenance_mode_leaves_it_on(host):
+    files, host.podman.flag = mine(host), TOLD
+    status, said = run(host)
+    assert status != 0 and TOLD in said and "goes on behind it" in said
+    assert stops(host)
+    undone(host, files, TOLD)
+
+
+@pytest.mark.parametrize("when", [0, 100])
+def test_a_stuck_job_ends_the_run_with_nothing_stopped(host, when):
+    files, jobs = mine(host), Jobs(host, 9000, 600, stuck=when)
+    jobs.tick(1)
+    status, said = run(host)
+    assert status != 0 and "could not be stopped" in said
+    assert not stops(host)
+    undone(host, files)
+    assert [what for what, _ in jobs.events] == ["started"]
+
+
+def test_a_sync_that_gives_no_answer_puts_the_update_off(host):
+    files = mine(host)
+    silent(host)
+    status, said = run(host)
+    assert status != 0 and "no answer that can be used" in said and not stops(host)
+    undone(host, files)
+
+
+def begun(host):
+    """A run's server, with a job that ends in the wait."""
+    made = host.killed()
+    for name in ("registry", "ships", "answers", "images"):
+        setattr(made.podman, name, getattr(host.podman, name))
+    made.curl.defaults, made.cosign.signed = host.curl.defaults, host.cosign.signed
+    made.programs |= {k: v for k, v in host.programs.items() if k == str(paths.PYTHON)}
+    made.systemctl.boot()
+    made.podman.answers = dict(host.podman.answers)
+    return made
+
+
+@pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])
+def test_a_run_cut_at_any_call_is_undone_by_the_next(host, how, tmp_path):
+    files = mine(host)
+    whole = begun(host)
+    whole.podman.answers["bootstrap"] = bootstrap(whole, tmp_path)
+    Jobs(whole, 100)
+    run(whole)
+    flags, held, marked = set(), set(), 0
+    for at in range(len(whole.calls)):
+        made = begun(host)
+        made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
+        Jobs(made, 100)
+        made.at, made.how = at, how
+        try:
+            run(made)
+        except Killed:
+            assert how in ("before", "after")
+        flags.add(made.podman.flag)
+        held.add(state.held(made.durable()))
+        left = json.loads(made.read(paths.CHANGING) or b"{}")
+        if left.get("failed"):
+            # The undoing itself failed, in a person's run, who is told. (The timer's
+            # run would leave it to the next one.)
+            assert how == "fails"
+            marked += 1
+            continue
+        # The next run finds nothing newer, so it only undoes.
+        after = begun(made)
+        after.podman.flag = made.podman.flag
+        after.podman.answers["bootstrap"] = bootstrap(after, tmp_path)
+        listed(after, ONE)
+        status, said = run(after)
+        listed(after, TWO, ONE)
+        assert status == 0, (at, said)
+        undone(after, files)
+    if how in ("before", "after"):
+        assert flags == {None, OURS} and held == {True, False}
+    assert marked < 10 < len(whole.calls)

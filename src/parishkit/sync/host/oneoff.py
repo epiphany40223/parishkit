@@ -252,12 +252,13 @@ MOST_SERVICES = 32
 SERVICE = UNIT_PREFIX + r"[a-z0-9-]*\.service"
 SERVICES = f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}"
 # A wait for Sync's running steps to end (``drain``): at most ``$3`` seconds, asking
-# Sync's container every five. The last line of its output is then ``/health``'s
-# answer. While Sync cannot say whether a step runs, as when its database fails, this
-# ends after one pause, never at once: its caller asks again. With a reason in ``$4``
-# it first raises the maintenance flag. Once a hook is told to end (Ctrl-C, a lost
-# connection, a stop) it may start nothing, so the call itself lowers the flag, if it
-# is to (``$2``). Each command is in the background, so that bash acts on the signal
+# Sync's container every five, and again if that gives no answer. The last line of its
+# output is then ``/health``'s answer. While Sync cannot say whether a step runs, as
+# when its database fails, this ends after one pause, never at once: its caller asks
+# again. Told to ``ask``, it ends at the first answer, whatever runs. With a reason in
+# ``$4`` it first raises the maintenance flag. Once a hook is told to end (Ctrl-C, a
+# lost connection, a stop) it may start nothing, so the call itself lowers the flag, if
+# it is to (``$2``). Each command is in the background, so that bash acts on the signal
 # at once, and not when the command has ended.
 #
 # The signal also ends Podman's client, but not what it started in the container. So a
@@ -285,18 +286,25 @@ if [ -n "$reason" ]; then
   raising=
 fi
 while [ $SECONDS -lt $until ]; do
-  run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --idle
-  idle=$?
-  [ $idle = 0 ] && break
+  idle=0
+  if [ "$told" != ask ]; then
+    run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --idle
+    idle=$?
+  fi
+  case $idle in 0 | 3) ;; *) run sleep 5 ;; esac
+  [ $idle = 3 ] ||
+    { run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --json &&
+      exit; }
   run sleep 5
-  [ $idle = 3 ] || break
 done
 run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --json"""
 DRAINING = (str(paths.BASH), "-c", DRAIN, "bash", str(paths.PODMAN))
-LOWER, LEAVE = "lower", "leave"
+LOWER, LEAVE, ASK_ONLY = "lower", "leave", "ask"
 # How long one such call waits. A tool that is killed leaves its call, which holds
 # the locks until it ends: so the calls are short, and the tool makes one after another.
 TURN = 55
+# For how long a Sync that gives no answer is asked again.
+PATIENCE = 60
 # systemctl asked to do one thing, ``$2``, to several services, without waiting.
 # One it cannot do it to does not stop the others: a wait tells how each ended.
 ALL = 'exec "$1" --no-block "$2" $3'
@@ -362,7 +370,8 @@ def check(call):
     if argv[: len(DRAINING)] == DRAINING:
         told = argv[len(DRAINING) :]
         raises = len(told) == 3 and told[:2] == (LOWER, "0")
-        if not raises and told not in ((LOWER, str(TURN)), (LEAVE, str(TURN))):
+        turns = [(LOWER, str(TURN)), (LEAVE, str(TURN)), (ASK_ONLY, str(PATIENCE))]
+        if not raises and told not in turns:
             raise Unsafe(f"{call.what}: not a wait for Sync's running job")
         return
     if argv[:-1] in known:

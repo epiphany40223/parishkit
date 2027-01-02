@@ -261,6 +261,7 @@ structural tests enforce.
 | `install_config` | `setup`'s keyring with its first key, and the portal's name in `sync.yaml` ([The keyring and the settings](#the-keyring-and-the-settings)) |
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
+| `barrier` | the updater's hooks from there up to Sync's stop ([How an update waits for a job](#how-an-update-waits-for-a-job)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
 | `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
@@ -2045,8 +2046,8 @@ nothing stopped, and the flag may stay up until the next run.
   every second, for 7 s. The process tests show it with the real lock holder.
 - **A kill, a power cut, or a signal between two calls** leaves the flag up, so Sync
   starts no job. Such a moment is mostly short, as between the job's end and the hold.
-  But while Sync gives no answer, the repair pauses for 10 s at a time, for up to a
-  minute. So the terminal promises nothing for Ctrl-C. It says what Sync's pages say
+  But while Sync gives no answer, it is asked again for up to a minute, by a call that
+  lowers nothing. So the terminal promises nothing for Ctrl-C. It says what Sync's pages say
   too: if changes are still paused, run the installer again.
   No timer does it, as one does for an update.
 
@@ -2309,12 +2310,51 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | Hook | What it does |
 |---|---|
 | `running_release` | answers with the image of Sync's container, if that has a process, however Sync is: healthy or not, or still starting. Without a process, as between two restarts of a Sync that keeps crashing, it still answers while systemd has the service `active`, `activating`, `deactivating` or `reloading`. (`deactivating` is also a service that somebody stops just now: the newer updater asks again.) If there is no container then, the `Image=` of the installed unit is the answer. A Sync that is held, that somebody stopped, or that runs an image of another name is refused, and after an unfinished install or repair told to run that installer again |
-| `busy` | never: a hand-over interrupts nothing, and the next updater asks for itself |
+| `busy` | never, as long as it only hands over: that interrupts nothing, and the next updater asks for itself. Otherwise [as below](#how-an-update-waits-for-a-job) |
 | `prune` | removes what earlier runs left (below) |
 | `disk_needs` | asks for room for the release's images, unless both are here, and the margin, where Podman keeps its images; and for what a pull downloads first, 512 MiB, where Podman puts that (below) |
 | `images` | Sync's image and the Caddy image that the release's record names |
-| `preflight` | always refuses: this updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run |
-| `schema_read`, `barrier_on`, `barrier_off`, `backup`, `change`, `health`, `page`, `notify` | refuse too, as a second guard, and make no call |
+| `preflight` | **the one refusal:** it always refuses, by one constant (`before.INSTALLS`) that it asks before anything else, and that only task 15.7 of the deployment changes. This updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run. What it asks after that is [below](#how-an-update-waits-for-a-job) |
+| `barrier_on`, `quiesce`, `barrier_off` | [as below](#how-an-update-waits-for-a-job). No run gets there yet |
+| `schema_read`, `backup`, `change`, `health`, `page`, `notify` | not written yet: they refuse, and make no call |
+
+### How an update waits for a job
+
+`barrier` has the hooks up to Sync's stop, and the one that undoes them. They go by
+[the tables of the deployment
+spec](../deployment/spec.md#what-the-updater-does-by-health), and wait with the same
+calls as [a repair](#how-a-repair-waits-for-a-job).
+
+| Hook | What it does | If it can't |
+|---|---|---|
+| `preflight` | looks for what would fail the update, while Sync still runs: a one-off container that is there, a Sync that is held, a `trusted_proxies` in `sync.yaml` that could not get the network's subnet, and a `sync.yaml` that the running or the new release cannot read | refused |
+| `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
+| `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
+| `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync | given up: nothing was stopped, and the next try is in the next window |
+| `barrier_off` | starts Sync if it is held or its start was cut off, then lowers the flag | the next run of the timer tries again |
+
+- **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
+  to its end, the limit in Sync's settings and 105 s, and the update is given up. Before
+  the barrier such a Sync puts the update off: a repair is the way out.
+- **Time is what the calls took**, added up. An update's hook has no pause and no other
+  clock that a change of the server's time leaves alone. So the waiting call itself asks
+  again when Sync gives no answer.
+- **Whose the flag is:** an update's own has one form of reason (`barrier.MINE`), which
+  the next run knows. One that a killed repair left is taken over, and lowered at the
+  end: no repair can be at work while an update has the locks. Anybody else's stays up
+  with its reason, the update goes on behind it, and the log says so. If the reason
+  cannot be read, `barrier_off` fails rather than leave a flag that nobody lowers.
+- **Ctrl-C** during the wait lowers the flag at once, by the waiting call, as in a
+  repair. What else there is to undo, the next run does.
+- **After a kill or a power cut** the `changing` record is there, so the timer's next
+  run calls `barrier_off`.
+- **In a `--resume`** only the new release is asked to read `sync.yaml`, since such a run
+  never goes back; and one that fails leaves the flag up, as the shared engine undoes
+  nothing then.
+- **An image that is not on the server** is not asked, and the log says so. After a
+  hand-over the new one is always there, as the updater was taken out of it.
+
+### Cleaning up, room and releases
 
 **`prune`** has three parts: the sweep, the container that files are copied out of,
 and old images. A part that fails is only said, and the others are done all the same:

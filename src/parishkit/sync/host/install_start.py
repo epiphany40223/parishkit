@@ -189,7 +189,9 @@ def _maintenance(context):
             f"nobody needs it any more, {off}"
         )
     elif why := drain.lower(context):
-        context.note(f"{begins} A repair turned that on. {why}, or {off}")
+        context.note(
+            f"{begins} A repair turned that on. {why}. {drain.ONCE_MORE}, or {off}"
+        )
     else:
         context.note(drain.OFF_AGAIN)
 

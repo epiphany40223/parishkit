@@ -53,7 +53,7 @@ class Hook:
 
     def __init__(self, host, installed=False, stop=None):
         self.host, self.notes, self.store = host, [], host.durable(stop)
-        self.note, self.left = self.notes.append, 20000.0
+        self.note, self.left, self.made = self.notes.append, 20000.0, 0
         self.state = {"release": "sync-v1.2.3"} if installed else {"install_id": "x"}
         for read in ("fs_read", "fs_pread"):
             setattr(host, read, self.guarded(getattr(host, read)))
@@ -79,6 +79,12 @@ class Hook:
         """A held call, if one of the installer's holders takes it."""
         tables = (calls, install_server, install_config)
         assert any(each.holds(call.argv) for each in tables), call.argv
+        return self.counted(call)
+
+    def counted(self, call):
+        """Make the call, unless there were so many that a wait has no end."""
+        self.made += 1
+        assert self.made < 1000, "a wait that never ends"
         return self.host.run(call)
 
 

@@ -171,6 +171,7 @@ def test_each_calls_limit_is_its_own():
         "remove image": 120,
         "drain": 120,
         "drain theirs": 120,
+        "health again": 125,
     }
     # The host command says how long a killed run's call may hold the lock, and
     # takes the two from where it can read them.
