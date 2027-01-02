@@ -6,6 +6,26 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.64.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.63.0...stewardship-v1.64.0) (2027-01-02)
+
+
+### Features
+
+* **stewardship:** list Report emails under Reports and queries ([9366401](https://github.com/epiphany40223/parishkit/commit/9366401505e20eaf64e4ac4ac14c8953c8baae32))
+* **stewardship:** say that a user change voids the test email ([954aa65](https://github.com/epiphany40223/parishkit/commit/954aa659c9f4b67008b0052986319353f0c1681f))
+* **sync:** add the image's commands and the table of host calls ([9fa5580](https://github.com/epiphany40223/parishkit/commit/9fa5580cb01b1e56882141108941d31c569ae38e))
+* **sync:** give each Settings section its own page ([7b9f0c3](https://github.com/epiphany40223/parishkit/commit/7b9f0c3d960d7275790fbb060ed73992ffadddea))
+* **sync:** give the host tools the shared files and a table of calls ([d78bbce](https://github.com/epiphany40223/parishkit/commit/d78bbce6cc7ee68ce5308854342a8327bd5bb0c7)), refs [#2225](https://github.com/epiphany40223/parishkit/issues/2225) [#2226](https://github.com/epiphany40223/parishkit/issues/2226)
+
+
+### Bug Fixes
+
+* count a stopped job as finished only when its group is empty ([64d4071](https://github.com/epiphany40223/parishkit/commit/64d40711b979b25f63fddbbb7dc6b941a4fdd0e9)), refs [#2723](https://github.com/epiphany40223/parishkit/issues/2723)
+* **parishsoft:** check page size and totals in the smoke test ([f62c0ed](https://github.com/epiphany40223/parishkit/commit/f62c0ed406038ff66a1a901c831fd136c66410ff)), refs [#2729](https://github.com/epiphany40223/parishkit/issues/2729)
+* **parishsoft:** read whole lists for the tools, 500 rows a page ([4e789fb](https://github.com/epiphany40223/parishkit/commit/4e789fb37c68b9eaaf223a21ea1150ab0044df4a)), refs [#2729](https://github.com/epiphany40223/parishkit/issues/2729)
+* **stewardship:** keep keys pressed on a button out of the text ([c61720b](https://github.com/epiphany40223/parishkit/commit/c61720bc4d525cede08681b2c7da783234620f7e))
+* stop a job's whole group, and let a caller cancel and limit it ([2552fae](https://github.com/epiphany40223/parishkit/commit/2552fae0490752b4ee1d22a92fedc6c8f1c5dd80))
+
 ## [1.63.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.62.0...stewardship-v1.63.0) (2027-01-01)
 
 
