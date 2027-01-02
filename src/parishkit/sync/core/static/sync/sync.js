@@ -619,14 +619,29 @@
   }
 
   /**
+   * The other line that says ``control``'s reason already, or null: the one
+   * it names (data-reason-also), while that shows the very words its own
+   * line would. So two controls side by side that wait for the same thing
+   * say it once in view: its own line leaves the words out (``reasonOn``)
+   * and keeps its room, and the control is described by the other's.
+   */
+  function alsoSaidOn(control) {
+    var line = lineFor(document.getElementById(control.getAttribute("data-reason-also") || ""));
+    var top = line && topReason(reasonsOf(control));
+    var words = top && top !== "busy" ? reasonText(control, top) : "";
+    return words && lineParts(line).why === words ? line : null;
+  }
+
+  /**
    * The highest reason among the controls whose reason line ``line`` is
    * (REASONS order), as {reason, words}, the words of the first such
-   * control that has them; or null.
+   * control that has them; or null. One that another line says
+   * (``alsoSaidOn``) isn't among them.
    */
   function reasonOn(line) {
     var best = null;
     document.querySelectorAll("[data-unavailable]").forEach(function (el) {
-      if (el.tagName === "FORM" || reasonLineOf(el) !== line) {
+      if (el.tagName === "FORM" || reasonLineOf(el) !== line || alsoSaidOn(el)) {
         return;
       }
       var top = topReason(reasonsOf(el));
@@ -712,6 +727,12 @@
         describe(el);
       }
     });
+    if (line.id) {
+      // What these say depends on what this one shows (``alsoSaidOn``).
+      document.querySelectorAll('[data-reason-also="' + line.id + '"]').forEach(function (el) {
+        render(reasonLineOf(el));
+      });
+    }
   }
 
   // A polite live region, visually hidden, that repeats an outcome a
@@ -818,7 +839,7 @@
    *   while that request is out;
    * - while it has another reason (one sync.js keeps, or one the server
    *   drew, aria-disabled with no data-unavailable), its line's reason
-   *   part;
+   *   part, or that of the line that says it already (``alsoSaidOn``);
    * - nothing while it is available, or "quiet", or the part is empty.
    *
    * A line's parts are never named by a control otherwise, so a screen
@@ -831,7 +852,8 @@
       return;
     }
     var link = linkOf(control); // first, before its description changes
-    var line = reasonLineOf(control);
+    var own = reasonLineOf(control);
+    var line = alsoSaidOn(control) || own;
     var working = control.pkWorkingLine && control.pkWorkingLine.isConnected ? control.pkWorkingLine : null;
     var top = topReason(reasonsOf(control)) ||
       (control.getAttribute("aria-disabled") === "true" ? "drawn" : null);
@@ -839,7 +861,7 @@
     // The parts this may name or take away: of every line the control
     // has (its reason line, its request's, the one its markup names) and
     // the part it named last.
-    var mine = [control.pkDescribed].concat(partIds(line), partIds(working), partIds(link));
+    var mine = [control.pkDescribed].concat(partIds(own), partIds(line), partIds(working), partIds(link));
     var want = null;
     if (top && top !== "quiet") {
       if (top === "busy" && working && (!line || line.hasAttribute("data-reason-owner"))) {

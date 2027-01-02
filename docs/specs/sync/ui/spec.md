@@ -306,6 +306,11 @@ no dependencies and no build step
   - A control whose reason another control says (the wizard's ways off a
     step while its primary says "Saving…") is quiet: unavailable with no
     words and no line of its own.
+  - Two controls side by side that wait for the same thing say it once in
+    view. One names the other's line (`data-reason-also`, Preview that of
+    Save): while that shows the very words of its own reason, its own line
+    stays empty and keeps its room, and it is described by the other's. With
+    different reasons each line has its own.
   - A control may declare its line (`data-reason-line`). A page that
     declares its lines (`data-lines-declared`, the module pages) never
     gets a line made up for a control that has none: the helper says so on
