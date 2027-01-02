@@ -455,7 +455,24 @@ def form(
         "stale": {"who": who(stale.who), "when": stale.when} if stale else None,
         "locked": locked,
         "new": new,
-        "preview": runs.PREVIEWS,
+    }
+
+
+def draws_the_form(request, name: str) -> bool:
+    """Whether an answer has the form in it, and not one table, History's
+    paging or the switch. Only then are the slots' states read, as each read
+    opens its credential."""
+    return regions(name).get(inplace.region(request), REGION) == REGION
+
+
+def preview_part(request, name: str, record: str = "") -> dict:
+    """Why Preview can't be used now, and what the last one of ``record``
+    found, where they are shown."""
+    if not draws_the_form(request, name):
+        return {}
+    return {
+        "preview_refused": runs.preview_refusal(name),
+        "preview": runs.preview(name, record),
     }
 
 
@@ -596,10 +613,8 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
     ]
     views = "&".join(t["query"] for t in tables if t["query"])
     page = page_state(request, loaded, tab=tab, keep=views)
-    # Only the whole page shows the credentials and Check now: a table's read
-    # and History's paging don't read the slots' states (each one opens its
-    # credential).
-    whole = regions(name).get(inplace.region(request), REGION) == REGION
+    # Only the whole page shows the credentials and Check now.
+    whole = draws_the_form(request, name)
     if whole:
         nodes = schema.collections(loaded.tree)
         for shown in tables:
@@ -623,6 +638,7 @@ def module_context(request, loaded: Loaded, *, tab="settings", state=None) -> di
         "tables": tables,
         "jobs": loaded.manifest.jobs,
         "runs": runs.RUNS,
+        **preview_part(request, name),
         "tab": tab,
         **page,
     }
@@ -1024,6 +1040,7 @@ def record_context(
         "readonly": readonly(node.item, record, label) if loaded.damage else None,
         "unavailable": locked,
         "history": history(url, loaded, paging, (collection, record_id)),
+        **preview_part(request, name, record_id),
         "tab": tab,
         "url": url + paging.query(tab),
         "duplicate": reverse("sync:record-new", args=[name, collection])
@@ -1081,6 +1098,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
         "form": state,
         "readonly": [] if loaded.damage else None,
         "unavailable": locked,
+        "preview_refused": runs.preview_refusal(name),
         "url": request.get_full_path(),
     }
 

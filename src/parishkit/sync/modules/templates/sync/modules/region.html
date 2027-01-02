@@ -34,6 +34,7 @@ page showed them (UI-R-012).
     {% if readonly is not None %}{% include "sync/modules/readonly.html" %}{% else %}{% include "sync/modules/form.html" %}{% endif %}
     {% if kind == "module" %}{% if credentials %}{% include "sync/modules/credentials.html" %}{% endif %}{% for table in tables %}{% include "sync/modules/collection.html" %}{% endfor %}
     {% endif %}
+    <div id="cf-preview-region">{% include "sync/jobs/preview.html" %}</div>
   </div>
   {% if kind == "module" %}<div role="tabpanel" id="panel-schedule" aria-labelledby="tab-schedule"{% if tab != "schedule" %} hidden{% endif %}>{% include "sync/modules/schedule.html" %}</div>{% endif %}
   <div role="tabpanel" id="panel-history" aria-labelledby="tab-history"{% if tab != "history" %} hidden{% endif %}>

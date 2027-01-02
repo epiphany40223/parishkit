@@ -7,7 +7,24 @@ damaged config with a plain reason (``storage.Damaged``). What a Preview is
 asked for, and what #2214 adds for it, is in the jobs spec (Preview runs).
 """
 
-PREVIEWS = "Previews arrive in a later version of Sync."
+from django.utils import timezone
+
+
+def preview_refusal(name: str) -> str:
+    """Why this module's Preview button is unavailable now, or nothing."""
+    from parishkit.sync.jobs import previews
+
+    refused = previews.refusal(name)
+    return refused.message if refused else ""
+
+
+def preview(name: str, record: str = "") -> dict | None:
+    """What the page's Preview panel shows (``jobs.panel``), if anything."""
+    from parishkit.sync.jobs import panel
+
+    return panel.panel(name, record, timezone.now())
+
+
 RUNS = (
     "Sync can't run jobs yet: runs and schedules arrive in a later version. "
     "Until then nothing here runs, even while the module is on."

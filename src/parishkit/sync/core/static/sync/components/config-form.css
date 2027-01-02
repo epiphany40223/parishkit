@@ -66,7 +66,26 @@
 .cf-actions .cf-return { margin-inline-start: auto; }
 /* Wide enough for the spinner too, so saving moves nothing beside it. */
 .cf-save { min-width: 6rem; }
-.cf-preview-reason { font-size: var(--text-sm); color: var(--text-muted); }
+/* Why Preview is unavailable: under the buttons, which keep their places. */
+.cf-preview-reason { order: 1; flex: 1 0 100%; min-height: 1.5em; font-size: var(--text-sm); color: var(--text-muted); }
+/* The Preview: last on its tab, and as wide as the form. */
+.cf-preview { max-width: 46rem; margin-top: var(--s6); }
+.cf-preview-headline { margin: 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; text-wrap: balance; overflow-wrap: anywhere; }
+.cf-preview-of { color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; white-space: nowrap; }
+.cf-preview-words { margin: var(--s1) 0 0; overflow-wrap: anywhere; }
+.cf-preview-note { display: flex; align-items: flex-start; gap: var(--s2); margin: var(--s2) 0 0; color: var(--warning); }
+.cf-preview-note .icon { flex: none; margin-top: .2rem; }
+.cf-preview-list { margin-top: var(--s4); }
+.cf-preview-list summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2rem; color: var(--accent-text); font-weight: 500; cursor: pointer; }
+.cf-preview-list summary .icon { transform: rotate(-90deg); }
+.cf-preview-list[open] summary .icon { transform: none; }
+.cf-preview-list .table-wrap { margin-top: var(--s2); }
+.cf-preview-facts { max-width: none; margin-top: var(--s4); }
+.cf-changes { table-layout: fixed; overflow-wrap: anywhere; }
+/* Whom has the most room, as an address breaks badly. */
+.cf-changes th:nth-child(1) { width: 23%; }
+.cf-changes th:nth-child(2) { width: 42%; }
+.cf-changes td, .cf-changes tbody th { vertical-align: top; }
 .cf-status { align-items: flex-start; }
 /* The form's line reserves room for both its parts filled, an outcome
    and a reason: two lines wide, four on a phone (below), so neither
@@ -137,6 +156,17 @@
    message (a refusal: two lines wide, four on a phone), so neither the
    wait reason nor a refusal moves the buttons below it. */
 .cf-dialog-status { min-height: 3em; margin: var(--s3) 0 0; }
+
+/* On a phone each change is one block: whom, then what and why. */
+@media (width < 40rem) {
+  .cf-changes, .cf-changes tbody { display: block; }
+  .cf-changes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cf-changes tbody tr { display: flex; flex-direction: column; padding-block: var(--s2); border-bottom: 1px solid var(--border); }
+  .cf-changes tbody tr:last-child { border-bottom: 0; }
+  .table.cf-changes tbody th, .table.cf-changes tbody td { width: auto; padding: 0 min(var(--s3), 4vw); border-bottom: 0; text-align: start; }
+  .cf-changes tbody th { order: -1; }
+  .cf-changes td:last-child { font-size: var(--text-sm); color: var(--text-muted); }
+}
 
 @media (width < 40rem) {
   /* A notice's action goes under its text in the family layer (#2643). */

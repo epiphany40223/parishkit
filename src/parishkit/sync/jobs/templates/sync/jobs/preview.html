@@ -1,0 +1,45 @@
+{% load static sync_time %}{% comment %}
+The Preview of what this page edits (jobs/panel.py): how far it is, and then
+what it would do. It is the last part of its tab, so nothing below it moves.
+What a module says here names people, and is escaped like any other text. The
+roles are written out because config-form.css stacks the cells on a phone,
+which takes a table's own roles away in some browsers.
+{% endcomment %}{% if preview %}{% with run=preview.each.run list=preview.list %}<section class="panel cf-preview" aria-labelledby="cf-preview-h">
+  <div class="panel-header">
+    <h2 id="cf-preview-h" tabindex="-1">Preview</h2>
+    <div class="actions">{% include "sync/jobs/badge.html" with badge=preview.badge %}{% if preview.each.can_cancel %}{% include "sync/jobs/cancel.html" with each=preview.each region="cf-preview" %}{% endif %}</div>
+  </div>
+  <div class="panel-body">
+    {% if preview.state == "under_way" %}{% with step=preview.step %}
+    {% if not run.started_at %}<p class="cf-preview-headline">{% if preview.each.place == 1 %}Next in line{% else %}Number {{ preview.each.place }} in line{% endif %}</p>
+    <p class="runs-words">{{ preview.each.reason }}</p>
+    {% else %}<p class="cf-preview-headline">{{ step.title }}{% if preview.of > 1 %} <span class="cf-preview-of">Step {{ preview.number }} of {{ preview.of }}</span>{% endif %}</p>
+    <p class="runs-words">{% firstof step.progress.phase step.words "Starting." %}</p>
+    <div class="runs-progress">{% if step.progress.total %}<div class="progress" role="progressbar" aria-label="{{ step.title }}" aria-valuemin="0" aria-valuemax="{{ step.progress.total|stringformat:'d' }}" aria-valuenow="{{ step.progress.done|stringformat:'d' }}" aria-valuetext="{{ step.progress.count }}"><span></span></div>{% endif %}<span class="runs-count">{{ step.progress.count }}</span></div>{% endif %}
+    {% include "sync/jobs/cancel_line.html" with each=preview.each %}{% endwith %}
+    {% elif preview.state == "ended" %}
+    <p class="cf-preview-headline">{% if run.cancel_at %}The Preview was cancelled{% else %}The Preview couldn't finish{% endif %}</p>
+    {% if preview.bad.words and not preview.never %}<p class="cf-preview-words">{% if preview.bad is not preview.own %}{{ preview.bad.title }}: {% endif %}{{ preview.bad.words }}</p>{% endif %}
+    {% else %}
+    <p class="cf-preview-headline">{{ preview.headline }}</p>
+    {% if preview.summary %}<p class="cf-preview-words">{{ preview.summary }}</p>{% endif %}
+    {% if preview.stale %}<p class="cf-preview-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>The saved settings have changed since. Preview again to see what would happen now.</span></p>{% endif %}
+    {% if preview.errors %}<p class="cf-preview-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>{{ preview.errors }} on the way. <a id="cf-preview-log" href="{% url 'sync:logs' %}?run={{ run.pk }}&amp;range=all">The run's log</a> says more.</span></p>{% endif %}
+    {% if list.rows %}<details class="cf-preview-list" open>
+      <summary><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-down"/></svg>{{ list.heading }}</summary>
+      {% if list.more %}<p class="cf-preview-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>{{ list.more }} not shown.</span></p>{% endif %}
+      <div class="table-wrap" tabindex="0" role="region" aria-label="What this Preview would change">
+        <table class="table cf-changes" role="table">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Change</th><th role="columnheader" scope="col">Who or what</th><th role="columnheader" scope="col">Why</th></tr></thead>
+          <tbody role="rowgroup">{% for what, whom, why in list.rows %}
+            <tr role="row"><td role="cell">{{ what }}</td><th class="primary-cell" role="rowheader" scope="row">{{ whom }}</th><td role="cell">{{ why }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if list.range %}<div class="table-footer"><span>{{ list.range }}</span>
+        <div class="actions"><button class="btn btn-sm" type="button" id="cf-preview-previous"{% if not list.previous %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-left"/></svg>Previous</button><button class="btn btn-sm" type="button" id="cf-preview-next"{% if not list.next %} aria-disabled="true"{% endif %}>Next<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-right"/></svg></button></div></div>{% endif %}
+    </details>{% endif %}
+    {% endif %}
+    <p class="runs-facts cf-preview-facts">{% if preview.saved %}It tried what is saved now.{% elif preview.state == "finished" and not preview.stale %}It tried edits that are not saved.{% else %}Nothing was saved.{% endif %} By {{ run.actor }}{% if run.ended_at %}, ended {% local_time run.ended_at %} (<a id="cf-preview-run" href="{% url 'sync:run' run.pk %}">run {{ run.pk }}</a>). Shown for a day.{% else %}, on {% local_time run.queued_at %} (run {{ run.pk }}).{% endif %}</p>
+  </div>
+</section>{% endwith %}{% endif %}

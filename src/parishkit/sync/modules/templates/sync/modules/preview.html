@@ -1,6 +1,6 @@
 {% load static %}{% comment %}
-Preview this change: unavailable with its reason until previews exist
-(#2214, which replaces this include; jobs spec, "Preview runs"). UI-R-013:
-the reason is shown beside the button, as its description.
-{% endcomment %}<button class="btn" type="button" id="cf-preview" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="cf-preview-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-eye"/></svg>Preview this change</button>
-<span class="cf-preview-reason" id="cf-preview-reason" data-line-parts><span class="status-words"><span id="cf-preview-reason-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-reason-reason" data-line-part="reason">{{ form.preview }}</span></span></span>
+Preview this change (jobs spec, "Preview runs"), with the reason beside it
+while it is unavailable, as its description (UI-R-013). What it finds is in
+the panel at the end of the tab (sync/jobs/preview.html).
+{% endcomment %}<button class="btn" type="button" id="cf-preview"{% if preview_refused %} aria-disabled="true" data-unavailable="prerequisite"{% endif %} aria-describedby="cf-preview-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-eye"/></svg>Preview this change</button>
+<span class="cf-preview-reason" id="cf-preview-reason" data-line-parts><span class="status-words"><span id="cf-preview-reason-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-reason-reason" data-line-part="reason">{{ preview_refused }}</span></span></span>
