@@ -259,7 +259,17 @@ It shows:
 
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
-his word at that time. One question stands out: whether answering one date of a
+his word at that time, as Google sends mail for it.
+
+**Nothing else is answered before it has shown that no guest is lost.** Sync sends
+a list with the calendar alone, and says with it that others were left out. If
+Google took it for the whole list, every other guest would be removed from the
+event. So the made-up event has at least two other guests, and afterwards each must
+still be there, with the answer that they gave. Until then the module's settings
+have that one room, where nobody else has an invitation waiting. If a guest is
+missing, the module stays off, and the way of answering changes.
+
+Another question is whether answering one date of a
 series changes the version of its other dates, and one room's answer that of the
 same event in another room ([Asking Google](#asking-google)). What Google says to
 an answer comes together in two places: `Google.answer`, and `send` in
