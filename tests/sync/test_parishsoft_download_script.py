@@ -3,7 +3,9 @@
 import importlib.util
 import json
 import logging
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -154,6 +156,10 @@ def test_a_key_that_opens_two_loads_the_one_that_was_named(run, asked):
         b"6" not in r.body for r in asked if b"organizationIDs" in (r.body or b"")
     )
     assert code == 0 and "All is as Sync expects." in said
+    assert (
+        "  The key opens 2 organizations. Rows of others were dropped; the tables of "
+        "sizes and fields still count them.\n" in said
+    )
 
 
 def test_a_parish_as_sync_expects_it(run, asked):
@@ -161,6 +167,7 @@ def test_a_parish_as_sync_expects_it(run, asked):
     parish.ANSWERS["ministry/301/minister/list"][0]["endDate"] = "2999-01-01"
     code, said = run("--send")
     assert code == 0, said
+    assert "The key opens" not in said
     for line in (
         "Parish: St. Example Parish",
         "Organizations that the key reaches: 1",
@@ -278,7 +285,7 @@ def test_an_empty_roster_without_a_total(run, script, asked):
         rows = session.seen[TYPES].lists[str(n)] = script.Rows()
         session.count(TYPES, rows, answer, True)
         session.count(TYPES, rows, [], False)
-    assert session.seen[TYPES].all().no_rows == {"a bare list": 1, None: 2}
+    assert session.seen[TYPES].all().no_rows == {"a bare list": 1, "something else": 2}
     wrong = script.report(session, OWN)
     assert f"{TYPES}: an empty roster without a total of 0" in wrong
 
@@ -455,6 +462,60 @@ def test_an_end_that_nobody_foresaw(run, script, monkeypatch, error, words):
     code, said = run("--send")
     assert code == 1 and said.endswith(f"\n{words}\n")
     script.quietly(type(error), error, None)  # before or after all of that
+
+
+@pytest.mark.parametrize(
+    ("paging", "shown"),
+    [
+        ({"totalRecords": 0}, 0),
+        ({"totalRecords": 12}, 12),
+        ({"totalRecords": "Ann Example"}, "something else"),
+        ({"totalRecords": True}, "something else"),
+        ({"totalRecords": ["Ann"]}, "something else"),
+        ("Ann Example", "something else"),
+        (None, "something else"),
+    ],
+)
+def test_the_total_of_a_roster_without_rows(script, paging, shown):
+    """A whole number, or nothing of what came."""
+    session = script.Watched("https://x.example/api/v2")
+    rows = script.Rows()
+    session.count(TYPES, rows, {"data": [], "pagingInfo": paging}, True)
+    assert rows.no_rows == {shown: 1}
+
+
+def started(place, lines):
+    """Start the script as a program, with these lines in the place of the
+    package that it imports first after Django. It asks nothing."""
+    (place / "requests.py").write_text(lines)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--api-key-file", "none"],
+        env=os.environ | {"PYTHONPATH": f"{place}{os.pathsep}{ROOT / 'src'}"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_an_import_that_breaks_shows_its_kind_alone(tmp_path):
+    """Python would show a traceback, with paths and the error's words."""
+    ended = started(tmp_path, 'raise OSError("Ann Example")')
+    assert (ended.returncode, ended.stderr) == (1, "")
+    assert ended.stdout == "\nIt ended with OSError.\n"
+
+
+def test_a_warning_of_an_import_is_not_shown(tmp_path):
+    """It has a path in it. The real package is imported after it."""
+    warns = (
+        "import sys, warnings\n"
+        'warnings.warn("Ann Example")\n'
+        f"sys.path.remove({str(tmp_path)!r})\n"
+        'del sys.modules["requests"]\n'
+        "import requests\n"
+    )
+    ended = started(tmp_path, warns)
+    assert (ended.returncode, ended.stderr) == (0, "")
+    assert ended.stdout.startswith("Nothing was asked.")
 
 
 def test_the_words_of_what_python_shows_itself(script, capsys):

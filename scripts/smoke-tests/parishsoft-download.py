@@ -37,7 +37,9 @@ def quietly(kind, error, trace) -> None:
 
 
 if __name__ == "__main__":
-    sys.excepthook = quietly  # also while the next lines are read
+    # Also while the next lines are read. A warning shows a path.
+    sys.excepthook = quietly
+    warnings.simplefilter("ignore")
 
 import django  # noqa: E402
 import requests  # noqa: E402
@@ -194,8 +196,7 @@ class Watched(requests.Session):
                 for row in rows
             }
         if name in PERSON and not rows and first:
-            total = (answer.get("pagingInfo") or {}) if envelope else {}
-            seen.no_rows[total.get("totalRecords") if envelope else "a bare list"] += 1
+            seen.no_rows[total_of(answer) if envelope else "a bare list"] += 1
         for row in rows:
             if name in OWNER:
                 seen.owners[str(row.get(OWNER[name]))] += 1
@@ -234,6 +235,14 @@ def memory() -> int:
     return most if sys.platform == "darwin" else most * 1024
 
 
+def total_of(answer: dict) -> int | str:
+    """The total that a page names. Anything but a whole number could be
+    anybody's data, and isn't shown."""
+    paging = answer.get("pagingInfo")
+    total = paging.get("totalRecords") if isinstance(paging, dict) else None
+    return total if type(total) is int else "something else"
+
+
 def report(session: Watched, organization: int | None) -> list[str]:
     """Print what came, and return what isn't as Sync expects."""
     wrong = []
@@ -264,6 +273,11 @@ def report(session: Watched, organization: int | None) -> list[str]:
             if none or (other and len(session.names) < 2):
                 wrong.append(f"{name}: not every row names this organization")
     print("  Families, family groups and the rosters name none.")
+    if organization is not None and len(session.names) > 1:
+        print(
+            f"  The key opens {len(session.names)} organizations. Rows of others were "
+            "dropped; the tables of sizes and fields still count them."
+        )
 
     print("\nFields that Sync needs: filled, empty, left out:")
     for name, fields in FIELDS.items():
@@ -390,7 +404,6 @@ def main(arguments: list[str] | None = None) -> int:
     """Look, and end in a fixed sentence whatever happens: a traceback, or what an
     error says, would show paths, the key or a person, and this is sent on."""
     logging.disable()  # the client's own lines
-    warnings.simplefilter("ignore")
     try:
         return look(arguments)
     except Unusable as error:
