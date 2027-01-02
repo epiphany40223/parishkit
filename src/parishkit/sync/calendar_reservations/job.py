@@ -78,6 +78,9 @@ def run(ctx: Context) -> str:
         return "There are no calendars yet."
     if not ctx.config.domains:
         raise StepFailed(NO_DOMAIN)
+    used = trial.used(ctx)
+    if used and not ctx.preview:
+        return f"{NOTHING} {used}"  # no failure, which each run would repeat
     calendars = len(ctx.config.calendars)  # all, also in a Preview of one
     if not ctx.preview and (held := trial.too_much(calendars)):
         raise StepFailed(f"{NOTHING} {held}")
@@ -88,7 +91,7 @@ def run(ctx: Context) -> str:
     most, many = ctx.config.most_declines, declined(plans)
     over = many > most
     answers = sum(1 for _ in of(rooms, Answer.ACCEPT, Answer.DECLINE))
-    held = trial.too_much(calendars, answers)
+    held = trial.too_much(calendars, answers) or used
     if ctx.preview:
         would(ctx, rooms, tally)
     elif over:
@@ -98,7 +101,8 @@ def run(ctx: Context) -> str:
         )
         raise StepFailed(" ".join([told, *some(tally.faults)]))
     elif held:
-        raise StepFailed(" ".join([f"{NOTHING} {held}", *some(tally.faults)]))
+        # The settings have one calendar then, and it can be used.
+        raise StepFailed(f"{NOTHING} {held}")
     else:
         answer(ctx, google, rooms, tally, began + RUN)
         note_left(ctx, rooms)
@@ -285,6 +289,8 @@ def send(
     """Send one answer, log it and count it. Everything that Google may say to
     an answer comes together here."""
     accept = one.answer is Answer.ACCEPT
+    trial.use(ctx)
+    sent = None
     try:
         sent = google.answer(room.calendar, one.event, accept, zone=ctx.zone, ends=ends)
         if sent is Sent.DONE:
@@ -308,6 +314,8 @@ def send(
                     one,
                 ),
             )
+        elif sent is not Sent.DONE:
+            trial.give_back(ctx)
     if sent is Sent.DONE:
         if accept:
             tally.accepted += 1
@@ -372,8 +380,11 @@ def note_left(ctx: Context, rooms: list[Room]) -> None:
 
 
 def forget(ctx: Context, rooms: list[Room]) -> None:
-    """Drop what is kept of calendars that are no longer in the settings."""
+    """Drop what is kept of calendars that are no longer in the settings. The
+    mark of the one answer stays while it counts (``trial``)."""
     kept = {start + room.record for room in rooms for start in (LEFT, CHANGED)}
+    if trial.TRIAL:
+        kept.add(trial.KEY)
     for key in set(ctx.state.keys()) - kept:
         ctx.state.delete(key)
 

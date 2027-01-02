@@ -286,10 +286,20 @@ have that one room, where nobody else has an invitation waiting. If a guest is
 missing, the module stays off, and the way of answering changes.
 
 **Sync holds itself to that** (`calendar_reservations/trial.py`). Until the constant
-there is changed, a run answers one invitation in one calendar at most. With more
-calendars in the settings it fails before it asks Google, and with more to answer
-before the first answer, each with the reason. A Preview lists everything, and says
-that a run would answer nothing. The module's page says so for as long as it holds.
+there is changed, Sync answers one invitation in one calendar, and then no more:
+
+- With more calendars in the settings a run fails before it asks Google, and with
+  more to answer before the first answer, each with the reason.
+- As the module runs every 15 minutes, the answer is marked as used before it is
+  sent. The mark is taken away only if Google surely didn't take the answer: one
+  in doubt was the one.
+- The mark belongs to the number of the module's saved settings. Another answer
+  needs somebody who changes the settings and saves them. Until then each run ends
+  well, asks Google nothing, and says why: one that fails every 15 minutes would
+  only make alerts.
+- A Preview lists everything, and says that a run would answer nothing. The
+  module's page tells of the hold for as long as it lasts.
+
 The CLI tool's schedule is off during this test, as it could answer first: the run
 must say "Accepted 1" and its log have the event's line.
 

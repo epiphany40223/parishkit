@@ -55,31 +55,39 @@ Then choose this credential for Calendar reservations, on the same page.
 
 **Nobody else's invitation may be answered before this has worked.** It shows
 that an answer leaves the other guests on the event. Until then Sync holds itself
-back: as long as the module's page says so, a run answers one invitation in one
-calendar at most, and none at all if there is more.
+back: as long as the module's page says so, it answers one invitation in one
+calendar, and then no more. If more is waiting, it answers none at all.
 
 1. **Turn off the schedule of your old tool.** It would answer the room first, and
    you would see its answer and not Sync's.
 2. Choose a room for which nobody else's invitation is waiting. Invite that room
-   and **two other people who know of this** to an event of yours. One of them
-   accepts it before you go on.
+   and **two other people who know of this** to an event of yours that doesn't
+   repeat. One of them accepts it before you go on.
 3. On **Modules**, Calendar reservations: enter your domain under Who may book,
    and save. Add that one room under Calendars, and no other.
 4. Choose Preview this change on the module's page. It sends nothing, and works
    while the module is off. It must list your event alone, as Accept. If it lists
-   anything else, stop here.
+   anything else, stop here: leave the module off, and turn the schedule of your old
+   tool on again.
 5. Right after that, turn the module on, and choose Run now on the **Runs** page.
    Google sends mail for the answer.
-6. Turn the module off again, and the schedule of your old tool on.
-7. Open that run on the **Runs** page. It must say **"Accepted 1"**, and under Logs
-   of this run there must be a line "Accepted" with your event's title. If not,
-   Sync didn't answer, and the event shows nothing: say so to whoever looks after
-   Sync.
+6. **Wait until the run has ended and says "Accepted 1".** If you turn the module
+   off while the run still waits for its turn, it is skipped. Then turn the module
+   off, and the schedule of your old tool on. Do that too if the run ends and says
+   anything else.
+7. Under Logs of this run there must be a line "Accepted" with your event's title.
+   If it isn't there, or the run didn't say "Accepted 1", the event shows nothing:
+   say so to whoever looks after Sync.
 8. Look at the event in your own calendar. The room has accepted, and **both
    people are still there**, one with the answer already given.
 
 If one of them is missing, leave the module off. In any case tell whoever looks
 after Sync what you saw.
+
+**If it has to be done again:** Sync has used up its one answer, also when it isn't
+known whether Google took it. Its runs then say that they answer nothing. So first
+change a number in the module's settings, such as the most reservations to decline
+in one run, and save. Then begin again at 1, with another event.
 
 ## 5. All rooms
 
@@ -96,8 +104,9 @@ nothing is waiting, so look again when somebody has booked.
 
 ## 7. Change over
 
-1. Wait for the version of Sync whose module page no longer says that a run answers
-   one invitation at most. Before it, a run with several rooms answers nothing.
+1. Wait for the version of Sync whose module page no longer says that it answers one
+   invitation and then no more. Before it, each run with several rooms fails and
+   answers nothing, so leave the module off.
 2. Turn off the schedule of your old tool.
 3. Turn the module on. It runs every 15 minutes.
 4. Once the old tool is off for good, take its wide scope away, at the place of
@@ -114,8 +123,8 @@ scope the old tool can't run, so give it back first.
   calendar from the module's page. Nothing was answered for it unless the log says
   so.
 - **The Preview lists more than your event** (step 4): somebody else's invitation
-  waits in that room. Don't turn the module on. Delete the room in Sync, and begin
-  again with another.
+  waits in that room. Don't turn the module on, and turn the schedule of your old
+  tool on again. Delete the room in Sync, and begin again with another.
 - **Google refuses the key:** look whether the key was deleted in the Google Cloud
   console, and whether the account that it acts as is still there. Sync keeps
   nothing that it refused.

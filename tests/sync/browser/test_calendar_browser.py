@@ -35,15 +35,21 @@ LONG = (
     "the autumn festival, with everybody who has ever helped with one of the three"
 )
 BOOKER = "maximiliana.alexandrina.featherstonehaugh-cholmondeley@example.org"
-# What is wider than its place, but for what only a screen reader has, and for a
-# help button's unseen edge: it makes the button easier to press, and sticks out of
-# what holds it.
-OVER = """() => [...document.querySelectorAll("main *")]
-  .filter((each) => !each.closest("thead, .visually-hidden, .tip-toggle"))
-  .filter((each) => !each.querySelector(".tip-toggle"))
-  .filter((each) => each.clientWidth && each.scrollWidth > each.clientWidth + 1)
-  .filter((each) => getComputedStyle(each).overflowX === "visible")
-  .map((each) => each.textContent.trim().slice(0, 60))"""
+# What is wider than its place, but for what only a screen reader has. Meanwhile a
+# help button is without its unseen edge, which makes it easier to press and sticks
+# out of what holds it. (The pages' policy allows no added <style>.)
+OVER = """() => {
+  const sheet = document.styleSheets[0];
+  const last = sheet.cssRules.length;  // its first rules import others
+  sheet.insertRule(".tip-toggle::before { display: none !important }", last);
+  const over = [...document.querySelectorAll("main *")]
+    .filter((each) => !each.closest("thead, .visually-hidden"))
+    .filter((each) => each.clientWidth && each.scrollWidth > each.clientWidth + 1)
+    .filter((each) => getComputedStyle(each).overflowX === "visible")
+    .map((each) => each.textContent.trim().slice(0, 60));
+  sheet.deleteRule(last);
+  return over;
+}"""
 
 
 @pytest.fixture
