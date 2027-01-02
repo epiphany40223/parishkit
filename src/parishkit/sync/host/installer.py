@@ -95,6 +95,17 @@ SHARED = platforms.calls(replace(needs.NEEDS, endpoints=()))
 SHARED |= install_steps.systemd_calls(release.PRODUCT.name)
 
 
+# Every package by its name, which each run has installed if it is missing.
+PACKAGES = tuple(dict.fromkeys((*PROGRAMS.values(), *BESIDE)))
+
+
+def questions(context, kind, saved):
+    """``install_questions.questions``, with what a repair changes on the server."""
+    repairs = kind == install_steps.REPAIR
+    also = install_questions.server_changes(context, PACKAGES) if repairs else ()
+    return install_questions.questions(context, kind, saved, also)
+
+
 def fetch(context, answers, images):
     """``install_setup.fetch``, with a word before the longest wait of all."""
     context.note(
@@ -110,12 +121,12 @@ INSTALL = install.Install(
     files=paths.FILES,
     needs=needs.NEEDS,
     image_field=release.PRODUCT.image_field,
-    packages={"debian": tuple(dict.fromkeys((*PROGRAMS.values(), *BESIDE)))},
+    packages={"debian": PACKAGES},
     # Podman is a package of Ubuntu's own with no service to start, so there is no
     # ``runtime``.
     hooks={
         "host_checks": install_host.host_checks,
-        "questions": install_questions.questions,
+        "questions": questions,
         "running_release": install_host.running_release,
         "fetch": fetch,
         "setup": install_setup.setup,

@@ -43,7 +43,7 @@ import ipaddress
 import re
 import stat
 
-from parishkit.hosttools import download, durable, platforms
+from parishkit.hosttools import download, durable, platforms, records
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call, Result, program_answer
@@ -172,6 +172,25 @@ def trusted_paths(store, *directories):
                 f"{refusal.why}. Every directory on the way to it must be "
                 "root's and writable by no one else, with no link on the way."
             ) from None
+
+
+def stewardship(store):
+    """Refuse a server with a Stewardship site, also one that is stopped: Sync would
+    take its ports, and Docker's firewall rules can break Podman's network. The
+    platform's check knows one only by its newer tools. It only looks whether each
+    path is there, and reads nothing."""
+    found = [str(path) for path in paths.STEWARDSHIP if records.present(store, path)]
+    if found:
+        raise Refused(
+            "This server has a Stewardship site, running or stopped: "
+            f"{state.few(found)}. Both need ports 80 and 443, and they never share a "
+            "server",
+            "Install Sync on another server, and remove nothing here: this may be the "
+            "only copy of the site's data. If the site was taken down for good, first "
+            "delete what it left, as Stewardship's take-down guide says under Delete "
+            "the old data (docs/guides/stewardship-take-down.md). Then run the "
+            "installer again.",
+        )
 
 
 def _ask(look, what, program, *arguments):

@@ -27,6 +27,7 @@ from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import (
     distro,
+    download,
     install,
     install_steps,
     layout,
@@ -117,6 +118,37 @@ class Machine(Steps):
         self.cut = True
         raise PowerCut("killed")
 
+    def extremes(self):
+        """Of all that ``reboots`` gives: with the least that the disk can have kept,
+        with the most, and with every name, but each file and mode that was not
+        flushed come back half done."""
+        for names in (self.root.entries, self.root.disk):
+            names.pop("run", None)
+        nodes = self._nodes()
+        files = [n for n in nodes if n.kind == "file" and not n.lock]
+        files = [n for n in files if n.content != n.synced]
+        others = [n for n in nodes if n.meta() != n.synced_meta]
+        kept = {n: len(n.pending) for n in nodes if n.kind == "dir"}
+        whole = {n: n.content for n in files}, {n: n.meta() for n in others}
+        half = (
+            {n: self._outcomes(n)[-1] for n in files},
+            {n: self._metas(n)[1] for n in others},
+        )
+        states = (({}, {}, {}), (kept, *whole), (kept, *half))
+        found = [self._rebuilt(*state) for state in states]
+        return list({each.snapshot(): each for each in found}.values())
+
+    def _link_count(self, node):
+        """As the fake's, by a walk of the running system's names alone: these tests
+        ask it some hundred thousand times."""
+        count, queue = 0, [self.root]
+        while queue:
+            for child in queue.pop().entries.values():
+                if child.kind == "dir":
+                    queue.append(child)
+                count += child is node
+        return count
+
 
 class World:
     """What no run and no boot of the server changes, but by a call: its packages and
@@ -127,7 +159,7 @@ class World:
         self.timer, self.multipathd = {"UnitFileState": "disabled"}, None
         self.timer["ActiveState"] = "inactive"
         self.pages = {page(name): scripted() for name in (NAME, OTHER)}
-        self.health, self.ends = dict(WELL), {}
+        self.health, self.ends, self.opened = dict(WELL), {}, False
 
     def given_to(self, host):
         """Have ``host`` in this world; return it."""
@@ -146,7 +178,7 @@ class World:
         host.getent.names = {NAME: ["203.0.113.5"], OTHER: ["203.0.113.6"]}
         # What Sync's image does.
         answers = host.podman.answers
-        answers["bootstrap"] = test_install_config.bootstrap(host, self.tmp_path)
+        answers["bootstrap"] = self.read_settings
         answers["--keyring-dir"] = test_install_config.creates(host)
         answers["--json"] = lambda *_: Outcome(0, json.dumps(self.health).encode())
         # No run reads what is in a key.
@@ -154,6 +186,19 @@ class World:
             guarded = test_install_config.Hook.guarded(None, getattr(host, read))
             setattr(host, read, guarded)
         return host
+
+    # What the image said of each ``sync.yaml``, which the sweeps give it again and
+    # again: by its path, owner, mode and content.
+    settings = {}
+
+    def read_settings(self, options, words):
+        """The image's ``bootstrap``."""
+        source = options["--volume"][0].partition(":")[0]
+        known = (source, self.host.stat(source), self.host.read(source))
+        if known not in self.settings:
+            real = test_install_config.bootstrap(self.host, self.tmp_path)
+            self.settings[known] = real(options, words)
+        return self.settings[known]
 
     def dpkg(self, argv, call):
         """What dpkg says of each package."""
@@ -173,9 +218,18 @@ class World:
         return ended(Outcome(0), call)
 
     def ufw(self, argv, call):
-        """The firewall, which is on."""
-        assert distro.asks(argv) or distro.change(argv) == ()
-        return ended(Outcome(0, b"Status: active\n"), call)
+        """The firewall, which is on, and lists its rules as ufw does."""
+        if distro.change(argv) == ():
+            self.opened = True
+            return ended(Outcome(0, b"Rule added\nRule added (v6)\n"), call)
+        assert distro.asks(argv)
+        said = "Status: active\n\nTo                         Action      From\n"
+        said += "--                         ------      ----\n"
+        said += "22/tcp                     ALLOW       Anywhere\n"
+        if self.opened:
+            said += "80,443/tcp                 ALLOW       Anywhere\n"
+            said += "80,443/tcp (v6)            ALLOW       Anywhere (v6)\n"
+        return ended(Outcome(0, said.encode()), call)
 
     def systemctl(self, argv, call):
         """The updater's timer, the other firewalls, and the rest: the fake's."""
@@ -240,6 +294,7 @@ def booted(host, found):
     found.podman.answers = {}
     world = World(host.world.tmp_path)
     world.packages, world.timer = set(host.world.packages), dict(host.world.timer)
+    world.opened = host.world.opened
     world.given_to(found)
     swap_at_boot(found)
     found.systemctl.boot()
@@ -321,6 +376,7 @@ def finished(host):
     assert state.read_pending(store) == () and list(keys(host)) == [KEY]
     assert host.stat(paths.WORK_DIR) is None and calls.EXTRACT not in images(host)
     assert host.world.timer == {"UnitFileState": "enabled", "ActiveState": "active"}
+    assert host.world.opened
     files = tree(host)
     for path in (paths.STATE, paths.HOST_FILES, paths.FILES.answers):
         fields = json.loads(host.read(path))
@@ -398,6 +454,8 @@ def test_a_first_install_goes_through_every_step_to_its_end(tmp_path):
         assert host.read(layout.UNIT_DIR / name) == text.encode()
     assert (str(layout.UFW), "allow", distro.UFW_PORTS) in held(host)
     assert {"podman", *installer.BESIDE} <= host.world.packages
+    # Only a repair looks before its summary at what the later steps will find.
+    assert [call.argv for call in host.calls].count((str(layout.UFW), "status")) == 1
     # The words of a first install, in their order.
     at = [
         said.index(words)
@@ -516,6 +574,104 @@ def test_a_repair_turns_the_updates_on_again_and_says_so(host, whole):
     status, said = run(host)
     assert status == 0 and "The update timer was off" in said, said
     assert finished(host) == whole[NAME] and stops(host) == []
+
+
+def server_lines(said):
+    """The lines of a repair's summary on what else it changes on the server, which
+    come before the one on what it cuts off."""
+    lines = said.partition("will be repaired. Its data is kept.\n")[2].splitlines()
+    ends = lines.index(CUTS_OFF)
+    assert lines[ends + 1] == "- Sync's data and its keys are kept."
+    (begins,) = (n for n, each in enumerate(lines) if "has no swap in use." in each)
+    return lines[begins + 1 : ends]
+
+
+CUTS_OFF = "- Sync may stop for some minutes, and a job that runs then is cut off."
+OPENS = "- TCP ports 80 and 443 are opened in this server's firewall, {}."
+TURNS_ON = "- The timer of Sync's updates is off, and is turned on."
+
+
+def no_packages(host):
+    host.world.packages -= {"iptables", "tzdata"}
+
+
+def no_rule(host):
+    host.world.opened = False
+
+
+def timer_half_on(host):
+    host.world.timer["ActiveState"] = "inactive"
+
+
+def firewalld(host):
+    """firewalld runs beside ufw, and nftables is there and off."""
+    for program in (layout.FIREWALL_CMD, layout.NFT):
+        host.plant(program, mode=0o755)
+    host.programs[str(layout.FIREWALL_CMD)] = lambda _, call: ended(Outcome(0), call)
+    host.world.ends["is-active firewalld"] = Outcome(0, b"active\n")
+
+
+CHANGED = {
+    "nothing": (lambda host: None, []),
+    "packages": (
+        no_packages,
+        ["- These packages are missing here and are installed: iptables, tzdata."],
+    ),
+    "the firewall": (no_rule, [OPENS.format("ufw")]),
+    "the timer": (timer_half_on, [TURNS_ON]),
+    "another firewall": (
+        firewalld,
+        [OPENS.format("firewalld (if they are not open there yet)")],
+    ),
+}
+
+
+@pytest.mark.parametrize("what", CHANGED)
+def test_a_person_is_told_what_a_repair_changes_on_the_server(host, what):
+    change, lines = CHANGED[what]
+    change(host)
+    before, world = tree(host), frozen(vars(host.world) | {"host": None})
+    host.answers = [NAME, "n"]
+    status, said = run(host, typed=True)
+    assert status == 1 and server_lines(said) == lines, said
+    assert tree(host) == before and held(host) == []
+    assert frozen(vars(host.world) | {"host": None}) == world
+    # And it does just that.
+    status, said = run(host)
+    assert status == 0 and server_lines(said) == lines, said
+    after = copy(host)
+    if what != "another firewall":
+        assert server_lines(run(after)[1]) == []
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "80/tcp                     ALLOW       Anywhere",
+        "8080,443/tcp               ALLOW       Anywhere",
+        "80,443/tcp                 ALLOW       203.0.113.0/24",
+        "80,443/tcp                 DENY        Anywhere",
+        "80,443/tcp (v6)            ALLOW       Anywhere (v6)",
+    ],
+)
+def test_another_rule_of_the_firewall_is_not_the_installers(host, rule):
+    answer = Outcome(0, f"Status: active\n\n{rule}\n".encode())
+    host.programs[str(layout.UFW)] = lambda _, call: ended(answer, call)
+    assert server_lines(run(host)[1]) == [OPENS.format("ufw")]
+
+
+def test_a_timer_that_systemd_does_not_tell_of_is_named(host):
+    host.world.ends = {"show --property=UnitFileState": FAILED}
+    status, said = run(host)
+    assert status == install.STOPPED_STATUS
+    line = "- The timer of Sync's updates is turned on, if it is off."
+    assert server_lines(said) == [line]
+
+
+def test_a_firewall_that_cannot_be_asked_refuses_before_any_change(host):
+    answer = Outcome(1, b"ERROR: problem running iptables\n")
+    host.programs[str(layout.UFW)] = lambda _, call: ended(answer, call)
+    assert "Could not tell whether ufw is active" in refused(host)
 
 
 def test_a_newer_updater_stays(host):
@@ -767,9 +923,58 @@ def host_files(host):
     return units | {path.name for path in there if host.stat(path)}
 
 
-def finishes(host, expected, multipathd=True):
+# What the fakes keep of the past, which no later run can see; and their way to each
+# other.
+PAST = {"calls", "started", "reloads"}
+BESIDE = {"host", "podman"}
+
+
+def frozen(value):
+    """What ``value``, of a fake, holds, to compare: its functions aside."""
+    if dataclasses.is_dataclass(value):
+        fields = vars(value).items()
+        return tuple((n, frozen(v)) for n, v in fields if n not in PAST | BESIDE)
+    if isinstance(value, dict):
+        return frozenset((name, frozen(each)) for name, each in value.items())
+    if isinstance(value, set | frozenset):
+        return frozenset(map(frozen, value))
+    if isinstance(value, list | tuple):
+        return tuple(map(frozen, value))
+    return None if callable(value) else value
+
+
+def server_state(host):
+    """All that the next run can find on ``host``: the disk, without the words of the
+    log, and everything that each fake and the world hold. So two stops that leave the
+    same have the same next run."""
+
+    def quiet(shape, at=paths.ROOT):
+        if shape[0] == "dir":
+            inside = tuple((name, quiet(each, at / name)) for name, each in shape[-1])
+            return (*shape[:-1], inside)
+        logged = shape[0] == "file" and at.parent == paths.LOG_DIR
+        return (*shape[:4], *shape[5:]) if logged else shape
+
+    world = {name: each for name, each in vars(host.world).items() if name != "host"}
+    fakes = (host.podman, host.systemctl, host.getent, host.server, host.cosign)
+    more = (host.quadlet, host.curl, host.space, host.listens, host.odd, world)
+    return quiet(host.snapshot()), frozen((*fakes, *more))
+
+
+@pytest.fixture(scope="module")
+def tried():
+    """The servers, each as a stop left it, from which the next run has finished: so
+    that each different one is tried once, in whichever test it comes first."""
+    return set()
+
+
+def finishes(host, expected, tried, multipathd=True):
     """That the next run finishes; with ``multipathd`` off, if it must be: an install
     goes on without that, and a repair does not turn it off."""
+    name = host.read(GIVEN)  # Which ``expected`` this is.
+    this = (server_state(host), name, multipathd)
+    if this in tried:
+        return
     status, said = run(host)
     assert status == 0, said
     disk, *found, others = finished(host)
@@ -782,11 +987,12 @@ def finishes(host, expected, multipathd=True):
     assert differs == {}
     assert found == wanted
     assert others == off or not multipathd
+    tried.add(this)
 
 
 @SCENES
 @pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])
-def test_a_run_stopped_at_any_call(tmp_path, base, whole, scene, how):
+def test_a_run_stopped_at_any_call(tmp_path, base, whole, tried, scene, how):
     probe, name = a_scene(scene, tmp_path, base)
     assert run(probe)[0] == 0
     numbers, seen = range(len(probe.calls)), set()
@@ -804,24 +1010,24 @@ def test_a_run_stopped_at_any_call(tmp_path, base, whole, scene, how):
         seen.add(as_it_was_or_held(host, before, had, up, booted=False))
         after = copy(host)
         as_it_was_or_held(after, before, had, up)
-        finishes(after, whole[name], status != 0)
-        finishes(host, whole[name], status != 0)
+        finishes(after, whole[name], tried, status != 0)
+        finishes(host, whole[name], tried, status != 0)
     assert seen == {"as it was", "held", "done"}
 
 
 @SCENES
 @pytest.mark.parametrize("how", ["power cut", "failure"])
-def test_a_run_stopped_at_any_line(tmp_path, base, whole, scene, how):
+def test_a_run_stopped_at_any_line(tmp_path, base, whole, tried, scene, how):
     """At each line of the code that leads to an operation, once."""
     probe, name = a_scene(scene, tmp_path, base)
     begin, probe.came_by = len(probe.operations), []
     assert run(probe)[0] == 0
     steps = zip(probe.operations[begin:], probe.came_by, strict=True)
-    seen, tried = set(), set()
+    seen, stopped = set(), set()
     for index, ((operation, *_), lines) in enumerate(steps, begin):
-        if lines in tried or (how == "power cut" and operation in LOOKS):
+        if lines in stopped or (how == "power cut" and operation in LOOKS):
             continue
-        tried.add(lines)
+        stopped.add(lines)
         host, _ = a_scene(scene, tmp_path, base)
         assert len(host.operations) == begin
         before, had, up = mine(host), keys(host), running(host)
@@ -834,13 +1040,11 @@ def test_a_run_stopped_at_any_line(tmp_path, base, whole, scene, how):
         if how == "failure":
             found = [runs_on(host)]
         else:
-            # With the least and with the most that the disk can have kept: the parts'
-            # own tests try all that is between.
-            least, *more = host.reboots()
-            found = [booted(host, each) for each in (least, *more[-1:])]
+            # The parts' own tests try every state between these.
+            found = [booted(host, each) for each in host.extremes()]
         for each in found:
             seen.add(as_it_was_or_held(each, before, had, up, how == "power cut"))
-            finishes(each, whole[name], status != 0)
+            finishes(each, whole[name], tried, status != 0)
     assert seen == {"as it was", "held", "done"}
 
 
@@ -910,9 +1114,16 @@ def test_the_tables_have_every_look_that_the_hooks_make_and_no_other(tmp_path, b
         for hook, argv in looks
         if not any(each.fullmatch("\0".join(argv)) for each in table.get(hook, ()))
     }
-    # Podman's version, which the platform checks' own code asks.
+    # Podman's version, which the platform checks' own code asks; and what the shared
+    # steps ask of the server, which a repair's summary asks before them.
     version = (str(paths.PODMAN), *needs.PROGRAMS[0].version)
-    assert missing == {("host_checks", version)}
+    timer, _ = install_steps.timer_calls("sync")
+    shared = {(hook, argv) for hook, argv in missing if hook == "questions"}
+    assert missing - shared == {("host_checks", version)}
+    assert all(distro.asks(argv) or argv == timer for _, argv in shared)
+    assert {argv[0] for _, argv in shared} == {
+        *map(str, (layout.DPKG_QUERY, layout.UFW, layout.SYSTEMCTL))
+    }
     unmade = [
         each.pattern
         for hook, patterns in table.items()
@@ -940,10 +1151,13 @@ def under_locks(call):
 
 PULL = unheld(paths.PODMAN, "pull", "--quiet", ONE.image)
 LISTENS = unheld(paths.SS, "-Hltnp")
+DOWNLOAD = ("a download", "https://github.com/epiphany40223/parishkit/x")
+OURS, UPDATERS = (where / "x" for where in (paths.WORK_DIR, paths.UPDATE_WORK_DIR))
 
 
 def test_each_check_takes_its_calls_as_the_run_makes_them():
     installer.check(LISTENS)
+    installer.check(download.call(paths.INSTALL_LAYOUT, *DOWNLOAD, OURS, 1000, 60))
     installer.check(unheld(paths.GETENT, "ahosts", NAME))
     installer.check(under_locks(PULL))
     installer.check(under_locks(APT))
@@ -961,6 +1175,8 @@ def test_each_check_takes_its_calls_as_the_run_makes_them():
         *(unheld(paths.BASH, "-c", "true"), under_locks(unheld(paths.BASH))),
         under_locks(distro.apt_call("install", 600, ("nginx",))),
         unheld(paths.CURL, "https://example.org/"),
+        # A download into the updater's directory.
+        download.call(paths.UPDATE_LAYOUT, *DOWNLOAD, UPDATERS, 1000, 60),
         # A name that is none.
         *(unheld(paths.GETENT, "ahosts", "--service"), unheld(paths.GETENT, "ahosts")),
         unheld(paths.GETENT, "ahosts", NAME, NAME),

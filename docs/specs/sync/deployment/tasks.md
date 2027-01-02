@@ -1237,7 +1237,7 @@ compares before it writes:
   hold is placed, the pair stopped, the files put in place, `migrate` (which
   has nothing to do in the same release) and `collectstatic` run, the hold
   lifted and the pair started. The summary before the confirmation says that
-  Sync may stop, and that steps which run then are cut off. With 13.2, which
+  Sync may stop, and that a job which runs then is cut off. With 13.2, which
   has the drain, the repair first raises the maintenance flag and drains as an
   update does, and with a stuck step it refuses before it stops anything.
 - **It fails or is cut short before the hold:** Sync runs as it did.
@@ -1551,6 +1551,12 @@ also use; it merges outside the nightly release cutoff.
   - **A repair cuts steps off** if it has to stop Sync, as its summary says, until
     13.2 gives it the drain. The job runner marks such a step as interrupted. So
     13.2 comes before the first module is installed in production.
+  - **A repair's summary names what it changes on the server:** the packages it
+    installs, the firewall it opens, and the update timer if it turns that on.
+  - **A server with a Stewardship site is refused**, also while that is stopped. One
+    with only the older command-line tools in `/opt/parishkit` is not.
+  - **Left to the shared tools,** after 2027-01-12: the words after a download that
+    failed, which are in `parishkit.hosttools`.
 
   What later tasks need to know:
   - **15.2** builds the installer as a release asset: the image does not have it.
@@ -1657,7 +1663,9 @@ also use; it merges outside the nightly release cutoff.
 
   A fault found here means a new release and a fresh server, since nothing
   updates a host yet. Ubuntu 26.04 gets the same run before Sync names it as
-  supported.
+  supported. Its `netavark` recommends `nftables`, where 24.04's runs `iptables`. The
+  installer installs no recommended package, so see there which of the two
+  `installer.BESIDE` must name.
 
 #### Before any host is updated (the second release)
 

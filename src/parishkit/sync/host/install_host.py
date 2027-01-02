@@ -6,10 +6,11 @@
 **A lost installation comes first.** On a server with no ``state.json``, Sync may
 be there all the same. What the other checks advise (free port 80, remove that
 account) would then take it down, so this refusal is said alone (R-REF-2), as that
-of a ``state.json`` which Sync's tools cannot use is on a repair. So is
-each of the first four: a directory that another account can change, a one-off
-that may still write, and a job of systemd's that is not done. Each of those
-makes what comes after it unsure. All the others are said together.
+of a ``state.json`` which Sync's tools cannot use is on a repair. A Stewardship
+site is said alone too, since freeing its ports would take that down. So is
+each of the others of the first five: a directory that another account can change, a
+one-off that may still write, and a job of systemd's that is not done. Each of those
+makes what comes after it unsure. All the rest are said together.
 """
 
 from dataclasses import replace
@@ -70,6 +71,7 @@ def host_checks(context, kind):
     alone = (
         lambda: preflight.trusted_paths(store, *paths.OWN_DIRS),
         lambda: installation(store, look, kind, has_podman),
+        lambda: kind != REPAIR and preflight.stewardship(store),
         lambda: has_podman and one_offs(look),
         lambda: kind == NEW or jobs(context),
     )

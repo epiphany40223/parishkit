@@ -1457,11 +1457,15 @@ file, and the timer's units are in `needs`. No release publishes it yet (task 15
 
 **The check of every call** (`installer.check`) refuses what the tables do not have:
 
-- A call that is not held is a lookup: of the shared installer, or in the row of one
-  of the hooks (`installer.LOOKS`). A name that is looked up must be one.
-- A call that changes something is held, and is what the lock holder takes too: a
-  change of packages with exactly the packages below, or a call of `setup`'s four
-  tables.
+- A call that is not held is the shared installer's own, or a lookup in the row of
+  one of the hooks (`installer.LOOKS`). A name that is looked up must be one. Nearly
+  all of the shared ones are lookups. Three change something: a download, only into
+  the installer's own work directory; systemd's `daemon-reload`; and the update
+  timer, which is turned on.
+- Every other call that changes something is held, and is what the lock holder takes
+  too: apt's update of its lists; an installation of packages, any of those below and
+  `tzdata`, and no other; the firewall rule for ports 80 and 443; or a call of
+  `setup`'s four tables.
 - Only a change of packages has variables of its own, and only cosign runs through a
   descriptor.
 
@@ -1494,16 +1498,17 @@ never began on, *unfinished* one where a first install was cut short, and
 |---|---|---|---|
 | 1. Its own directories | yes | yes | yes |
 | 2. A lost installation | yes | what a first install never makes | `state.json` by Sync's own rules |
-| 3. One-off containers left | yes | yes | yes |
-| 4. systemd's jobs | no | yes | yes |
+| 3. A Stewardship site | yes | yes | no |
+| 4. One-off containers left | yes | yes | yes |
+| 5. systemd's jobs | no | yes | yes |
 | `/dev/null`; the account and subordinate IDs; the ports | yes | yes | yes |
 | Podman, if it is there already, is new enough | yes | yes | no |
 | Not a container; memory | yes | no | no |
 | Free disk space | yes | yes | yes |
 
-The first four end the checks at the first that refuses, and it is said alone. On
-a server whose `state.json` is lost, what the later ones advise (free port 80,
-remove that account) would take down what is left of Sync; and while a one-off or
+The first five end the checks at the first that refuses, and it is said alone. On
+a server whose `state.json` is lost, or that has Stewardship, what the later ones
+advise (free port 80, remove that account) would take that down; and while a one-off or
 a job runs, what the later ones see may change. All the others are said at once.
 
 **Time.** The hook has the shared installer's 300 s. Each lookup has 15 s, then
@@ -1523,9 +1528,20 @@ failure.
 install the packages, the firewall's ports, the account, the files, the swapfile,
 `multipathd`, the units, the command and the updater's timer; on a repair, that
 what differs from the release is put back, the account, the directories and the
-swapfile too, and that Sync may stop for some minutes. For a new name it warns
+swapfile too, and that Sync may stop for some minutes, which cuts off a job that
+runs then. For a new name it warns
 that the old address stops working, and that the new one must be added at the
 sign-in provider first.
+
+A repair's summary also names what the shared steps will change on the server
+(`install_questions.server_changes`), each only if they will: the packages that are
+missing, by name; the firewall in which ports 80 and 443 are opened; and that the
+update timer is turned on, if it is off or systemd does not say. The shared steps
+decide this after the confirmation, so their own code is asked before it, with each
+change only counted. Two answers are less sure. For `ufw`, its list is read for the
+very rule that would be added. `firewalld` has no such lookup, so the line says "if
+they are not open there yet". A firewall that cannot be asked refuses here, before
+any change, as it would later.
 
 - **Its own directories** (B-18; `preflight.trusted_paths`).
   Before any file of Sync's is read, each directory Sync's files are
@@ -1545,6 +1561,18 @@ sign-in provider first.
   never to stop or remove anything. On a repair, `state.json` is held to the rules
   of Sync's own tools (`state.installed_state`, R-REF-1), which the shared installer
   does not know: with an image missing or not by its digest, it is refused here.
+- **A Stewardship site** (`preflight.stewardship`), also one that is stopped, when
+  its ports are free. The shared platform check knows a site only by its newer tools,
+  which one set up by hand does not have. The signs are paths that only Stewardship
+  makes (`paths.STEWARDSHIP`): in `/opt/parishkit`, what its provisioning leaves
+  (`.stewardship-provisioning.json`, `.stewardship-provisioned.json`), its
+  `config/services/compose.json` and its database, `run/persistent/postgresql`; and
+  `/etc/parishkit/stewardship-deployment.yaml`. `/opt/parishkit` itself is none, since
+  the older command-line tools live there, and Sync may be installed beside them.
+  Only whether each is there is looked at; nothing is read. The refusal names what was
+  found, says to remove nothing and to use another server, and for a site that was
+  taken down for good names the part of Stewardship's take-down guide that deletes its
+  data. A repair goes on: a Sync that is there already must not be kept from it.
 - **One-off containers left** (R-LCK-12; `oneoff.listing`). One whose client was
   killed may still do its work, and write the database. So the advice is to wait
   some minutes and look again. Only one that stays is removed, and not if its
