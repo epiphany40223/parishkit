@@ -123,10 +123,10 @@ def test_each_has_a_chip_by_name(signed_in, ministries):
         ("40", "Ministry 40"),
         ("10", "ushers"),
     ]
-    assert ">4 chosen</p>" in html
+    assert ">4 chosen</span>" in html
     assert 'aria-label="Remove ushers"' in html
     assert 'name="cfg:ministries" value="30\n10\n20\n40"' in html
-    assert ">None chosen</p>" in html  # the calendars
+    assert ">None chosen</span>" in html  # the calendars
 
 
 def test_every_missing_one_is_marked(signed_in, ministries):
@@ -227,13 +227,41 @@ def test_several_are_chosen_in_one_save(signed_in, ministries):
 
 
 def test_all_can_be_removed_and_none_has_to_change(signed_in, ministries):
-    """An untouched list stays as it is stored, also one that holds a
-    ministry twice."""
-    address = team(3, 1, 3)
-    assert choose(signed_in, address, 3, 1, 3, name=["Others"]).status_code == 200
-    assert stored(address) == [3, 1, 3] and stored(address, "name") == "Others"
+    """An untouched list stays as it is stored."""
+    address = team(3, 1)
+    assert choose(signed_in, address, 3, 1, name=["Others"]).status_code == 200
+    assert stored(address) == [3, 1] and stored(address, "name") == "Others"
     assert choose(signed_in, address).status_code == 200
     assert stored(address) == []
+
+
+def test_one_that_is_stored_twice_is_one(signed_in, ministries):
+    """Its one chip removes it. A save that leaves the list alone keeps it as
+    it is stored; one that changes it drops what repeats, whoever sent it."""
+    address = team(3, 1, 3, rooms=["Hall@example.org", "hall@example.org"])
+    html = body(signed_in.get(address))
+    assert list(chips(html)) == ["1", "3"] and ">2 chosen</span>" in html
+    assert 'name="cfg:ministries" value="3\n1"' in html
+    assert list(chips(html, "rooms")) == ["Hall@example.org"]
+    assert post(signed_in, address, sent(html, name="Others")).status_code == 200
+    assert stored(address) == [3, 1, 3] and stored(address, "name") == "Others"
+    proofs = [proof(2, "Ushers")]
+    again = choose(signed_in, address, 3, 1, 2, 3, 2, proofs=proofs)
+    assert again.status_code == 200 and stored(address) == [3, 1, 2]
+
+
+def test_a_refused_form_can_be_saved_once_it_is_put_right(signed_in, ministries):
+    """With the proofs that it brought back: nothing is chosen again."""
+    address = team(3)
+    saw({3: "Choir"})
+    proofs = [proof(1, "Lectors"), proof(2, "Ushers")]
+    refused = choose(signed_in, address, 3, 1, 2, 8, proofs=proofs)
+    assert refused.status_code == 400 and stored(address) == [3]
+    data = sent(body(refused), ministries="3\r\n1\r\n2")
+    assert data["pick:ministries"] == ["\n".join(proofs)]
+    assert post(signed_in, address, data).status_code == 200
+    assert stored(address) == [3, 1, 2]
+    assert chips(body(signed_in.get(address)))["2"] == "Ushers"
 
 
 def test_those_that_nobody_looked_up_are_named(signed_in, ministries):

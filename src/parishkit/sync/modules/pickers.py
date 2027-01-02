@@ -300,9 +300,13 @@ def formerly(row, name: str) -> str:
 
 
 def chips(mine: Iterable[references.Use], rows: Mapping, picks: Mapping) -> list:
-    """The references of a list (``chip``), by name. Those of one name show
-    their second lines (``twin``)."""
-    found = [chip(use, rows.get(use), picks) for use in mine]
+    """The references of a list (``chip``), by name, each entity once
+    (``forms.distinct``). Those of one name show their second lines
+    (``twin``)."""
+    first: dict[str, references.Use] = {}
+    for use in mine:
+        first.setdefault(names.key_of(*use), use)
+    found = [chip(use, rows.get(use), picks) for use in first.values()]
     bearers = Counter(each["name"] for each in found)
     for each in found:
         each["twin"] = bearers[each["name"]] > 1

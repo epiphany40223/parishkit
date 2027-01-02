@@ -579,7 +579,8 @@ ministries:
 - What was chosen and isn't on the service's list stays, and is counted, until
   the administrator removes it.
 - What was stored keeps its order, and what is added comes after it, so
-  History shows only what changed.
+  History shows only what changed. An ID that is sent or stored twice is
+  stored once by a save that changes the list.
 
 Single-reference fields use the same picker with single selection.
 

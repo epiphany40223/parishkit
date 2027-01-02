@@ -827,19 +827,25 @@ its module's schema. The example's fields are illustrative; the
   - **A removed chip** stays in its place, struck out and with "Put back",
     until Done or the save: so no other chip moves under the pointer, and a
     double click removes one (decided by the Administrator, 2027-01-01). The
-    count says "11 chosen, 1 removed". Removing one while the panel is open
-    clears its tick there.
+    count says "11 chosen, 1 removed", to a screen reader too, which also hears
+    "removed" at the chip. Removing one while the panel is open clears its tick
+    there, and Cancel doesn't put it back: the chip was changed, not the panel.
+  - **One that config stores twice** has one chip, which removes it. A save
+    that changes the list stores each ID once.
   - **The chips** are in order of name. Two of one name show their IDs too.
     Above them stands how many there are ("12 chosen", "None chosen").
   - **"Select all shown" and "Clear shown"** are always available, with no
-    line for reasons, and are out of sight while there is no list.
+    line for reasons, and are out of sight while there is no list. They act on
+    the list's own entries that the filter shows, which "18 of 287 shown"
+    counts, and never on what was looked up by its ID.
   - **The line under the filter** also counts what is chosen, what the filter
     hides too: "287 ministries. 287 chosen.", "18 of 287 shown. 12 chosen in
-    all. 1 of them can't be found." It says "isn't on this list" of one that
-    isn't known to be missing.
+    all. 1 of them can't be found.", "1 chosen. It can't be found." It says
+    "isn't on this list" of one that isn't known to be missing.
   - **What is looked up by its ID** is ticked whatever else the person ticked
     meanwhile. It stays in view above the list, while it is ticked, when
-    another ID is looked up.
+    another ID is looked up. That waits until the one before is answered, and
+    the line says so.
   - **A short ID** (a number) stands beside the name, not under it, so a list
     of hundreds is half as long.
 - **Both pickers** differ from the prototype in these ways. What is said of
@@ -856,8 +862,9 @@ its module's schema. The example's fields are illustrative; the
     first.
   - **The line under the filter** says that the list is loading, how many
     there are ("14 calendars.", "3 of 14 shown."), that the chosen one isn't
-    among them, or why the list couldn't be loaded, with Try again in the
-    list's place.
+    among them, or why the list couldn't be loaded. With no list from before,
+    Try again stands in the list's place, and Done leaves the field as it is,
+    but for what was looked up by its ID.
   - **"Not on the list? Look it up by its ID"** stands under the list, with
     where to find an ID, always in view. What it finds stands at the top of the
     list and is ticked, unless the person chose another or typed another ID
@@ -867,10 +874,13 @@ its module's schema. The example's fields are illustrative; the
     it.", with "at the top of the list" if the list didn't scroll to it, or
     "What is selected stays." Its line keeps room for two lines, and for three
     on a phone, so Done doesn't move. On a phone the words for a failure can
-    need more, and then it does.
-  - **A list that comes while the last one still stands there** has the same
-    entry ticked, and focus stays on its entry. If that is gone, the filter
-    has focus.
+    need more, and then it does. Clearing the ID calls its look-up off.
+  - **The list of the last opening** stands there, and can be used, until the
+    new one comes. That has the same entry ticked and the same scroll, and
+    focus stays on its entry. If that is gone, the filter has focus. If no new
+    list comes, the last one stays with its ticks, which Done takes: the line
+    says "The list couldn't be loaded again. This is the one from before.", and
+    at the list's lower edge, always in view, stand why and Try again.
   - **Done** with an ID that wasn't looked up, or whose answer is still to
     come, says so and stays open, so the ID is never dropped without a word.
     Otherwise it writes the ticked entry to the field, the same one too, and

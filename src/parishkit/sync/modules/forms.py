@@ -614,8 +614,20 @@ def shown(value, node: schema.Node) -> str:
             return ON if value else OFF
         return "" if value is None else str(value)
     if node.kind == "list":
-        return "\n".join(str(item) for item in value) if isinstance(value, list) else ""
+        items = distinct(node, value) if isinstance(value, list) else []
+        return "\n".join(str(item) for item in items)
     return str(value)
+
+
+def distinct(node: schema.Node, values: list) -> list:
+    """A list's values; of references each entity once, its first ID. One
+    that config stores twice is so on the page once, and once after an edit."""
+    if not is_reference(node):
+        return values
+    key, first = references.KINDS[node.item.reference].key, {}
+    for each in values:
+        first.setdefault(str(key(each)), each)
+    return list(first.values())
 
 
 def summary(value, node: schema.Node) -> str:
@@ -740,9 +752,8 @@ def parse(
             part[child.name] = copy.deepcopy(kept)
         elif child.kind == "list":
             lines = str(post.get(name, "")).splitlines()
-            part[child.name] = [
-                value(child.item, line.strip()) for line in lines if line.strip()
-            ]
+            read = [value(child.item, line.strip()) for line in lines if line.strip()]
+            part[child.name] = distinct(child, read)
         else:
             # Browsers send line breaks as CRLF; the document holds LF.
             part[child.name] = value(child, lf(str(post.get(name, ""))).strip())

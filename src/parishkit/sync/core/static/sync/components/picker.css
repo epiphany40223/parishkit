@@ -71,10 +71,17 @@
 .picker-brief .picker-sub { flex: none; font-variant-numeric: tabular-nums; }
 /* They keep their place while there is no list for them to act on. */
 .picker-tools { display: flex; flex-wrap: wrap; gap: var(--s2); padding: 0 var(--s3) var(--s3); }
-.picker-panel:not(:has(.picker-entries .picker-list)) .picker-tools { visibility: hidden; }
+.picker-panel:not(:has(:is(.picker-entries, .picker-before) .picker-list)) .picker-tools { visibility: hidden; }
 .picker-kept:not(:empty) { border-bottom: 1px solid var(--border); }
 .picker-empty { margin: 0; padding: var(--s6) var(--s3); text-align: center; color: var(--text-muted); font-size: var(--text-md); overflow-wrap: anywhere; }
 .picker-empty p { margin: 0 0 var(--s3); }
+/* The list from before, where a new one didn't come: why stands over its last
+   rows, in view wherever it is scrolled to, and moves none of them. */
+.picker-stale { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-top: 1px solid var(--border); background: var(--surface); text-align: start; font-size: var(--text-sm); }
+.picker-stale[hidden] { display: none; }
+.picker-stale p { flex: 1 1 12rem; margin: 0; }
+.picker-scroll:has(.picker-stale:not([hidden])) { padding-block-end: 0; scroll-padding-block-end: 4rem; }
+.picker-before:not(:empty) ~ .picker-entries .picker-loading { display: none; }
 .picker-loading { padding: var(--s2) var(--s3); }
 .picker-loading .skeleton { width: 60%; }
 .picker-loading .skeleton + .skeleton { width: 40%; margin-top: var(--s5); }
@@ -94,6 +101,7 @@
 .picker-footer { display: flex; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
 
 @media (width < 40rem) {
+  .picker-scroll:has(.picker-stale:not([hidden])) { scroll-padding-block-end: 8rem; }
   /* The count's longer words wrap here; the list under it stays put. */
   .picker-panel > .picker-line { min-height: 2lh; }
   .picker-by-id .picker-line { min-height: 3lh; }

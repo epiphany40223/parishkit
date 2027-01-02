@@ -22,7 +22,12 @@ from ..test_modules_pickers_several import (  # noqa: F401
 )
 from .conftest import ENGINES, STILL, axe_violations, visit
 from .test_modules_browser import SCHEMES, WIDTHS
-from .test_modules_pickers_browser import Gate, answer_now, begun  # noqa: F401
+from .test_modules_pickers_browser import (  # noqa: F401
+    Gate,
+    answer,
+    answer_now,
+    begun,
+)
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -178,13 +183,15 @@ def test_a_removed_chip_stays_in_its_place_until_the_save(page, app):
     page.get_by_role("button", name="Remove Bell Choir").dblclick()
     back = page.get_by_role("button", name="Put back Bell Choir")
     expect(back).to_be_focused()
+    chip = page.locator(f'{F} [data-picker-chip="{IDS["Bell Choir"]}"]')
+    assert "removed" in chip.aria_snapshot()
+    said = page.locator(F).get_by_role("status")
+    expect(said).to_have_text("2 chosen, 1 removed")
     assert boxes(page) == pytest.approx(before, abs=0.5)
     assert chips(page) == ["Greeters", "Lectors"]
-    expect(page.locator(f"{F} [data-picker-number]")).to_have_text(
-        "2 chosen, 1 removed"
-    )
     expect(page.locator("#cf-status-reason")).to_have_text("")
     back.click()
+    assert "removed" not in chip.aria_snapshot()
     assert chips(page) == ["Bell Choir", "Greeters", "Lectors"]
     expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
     page.get_by_role("button", name="Remove Bell Choir").press("Enter")
@@ -253,7 +260,19 @@ def test_done_without_a_tick_leaves_no_change(page, app, begun):  # noqa: F811
     box(page, "Lectors").check()
     box(page, "Lectors").uncheck()
     press(page, "Done")
-    assert chips(page) == ["Bell Choir", "Ushers 103", "Ushers 103"]
+    assert chips(page) == ["Bell Choir", "Ushers"]
+    expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
+
+
+def test_an_id_that_differs_by_case_leaves_no_change(page, app, begun):  # noqa: F811
+    """The service writes a calendar's ID its own way."""
+    field = "#f-rooms"
+    show(page, app.url(known(rooms=["Hall@Example.org"])))
+    page.locator(f"{field}-change").click()
+    answer_now(page, begun, 0, {"hall@example.org": Found("Hall")})
+    expect(line(page, field)).to_have_text("1 calendar. 1 chosen.")
+    press(page, "Done", field)
+    assert chips(page, field) == ["Hall"]
     expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
 
 
@@ -269,10 +288,93 @@ def test_what_isnt_listed_but_isnt_missing_is_told_so(page, app, begun):  # noqa
     )
 
 
+def test_the_only_one_chosen_is_told_of_by_itself(page, app, begun):  # noqa: F811
+    """Not as "1 of them"."""
+    show(page, app.url(known("Lectors")))
+    rest = {each: LISTED[each] for each in list(LISTED)[3:]}
+    opened(page, begun, found=rest)
+    expect(line(page)).to_have_text("21 ministries. 1 chosen. It isn't on this list.")
+
+
 def look_up(page, entity_id):
     """Type an ID and press Look up."""
     page.locator(f"{F}-id").fill(str(entity_id))
     page.locator(f"{F}-look").click()
+
+
+def test_all_shown_leaves_what_stands_above_the_list(page, app, begun):  # noqa: F811
+    """The filter never hides what was looked up, nor does the count of those
+    shown hold it: so neither button changes it."""
+    show(page, app.url(known()))
+    opened(page, begun)
+    for number, name in ((900, "Visitors"), (901, "Hosts")):
+        count = len(begun)
+        look_up(page, number)
+        answer_now(page, begun, count, {number: Found(name)})
+        expect(box(page, name)).to_be_checked()
+    panel(page).locator("[data-picker-filter]").fill("team")
+    press(page, "Clear shown")
+    expect(line(page)).to_have_text("20 of 24 shown. 2 chosen in all.")
+    box(page, "Hosts").uncheck()
+    press(page, "Select all shown")
+    expect(line(page)).to_have_text("20 of 24 shown. 21 chosen in all.")
+    expect(box(page, "Hosts")).not_to_be_checked()
+    press(page, "Clear shown")
+    press(page, "Done")
+    assert chips(page) == ["Visitors"]
+
+
+@pytest.mark.parametrize("sent_yet", [False, True])
+def test_clearing_the_id_calls_its_look_up_off(page, app, begun, sent_yet):  # noqa: F811
+    """Whether its request is out or answered: nothing is ticked, and the
+    same ID typed again is one to look up."""
+    show(page, app.url(known()))
+    opened(page, begun)
+    gate = Gate(page, only="900")
+    look_up(page, 900)
+    gate.wait()
+    if sent_yet:
+        gate.open()
+        expect(page.locator(f"{F}-one [data-poll]")).to_have_count(1)
+    page.locator(f"{F}-id").fill("")
+    if not sent_yet:
+        gate.open()
+    said = page.locator(f"{F}-one-status-outcome")
+    expect(said).to_have_text("")
+    answer(begun, 1, MORE)
+    page.clock.run_for(3000)
+    expect(page.locator(f"{F}-one > *")).to_have_count(0)
+    page.locator(f"{F}-id").fill("900")
+    press(page, "Done")
+    expect(said).to_have_text("Look this ID up first, or clear it.")
+    page.locator(f"{F}-id").fill("")
+    press(page, "Done")
+    expect(page.locator(F)).to_contain_text("None chosen")
+
+
+def test_a_second_look_up_waits_for_the_first(page, app, begun):  # noqa: F811
+    """As it would take its place. What is found once another ID is typed is
+    shown, and not ticked."""
+    show(page, app.url(known()))
+    opened(page, begun)
+    look_up(page, 900)
+    expect(page.locator(f"{F}-one [data-poll]")).to_have_count(1)
+    look_up(page, 901)
+    said = page.locator(f"{F}-one-status-outcome")
+    expect(said).to_have_text("ParishSoft hasn't answered yet. Wait, or clear the ID.")
+    answer_now(page, begun, 1, MORE)
+    expect(said).to_have_text(
+        "Found Visitors at the top of the list. What is selected stays."
+    )
+    expect(box(page, "Visitors")).not_to_be_checked()
+    page.locator(f"{F}-look").click()
+    answer_now(page, begun, 2, {901: Found("Hosts")})
+    expect(box(page, "Hosts")).to_be_checked()
+    lookups.reset()  # or its answer is still held
+    look_up(page, 901)  # which is chosen by now, and stays so
+    page.locator(f"{F}-id").fill("902")
+    answer_now(page, begun, 3, {901: Found("Hosts")})
+    expect(page.locator(f"{F}-one [data-picker-choice]")).to_be_checked()
 
 
 def test_each_one_looked_up_is_kept(page, app, begun):  # noqa: F811
@@ -328,7 +430,7 @@ def test_ticks_and_focus_stay_when_the_list_is_drawn_again(page, app, begun):  #
     gate.wait()
     box(page, "Lectors").uncheck()
     box(page, "Ushers").check()
-    page.evaluate(f"document.querySelector('{F}-list ul').id = 'before'")
+    page.evaluate(f"document.querySelector('{F}-before ul').id = 'before'")
     gate.open()
     expect(page.locator("#before")).to_have_count(0)
     expect(box(page, "Ushers")).to_be_focused()
@@ -336,6 +438,76 @@ def test_ticks_and_focus_stay_when_the_list_is_drawn_again(page, app, begun):  #
     expect(box(page, "Lectors")).not_to_be_checked()
     press(page, "Done")
     assert chips(page) == ["Ushers"]
+
+
+def test_the_list_from_before_stays_if_no_new_one_comes(page, app, begun):  # noqa: F811
+    """With the ticks made in it, which Done then takes: they are in view."""
+    show(page, app.url(known("Lectors")))
+    opened(page, begun)
+    press(page, "Cancel")
+    lookups.reset()
+    page.locator(f"{F}-change").click()
+    expect(line(page)).to_have_text("Loading ministries from ParishSoft…")
+    expect(page.locator(f"{F}-list [data-poll]")).to_have_count(1)
+    box(page, "Lectors").uncheck()
+    box(page, "Ushers").check()
+    page.clock.run_for(500)  # when a tick is counted, if the list isn't loading
+    assert line(page).inner_text() == "Loading ministries from ParishSoft…"
+    page.evaluate(STILL)
+    place = "(box) => box.getBoundingClientRect().top + window.scrollY"
+    before = box(page, "Ushers").evaluate(place)
+    answer_now(page, begun, 1, words="ParishSoft didn't answer.")
+    expect(line(page)).to_have_text(
+        "The list couldn't be loaded again. This is the one from before."
+    )
+    note = panel(page).locator("[data-picker-failed]")
+    expect(note).to_be_in_viewport()
+    expect(note).to_contain_text("ParishSoft didn't answer. This is the list from")
+    assert box(page, "Ushers").evaluate(place) == pytest.approx(before, abs=0.5)
+    expect(box(page, "Ushers")).to_be_focused()
+    expect(box(page, "Ushers")).to_be_checked()
+    press(page, "Clear shown")
+    expect(line(page)).to_have_text("24 ministries. None chosen.")
+    box(page, "Greeters").check()
+    press(page, "Done")
+    assert chips(page) == ["Greeters"]
+    page.locator(f"{F}-change").click()
+    answer_now(page, begun, 2, words="ParishSoft didn't answer.")
+    press(page, "Try again")
+    answer_now(page, begun, 3, LISTED)
+    expect(line(page)).to_have_text("24 ministries. 1 chosen.")
+    expect(note).to_be_hidden()
+
+
+def test_one_ticked_again_is_chosen_though_the_new_list_lacks_it(page, app, begun):  # noqa: F811
+    """Its chip was removed before the panel opened."""
+    show(page, app.url(known("Lectors", "Greeters")))
+    opened(page, begun)
+    press(page, "Cancel")
+    page.get_by_role("button", name="Remove Greeters").click()
+    lookups.reset()
+    page.locator(f"{F}-change").click()
+    box(page, "Greeters").check()
+    rest = {each: LISTED[each] for each in LISTED if each != IDS["Greeters"]}
+    answer_now(page, begun, 1, rest)
+    expect(line(page)).to_have_text(
+        "23 ministries. 2 chosen in all. 1 of them isn't on this list."
+    )
+    press(page, "Done")
+    assert chips(page) == ["Greeters", "Lectors"]
+
+
+def test_done_without_a_list_leaves_a_removed_chip_in_its_place(page, app, begun):  # noqa: F811
+    """It changes nothing: the chip can still be put back."""
+    show(page, app.url(known("Lectors", "Greeters")))
+    page.get_by_role("button", name="Remove Greeters").click()
+    page.locator(f"{F}-change").click()
+    answer_now(page, begun, 0, words="ParishSoft didn't answer.")
+    note = panel(page).locator("[data-picker-failed]")
+    expect(note).to_contain_text("What is chosen now stays.")
+    press(page, "Done")
+    page.get_by_role("button", name="Put back Greeters").click()
+    assert chips(page) == ["Greeters", "Lectors"]
 
 
 def test_a_list_that_doesnt_come_leaves_the_field(page, app, begun):  # noqa: F811
@@ -500,9 +672,7 @@ def test_nothing_moves_while_the_panel_is_open(browser_engine, app, begun, width
         expect(line(page)).to_contain_text("Loading")
         before = tops()
         answer_now(page, begun, 0, {each: LISTED[each] for each in list(LISTED)[3:]})
-        expect(line(page)).to_have_text(
-            "21 ministries. 1 chosen in all. 1 of them can't be found."
-        )
+        expect(line(page)).to_have_text("21 ministries. 1 chosen. It can't be found.")
         assert tops() == pytest.approx(before, abs=0.5)
         panel(page).locator("[data-picker-filter]").fill("team 1")
         press(page, "Select all shown")

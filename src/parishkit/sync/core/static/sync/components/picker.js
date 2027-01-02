@@ -31,6 +31,9 @@
  * pkScrolled (the person selected something, or scrolled the list, since it
  * was asked for) and pkTop (where this script last left the list's scroll).
  *
+ * The list of the last opening stands in <id>-before, where it can be used,
+ * until a new one came to <id>-list; if none comes, it stays (``listed``).
+ *
  * A picker for several (data-picker-several) works alike, with checkboxes:
  *
  * - The field's chips are its value: ``write`` puts their IDs in the hidden
@@ -86,9 +89,11 @@
           return;
         }
         var region = part(asked.root, asked.what);
-        if (asked.what === "one" && asked.opening !== asked.root.pkOpening) {
-          region.replaceChildren(); // the panel was closed since
-          sync.say(part(asked.root, "one-status"), "");
+        if (asked.what === "one" && !isWanted(asked)) {
+          region.replaceChildren();
+          if (!waits(asked.root, "one")) {
+            sync.say(part(asked.root, "one-status"), "");
+          }
         } else {
           answered(asked.root, region);
           keepFocus(request);
@@ -132,6 +137,13 @@
   /** A picker's radios, in the list's order. */
   function choicesOf(root) {
     return Array.prototype.slice.call(root.querySelectorAll("[data-picker-choice]"));
+  }
+
+  /** Where the list stands: the last opening's until a new one came, or the
+      region that the service's answers come to. */
+  function listed(root) {
+    var before = part(root, "before");
+    return before.firstChild ? before : part(root, "list");
   }
 
   /** The radio chosen now, or null. */
@@ -233,20 +245,17 @@
       return !isRemoved(chip);
     });
     var ids = held.map(idOf);
-    var left = Object.create(null); // how often each is still to be written
-    ids.forEach(function (id) {
-      left[id] = (left[id] || 0) + 1;
-    });
-    function take(id) {
-      return left[id] ? left[id]-- : false;
-    }
-    input.value = input.getAttribute("data-initial").split("\n").filter(take).concat(ids.filter(take)).join("\n");
+    var stored = input.getAttribute("data-initial").split("\n");
+    var now = new Set(ids);
+    input.value = Array.from(new Set(stored.filter(function (id) {
+      return now.has(id);
+    }).concat(ids))).join("\n");
     part(root, "proof").value = held.map(function (chip) {
       return chip.getAttribute("data-proof");
     }).filter(Boolean).join("\n");
     var gone = chips.length - held.length;
-    part(root, "number").textContent = (held.length ? held.length + " chosen" : "None chosen") +
-      (gone ? ", " + gone + " removed" : "");
+    sync.say(part(root, "number"), (held.length ? held.length + " chosen" : "None chosen") +
+      (gone ? ", " + gone + " removed" : ""));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -255,6 +264,7 @@
     var removed = !isRemoved(chip);
     var button = chip.querySelector("[data-picker-remove]");
     chip.toggleAttribute("data-chip-removed", removed);
+    chip.querySelector("[data-chip-struck]").hidden = !removed;
     button.setAttribute("aria-label", (removed ? "Put back " : "Remove ") +
       chip.querySelector("[data-chip-name]").textContent);
     button.title = removed ? "Put back" : "Remove";
@@ -298,13 +308,15 @@
     var drawn = Object.create(null);
     chipsOf(root).forEach(function (chip) {
       var key = keyOf(root, idOf(chip));
-      if (!keys[key] || (isRemoved(chip) && drawn[key])) {
+      if (!keys[key]) {
         return;
       }
       drawn[key] = true;
-      if (entries[key]) {
+      // One ticked again isn't removed any more, even if a newer list lacks it.
+      var entry = entries[key] || (isRemoved(chip) ? root.pkTicks[key].row : null);
+      if (entry) {
         var id = idOf(chip);
-        chip = chipFor(entries[key], chip.querySelector("[data-chip-was]"));
+        chip = chipFor(entry, chip.querySelector("[data-chip-was]"));
         if (!refused) {
           chip.setAttribute("data-picker-chip", id); // only its case could differ
         }
@@ -396,15 +408,15 @@
   /** Keeps what was looked up and ticked in view, under what comes next. */
   function keep(root) {
     var kept = part(root, "kept");
-    var listed = Object.create(null);
+    var there = Object.create(null);
     var found = part(root, "one").querySelector("li");
-    [part(root, "list"), kept].forEach(function (place) {
+    [listed(root), kept].forEach(function (place) {
       place.querySelectorAll("[data-picker-choice]").forEach(function (entry) {
-        listed[keyOf(root, entry.value)] = true;
+        there[keyOf(root, entry.value)] = true;
       });
     });
     var box = found && found.querySelector("input");
-    if (box && box.checked && !listed[keyOf(root, box.value)]) {
+    if (box && box.checked && !there[keyOf(root, box.value)]) {
       kept.prepend(found);
     }
   }
@@ -424,6 +436,10 @@
     part(root, "id").value = "";
     part(root, "one").replaceChildren();
     sync.say(part(root, "one-status"), "");
+    var last = part(root, "list").querySelector('[data-picker-state="done"]');
+    if (last) {
+      part(root, "before").replaceChildren(last);
+    }
     root.pkOpening = (root.pkOpening || 0) + 1;
     root.pkPicked = root.pkLooked = null;
     root.pkPending = root.pkSince = false;
@@ -478,9 +494,7 @@
     var typed = part(root, "id").value.trim();
     var looked = keyOf(root, typed) === root.pkLooked;
     if (typed && (!looked || (root.pkPending && (several(root) || !root.pkSince)))) {
-      sync.say(part(root, "one-status"), looked ?
-        root.getAttribute("data-picker-where") + " hasn't answered yet. Wait, or clear the ID." :
-        "Look this ID up first, or clear it.", "error");
+      sync.say(part(root, "one-status"), looked ? unansweredWords(root) : "Look this ID up first, or clear it.", "error");
       goTo(root, "id");
       return;
     }
@@ -549,6 +563,14 @@
     });
   }
 
+  /** Whether what was asked is still wanted: in the same opening, and of IDs
+      the one looked up last, which clearing it calls off. */
+  function isWanted(asked) {
+    var root = asked.root;
+    return root.isConnected && asked.opening === root.pkOpening &&
+      (asked.what === "list" || keyOf(root, asked.id.trim()) === root.pkLooked);
+  }
+
   /** Sends what waits, after every script has seen what just ended. */
   function sendSoon() {
     window.setTimeout(send, 0);
@@ -563,7 +585,7 @@
   function send() {
     var form = document.querySelector("[data-picker-form]");
     wanted = wanted.filter(function (each) {
-      return each.root.isConnected && isOpen(each.root) && each.opening === each.root.pkOpening;
+      return isOpen(each.root) && isWanted(each);
     });
     if (!wanted.length || window.ParishKitRequests.writing() || sync.modalDialog()) {
       return;
@@ -592,7 +614,7 @@
       an ID counts as not looked up. */
   function unanswered(asked) {
     var root = asked.root;
-    if (!root.isConnected || asked.opening !== root.pkOpening) {
+    if (!isWanted(asked)) {
       return;
     }
     if (asked.what === "one") {
@@ -618,10 +640,7 @@
     var line = lineOf(root, one ? "one" : "list");
     if (how === "running") {
       sync.say(line, words, "working");
-      if (!one) {
-        leave(root); // the list that was there is gone
-      } // else it is still there, and the person may just have scrolled it
-      return;
+      return; // a list may still be there, and the person just have scrolled it
     }
     if (one) {
       root.pkPending = false;
@@ -644,14 +663,18 @@
     if (one) {
       var found = region.querySelector("[data-picker-choice]");
       if (found) {
-        // A choice made since, or another ID typed, is newer than this one.
-        // Of several, none takes another's place.
-        var still = several(root) ||
-          (!root.pkSince && keyOf(root, part(root, "id").value.trim()) === root.pkLooked);
+        // Another ID typed, or a choice made since, is newer than this one.
+        // Of several, no choice takes another's place.
+        var still = keyOf(root, part(root, "id").value.trim()) === root.pkLooked &&
+          (several(root) || !root.pkSince);
         // Who chose or scrolled since is pointing at the list: nothing moves.
         var busy = root.pkSince || root.pkScrolled || listOf(root).scrollTop !== root.pkTop;
         if (several(root)) {
-          tick(root, [found], true);
+          if (still) {
+            tick(root, [found], true);
+          } else {
+            pick(root); // it may be chosen already
+          }
           activate(root);
           count(root);
         } else if (still) {
@@ -668,9 +691,27 @@
       }
       return;
     }
+    dressList(root);
+    count(root);
+  }
+
+  /** Ticks and filters a list that came. It takes the place of the last
+      opening's, if that stands there, with the same scroll and focus. */
+  function dressList(root) {
+    var before = part(root, "before");
+    var focused = before.contains(document.activeElement) ? document.activeElement : null;
+    var top = listOf(root).scrollTop;
+    var had = !!before.firstChild;
+    before.replaceChildren();
     pick(root);
     filter(root);
-    count(root);
+    if (had) {
+      listOf(root).scrollTop = top;
+      leave(root);
+    }
+    if (focused) {
+      sync.refocus(standIn(root, focused));
+    }
   }
 
   /** An entry's name for a line, cut to what fits there. */
@@ -679,28 +720,42 @@
     return letters.length > NAME_MAX ? letters.slice(0, NAME_MAX - 1).join("").trim() + "…" : letters.join("");
   }
 
-  /** The list didn't come: what to do about it stands in its place. */
+  /**
+   * The list didn't come, and its line says why. The last opening's stays,
+   * with its ticks, and is called so; without one, what to do about it stands
+   * in its place.
+   */
   function failed(root) {
+    var note = part(root, "failed");
+    var stale = !!part(root, "before").firstChild;
+    var why = part(root, "count-outcome").textContent.trim();
     part(root, "list").replaceChildren();
-    part(root, "failed").hidden = false;
+    note.classList.toggle("picker-stale", stale);
+    note.querySelector("p").textContent = stale ? why + " This is the list from before." :
+      "The list couldn't be loaded. What is chosen now stays.";
+    note.hidden = false;
+    if (stale) {
+      sync.say(part(root, "count"), "The list couldn't be loaded again. This is the one from before.", "error");
+    }
     filter(root);
   }
 
-  /**
-   * If a request took away the entry that had focus, says where
-   * module-requests.js gives it back (``giveFocusBack``): the same entry in
-   * the new list, or else the filter.
-   */
-  function keepFocus(request) {
-    var root = request.data.asked.root;
-    var was = request.focus && request.focus.el;
-    if (!was || was.isConnected || !was.hasAttribute("data-picker-choice")) {
-      return;
-    }
-    var same = choicesOf(root).filter(function (radio) {
-      return keyOf(root, radio.value) === keyOf(root, was.value);
+  /** What has focus once the entry ``was`` is gone: the same one in the new
+      list, or else the filter. */
+  function standIn(root, was) {
+    var same = choicesOf(root).filter(function (entry) {
+      return keyOf(root, entry.value) === keyOf(root, was.value);
     })[0];
-    request.target = sync.focusable(same) ? same : part(root, "filter");
+    return sync.focusable(same) ? same : part(root, "filter");
+  }
+
+  /** If a request took away the entry that had focus, says where
+      module-requests.js gives it back (``giveFocusBack``). */
+  function keepFocus(request) {
+    var was = request.focus && request.focus.el;
+    if (was && !was.isConnected && was.hasAttribute("data-picker-choice")) {
+      request.target = standIn(request.data.asked.root, was);
+    }
   }
 
   /** Selects what the person selected since the panel opened, in a list
@@ -761,7 +816,7 @@
     var typed = part(root, "filter").value.trim();
     var words = typed.toLowerCase();
     var unset = root.querySelector("[data-picker-unset]");
-    var all = part(root, "list").querySelectorAll("li");
+    var all = listed(root).querySelectorAll("li");
     var shown = 0;
     all.forEach(function (item) {
       item.hidden = wordsOf(item).indexOf(words) < 0;
@@ -774,7 +829,7 @@
       unset.hidden = words !== "";
     }
     var empty = part(root, "empty");
-    var loaded = part(root, "list").querySelector('[data-picker-state="done"]');
+    var loaded = listed(root).querySelector('[data-picker-state="done"]');
     empty.hidden = !loaded || shown > 0;
     empty.textContent = empty.hidden ? "" : all.length ?
       "No " + nouns(root, 2) + " match “" + typed + "”." :
@@ -800,6 +855,9 @@
       return keys[key] !== true && keys[key].classList.contains("picker-chip-missing");
     });
     var all = off.length || part(root, "filter").value.trim() ? " in all" : "";
+    if (number === 1 && off.length) {
+      return " 1 chosen. It " + (missing ? "can't be found." : "isn't on this list.");
+    }
     var words = " " + (number || "None") + " chosen" + (number ? all : "") + ".";
     if (off.length) {
       words += " " + off.length + " of them " +
@@ -818,8 +876,9 @@
 
   /** Says how many entries there are, or are shown, on the panel's line. */
   function count(root) {
-    var all = part(root, "list").querySelectorAll("li");
-    if (!part(root, "list").querySelector('[data-picker-state="done"]')) {
+    var all = listed(root).querySelectorAll("li");
+    var reads = part(root, "list").querySelector('[data-picker-state="running"]');
+    if (reads || waits(root, "list") || !listed(root).querySelector('[data-picker-state="done"]')) {
       return; // it still says how the list stands
     }
     var shown = Array.prototype.filter.call(all, function (item) {
@@ -831,10 +890,10 @@
       sync.say(part(root, "count"), words + chosenWords(root));
       return;
     }
-    var listed = !valueOf(root).value || choicesOf(root).some(function (radio) {
+    var has = !valueOf(root).value || choicesOf(root).some(function (radio) {
       return isNow(root, radio);
     });
-    sync.say(part(root, "count"), words + (listed ? "" : " The one chosen now isn't on this list."));
+    sync.say(part(root, "count"), words + (has ? "" : " The one chosen now isn't on this list."));
   }
 
   /* ---- Events ---------------------------------------------------------------- */
@@ -875,7 +934,10 @@
     } else if (button.hasAttribute("data-picker-every")) {
       everyChip(root, button.getAttribute("aria-expanded") !== "true");
     } else if (button.hasAttribute("data-picker-all") || button.hasAttribute("data-picker-clear")) {
-      tick(root, shownIn(root), button.hasAttribute("data-picker-all"));
+      // Of the list alone: the filter never hides what stands above it.
+      tick(root, shownIn(root).filter(function (entry) {
+        return listed(root).contains(entry);
+      }), button.hasAttribute("data-picker-all"));
       count(root);
     }
   }
@@ -902,10 +964,13 @@
   }
 
   /** Looks up the ID typed, if there is one. What the last look-up found
-      goes; if it was selected, the field's own entry is again. */
+      goes; if it was selected, the field's own entry is again. Of several,
+      one waits for the one before, as both are wanted. */
   function look(root) {
     var typed = part(root, "id").value.trim();
-    if (typed) {
+    if (typed && several(root) && root.pkPending) {
+      sync.say(part(root, "one-status"), unansweredWords(root), "error");
+    } else if (typed) {
       if (several(root)) {
         keep(root);
       }
@@ -925,8 +990,19 @@
     }
   }
 
+  /** What is said where a look-up's answer has to come first. */
+  function unansweredWords(root) {
+    return root.getAttribute("data-picker-where") + " hasn't answered yet. Wait, or clear the ID.";
+  }
+
   function onInput(event) {
     var root = rootOf(event.target);
+    if (root && event.target.hasAttribute("data-picker-id") && root.pkPending && !event.target.value.trim()) {
+      root.pkLooked = null; // clearing the ID calls its look-up off
+      root.pkPending = false;
+      part(root, "one").replaceChildren();
+      sync.say(part(root, "one-status"), "");
+    }
     if (!root || !event.target.hasAttribute("data-picker-filter")) {
       return;
     }

@@ -146,6 +146,13 @@ ALLOWED = [
         "Down in the filter moves focus to the list",
     ),
     (
+        "picker.js",
+        "sync.refocus(standIn(root, focused));",
+        "a read brought the new list in the place of the last one, and the entry"
+        " that had focus went with that: it goes to the same entry in the new"
+        " list, else the filter, through sync.js",
+    ),
+    (
         "settings.js",
         'sync.refocus(opener || document.getElementById("admins-table"));',
         "a confirm dialog's answer replaced the administrators table: focus"
