@@ -1,5 +1,5 @@
 {
-  "_comment": "grype v0.122.1 --config deploy/sync/grype.yaml --only-fixed --platform linux/amd64 -o json of the pinned Caddy image, as sync-release.yml runs it, trimmed by hand to grype's own source and descriptor identity fields and the match fields release_check.py reads. Scanned 2026-12-01; rescanned 2026-12-02, which found the earlier matches unchanged and added the ones after them (appended, so this is not grype's own order; release_check.py does not depend on order). Trimming is by hand, so a re-pin must come with a fresh scan trimmed the same way.",
+  "_comment": "grype v0.122.1 --config deploy/sync/grype.yaml --only-fixed --platform linux/amd64 -o json of the pinned Caddy image, as sync-release.yml runs it, trimmed by hand to grype's own source and descriptor identity fields and the match fields release_check.py reads. Scanned 2026-12-01; rescanned 2026-12-02, which found the earlier matches unchanged and added the ones after them (appended, so this is not grype's own order; release_check.py does not depend on order). The gated matches were brought up to date from the log of sync-release.yml's dry run of 2027-01-02, the same grype and image, which names gated findings only: 18 are appended, and GO-2026-6865, which that scan reports as GHSA-fpmh-frq8-7rj8, is gone; the matches below the gate are still those of 2026-12-02, and so is the timestamp. Trimming is by hand, so a re-pin must come with a fresh scan trimmed the same way.",
   "source": {
     "type": "image",
     "target": {
@@ -18,28 +18,6 @@
     "timestamp": "2026-12-02T12:06:27.478199014Z"
   },
   "matches": [
-    {
-      "vulnerability": {
-        "id": "GO-2026-6865",
-        "severity": "High",
-        "fix": {
-          "state": "fixed",
-          "versions": [
-            "1.20.2"
-          ]
-        }
-      },
-      "artifact": {
-        "name": "github.com/klauspost/compress",
-        "version": "v1.20.1",
-        "type": "go-module",
-        "locations": [
-          {
-            "path": "/usr/bin/caddy"
-          }
-        ]
-      }
-    },
     {
       "vulnerability": {
         "id": "GO-2026-6975",
@@ -807,6 +785,403 @@
         "locations": [
           {
             "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-124747",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-124747",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox-binsh",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-124747",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "ssl_client",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38753",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r34"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38753",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r34"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox-binsh",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38753",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r34"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "ssl_client",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38754",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r33"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38754",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r33"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox-binsh",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38754",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r33"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "ssl_client",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38755",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38755",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "busybox-binsh",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "CVE-2026-38755",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.37.0-r35"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "ssl_client",
+        "version": "1.37.0-r31",
+        "type": "apk",
+        "locations": [
+          {
+            "path": "/lib/apk/db/installed"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-fpmh-frq8-7rj8",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.20.2"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "github.com/klauspost/compress",
+        "version": "v1.20.1",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GO-2026-7037",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.26.12",
+            "1.27.5"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "stdlib",
+        "version": "go1.27.3",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GO-2026-7038",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.27.5"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "stdlib",
+        "version": "go1.27.3",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GO-2026-7051",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "0.64.0"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "golang.org/x/net",
+        "version": "v0.60.0",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GO-2026-7051",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.27.5"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "stdlib",
+        "version": "go1.27.3",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
+          }
+        ]
+      }
+    },
+    {
+      "vulnerability": {
+        "id": "GO-2026-7052",
+        "severity": "High",
+        "fix": {
+          "state": "fixed",
+          "versions": [
+            "1.27.5"
+          ]
+        }
+      },
+      "artifact": {
+        "name": "stdlib",
+        "version": "go1.27.3",
+        "type": "go-module",
+        "locations": [
+          {
+            "path": "/usr/bin/caddy"
           }
         ]
       }

@@ -818,7 +818,7 @@ def run_scan_step(
 
 
 def caddy_report():
-    """The committed grype JSON scan of Sync's pinned Caddy image, whose 24
+    """The committed grype JSON scan of Sync's pinned Caddy image, whose 41
     fixable High and Critical findings scan-accepted.json accepts."""
     return json.loads(CADDY_SCAN.read_text())
 
@@ -998,7 +998,7 @@ def test_the_caddy_entry_lists_each_accepted_finding(tmp_path):
         tmp_path, "sync-caddy", caddy_report(), {"accepted": entries}
     )
     assert done.returncode == 0, done.stderr
-    assert len(entries) == 24
+    assert len(entries) == 41
     for entry in entries:
         line = (
             f"accepted on {entry['accepted_on']}: caddy: {entry['package']} "
@@ -1008,7 +1008,7 @@ def test_the_caddy_entry_lists_each_accepted_finding(tmp_path):
         assert line in summary
 
 
-@pytest.mark.parametrize("dropped", range(24))
+@pytest.mark.parametrize("dropped", range(41))
 def test_the_caddy_entry_fails_on_an_unaccepted_finding(tmp_path, dropped):
     """With any one acceptance missing, the finding it covered fails the
     step, which names it: a new finding is never hidden by the others."""
