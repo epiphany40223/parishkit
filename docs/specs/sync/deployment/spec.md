@@ -520,6 +520,7 @@ later release may add any of them.
 | Command | What it does | On success it prints |
 | --- | --- | --- |
 | `parishkit-sync maintenance on [REASON]` | Raises the update flag, with the reason the portal shows | `{"format": 1, "maintenance": true, "changed": BOOL}` |
+| `parishkit-sync maintenance on --keep REASON` | The same, but a flag that is up already stays as it is, with its reason. `--keep` alone is a reason like any other word | The same, with `"changed": false` if it was up |
 | `parishkit-sync maintenance off` | Lowers it | `{"format": 1, "maintenance": false, "changed": BOOL}` |
 | `head -c 4096 /parishkit/sync/maintenance` | Reads why the flag is up, from its file | The reason on a line, or nothing if it has none |
 | `python3 -m parishkit.sync.healthcheck --json` | Asks the portal's `/health` | `/health`'s answer |
@@ -561,7 +562,8 @@ the host stops what passes it:
 | Command | Where | Allow |
 | --- | --- | --- |
 | `maintenance on`, `--json`, `--idle` | `podman exec` in the running container | 60 s |
-| `maintenance off` | The same, or a one-off while Sync is stopped | 60 s |
+| `maintenance on --keep` | A one-off while Sync is held stopped | 60 s |
+| `maintenance off` | In the running container, or a one-off while Sync is stopped | 60 s |
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
 | `backup` | A one-off, whether Sync runs or not | 1,800 s |

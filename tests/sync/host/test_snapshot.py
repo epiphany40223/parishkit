@@ -24,12 +24,12 @@ from parishkit.hosttools.records import dumped
 from parishkit.hosttools.supervise import Interrupted
 from parishkit.sync import dbcopy
 from parishkit.sync.host import backup as copies
-from parishkit.sync.host import before, calls, oneoff, paths, preflight, snapshot, state
+from parishkit.sync.host import before, calls, paths, preflight, snapshot, state
 
 from .fakepodman import Outcome
 from .synchost import SyncHost
 from .test_backup import DB, USER, writes
-from .test_barrier import PLAN, Hook, longest
+from .test_barrier import PLAN, Hook, longest_copy
 from .test_hostfiles import ONE, TWO
 from .test_install_setup import STATE, repair
 from .test_preflight_disk import database
@@ -363,14 +363,44 @@ def test_an_updater_that_only_hands_over_counts_none(host, monkeypatch):
     assert paths.STATE_DIR not in before.disk_needs(Hook(host), TWO)
 
 
-def test_a_change_that_goes_on_makes_none_and_keeps_its_own(host, monkeypatch):
+@pytest.mark.parametrize("migrations", ["partial", "finished", None])
+def test_a_change_that_goes_on_makes_none_and_keeps_its_own(
+    host, monkeypatch, migrations
+):
     old(host)
-    hook = Hook(host, {"failed": True})
+    hook = Hook(host, {"failed": True, "migrations": migrations})
     too_large(host, monkeypatch)
+    assert not snapshot.again(hook)
     assert snapshot.refusals(hook) == [] and snapshot.needs(hook, paths.ROOT) == {}
     before.prune(hook, ONE, TWO)
     assert host.read(paths.SNAPSHOT) == b"the last one"
     assert left(host) == [paths.SNAPSHOT_FOR, paths.SNAPSHOT]
+
+
+def test_a_change_that_failed_before_any_migration_asks_as_a_new_one_does(
+    host, monkeypatch
+):
+    """It is to have a new one. The room of the one it has counts as free: that stays
+    until Sync is down, and the new one is made in its place."""
+    hook = Hook(host, {"failed": True, "migrations": "none"})
+    need = 2 * len(DB)
+    assert snapshot.again(hook) and snapshot.refusals(hook) == []
+    assert snapshot.needs(hook, paths.STATE_DIR) == {paths.STATE_DIR: need}
+    old(host)
+    has = len(b"the last one")
+    assert snapshot.needs(hook, paths.STATE_DIR) == {paths.STATE_DIR: need - has}
+    host.plant(paths.SNAPSHOT, b"x" * (need + 1))
+    assert snapshot.needs(hook, paths.STATE_DIR) == {paths.STATE_DIR: 0}
+    before.prune(hook, ONE, TWO)
+    assert left(host) == [paths.SNAPSHOT_FOR, paths.SNAPSHOT]
+    too_large(host, monkeypatch)
+    (why,) = snapshot.refusals(hook)
+    assert "MiB" in why
+
+
+def test_an_update_of_its_own_has_its_snapshot_from_the_engine(host):
+    """Its record is not marked failed, though it says ``none`` too."""
+    assert not snapshot.again(Hook(host, {"failed": False, "migrations": "none"}))
 
 
 # ``prune``.
@@ -563,12 +593,7 @@ def test_the_name_has_each_field_in_its_form(field, value):
 def test_the_hook_has_time_for_all_of_it(host):
     database(host, 1)
     host.fs_unlink(preflight.DATABASE)  # So it has the longest limit.
-    host.podman.answers["backup"] = lambda *_: Outcome(1, leaves=True)
-    with pytest.raises(HookFailed):
-        snapshot.backup(Hook(host))
-    removed = host.calls[-1]
-    assert oneoff.PREFIX in removed.argv[-1] and "rm" in removed.argv
-    total = longest(host.calls) + snapshot.COPY_LIMIT + snapshot.READ_LIMIT
+    total = longest_copy(host)
     limit = before.LIMITS["backup"]
     assert total < limit
     row = rf"\| `backup` \| [^|]+ \| {total:,.0f} \| {limit:,.0f} \|"

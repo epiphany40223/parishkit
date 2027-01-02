@@ -83,6 +83,8 @@ TABLE = {
     "install_setup": set(),
     # The first start and the installation's end: the same.
     "install_start": set(),
+    # Whether Sync is well: pure logic over the answer it is given.
+    "health": set(),
     # Sync's keyring and the portal's name: the same, and never a key's content.
     "install_config": set(
         words(

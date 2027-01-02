@@ -118,14 +118,16 @@ class Releases:
         return kept
 
     def fetch(self, target, references, updater=None):
-        """Verify the target's own image, pull it, and take out of it the ``updater``
-        that its record names; where that is. Only a run that hands over fetches:
-        ``before.may_install`` has refused any other."""
-        if updater is None:
-            raise release.Refused("This updater fetches only a newer updater")
+        """Verify the target's own image, and pull ``references``, each held to its
+        record. For a run that hands over that is its own alone: then take out of it
+        the ``updater`` that the record names, and answer where that is. A run that
+        installs the release itself has Caddy's too, and no ``updater``. A cut leaves
+        images alone, which the next run uses."""
         self.check_image(target)
         run = self.run.held_call
         hostfiles.pull(run, target, release.ARCHITECTURE, references)
+        if updater is None:
+            return None
         return hostfiles.take(
             run, self.run.store, paths.UPDATE_WORK_DIR, target, updater=updater
         ).updater

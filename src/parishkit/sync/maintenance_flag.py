@@ -1,5 +1,8 @@
 """``parishkit-sync maintenance on [REASON]`` and ``off``: the update flag.
 
+``on --keep REASON`` raises it only if it is down: one that is up keeps its
+reason. ``--keep`` with nothing after it is a reason, as any one word is.
+
 The host's updater runs these in the image, so the flag file on the data
 volume is made and removed by the image's user, and root never writes where
 that user can (R-OTH-11). ``parishkit.sync.maintenance`` is what the flag
@@ -33,7 +36,8 @@ REASON_LENGTH = 200
 # wrong call alone, and UNKNOWN when this release does not know what it was
 # asked, so that asking again cannot help.
 DONE, FAILED, USAGE, UNKNOWN = 0, 1, 2, 4
-USAGE_TEXT = "usage: parishkit-sync maintenance on [REASON] | off"
+KEEP = "--keep"
+USAGE_TEXT = f"usage: parishkit-sync maintenance on [REASON] | on {KEEP} REASON | off"
 
 
 def up(path: Path) -> bool:
@@ -64,10 +68,11 @@ def _remove(name: str, directory: int) -> bool:
     return True
 
 
-def change(path: Path, on: bool, reason: str = "") -> bool:
+def change(path: Path, on: bool, reason: str = "", keep: bool = False) -> bool:
     """Raise the flag with ``reason``, or lower it; whether that changed it.
 
-    Safe to repeat: raising it again sets the reason again. What a killed run
+    Safe to repeat: raising it again sets the reason again, unless it is to
+    ``keep`` the one it has. What a killed run
     left is removed by its one fixed name. The file and its directory are
     flushed, so a power cut after the answer does not undo it. ``OSError``
     when it cannot be done, a missing data directory included: that is a
@@ -78,7 +83,9 @@ def change(path: Path, on: bool, reason: str = "") -> bool:
     try:
         was = up(path)
         _remove(temporary, directory)
-        if on:
+        if on and keep and was:
+            pass  # Only flushed: whoever raised it may have been cut before that.
+        elif on:
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
             file = os.open(temporary, flags, 0o600, dir_fd=directory)
             try:
@@ -121,11 +128,14 @@ def main(path: Path, args: Sequence[str]) -> int:
         print(USAGE_TEXT, file=sys.stderr)
         return USAGE if action is None else UNKNOWN
     on = action == "on"
+    keep = len(reason) == 2 and reason[0] == KEEP
+    if keep:
+        del reason[0]
     if len(reason) > on:
         print(USAGE_TEXT, file=sys.stderr)
         return USAGE
     try:
-        changed = change(path, on, clean("".join(reason)))
+        changed = change(path, on, clean("".join(reason)), keep)
         answer = {"format": FORMAT, "maintenance": on, "changed": changed}
         print(json.dumps(answer), flush=True)
     except OSError as error:

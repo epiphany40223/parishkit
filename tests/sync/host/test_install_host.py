@@ -386,7 +386,7 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         for name, words in calls.CALLS.items()
         if "run" in words
     }
-    assert len(commands) == len(command.COMMANDS) + 1 + 6
+    assert len(commands) == len(command.COMMANDS) + 1 + 7
     whole = {
         name: [word for word in oneoff.WHOLE if word in " ".join(argv).split(IMAGE)[1]]
         for name, argv in commands.items()

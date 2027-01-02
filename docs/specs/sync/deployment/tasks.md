@@ -1153,16 +1153,17 @@ goes through its rows. In the engine:
   | One-offs looked for again | 70 |
   | `units.hold_and_stop`: systemd's jobs, containers that outlived their service, the stop (70 each), and the wait until the pair is down (90 and 10) | 310 |
 
-  That makes 4,215 s with the default, and 7,815 with the longest setting. A hook's
-  limit is a constant, which cannot follow a setting. So **13.2 declares 7,900 s**,
-  for the longest, with a margin of 85; what ends the wait for a shorter setting
-  is the wait's own limit. Podman's 30 s in the pair's stop,
-  `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
+  That makes 4,215 s with the default, and 7,815 with the longest setting. A
+  `--resume` may also make [the snapshot](../host-tooling/spec.md#the-snapshot) here,
+  4,580 more. A hook's limit is a constant, which can follow neither a setting nor
+  the record. So **it is 12,500 s**, for the longest of both, with a margin of 105;
+  what ends the wait for a shorter setting is the wait's own limit. Podman's 30 s in
+  the pair's stop, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
   job runner that also gives gunicorn its `graceful_timeout = 20`. Tests compute the
   limit from the jobs' constants.
 - **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
-  the longest setting 595 of the 7,900 s remain for the rest, which takes at most
-  510.
+  the longest setting 5,195 of the 12,500 s remain for the rest, which takes at most
+  5,090 with the snapshot.
 - **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
   update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
@@ -1203,7 +1204,7 @@ today's values, in seconds:
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
-| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped | 7,815 | 7,900 |
+| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup` | 12,395 | 12,500 |
 | `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
 | `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
@@ -1216,7 +1217,7 @@ Each call counts at its limit and its 10 s grace. The first ten sums are six
 tests', which make the calls and add them up (`test_install_setup.py`,
 `test_install_start.py`, `test_units.py`, `test_update_before.py`,
 `test_barrier.py` and `test_snapshot.py`); the others are
-estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
+estimates until 13.3b and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
 run (`TimeoutStartSec=infinity`), and neither the engine nor the installer has
@@ -1748,29 +1749,47 @@ updater still refuses, so a host that took it over stays as it was.
   - **`schema_read` moved to 11.2,** which adds the command that it runs.
 
   What the next tasks need to know:
-  - **13.3:** a change that failed before its snapshot was whole has none, and the
-    engine asks for no `backup` in a `--resume`. While `migrations` is `none`, such a
-    run must make one before it changes anything, or refuse; once migrations may have
-    begun, never. With a test.
   - **13.4:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
     release, and the file's size and sha256, before anything is changed.
   - **14.5:** `backup` removes the last snapshot before it makes its own. The run's
     backup must be in `rollback/`, whole and flushed, before that (R-DUR-7).
   - **15.4:** measure how long the copy takes on the smallest server, and hold the
     limits of `snapshot` to it.
-- [ ] 13.3 **The change** (about 1,300; needs 13.2c; `Refs #2226`). `change`
+- [x] 13.3a **What the change needs** (about 600; needs 13.2c; shared paths:
+  `deploy/sync/smoke.sh`; `Refs #2226`). Four things that were missing, none of which
+  changes anything for a server yet. Tier L. Decided:
+  - **A `--resume` always makes a new snapshot while `migrations` is `none`**, also over
+    a whole one, and never otherwise. `quiesce` does it. The host-tooling spec has [the
+    reasons](../host-tooling/spec.md#the-snapshot), and R-DUR-11 says so too.
+  - **The flag of a Sync that is down** is raised by a one-off, `barrier.flag_up`, with
+    the image's new `maintenance on --keep REASON`. Only an updater's own release gets
+    that call, so no older image has to know it.
+  - **An updater that installs fetches both images**, Sync's and Caddy's, and checks
+    each against the verified record.
+  - **One check of Sync's health**, `health.problem`, for the installer and the updater.
+
+  What the next task needs to know:
+  - **13.3b:** `change` calls `flag_up` after the host files and before `migrate`, in
+    every run. It shares the run's one-offs with `migrate` and `collectstatic`. `start`
+    lifts the hold, so it must not come before that has returned.
+  - **13.3b:** by the time `change` is called the record says `partial`, and in a
+    `--resume` the engine ignores a report of `none`. Nothing in `change` can tell how
+    the failed change ended.
+- [ ] 13.3b **The change** (about 1,000; needs 13.3a; `Refs #2226`). `change`
   reports `migrations` as `none` at once (the engine has written `partial`
-  before it calls), puts the new host files in place, flushed, and reports
-  `partial`, flushed too, right before `migrate`; then `collectstatic`, and
-  `finished`. `start`: the network, then `hostfiles.trusted_proxies` with the
+  before it calls), puts the new host files in place, flushed, has the
+  maintenance flag up, and reports `partial`, flushed too, right before `migrate`;
+  then `collectstatic`, and `finished`. `start`: the network, then `hostfiles.trusted_proxies` with the
   target's image, then the hold lifted and the pair started, waiting until it is
   healthy. `page`: `https://NAME/health`. `health`: its body, where
-  `config_upgrades` must be `ok`. `resume`: the flag removed. `recheck` and
-  `serving`, for a person's `--resume` and `--record-running`; `serving`
-  refuses while the flag is up, or Sync would be recorded as healthy but stay
-  in maintenance mode. A schema that differs after the change is only reported
+  `config_upgrades` must be `ok`. `resume`: an update's own flag removed. The
+  update goes back only if Sync says that it is still on. If Sync gives no answer
+  for a minute, its jobs may run already, so the update is done, and the log has the
+  command. There is no `recheck`: a `--resume` does the whole change again.
+  `serving`, for a person's `--record-running`, refuses while the flag is up, or Sync
+  would be recorded as healthy but stay in maintenance mode. A schema that differs after the change is only reported
   (`schema_only_reported`). R-DUR-5, 6, 16, 17, R-OTH-16, 19. Tier L.
-- [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3; `Refs #2226`).
+- [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3b; `Refs #2226`).
   `rollback`, when the change or the new release fails: the hold and the stop
   (`units.hold_and_stop` with `going_back`, never without it), the
   old release's own host files, and its start. **Only if `migrations` is not
@@ -1821,7 +1840,7 @@ updater still refuses, so a host that took it over stays as it was.
     engine marks the change failed, and then the way out is `rollback`'s.
 
   R-DUR-5, 25, R-OTH-12. Tier L.
-- [ ] 13.5 **Telling people** (about 900; needs 13.3 and the answer to
+- [ ] 13.5 **Telling people** (about 900; needs 13.3b and the answer to
   [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
   #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs
   neither the portal nor the database; a trouble is kept in `notice.json` and
@@ -1895,10 +1914,10 @@ in production, and 15.7 is last.
 | Needed for | Tasks | Pull requests |
 |---|---|---|
 | The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 10 |
+| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4, 13.5, 14.5, 15.4, 15.7 | 11 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 29 pull requests, 13.2 and 14.2 being three of them each, and 13.1 and 14.3
+That is 30 pull requests, 13.2 and 14.2 being three of them each, and 13.1, 13.3 and 14.3
 two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
