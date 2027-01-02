@@ -23,6 +23,10 @@
 .cf-group > legend { float: left; width: 100%; margin-bottom: var(--s4); padding: 0; font-size: var(--text-lg); font-weight: 600; }
 .cf-group > legend + * { clear: both; }
 .cf-section-help { margin-bottom: var(--s4); }
+/* A field after a group isn't one of its own. */
+.cf-group + .field { margin-top: var(--s6); }
+/* A record's name can be one long word, such as an address. */
+.page-header h1 { overflow-wrap: anywhere; }
 
 /* A field the form can't edit yet: its value in words, and why. */
 .cf-readonly-value {
