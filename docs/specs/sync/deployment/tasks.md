@@ -1155,16 +1155,17 @@ goes through its rows. In the engine:
 
   That makes 4,215 s with the default, and 7,815 with the longest setting. A
   `--resume` may also make [the snapshot](../host-tooling/spec.md#the-snapshot) here,
-  4,580 more, and start the old Sync again if that fails, 1,705. A hook's limit is a
-  constant, which can follow neither a setting nor the record. So **it is 14,300 s**,
-  for the longest of all, with a margin of 200;
+  and start the old Sync again if that fails. A hook's limit is a
+  constant, which can follow neither a setting nor the record. So **it is for the
+  longest of all**, with a margin: [the table below](#the-time-limits-of-the-hooks-that-wait)
+  has it, which a test adds up;
   what ends the wait for a shorter setting is the wait's own limit. Podman's 30 s in
   the pair's stop, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
   job runner that also gives gunicorn its `graceful_timeout = 20`. Tests compute the
   limit from the jobs' constants.
-- **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
-  the longest setting 6,995 of the 14,300 s remain for the rest, which takes at most
-  6,795 with the snapshot and a start.
+- **The wait leaves enough for the stop.** It ends at the limit and 105 s. What
+  remains of the hook's limit then is enough for the rest, at the longest setting and
+  with the snapshot and a start too: the same sum says so.
 - **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
   update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
@@ -1205,8 +1206,8 @@ today's values, in seconds:
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | the one-off that read the schema removed, if it is there, `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 485 | 600 |
-| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 14,100 | 14,300 |
-| `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
+| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 15,910 | 16,100 |
+| `backup` | the one-off that copies the database, the one that looks whether this Sync can use that copy, and one removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 6,390 | 6,600 |
 | `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered; and if that fails, whether Sync is stopped | 1,705 | 1,800 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then the start as in `barrier_off` | 1,880 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start`, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
@@ -1932,7 +1933,7 @@ updater still refuses, so a host that took it over stays as it was.
     published. The host command and the installer refuse until going back has ended
     and is recorded (`state.going_back`; the file's form is the spec's). R-OTH-12, R-REF-6, 11.
     Tier L, and the built image in CI.
-  - [ ] 14.5d **A start on a database that does not fit** (about 400; needs 14.5a;
+  - [x] 14.5d **A start on a database that does not fit** (about 900; needs 14.5a;
     shared paths: `deploy/sync/`; `Refs #2225`). **The first release needs it.**
     *Decided (2027-01-02, the Administrator):* Sync does not start on a newer
     release's database.
@@ -1940,7 +1941,7 @@ updater still refuses, so a host that took it over stays as it was.
     the applied migrations with its image's. One that it does not know, or that is
     missing, ends it with words for a person and nothing written. It has a list of
     the migrations that have left Sync, empty at first, and a test that holds the
-    list against those that were ever released, each with its file's sha256 (three
+    list against those that were ever on main, each with its file's sha256 (three
     merged ones were once edited in place), Django's and allauth's too: without
     them a later release would refuse its own snapshot in a rollback. The list
     counts for `restore` as well (`dbcopy`), or a good backup would be refused once
@@ -1961,6 +1962,12 @@ updater still refuses, so a host that took it over stays as it was.
     restore that was cut, nothing opens the database read-only before something has
     opened it to write: only that puts an unfinished copy right. It also has the
     updater take a Sync that refuses its database (14.5d) as one without jobs.
+    **Such a Sync isn't asked about the snapshot's copy either**, which it would
+    refuse too: the update would end there, and no newer release could help. So
+    `check-database` is asked first. If its answer is 5, the update goes on
+    without that look, and the log says that there is no way back from it. A test
+    updates a 1.0.0 that refuses a 2.0.0 database to 2.0.0. Without this,
+    `INSTALLS` may not be switched on.
     Where jobs of the newer release may have run, a copy of the present database is
     kept, and maintenance mode stays on at the end; else the jobs go on. Tier L, with
     the power-cut sweep.

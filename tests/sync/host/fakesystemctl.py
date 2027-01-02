@@ -25,7 +25,9 @@ services are: a wait that could only go on ends at its limit. The process tests
 run the loops themselves. A service is ``active`` or not; one that starts runs
 its container, unless a path of its unit's ``ConditionPathExists=!`` is there,
 when systemd skips it. ``stubborn`` ones do not stop, ``broken`` ones do not stay
-up, and ``health`` is what Podman says of a container, if not "healthy".
+up, and ``health`` is what Podman says of a container, if not "healthy". One that
+``fits`` refuses, as Sync does on a database that is not its release's, ends at
+once, and systemd tries it again and again.
 ``started`` lists each start that ran something.
 
 ``boot`` does what a boot does: the generator runs, and every container unit and
@@ -71,6 +73,7 @@ class FakeSystemctl:
     stubborn: set = field(default_factory=set)
     broken: set = field(default_factory=set)
     health: dict = field(default_factory=dict)
+    fits: Callable | None = None
     started: list = field(default_factory=list)
     # As systemd 255 counts restarts (service.c): ``restarts`` of each service;
     # those whose next start clears it (``stopped``), since they were stopped
@@ -161,7 +164,10 @@ class FakeSystemctl:
             self.stopped.discard(service)
         self.started.append(service)
         name = service.removesuffix(".service")
-        if service not in self.broken:
+        if self.fits and not self.fits(service, lines):
+            self.restarts[service] = self.restarts.get(service, 0) + 1
+            self.looping.add(service)
+        elif service not in self.broken:
             self.active.add(service)
             if name in self.names:
                 self.podman.run_unit(name, lines)

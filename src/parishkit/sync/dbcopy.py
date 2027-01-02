@@ -42,7 +42,8 @@ from urllib.parse import quote
 
 # The tables only a Sync database has, and the app whose migrations it
 # must have run.
-SYNC_TABLES = frozenset({"django_migrations", "sync_core_coresettings"})
+MIGRATIONS = "django_migrations"
+SYNC_TABLES = frozenset({MIGRATIONS, "sync_core_coresettings"})
 SYNC_APP = "sync_core"
 # A migration's app and name, and a module's, as they may be shown: a file to
 # restore can hold any text there.
@@ -50,6 +51,12 @@ NAME = re.compile(r"[A-Za-z0-9_]{1,100}")
 # Where each saved version of a module's settings is, with the version of their form.
 REVISIONS = "sync_modules_configrevision"
 UNCHANGED = "Nothing was changed."
+# **The migrations that have left Sync**, as pairs of app and name: those of a
+# module, or of a package, that an older release had, and those that a later one
+# replaced and whose files are gone. A database keeps their rows for good, and
+# without this list this release would refuse its own. A name is never taken off
+# it (``tests/sync/test_migrations_list.py``).
+LEFT = frozenset()
 # SQLite's errors for a database that another connection has.
 IN_USE = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
@@ -57,10 +64,12 @@ IN_USE = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 @dataclasses.dataclass(frozen=True)
 class Release:
     """What a release knows: its ``migrations``, pairs of app and name, and its
-    ``modules``, each by its name with the newest version of its settings' form."""
+    ``modules``, each by its name with the newest version of its settings' form; and
+    the migrations that older ones had and it has no more, ``left``."""
 
     migrations: frozenset
     modules: dict
+    left: frozenset = frozenset()
 
 
 def this_release():
@@ -74,6 +83,7 @@ def this_release():
     return Release(
         frozenset(loader.disk_migrations),
         {each.name: each.config_version for each in registry.all()},
+        LEFT,
     )
 
 
@@ -84,6 +94,12 @@ class CopyError(Exception):
 
 class Newer(CopyError):
     """A whole database of a release that is newer than this one."""
+
+
+def as_text(text):
+    """A text of a database. One that is not UTF-8 is a name that nobody knows, and
+    no failure."""
+    return text.decode("utf-8", "replace")
 
 
 def connect(path, mode):
@@ -169,12 +185,13 @@ def named(pairs, most=3):
 def unknown(copy, release):
     """What ``release`` does not know of Sync's database ``copy``, for whoever helps;
     nothing if it can use it. A module that it does not have at all is not judged by its
-    settings, which nothing then reads. ``ValueError`` if a form has no number."""
+    settings, which nothing then reads. ``ValueError`` if a form has no number. A start
+    on the live database asks the same (``startcheck``)."""
     found, forms = [], shapes(copy)
     ours = sorted(forms.keys() & release.modules.keys())
     if not all(isinstance(forms[module], int) for module in ours):
         raise ValueError("its table of settings makes no sense")
-    if newer := applied(copy) - release.migrations:
+    if newer := applied(copy) - release.migrations - release.left:
         found.append(named(newer))
     found += [
         f"the settings of {module}"
@@ -234,8 +251,7 @@ def opened(source):
         why = getattr(error, "strerror", None) or first(error)
         raise CopyError(f"{source} cannot be read ({why}). {UNCHANGED}") from None
     with contextlib.closing(copy):
-        # A text that is not UTF-8 is a name that nobody knows, and no failure.
-        copy.text_factory = lambda text: text.decode("utf-8", "replace")
+        copy.text_factory = as_text
         if cut_short(copy, file.st_size):
             raise CopyError(
                 "This backup is not a whole database of Sync's (its end is missing). "

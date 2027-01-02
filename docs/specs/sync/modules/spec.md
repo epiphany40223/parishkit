@@ -458,7 +458,9 @@ config.
   never counts. What a revision changed is read the same way, each
   document with its own collections, so a dropped collection's records
   appear in their History.
-- Config saved by a newer `config_version` (a downgrade) fails too.
+- Config saved by a newer `config_version` (a downgrade) never comes to an upgrade:
+  Sync does not start on it, and says that a newer release used the database ([the
+  deployment spec](../deployment/spec.md#the-images-commands-for-the-host)).
 - Config that is not yet upgraded is neither used nor editable: Save,
   Add, Duplicate and History's Revert are unavailable with that reason
   where they are offered. Stored
@@ -513,6 +515,20 @@ config.
   notification settings. The alert names the module and a plain reason,
   never the config's contents: a field is named only by its schema title,
   and a key the schema does not define is "an unexpected field".
+
+### A module that leaves Sync
+
+*(Proposed)* A release may come without a module that an older one had. Its tables
+and its saved settings stay in the database, and nothing reads them.
+
+- The names of its migrations go on the list `dbcopy.LEFT`, in the same change that
+  takes the module out; a test fails until they are there. Without them the release
+  would take its own database for a newer one's and not start ([the deployment
+  spec](../deployment/spec.md#the-images-commands-for-the-host)).
+- A name never leaves that list, and a later module takes neither the old one's name
+  nor its app's: its migrations would count as done, and its settings as its own.
+- Whether the tables are ever removed is that change's own question. A migration of
+  Sync's core would do it, so that the module's own files can go.
 
 ## References
 

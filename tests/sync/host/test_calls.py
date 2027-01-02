@@ -17,7 +17,8 @@ import pytest
 
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
-from parishkit.sync import dbcopy
+from parishkit.sync import dbcopy, startcheck
+from parishkit.sync import maintenance_flag as flag
 from parishkit.sync.core.management.commands import restore
 from parishkit.sync.host import (
     calls,
@@ -171,6 +172,7 @@ def test_each_calls_limit_is_its_own():
         "backup": 1800,
         "restore": 1800,
         "restore check": 1800,
+        "snapshot check": 1800,
         "migrate": 1800,
         "collectstatic": 1800,
         "wait down": 90,
@@ -242,8 +244,11 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
         "restore check": "parishkit-sync restore --check "
         f"{paths.IMAGE_RESTORE / paths.DATABASE}",
+        "snapshot check": "parishkit-sync restore --check "
+        f"{paths.IMAGE_RESTORE / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
         "schema": "parishkit-sync schema-fingerprint",
+        "check database": "parishkit-sync check-database",
         "collectstatic": "parishkit-sync collectstatic --noinput",
         "bootstrap": "parishkit-sync bootstrap",
         "host event": "parishkit-sync host-event",
@@ -275,12 +280,38 @@ def test_why_a_backup_is_refused_reaches_the_person(answer):
     assert answer.splitlines()[-1] in said and "Nothing was changed." in said
 
 
-def test_a_newer_backups_status_is_in_the_contract_and_is_nobody_elses():
+def test_the_statuses_of_a_database_that_does_not_fit_are_in_the_contract():
     spec = (ROOT / SPEC).read_text()
-    (row,) = re.findall(rf"^\| {restore.NEWER} \| (.*)$", spec, re.M)
-    assert row.startswith("`restore` alone, also with `--check`")
+    ours = (calls.NEWER, calls.MIGRATE_FIRST)
+    assert ours == (flag.NEWER, flag.MIGRATE_FIRST)
+    assert restore.NEWER == calls.NEWER
+    for status, says in (
+        (calls.NEWER, "The database, or for `restore` the backup, is of a newer"),
+        # Each says one thing: a tool that waits for the one would wait for ever
+        # for the other.
+        (calls.NOT_YET, "`--idle`: not yet, steps run | Waits and asks again |"),
+        (calls.MIGRATE_FIRST, "The database lacks migrations of this release. "),
+    ):
+        (row,) = re.findall(rf"^\| {status} \| (.*)$", spec, re.M)
+        assert row.startswith(says)
     # Podman's own are from 125 up, a shell's too; and a signal's from 128.
-    assert restore.NEWER not in (0, 1, 2, 3, calls.UNKNOWN) and restore.NEWER < 125
+    assert len({0, 1, 2, calls.NOT_YET, calls.UNKNOWN, *ours}) == 7
+    assert max(ours) < 125
+
+
+def test_a_persons_help_is_the_same_page_in_the_image_and_on_the_host():
+    # The two share no code.
+    assert startcheck.HELP == state.HELP
+
+
+def test_the_look_at_syncs_own_copy_is_the_look_at_roots():
+    # But for the directory. What the updater learns before a change then holds
+    # when it goes back.
+    own, roots = calls.CALLS["snapshot check"], calls.CALLS["restore check"]
+    swapped = [
+        word.replace(str(paths.SNAPSHOT_WORK), str(paths.RESTORING)) for word in own
+    ]
+    assert tuple(swapped) == roots and own != roots
 
 
 def test_no_call_needs_a_terminal_or_an_answer():
@@ -340,6 +371,10 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     )
     assert lines.index("SCHEMA=$(one_off schema)") < started
     assert lines.index("got=$(one_off schema)") > started
+    # So is the question whether the database fits.
+    asks = "one_off check-database >/dev/null"
+    asked = [at for at, line in enumerate(lines) if line == asks]
+    assert len(asked) == 2 and asked[0] < started < asked[1]
     for once in (
         '"maintenance on" reason="Smoke test"',
         'answers "Smoke test" flag',
@@ -370,9 +405,10 @@ def test_one_offs_mount_what_the_smoke_test_mounts():
         assert not [mount for mount in mounted if str(paths.KEYRING) in mount]
         assert argv[argv.index("--network") + 1] == "none"
     # What only reads the database has no static files, and cannot write the settings.
-    argv = filled("schema")
-    mounted = [argv[at + 1] for at, word in enumerate(argv) if word == "--volume"]
-    assert [mount.split(":", 1)[1] for mount in mounted] == [smoke[0], smoke[2]]
+    for name in ("schema", "check database"):
+        argv = filled(name)
+        mounted = [argv[at + 1] for at, word in enumerate(argv) if word == "--volume"]
+        assert [mount.split(":", 1)[1] for mount in mounted] == [smoke[0], smoke[2]]
     # And what the contract tells a later updater's author.
     spec = (ROOT / SPEC).read_text()
     section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]

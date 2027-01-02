@@ -18,7 +18,7 @@ management command (``migrate``,
 ``rotate-key`` and ``delete-key``, spelled with hyphens like
 ``create-key``, ``backup`` and ``restore``, which the host command's
 backup and the installer's restore run in their one-offs, and
-``host-event``, the updater's), run with Sync's
+``host-event`` and ``check-database``, the updater's), run with Sync's
 settings fixed: Django's ``--settings``
 and ``--pythonpath`` are refused (``run_command``). A command this release
 does not know exits 4 (``maintenance_flag.UNKNOWN``), so that a newer
@@ -36,7 +36,8 @@ from collections.abc import Sequence
 from shlex import quote
 
 from parishkit.config import ConfigError
-from parishkit.sync import maintenance_flag, runtime
+from parishkit.sync import maintenance_flag, runtime, startcheck
+from parishkit.sync.startcheck import UNOPENED
 from parishkit.sync.version import VERSION
 
 SETTINGS_PACKAGE = "parishkit.sync.settings"
@@ -49,6 +50,7 @@ HYPHENATED = {
     "delete-key": "delete_key",
     "host-event": "host_event",
     "schema-fingerprint": "schema_fingerprint",
+    "check-database": "check_database",
 }
 # The updater's commands that undo or record an update, which may be what
 # spoiled the bootstrap file: they read its paths and nothing else of it.
@@ -124,9 +126,11 @@ def serve() -> int:
 
     First the static files manifest is checked (``core.checks``): without
     it every page would fail while the health check passed, so starting is
-    refused with a clear message instead. Then the modules are checked and
-    their config upgraded (``prepare_modules``). gunicorn is imported only here,
-    so ``--version`` and management commands do not need it.
+    refused with a clear message instead. Then the database, before anything
+    writes to it (``startcheck``): a newer release's is refused. Then the
+    modules are checked and their config upgraded (``prepare_modules``).
+    gunicorn is imported only here, so ``--version`` and management commands
+    do not need it.
 
     This process becomes gunicorn's master, which forks the worker, so its
     log records are written without the writer thread
@@ -144,6 +148,9 @@ def serve() -> int:
     if problems:
         for problem in problems:
             print(f"parishkit-sync: {problem} {HINT}", file=sys.stderr)
+        return 2
+    if (found := startcheck.refusal()) is not None:
+        print(f"parishkit-sync: {found.text}", file=sys.stderr)
         return 2
     if (refusal := prepare_modules()) is not None:
         print(f"parishkit-sync: {refusal}", file=sys.stderr)
@@ -188,13 +195,6 @@ def create_key(bootstrap: runtime.Bootstrap, args: Sequence[str]) -> int:
     return 0
 
 
-UNOPENED = (
-    "the database could not be opened. On an existing installation, check "
-    "that its data volume is mounted and that the configured database path "
-    "is right; do not run migrate, which would create a new, empty "
-    "database. Only a new installation runs sudo parishkit-sync migrate to "
-    "create it."
-)
 UNMIGRATED = (
     "module config upgrades could not use the database. Run "
     "sudo parishkit-sync migrate, then start again."
@@ -331,7 +331,8 @@ CODE_OPTIONS = ("settings", "pythonpath")
 def run_command(command: str, args: Sequence[str]) -> int:
     """Run the Django management command ``command`` with ``args``, with
     the settings module ``main`` fixed; 2 if ``args`` give a ``CODE_OPTIONS``,
-    4 if this release has no such command.
+    4 if this release has no such command, and the refusal's status if it
+    writes and may not use the database (``startcheck``).
 
     Not ``execute_from_command_line``: it reads ``--settings`` and
     ``--pythonpath`` from the arguments, in any position, before anything
@@ -375,5 +376,8 @@ def run_command(command: str, args: Sequence[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    if command in startcheck.WRITES and (no := startcheck.refusal(command)):
+        print(f"parishkit-sync: {no.text}", file=sys.stderr)
+        return no.status
     found.run_from_argv(argv)
     return 0

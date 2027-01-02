@@ -433,7 +433,7 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         for name, words in calls.CALLS.items()
         if "run" in words
     }
-    assert len(commands) == len(command.COMMANDS) + 1 + 9
+    assert len(commands) == len(command.COMMANDS) + 1 + 11
     whole = {
         name: [word for word in oneoff.WHOLE if word in " ".join(argv).split(IMAGE)[1]]
         for name, argv in commands.items()
@@ -442,9 +442,10 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         "the host's migrate": ["migrate"],
         "migrate": ["migrate"],
         "restore": ["restore"],
-        # It only looks. But a person who reads the word leaves it alone, which
+        # These only look. But a person who reads the word leaves them alone, which
         # does no harm, and the words stay simple.
         "restore check": ["restore"],
+        "snapshot check": ["restore"],
     }
 
 
