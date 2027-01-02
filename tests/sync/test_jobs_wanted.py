@@ -121,6 +121,43 @@ def test_a_preview_wants_what_its_edits_name():
     assert ctx.wanted.settings == {GROUPS.module: None}
 
 
+def test_a_preview_with_another_reader(monkeypatch):
+    """Of that one, what is saved counts."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    save(GROUPS, groups(rule(1, 300)))
+    save(ROSTERS, roster(302), number=3)
+    order = [DOWNLOAD, GROUPS, ROSTERS]
+    run = queue.add(Kind.PREVIEW, [GROUPS], order, NOW, actor=WHO)
+    PreviewDocument.objects.create(
+        run=run,
+        module=GROUPS.module,
+        record="r1",
+        document=groups(rule(1, 305)),
+        config_version=1,
+    )
+    ctx = context_for(queue.start_next(NOW, 1), Outbox(lambda line: None))
+    assert ministries(ctx) == [302, 305]
+    assert ctx.wanted.settings == {GROUPS.module: None, ROSTERS.module: 3}
+
+
+def test_other_runs_do_not_count():
+    """Neither their steps nor the edits of their Previews."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    save(GROUPS, groups(rule(1, 300)))
+    save(ROSTERS, roster(302))
+    ctx = first(DOWNLOAD, GROUPS)
+    queue.add(Kind.MANUAL, [ROSTERS], [DOWNLOAD, ROSTERS], NOW, actor=WHO)
+    other = queue.add(Kind.PREVIEW, [GROUPS], [DOWNLOAD, GROUPS], NOW, actor=WHO)
+    PreviewDocument.objects.create(
+        run=other,
+        module=GROUPS.module,
+        record="r1",
+        document=groups(rule(1, 305)),
+        config_version=1,
+    )
+    assert ministries(ctx) == [300] and ctx.wanted.settings == {GROUPS.module: 1}
+
+
 def test_a_module_without_settings_wants_what_its_defaults_name():
     """They are saved as its first, as when its own job starts."""
     turn_on(DOWNLOAD, GROUPS)

@@ -301,7 +301,8 @@ def test_a_roster_that_was_not_asked_for_raises_whether_it_exists_or_not(number)
         with pytest.raises(data.NotLoaded) as raised:
             ask(number)
         assert raised.value.reason == (
-            f"Ministry {number} wasn't part of this run's ParishSoft download."
+            f"Ministry {number} wasn't part of this run's ParishSoft download. It was "
+            "chosen while the data was loaded. The next run has it."
         )
     assert not missing._noted
 
@@ -895,8 +896,8 @@ def test_a_roster_that_was_overlooked_fails_the_step(number, module):
         given.ministries[301]
     assert not isinstance(raised.value, data.NotLoaded)
     assert raised.value.reason == (
-        "Ministry 301 wasn't part of this run's ParishSoft download, although the "
-        "settings name it. This is a mistake in Sync."
+        "Ministry 301 wasn't part of this run's ParishSoft download, although this "
+        "job needs it. This is a mistake in Sync."
     )
 
 

@@ -28,6 +28,7 @@ def peer(monkeypatch):
         started.append(Peer(answer))
         return f"{started[-1].address}/"
 
+    start.peers = started
     yield start
     for one in started:
         one.stop()
@@ -43,6 +44,34 @@ def kept_open(peer, connection):
     connection.sendall(OK + b"Content-Length: 5\r\n\r\nhello")
     connection.settimeout(LIMIT)
     connection.recv(1)
+
+
+def waits_for_the_end(version, *headers):
+    """An answer after which the peer waits until the other side has ended."""
+
+    def answer(peer, connection):
+        """Note in ``peer.ended`` that it came."""
+        lines = [version + b" 200 OK", b"Content-Length: 5", *headers]
+        connection.sendall(b"\r\n".join(lines) + b"\r\n\r\nhello")
+        connection.settimeout(LIMIT / 2)
+        peer.ended = connection.recv(1) == b""
+
+    return answer
+
+
+def drips_the_second_time(peer, connection):
+    """Two answers on one connection, the second for longer than is allowed."""
+    connection.sendall(OK + b"Content-Length: 5\r\n\r\nhello")
+    peer.hear(connection)
+    peer.reused = True
+    connection.sendall(OK + b"Content-Length: 500\r\n\r\n")
+    peer.drip(connection, b"x" * 500)
+
+
+def drips(peer, connection):
+    """One that never comes to its end."""
+    connection.sendall(OK + b"Content-Length: 500\r\n\r\n")
+    peer.drip(connection, b"x" * 500)
 
 
 def slow_at_first(peer, connection):
@@ -108,6 +137,111 @@ def test_a_connection_that_was_ended_while_idle_is_replaced(peer):
             assert session.get(address).text == "hello"
             session.timer.join(LIMIT)
             assert not session.timer.is_alive()
+
+
+def test_a_reused_connection_that_drips_is_cut(peer):
+    """Each byte would begin the wait of ``requests`` anew."""
+    address = peer(drips_the_second_time)
+    ends = time.monotonic() + 3 * LIMIT
+    with bounded.Session(ends, "Some Service", [address], seconds=SHORT) as session:
+        assert session.get(address).text == "hello"
+        began = time.monotonic()
+        with pytest.raises(TimedOut):
+            session.get(address)
+        assert SHORT <= time.monotonic() - began < LIMIT / 2
+        assert peer.peers[0].reused
+
+
+def test_a_drip_does_not_outlast_the_whole(peer):
+    """Where one request could take longer than what is left."""
+    address = peer(drips)
+    began = time.monotonic()
+    with (
+        bounded.Session(
+            began + SHORT, "Some Service", [address], seconds=3 * LIMIT
+        ) as session,
+        pytest.raises(TimedOut),
+    ):
+        session.get(address)
+    assert SHORT <= time.monotonic() - began < LIMIT / 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        waits_for_the_end(b"HTTP/1.1", b"Connection: close"),
+        waits_for_the_end(b"HTTP/1.0"),
+    ],
+    ids=["close", "1.0"],
+)
+def test_a_connection_of_one_answer_is_ended_at_once(peer, answer):
+    """The peer waits for that, so else each request would leave one open."""
+    address = peer(answer)
+    ends = time.monotonic() + 3 * LIMIT
+    with bounded.Session(ends, "Some Service", [address], seconds=LIMIT) as session:
+        began = time.monotonic()
+        for _ in range(5):
+            assert session.get(address).text == "hello"
+        # The peer answers one connection at a time: it saw each of their ends.
+        assert time.monotonic() - began < LIMIT / 4
+        assert len(session.connections) <= 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        waits_for_the_end(b"HTTP/1.1"),
+        waits_for_the_end(b"HTTP/1.0", b"Connection: keep-alive"),
+    ],
+    ids=["1.1", "1.0"],
+)
+def test_a_connection_that_can_serve_more_is_kept(peer, answer):
+    """It costs a service less, and with TLS much less."""
+    address = peer(answer)
+    ends = time.monotonic() + LIMIT
+    with bounded.Session(ends, "Some Service", [address], seconds=LIMIT) as session:
+        assert session.get(address).text == "hello"
+        (kept,) = session.connections
+        assert not bounded.wait_for_read(kept, timeout=0.2)
+
+
+def test_a_stop_ends_the_connection(peer, monkeypatch):
+    """A job's stop is no ``Exception``, and comes at any moment."""
+
+    class Stop(BaseException):
+        """As ``jobs.errors.Stopped``."""
+
+    def stopped(response):
+        """In the middle of an answer."""
+        raise Stop
+
+    address = peer(waits_for_the_end(b"HTTP/1.1"))
+    ends = time.monotonic() + 3 * LIMIT
+    with bounded.Session(ends, "Some Service", [address], seconds=LIMIT) as session:
+        monkeypatch.setattr(session, "body", stopped)
+        with pytest.raises(Stop):
+            session.get(address)
+        (one,) = session.connections
+        # Sooner than the peer itself gives up.
+        assert bounded.wait_for_read(one, timeout=LIMIT / 10)
+
+
+def test_without_a_thread_only_that_request_fails(peer, monkeypatch):
+    """The next one has its time again."""
+    address = peer(at_once)
+    ends = time.monotonic() + LIMIT
+    with bounded.Session(ends, "Some Service", [address], seconds=LIMIT) as session:
+        assert session.get(address).text == "hello"
+        with monkeypatch.context() as patch:
+
+            def none(self):
+                """As if the system had no more."""
+                raise RuntimeError("can't start new thread")
+
+            patch.setattr(threading.Timer, "start", none)
+            with pytest.raises(RuntimeError, match="new thread"):
+                session.get(address)
+        assert session.get(address).text == "hello"
 
 
 def test_ended_connections_are_let_go(peer):

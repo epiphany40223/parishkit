@@ -257,7 +257,10 @@ class NotLoaded(StepFailed):
 
     def __init__(self, kind: str, entity_id: int):
         entity = numbered(Use(kind, entity_id))
-        super().__init__(f"{entity} wasn't part of this run's ParishSoft download.")
+        super().__init__(
+            f"{entity} wasn't part of this run's ParishSoft download. It was chosen "
+            "while the data was loaded. The next run has it."
+        )
 
 
 class Overlooked(StepFailed):
@@ -269,8 +272,8 @@ class Overlooked(StepFailed):
     def __init__(self, kind: str, entity_id: int):
         entity = numbered(Use(kind, entity_id))
         super().__init__(
-            f"{entity} wasn't part of this run's ParishSoft download, although the "
-            "settings name it. This is a mistake in Sync."
+            f"{entity} wasn't part of this run's ParishSoft download, although this "
+            "job needs it. This is a mistake in Sync."
         )
 
 

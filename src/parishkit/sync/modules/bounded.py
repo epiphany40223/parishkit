@@ -114,6 +114,15 @@ class Adapter(HTTPAdapter):
         return pool
 
 
+def stays_open(response) -> bool:
+    """Whether the connection of an answer can serve another request: with
+    HTTP/1.0 only if the service says so, and else unless it says no."""
+    said = response.headers.get("Connection", "").lower()
+    if response.raw.version == 10:
+        return "keep-alive" in said
+    return "close" not in said
+
+
 class Session(requests.Session):
     """Sends every request of a lookup, one for a token too: to the
     ``service``'s own ``addresses`` only, following no redirect, and reading
@@ -177,9 +186,12 @@ class Session(requests.Session):
 
     def start_timer(self) -> None:
         """End every connection at ``until``."""
-        self.timer = threading.Timer(max(0, self.until - time.monotonic()), self.cut)
-        self.timer.daemon = True
-        self.timer.start()
+        timer = threading.Timer(max(0, self.until - time.monotonic()), self.cut)
+        timer.daemon = True
+        timer.start()
+        # Only one that runs: ``begin`` waits for it, which one that never began
+        # would refuse, if no thread was to be had or a stop came in between.
+        self.timer = timer
 
     def begin(self, seconds: float) -> None:
         """Give the next request its own time, and let go of the connections
@@ -256,6 +268,10 @@ class Session(requests.Session):
                 self.last = Reply(
                     response.status_code, dict(response.headers), self.body(response)
                 )
+                if self.seconds is not None and not stays_open(response):
+                    # The service may wait for this end before it ends its own,
+                    # and the second handle would keep that from it.
+                    self.cut()
                 return self.last
         except requests.RequestException:
             self.left()
