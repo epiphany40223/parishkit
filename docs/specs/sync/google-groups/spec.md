@@ -1,65 +1,129 @@
 # ParishKit Sync module — Google Groups
 
-Keeps Google Group membership in sync with ParishSoft ministries and
-workgroups. Overview: [Sync spec](../spec.md).
+Keeps the members and owners of Google Groups in step with ParishSoft's
+ministries and workgroups. Overview: [Sync spec](../spec.md).
+
+It is being built ([tasks](tasks.md)). What a run asks Google, and how it changes
+a group, comes with later parts.
 
 ## Behavior
 
-Reconciliation behavior is unchanged from
-[`pk-sync-ps-to-ggroup`](../../pk-sync-ps-to-ggroup/spec.md), which remains
-the reference for what a sync adds, removes, preserves and reports.
+A **rule** names one Google Group and says where its people come from. Sync adds
+whom the rule brings, removes whom it doesn't, and sets who is an owner. What a
+sync adds, removes and preserves is unchanged from
+[`pk-sync-ps-to-ggroup`](../../pk-sync-ps-to-ggroup/spec.md), but for the
+[differences](#differences). A test compares the two over thousands of made-up
+parishes and groups.
 
 - Consumes `parishsoft.core` (see
   [ParishSoft download](../parishsoft-download/spec.md)).
 - Credential slot: a Google service account with a delegated subject.
 
+### Where people come from
+
+A rule has one list of sources, each of one of four types:
+
+| Type | Is a member | Is an owner |
+|---|---|---|
+| **Ministries** | everybody in any of them | who has a leader role there |
+| **Workgroup** | everybody in the workgroup | everybody in a leaders' workgroup, even if they aren't in the other |
+| **Ministry leaders** | who has a leader role in any of the ministries | all of them; or only an address at one of the domains given; or nobody |
+| **Ministry roles** | who has one of the roles named | who has one of the owners' roles named, or a leader role among the members' |
+
+Besides, two plain lists of addresses: **Always members** and **Always owners**.
+
+- **All sources count together.** Whom any brings is in the group, and who is an
+  owner by any of them is one.
+- **Leader roles** are a setting of the module, "Chairperson" and "Staff" at
+  first. The list can't be empty: every owner would become a member.
+- **Every address of a person counts.** By domain decides for each address by
+  itself. Somebody without one isn't in the group. What is no address, such as two
+  with a comma between them, is passed over, and the person is known by their
+  ParishSoft number so that it can be mended.
+- **One address of several people** stays while any source brings one of them, and
+  is an owner's while one of them is.
+- **A source can't be saved if it would bring nobody,** such as one without a
+  ministry, a role or a workgroup. Nor can a rule without any source or address.
+  Its group would be emptied.
+- **Two rules can't have one group.** Each would undo the other's work.
+- **IDs, not names:** ministries, workgroups and groups are bound by durable ID.
+  One that is missing or can't be used fails its rule, whatever its other sources
+  bring, and never empties the group (see
+  [missing references](../modules/spec.md#missing-references)).
+
+### What is changed
+
+- **When two addresses are one.** Upper and lower case are the same. At one of
+  Google's mail domains (a setting, `gmail.com` at first) a `+` and what follows
+  it don't count. Dots don't count at gmail.com and googlemail.com alone: in any
+  other domain they do.
+- **Google lists a member under one address only.** So each address that no member
+  has by its text is one to ask Google about: it may be another address of
+  somebody who is in the group, and matches by Google's own ID. An address that
+  Google didn't answer about is never taken for one that isn't there.
+- **The order:** removals, then roles, then additions. An old address of somebody
+  must be gone before Google takes their new one.
+- **A manager,** Google's role between the two, becomes a member or an owner.
+- **A group in the group** is removed like anybody else, unless its address is
+  always a member.
+- **A member without an address,** such as everybody in the organization together,
+  is never touched, and is reported.
+- **Who was added in Google by hand is removed,** and who was removed by hand is
+  added again. The form says so, and has Always members for them.
+
+### Limits
+
+*To be decided by the Administrator:* how many people a run may remove before it
+stops and asks, and whether a rule that meets its group for the first time may
+remove anybody. Until then `decide.py` has a place for them and no more, and no job
+uses it. Today's tool stops at more than 25 people who are also more than half of
+the group.
+
+### Differences
+
+From today's tool:
+
+1. **Ministries, workgroups and groups go by ID,** not by name. A name that changes
+   is no longer a ministry that is gone.
+2. **Who has two roles in one ministry has both.** Today's tool knows only the last
+   that ParishSoft sends, so a Chairperson who is also listed as a plain member may
+   not be an owner.
+3. **A member without an address is left alone.** Today's tool ends with an error
+   of its own.
+4. **A source that would bring nobody is refused.** Today's tool takes some of
+   them, and a group could be emptied.
+
+## The forms
+
+They are generated from the settings (see [modules](../modules/spec.md)).
+
+- **A rule:** Google Group, On, Sources, Always members, Always owners, Who is told of changes, Note. A new rule is off. The note says what the
+  group is for, and is in the mail on its changes.
+- **The module:** leader roles, and Google's mail domains.
+
 ## What changes from the CLI tool
 
-- **Config** moves from YAML to the generated UI (see
-  [modules](../modules/spec.md)). Each group rule has: the target group
-  (`GoogleGroupRef`), notify addresses, source ministries
-  (`PSMinistryRef`), source member workgroups (`PSMemberWorkgroupRef`; the
-  CLI tool reads member workgroups only), selectors, and static members.
-  Module settings include the Google mail domains.
-- **Leader workgroups:** the CLI tool pairs a source workgroup "X" with
-  sibling workgroups named "`X Ldr`" and "`X Leader`" (either or both may
-  exist). Members of X become group members; members of either sibling are
-  **included as owners even if they are not in X**; and X is a valid source
-  even when only a sibling exists. That pairing is name-based, so a rename
-  breaks it. Each workgroup source instead holds an optional base workgroup
-  reference and a list of leader workgroup references (all
-  `PSMemberWorkgroupRef`), with at least one of them set. Members of the
-  base workgroup are members; members of any leader workgroup are owners,
-  whether or not they are in the base. The legacy importer fills these from
-  the naming convention (see
+- **Config** moves from YAML to the generated UI. Where each part goes:
+
+| Today | In a rule |
+|---|---|
+| `ministries` | a source Ministries |
+| `workgroups`, each "X" | a source Workgroup, with "`X Ldr`" and "`X Leader`" as its leaders' workgroups |
+| selector `ministry_chair` | Ministry leaders; everybody is an owner |
+| selector `all_ministry_chairs` | Ministry leaders; By domain with `staff_owner_domains`, or Nobody where that is empty |
+| selector `ministry_role` | Ministry roles: `member_roles` are the members' roles, `leader_roles` the owners' |
+| `static_members` | Always members, Always owners |
+| `notify`, `purpose` | Who is told of changes, Note |
+
+- **Leader workgroups:** today's tool finds the siblings "`X Ldr`" and
+  "`X Leader`" by name, so a rename breaks the pair. A source holds their IDs
+  instead. "X" itself can be left out, as today it need not exist. The legacy
+  importer fills these from the naming convention (see
   [legacy YAML import](../modules/spec.md#legacy-yaml-import)).
-- **Selectors** are a discriminated union of the CLI tool's three types:
-  `ministry_chair`, `all_ministry_chairs` (plus staff-owner domains) and
-  `ministry_role`. A `ministry_role` selector matches a member whose role is
-  in its `member_roles` or its own `leader_roles`; a matched member becomes
-  an owner when their role is in the selector's `leader_roles` **or** in the
-  module-wide `leader_roles` below, exactly as the CLI tool does (so
-  "Chairperson" in `member_roles` still yields an owner). Each keeps its optional
-  `purpose` text. Every selector applies to an explicit **list of
-  ministries** (`PSMinistryRef` list, chosen with the
-  [searchable multi-select picker](../modules/spec.md#pickers)) instead of
-  the CLI tool's `ministry_prefix`/`ministry_pattern` name matching (see
+- **No name patterns:** each source has a list of ministries, chosen with the
+  [picker](../modules/spec.md#pickers), in place of `ministry_prefix` and
+  `ministry_pattern` (see
   [no name patterns](../modules/spec.md#no-name-patterns-in-stored-config)).
-- **Leader roles:** the module setting `leader_roles` (default
-  `["Chairperson", "Staff"]`, distinct from a `ministry_role` selector's own
-  `leader_roles`) defines who counts as a ministry leader, exactly as in the
-  CLI tool:
-  - **ministry sources:** a member whose role is in `leader_roles` is an
-    owner;
-  - **`ministry_chair`:** selects ministry leaders, who are owners;
-  - **`all_ministry_chairs`:** selects ministry leaders; each of a
-    leader's addresses is an owner **only when** that address's domain is
-    in the selector's `staff_owner_domains`; otherwise it is a plain member;
-  - **`ministry_role`:** a matched member whose role is in `leader_roles` is
-    an owner (as above).
-- **IDs, not names:** ministries, workgroups and groups are bound by durable
-  ID; a missing ID fails that rule and never empties the group (see
-  [missing references](../modules/spec.md#missing-references)).
 - **Dry run** becomes Preview.
 - **Notifications** go through the core send-email service (`ctx.mail`; see
   [providers](../providers/spec.md#mail)).

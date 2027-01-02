@@ -74,7 +74,7 @@ keeps its config.
   on the fields.
 - Supported shapes include scalars, lists, nested models, **discriminated
   unions** (a `type` field selects the variant, as with Google Groups
-  selectors) and [reference types](#references).
+  sources) and [reference types](#references).
 - Validation errors are shown next to the fields, in plain language: Sync's
   own words, keyed by field path, never the validator's wording or what was
   typed. A module's own validator supplies its own plain message.
