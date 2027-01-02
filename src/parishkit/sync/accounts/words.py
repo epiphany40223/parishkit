@@ -18,6 +18,7 @@ from .providers import ENTRA, GOOGLE
 class AddressWords:
     """The texts that name the address."""
 
+    used: str  # Before the address, on the page of a refused sign-in.
     column: str  # The heading of Settings' table.
     intro: str  # What that table is.
     add_help: str
@@ -40,6 +41,7 @@ WHERE = (
 )
 WORDS = {
     GOOGLE: AddressWords(
+        used="You used the email address",
         column="Email address",
         intro="Only these email addresses can sign in to Sync. Each address is linked "
         "to the account that first signs in with it.",
@@ -61,6 +63,7 @@ WORDS = {
         recover_invalid="Not an email address",
     ),
     ENTRA: AddressWords(
+        used="You used the Microsoft 365 sign-in name",
         column="Microsoft 365 sign-in name",
         intro="Only these Microsoft 365 sign-in names can sign in to Sync. Each name "
         "is linked to the account that first signs in with it.",

@@ -20,7 +20,7 @@ sign-in there is no account to follow (UI-V-002).
     {% if notice %}
     <div class="notice notice-{{ notice.kind }}">
       <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ notice.icon }}"/></svg>
-      <div class="notice-body"><p class="notice-title">{{ notice.title }}</p><p>{{ notice.body }}</p></div>
+      <div class="notice-body"><p class="notice-title">{{ notice.title }}</p>{% if notice.used %}<p>{{ notice.used }} <bdi class="signin-address">{{ notice.address }}</bdi>.</p>{% endif %}<p>{{ notice.body }}</p></div>
     </div>
     {% elif provider %}
     <p class="signin-lede">Use the {{ account_kind }} a Sync administrator added for you.</p>

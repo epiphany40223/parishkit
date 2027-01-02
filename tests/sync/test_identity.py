@@ -163,14 +163,16 @@ def test_no_expected_nonce():
 
 
 def test_refusals_carry_only_issuer_and_subject():
-    """A refusal records the token's issuer and subject, nothing else."""
+    """A refusal of a token records its issuer and subject, nothing else. Only
+    ``signin.admit`` adds the address, for the page."""
     with pytest.raises(Refused) as caught:
         google(google_claims(email_verified=False))
     assert (caught.value.issuer, caught.value.subject) == (
         GOOGLE_ISSUER,
         "google-subject-1",
     )
-    assert not hasattr(caught.value, "address")
+    assert caught.value.address == ""
+    assert "x@y.example" not in repr(Refused("not_allowlisted", address="x@y.example"))
 
 
 def test_unknown_reason_is_a_bug():

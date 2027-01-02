@@ -6,6 +6,7 @@ page title that names the outcome. The sign-in flow itself is pinned in
 """
 
 import html
+import logging
 import re
 
 import pytest
@@ -13,7 +14,15 @@ from django.db import connection
 
 from parishkit.sync.accounts import outcomes, sessions
 
-from .test_signin import allow, configure, finish, google_claims, start
+from .test_signin import (
+    AuditRecord,
+    allow,
+    configure,
+    entra_claims,
+    finish,
+    google_claims,
+    start,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -87,12 +96,28 @@ def assert_one_notice(page: str, kind: str, icon: str, title: str, body: str):
     assert "signin-lede" not in page and "signin-help" not in page
 
 
-def test_not_on_the_allowlist(client, network, idp):
-    """Refused: nothing about the account shown back, the retry button."""
-    configure()
+@pytest.mark.parametrize(
+    "provider, claims, used",
+    [
+        ("google", google_claims(), "You used the email address"),
+        ("entra", entra_claims(), "You used the Microsoft 365 sign-in name"),
+    ],
+)
+def test_not_on_the_allowlist(client, network, idp, caplog, provider, claims, used):
+    """Refused: the person sees which address they used, and the retry button.
+    Nothing else keeps the address: no log, audit record or browser."""
+    configure(provider)
     allow("someone-else@example.org")
-    response = finish(client, network, idp, google_claims())
+    with caplog.at_level(logging.DEBUG):
+        response = finish(client, network, idp, claims, provider)
     page = text(response)
+    shown = f'<p>{used} <bdi class="signin-address">admin@example.org</bdi>.</p>'
+    assert page.count("admin@example.org") == page.count(shown) == 1
+    page = page.replace(shown, "")
+    sync = [one for one in caplog.records if one.name.startswith("parishkit")]
+    assert "admin@example.org" not in "".join(one.getMessage() for one in sync)
+    assert "admin@example.org" not in str(list(AuditRecord.objects.values()))
+    assert "no-store" in response.headers["Cache-Control"]
     assert response.status_code == 403
     assert "<title>Can't sign in · ParishKit Sync</title>" in page
     assert_one_notice(
@@ -101,10 +126,19 @@ def test_not_on_the_allowlist(client, network, idp):
         "error",
         "This account can't sign in to Sync",
         "Only people a Sync administrator has added can sign in. Ask one of "
-        "them to add your address, or sign in with a different account.",
+        "them to add it just as it is here, or sign in with a different account.",
     )
     assert ">Sign in with a different account</button>" in page
-    assert "admin@example.org" not in page and "google-subject" not in page
+    assert claims["sub"] not in page
+
+
+def test_the_address_is_shown_as_text(client, network, idp):
+    """It comes from outside, as all of a token does."""
+    configure()
+    claims = google_claims(email='"<b>x</b>"@example.org')
+    page = finish(client, network, idp, claims).content.decode()
+    assert "&quot;&lt;b&gt;x&lt;/b&gt;&quot;@example.org" in page
+    assert "<b>x" not in page
 
 
 def test_the_address_belongs_to_a_different_account(client, network, idp):
@@ -125,6 +159,7 @@ def test_the_address_belongs_to_a_different_account(client, network, idp):
         "administrator must remove your address and add it back. If you're "
         "the only one, ask your IT administrator to reset it on the server.",
     )
+    assert "admin@example.org" not in page and "google-subject" not in page
     assert ">Sign in with a different account</button>" in page
 
 

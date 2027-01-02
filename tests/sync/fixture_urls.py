@@ -172,7 +172,14 @@ def sign_in_outcome(request, outcome):
 
     current = signin.configured_provider()
     return outcomes.page(
-        request, outcome, next_url="/", provider=current[0] if current else None
+        request,
+        outcome,
+        next_url="/",
+        provider=current[0] if current else None,
+        # A long one, as the page has to hold on a narrow screen too.
+        address="pat.of.the.parish.office.and.hall@long-name-of-a-parish.example.org"
+        if outcome == "not_allowlisted"
+        else "",
     )
 
 

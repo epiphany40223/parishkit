@@ -48,15 +48,22 @@ LEEWAY = 60
 
 
 class Refused(Exception):
-    """A sign-in refusal, with its reason code and, if known, iss and sub."""
+    """A sign-in refusal, with its reason code and, if known, iss and sub.
 
-    def __init__(self, reason: str, *, issuer: str = "", subject: str = ""):
+    ``address`` is set only when the address isn't on the allowlist. It is for
+    the page that the person sees, and never for a log or an audit record.
+    """
+
+    def __init__(
+        self, reason: str, *, issuer: str = "", subject: str = "", address: str = ""
+    ):
         if reason not in REASONS:
             raise ValueError(f"unknown refusal reason {reason!r}")
         super().__init__(reason)
         self.reason = reason
         self.issuer = issuer
         self.subject = subject
+        self.address = address
 
 
 @dataclass(frozen=True)
