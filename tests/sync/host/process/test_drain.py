@@ -33,7 +33,7 @@ from .test_locks import (  # noqa: E402, F401 (fixtures)
 )
 from .test_syscalls import (  # noqa: E402
     SOURCE,
-    group_empty,
+    group_gone,
     read,
     tool,
     wait_for_end,
@@ -127,7 +127,7 @@ def test_a_told_tools_call_lowers_the_flag(machine, files, sync, signum, when): 
     wait_for_end(real, child)
     took = time.monotonic() - began
     real.reap(child)
-    assert group_empty(pid)
+    assert group_gone(pid)
     lowered(sync, files)
     # Only behind an "on" that may still be at work is "off" asked again.
     assert (asked(sync, "maintenance off") > 1) is (when == "raising")
@@ -284,5 +284,5 @@ def test_its_limit_lowers_the_flag_unless_it_is_somebody_elses(
     supervisor, _ = machine
     (sync / "flag").write_text("by hand\n")
     result = supervisor.run(call_of(sync, output, told, limit=1, reason=()))
-    assert result.timed_out and group_empty(supervisor.children[-1].pid)
+    assert result.timed_out and group_gone(supervisor.children[-1].pid)
     assert (sync / "flag").exists() is (told == oneoff.LEAVE)

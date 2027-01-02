@@ -19,7 +19,7 @@ import pytest  # noqa: E402
 from parishkit.hosttools.supervise import Call, Interrupted  # noqa: E402
 from parishkit.sync.host import oneoff  # noqa: E402
 
-from .test_syscalls import children_of, group_empty, read  # noqa: E402
+from .test_syscalls import children_of, group_gone, read  # noqa: E402
 
 ONE, TWO = "parishkit-sync.service", "parishkit-sync-caddy.service"
 # A program that gives the next answer of its directory each time it is asked
@@ -70,8 +70,10 @@ def wait(tmp_path, machine, output):
 
     def ended(*args, **kwargs):
         supervisor, _ = machine
+        began = time.monotonic()
         result = supervisor.run(waiting(*args, **kwargs))
-        assert group_empty(supervisor.children[-1].pid)
+        ended.took = time.monotonic() - began
+        assert group_gone(supervisor.children[-1].pid)
         return result, read(output)
 
     ended.call, ended.hold = waiting, tmp_path / "hold"
@@ -159,11 +161,10 @@ def test_a_look_that_fails_once_is_asked_again(wait):
     ],
 )
 def test_a_wait_gives_up_at_once_on_a_clear_no(wait, name, first, podman, said):
-    began = time.monotonic()
     result, wrote = wait(name, {ONE: first, TWO: [UP]}, podman)
     assert (result.status, result.timed_out) == (1, False)
     assert said in wrote.strip().splitlines()[-1]
-    assert time.monotonic() - began < 10
+    assert wait.took < 10
 
 
 @pytest.mark.parametrize("dangling", [False, True])
@@ -178,12 +179,11 @@ def test_a_hold_that_is_back_fails_the_start(wait, dangling):
 
 @pytest.mark.parametrize("name", sorted(oneoff.WAITS))
 def test_its_limit_ends_a_wait_and_its_sleep(wait, name):
-    began = time.monotonic()
     result, wrote = wait(name, {ONE: [BUSY]}, limit=1)
     # ``wait`` has seen that nothing of the call's group is left.
     assert (result.status, result.timed_out) == (-signal.SIGTERM, True)
     assert wrote == f"Waiting for {ONE}\n"
-    assert time.monotonic() - began < 2.9  # TERM was enough: no KILL after 2 s.
+    assert wait.took < 2.9  # TERM was enough: no KILL after 2 s.
 
 
 @pytest.mark.parametrize("name", sorted(oneoff.WAITS))
@@ -207,8 +207,8 @@ def test_a_signal_ends_a_wait_and_its_sleep(wait, machine, monkeypatch, name):
     began = time.monotonic()
     with pytest.raises(Interrupted):
         supervisor.run(wait.call(name, {ONE: [BUSY]}, limit=60))
-    assert group_empty(supervisor.children[-1].pid) and len(sleeping) == 1
     assert time.monotonic() - began < 11.5
+    assert group_gone(supervisor.children[-1].pid) and len(sleeping) == 1
 
 
 def sleeps(pid):
