@@ -30,6 +30,7 @@ from urllib.parse import urlencode
 from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers
 from django.utils.timesince import timesince
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import (
@@ -1164,12 +1165,18 @@ def answer(request, loaded, context, *, status=200, status_text=None):
     """The page, or the region the helper asked for. A collection table's
     region renders the one table it names (``table``), with ``answering``
     set: only an answer swapped in carries the counts and Undo that go
-    outside the region (table.html's templates)."""
+    outside the region (table.html's templates).
+
+    With a Preview in it, which names people, no browser may keep it: Back
+    would show it after a day, or to whoever uses the computer next."""
     wanted = inplace.region(request)
+    if shown := context.get("preview"):
+        other = not shows_what_it_tries(context["form"], shown)
+        context = {**context, "preview_other": other}
     for each in context.get("tables", []):
         if each["region"] == wanted:
             context = {**context, "table": each, "answering": True}
-    return inplace.respond(
+    response = inplace.respond(
         request,
         PAGE_TEMPLATE,
         context,
@@ -1177,6 +1184,21 @@ def answer(request, loaded, context, *, status=200, status_text=None):
         status=status,
         status_text=status_text,
     )
+    if shown:
+        add_never_cache_headers(response)
+    return response
+
+
+def shows_what_it_tries(state: dict | None, shown: dict) -> bool:
+    """Whether a form (``form``) was drawn with just what the Preview that is
+    ``shown`` tries: for its press, or from what is saved, if it tries that.
+    config-form.js asks the same as the panel reads itself (``noteSince``).
+    Damaged settings have no form to tell it from."""
+    if state is None:
+        return True
+    if state["tried"] == shown["each"]["run"].pk:
+        return True
+    return shown["saved"] and not state["refused"]
 
 
 def tab_of(request, tabs: tuple = ("history",)) -> str:

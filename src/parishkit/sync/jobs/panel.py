@@ -29,14 +29,19 @@ COUNTS = (("added", "adds"), ("removed", "removes"), ("updated", "changes"))
 
 def context(module: str, record: str, actor: str, now, *, page: int = 1) -> dict:
     """What the template draws: the panel, whose Preview of this module is
-    under way, for the page's button, and where the panel reads itself again."""
+    under way, for the page's button, and where the panel reads itself again.
+    The button's line says how a Preview ended only to who asked for it."""
     shown = panel(module, record, now, page=page)
+    if shown and shown["each"]["run"].actor != actor:
+        shown.pop("said", None)
+    going = previews.under_way(module)
     here = shown["list"]["page"] if shown and "list" in shown else 1
     path = reverse("sync:module-preview", args=[module])
     query = urlencode({"record": record, "page": here})
     return {
         "preview": shown,
-        "preview_busy": previews.busy(module, actor),
+        "preview_busy": previews.busy(going, record, actor),
+        "preview_elsewhere": previews.is_elsewhere(going, record),
         "preview_path": path,
         "preview_url": f"{path}?{query}",
         "preview_record": record,
@@ -46,10 +51,12 @@ def context(module: str, record: str, actor: str, now, *, page: int = 1) -> dict
 
 def answer(request, module, record, *, page=1, run=None, status=200, status_text=None):
     """The panel alone: for its own reads, a page of its list, and Cancel of
-    ``run``. The heading has the focus if Cancel is gone. Refused with
-    ``status``, it asks about the run again."""
+    ``run``, whose end is then said on the panel's line alone. The heading has
+    the focus if Cancel is gone. Refused with ``status``, it asks about the run
+    again."""
     found = context(module, record, actor_of(request), timezone.now(), page=page)
     if run is not None:
+        found["answered"] = True
         found["to_heading"] = not (found["preview"] or {}).get("can_cancel")
         if status != 200:
             found["ask"] = views.described(run, catalog.entries(), found["updating"])
@@ -70,7 +77,14 @@ def panel(module: str, record: str, now, *, page: int = 1) -> dict | None:
         return None
     each = views.described(result.run, catalog.entries(), maintenance.active())
     steps = each["steps"]
-    found = {"result": result, "each": each, "can_cancel": each["can_cancel"]}
+    saved = previews.current_mark(module, record) == result.mark
+    found = {
+        "result": result,
+        "each": each,
+        "can_cancel": each["can_cancel"],
+        "saved": saved,
+        "base": base_of(module, record),
+    }
     if result.run.ended_at is None:
         number = next(
             (n for n, step in enumerate(steps) if step["step"].state in ACTIVE), 0
@@ -98,20 +112,25 @@ def panel(module: str, record: str, now, *, page: int = 1) -> dict | None:
             if result.run.cancel_at
             else "The Preview couldn't finish.",
         }
-    saved = previews.current_mark(module, record) == result.mark
     stale = not saved and changed_since(module, record, result.number)
     would = headline(own["step"].counts, len(result.changes) + result.dropped)
     return found | {
         "state": "finished",
         "said": f"The Preview has finished. {would}.",
         "badge": OUT_OF_DATE if stale else FINISHED,
-        "saved": saved,
         "stale": stale,
         "headline": would,
         "errors": numbered(own["step"].counts.get("errors", 0), "error"),
         "summary": own["step"].summary,
         "list": listed(result, page),
     }
+
+
+def base_of(module: str, record: str) -> int:
+    """The revision token of a page's form that shows what is saved now."""
+    if record:
+        return storage.record_base(module, record)
+    return storage.module_base(module)
 
 
 def changed_since(module: str, record: str, number: int) -> bool:

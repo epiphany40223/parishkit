@@ -767,7 +767,9 @@ its module's schema. The example's fields are illustrative; the
   form then shows what was sent, still unsaved, or the problems in it. The
   button is unavailable, with its reason, while a Preview of the module is
   under way, without a credential that the module needs, and on a page that
-  is out of date. Its line says how the Preview ended.
+  is out of date. Its line says to who asked for it how the Preview ended.
+  If the Preview under way is of something else, which this page's panel
+  doesn't show, a link to the Runs page is beside the reason.
 - **Preview panel:** last on the tab, where it moves nothing as it grows. It
   updates itself and shows the queued (with its place), running, finished,
   out-of-date, cancelled and failed states.
@@ -775,8 +777,13 @@ its module's schema. The example's fields are illustrative; the
     expandable list of people and why each changes, 50 to a page. What is
     removed or overwritten comes first. A list that was cut says how many are
     not shown.
-  - It says that nothing was saved, or that it tried what is saved now, who
-    asked for it and when it ended. It is shown for a day.
+  - It says that a Preview saves nothing, or that it tried what is saved now,
+    who asked for it and when it ended. It is shown for a day.
+  - It says so if the form was not drawn for it: to another administrator,
+    or after a reload, the form shows what is saved, and not what was tried.
+  - It names people, so an answer with a Preview in it is `no-store`, and the
+    panel is emptied as the page is left: a page back from the back/forward
+    cache reads it again, which needs a session.
   - *Proposed:* "Out of date" means that the saved settings have changed
     since. If only the form on the page has, the panel says so in a line of
     its own, as the result is still right for what it tried.

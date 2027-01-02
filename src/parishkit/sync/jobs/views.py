@@ -86,6 +86,7 @@ def runs_page(request):
     return answer(request)
 
 
+@never_cache
 @require_POST
 def run_now(request, module, job):
     """Queue a run of one job for a person."""
@@ -101,6 +102,7 @@ def run_now(request, module, job):
     return answer(request, f"Run {run.pk} was put in line.")
 
 
+@never_cache
 @require_POST
 def turn_on(request, module, job):
     """Turn a job back on that was paused after three crashes."""
@@ -117,6 +119,7 @@ def turn_on(request, module, job):
 
 
 @maintenance_exempt
+@never_cache
 @require_POST
 def cancel(request, number):
     """Cancel a run for a person. During an update a run that has started can

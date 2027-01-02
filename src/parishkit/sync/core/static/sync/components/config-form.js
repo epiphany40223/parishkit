@@ -104,6 +104,7 @@
         restore();
       }
     });
+    window.addEventListener("pagehide", forgetPreview);
     window.addEventListener("beforeunload", function (event) {
       if (!leaving && dirty()) {
         event.preventDefault();
@@ -670,8 +671,9 @@
    * with the form: it reads itself again from the page shown; the button
    * is unavailable while a Preview of the module is under way, or as long
    * as a credential is missing (a form that is out of date or locked keeps
-   * its own reason); and when the Preview that the panel showed has ended,
-   * the button's line says how.
+   * its own reason), with a link to one that this page doesn't show; and
+   * when the Preview that the panel showed has ended, the button's line says
+   * how, unless it was cancelled here, which the panel's line says.
    */
   function followPreview() {
     var state = previewState();
@@ -681,6 +683,7 @@
     document.getElementById("cf-preview-region").setAttribute("data-poll", state.getAttribute("data-address"));
     var button = document.getElementById("cf-preview");
     var form = button && button.form;
+    var runs = document.getElementById("cf-preview-runs");
     if (button && !form.hasAttribute("data-stale") && !form.hasAttribute("data-locked")) {
       var words = state.getAttribute("data-busy") || button.getAttribute("data-lacking");
       button.setAttribute("data-reason-prerequisite", words);
@@ -689,10 +692,11 @@
       } else {
         sync.removeReason(button, "prerequisite");
       }
+      runs.hidden = !state.hasAttribute("data-elsewhere");
     }
     var run = state.getAttribute("data-run") || "";
     var said = state.getAttribute("data-said") || "";
-    if (button && said && run === previewing) {
+    if (button && said && run === previewing && !state.hasAttribute("data-answered")) {
       sync.say(sync.statusLine(button), said, state.getAttribute("data-kind"));
     }
     previewing = said ? "" : run;
@@ -701,8 +705,10 @@
 
   /**
    * Shows in the panel that the form holds something else than what the
-   * Preview tries. Known only while the form was drawn with just that: by
-   * the answer to Preview, or as saved when that is what it tried.
+   * Preview tries: that it was changed since, if it was drawn with just that,
+   * by the answer to Preview, or as saved when that is what it tries; or
+   * else that it was never the same. The server says the same of a page as
+   * it is opened (modules/views.py, ``shows_what_it_tries``).
    */
   function noteSince(form) {
     var note = document.querySelector("[data-cf-preview-since]");
@@ -710,9 +716,24 @@
     if (!state) {
       return;
     }
+    var base = form.querySelector('input[name="base"]');
     var tried = form.getAttribute("data-tried") === state.getAttribute("data-run") ||
-      (state.hasAttribute("data-saved") && !form.hasAttribute("data-refused"));
+      (!!base && base.value === state.getAttribute("data-saved") && !form.hasAttribute("data-refused"));
     note.hidden = !tried || !edited(form);
+    document.querySelector("[data-cf-preview-other]").hidden = tried;
+  }
+
+  /**
+   * On leaving the page: the browser may keep it as it is, and Back would
+   * show the people in the panel to whoever is there then. The panel reads
+   * itself again when the page comes back, which needs a session.
+   */
+  function forgetPreview() {
+    var region = document.getElementById("cf-preview-region");
+    if (region && region.querySelector(".cf-preview")) {
+      region.replaceChildren();
+      region.pkShown = null; // so that sync.js draws the same answer again
+    }
   }
 
   /* ---- The switch (UI-R-016) --------------------------------------------- */

@@ -1,1 +1,6 @@
-{% load static %}{% comment %}Shown by config-form.js while the form holds something else than what this Preview tries.{% endcomment %}<p class="cf-preview-note" data-cf-preview-since hidden><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>You have changed the form since. Preview again to see what it would do now.</span></p>
+{% load static %}{% comment %}
+Whether the form on the page is what this Preview tries. config-form.js shows
+one of the two as the form is changed and the panel reads itself; the server
+says the first of a page as it is opened (``preview_other``).
+{% endcomment %}<p class="cf-preview-note" data-cf-preview-other{% if not preview_other %} hidden{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>This Preview {% if preview.state == "under_way" %}tries{% else %}tried{% endif %} other settings than the form shows.</span></p>
+<p class="cf-preview-note" data-cf-preview-since hidden><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>You have changed the form since. Preview again to see what it would do now.</span></p>

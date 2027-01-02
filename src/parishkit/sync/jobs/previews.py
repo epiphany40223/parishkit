@@ -37,7 +37,7 @@ def ask(draft: Draft, actor: str, now: datetime) -> Run:
     if len(json.dumps(draft.document).encode()) > PREVIEW_DOCUMENT_BYTES:
         raise Refused("too_large", TOO_LARGE)
     with transaction.atomic():
-        if refused := refusal(draft.name, actor):
+        if refused := refusal(draft.name, draft.record, actor):
             raise refused
         key = first_job(draft.name)
         run = queue.add(Kind.PREVIEW, [key], graph.plan([key]), now, actor=actor)
@@ -72,26 +72,33 @@ def first_job(module: str) -> JobKey:
     return JobKey(module, registry.get(module).jobs[0].name)
 
 
-def refusal(module: str, actor: str = "") -> Refused | None:
+def refusal(module: str, record: str = "", actor: str = "") -> Refused | None:
     """Why no Preview of this module can be asked for now, if so. The edits
     themselves are ``storage.draft``'s to refuse, and an update is too."""
-    if words := busy(module, actor):
+    if words := busy(under_way(module), record, actor):
         return Refused("blocked", words)
     if words := lacking(module, can_be_used):
         return Refused("credential", words)
     return None
 
 
-def busy(module: str, actor: str) -> str:
-    """Whose Preview of this module is under way, or nothing."""
-    run = under_way(module)
+def busy(run: Run | None, record: str, actor: str) -> str:
+    """Whose Preview of a module is under way (``run``), or nothing, and where
+    it can be cancelled, as a page of ``record`` or of the module says it."""
     if run is None:
         return ""
     whose = "Your" if run.actor == actor else f"{run.actor}'s"
+    where = " on the Runs page" if is_elsewhere(run, record) else ""
     return (
         f"{whose} Preview of this module is under way (run {run.pk}). Wait "
-        "for it, or cancel it."
+        f"for it, or cancel it{where}."
     )
+
+
+def is_elsewhere(run: Run | None, record: str) -> bool:
+    """Whether the Preview under way is of something else than this page's
+    ``record``, whose panel then doesn't show it."""
+    return run is not None and run.preview_result.record != record
 
 
 def can_be_used(owner: str, name: str) -> bool:

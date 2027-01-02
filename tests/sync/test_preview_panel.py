@@ -49,12 +49,12 @@ def url(rule):
     return f"/modules/{GROUPS.module}/rules/{rule}/"
 
 
-def ask(rule):
+def ask(rule, actor=PAT):
     """Ask for a Preview of an edit of that rule."""
     base = storage.record_base(GROUPS.module, rule)
     data = {**RULE, "notify": "office@example.org"}
     edit = storage.edit_record(GROUPS.module, "rules", rule, data, base=base)
-    return previews.ask(storage.draft(edit), PAT, timezone.now())
+    return previews.ask(storage.draft(edit), actor, timezone.now())
 
 
 def finish(run, **counts):
@@ -85,7 +85,7 @@ def test_the_page_shows_it_in_line_and_then_what_it_would_do(signed_in, rule, ur
     result.changes = [["Add", "<script>alert(1)</script>", "So it is"]]
     result.save()
     html = signed_in.get(url).content.decode()
-    assert "Adds\xa01, 3\xa0unchanged" in html and "Nothing was saved." in html
+    assert "Adds\xa01, 3\xa0unchanged" in html and "A Preview saves nothing." in html
     assert "<script>alert(1)" not in html and "&lt;script&gt;alert(1)" in html
 
 
@@ -111,6 +111,126 @@ def test_the_headline_says_what_it_would_do(counts, listed, words):
     assert not any(
         part[:1].isdigit() for part in said.split(" ")[1:] if "\xa0" not in part
     )
+
+
+OTHER = re.compile(r"data-cf-preview-other( hidden)?>")
+KEPT = "no-store"
+
+
+def test_no_browser_keeps_a_page_with_a_preview_in_it(signed_in, rule, url, loop):
+    """It names people, so Back must not show it a day later, or to somebody
+    else. Every other page can be kept."""
+
+    def kept(answer):
+        """Whether a browser may keep it."""
+        return KEPT not in answer.get("Cache-Control", "")
+
+    module = f"/modules/{GROUPS.module}/"
+    region = {**SCRIPT, "X-ParishKit-Region": "history-region"}
+    pages = (url, module, f"{module}rules/new/")
+    assert all(kept(signed_in.get(each)) for each in pages)
+    for page in (url, module):
+        assert not kept(tell(signed_in, page))
+        finish(Run.objects.get(ended_at=None), added=1)
+        assert not kept(signed_in.get(page))
+        assert kept(signed_in.get(page, headers=region))
+        PreviewResult.objects.all().delete()
+        assert kept(signed_in.get(page))
+
+
+def test_no_browser_keeps_the_other_answers_with_a_preview(signed_in, rule, loop):
+    """The panel's own, Cancel's, the Runs page, Past runs and the run's page."""
+    run = ask(rule)
+    panel_ = f"/modules/{GROUPS.module}/preview/?record={rule}"
+    for page in (panel_, "/runs/", "/"):
+        answer = signed_in.get(page)
+        assert answer.status_code == 200, page
+        assert KEPT in answer["Cache-Control"], page
+    for region in ({}, {**SCRIPT, "X-ParishKit-Region": panel.REGION}):
+        answer = signed_in.post(
+            f"/runs/{run.pk}/cancel/", {"started": "no"}, headers=region
+        )
+        assert answer.status_code == 200 and KEPT in answer["Cache-Control"]
+    for page in ("/runs/past/", f"/runs/{run.pk}/"):
+        answer = signed_in.get(page)
+        assert answer.status_code == 200 and KEPT in answer["Cache-Control"]
+
+
+def test_a_page_says_when_its_form_is_not_what_was_tried(signed_in, rule, url, loop):
+    """To another administrator, or after a reload, the form shows what is
+    saved, and not the edits that the Preview tried."""
+    pressed = body(tell(signed_in, url, notify="office@example.org"))
+    assert OTHER.findall(pressed) == [" hidden"]
+    html = signed_in.get(url).content.decode()
+    assert OTHER.findall(html) == [""] and "This Preview tries other" in html
+    finish(Run.objects.get(), added=1)
+    html = signed_in.get(url).content.decode()
+    assert OTHER.findall(html) == [""] and "This Preview tried other" in html
+    assert html.index("This Preview tried") < html.index("A Preview saves nothing")
+    saved = sent(pressed)
+    html = body(signed_in.post(url, saved, follow=True))
+    assert OTHER.findall(html) == [" hidden"]
+    assert "It tried what is saved now." in html
+
+
+def test_a_refused_save_is_not_what_was_tried(
+    signed_in, loop, fake_module, monkeypatch
+):
+    """A Preview of what is saved is in the panel, and not of these edits."""
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
+    page = f"/modules/{fake_module.name}/"
+    html = body(tell(signed_in, page))
+    assert OTHER.findall(html) == [" hidden"] and " data-saved=" in html
+    answer = signed_in.post(page, sent(html, retries="99"))
+    assert answer.status_code == 400 and OTHER.findall(body(answer)) == [""]
+
+
+def test_a_form_of_older_settings_is_not_what_was_tried(signed_in, rule, url, loop):
+    """A Preview of what is saved now, on a page that was opened before that."""
+    old = sent(body(signed_in.get(url)))
+    base = storage.record_base(GROUPS.module, rule)
+    now = {**RULE, "notify": "records@example.org"}
+    storage.save_record(GROUPS.module, "rules", rule, now, actor=PAT, base=base)
+    fresh = body(tell(signed_in, url))
+    base = storage.record_base(GROUPS.module, rule)
+    assert f'data-saved="{base}"' in fresh and "It tries what is saved now" in fresh
+    answer = signed_in.post(
+        url, old, headers={**SCRIPT, "X-ParishKit-Region": "cf-region"}
+    )
+    assert answer.status_code == 409 and OTHER.findall(body(answer)) == [""]
+
+
+def test_out_of_date_is_said_once_the_settings_have_changed(signed_in, rule, url):
+    """Of the record, or of the module's own, but not of another record."""
+    finish(ask(rule), added=1)
+    words_ = "The saved settings have changed since."
+    html = signed_in.get(url).content.decode()
+    assert ">Finished" in html and words_ not in html and "Out of date" not in html
+    storage.add_record(
+        GROUPS.module, "rules", {**RULE, "group": "choir@example.org"}, actor=PAT
+    )
+    assert words_ not in signed_in.get(url).content.decode()
+    module = storage.module_base(GROUPS.module)
+    storage.save(GROUPS.module, {"leader_roles": ["Chair"]}, actor=PAT, base=module)
+    html = signed_in.get(url).content.decode()
+    assert "Out of date" in html and words_ in html and ">Finished" not in html
+
+
+def test_a_list_that_was_cut_says_so(signed_in, rule, url):
+    """And how many errors there were on the way."""
+    run = ask(rule)
+    result = finish(run, added=1202, errors=2)
+    result.changes, result.dropped = [["Add", "a", ""], ["Add", "b", ""]], 1200
+    result.save()
+    html = signed_in.get(url).content.decode()
+    assert "</svg>The first 2 changes</summary>" in html
+    assert "1,200 more changes not shown." in html
+    assert "2 errors on the way." in html
+    assert f'href="/logs/?run={run.pk}&amp;range=all"' in html
+    result.dropped = 0
+    result.save()
+    html = signed_in.get(url).content.decode()
+    assert "</svg>The 2 changes</summary>" in html and "not shown" not in html
 
 
 def test_one_that_was_cancelled_in_line_says_only_that(signed_in, rule, url):
@@ -202,6 +322,25 @@ def test_a_new_record_is_previewed_and_added_under_one_id(
     assert again.status_code == 409 and "added already" in again.json()["message"]
 
 
+def test_a_copy_of_a_record_that_changed_since_is_not_previewed(
+    signed_in, loop, fake_module, monkeypatch
+):
+    """As Add refuses it: the page shows what was copied then."""
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
+    name, rule = fake_module.name, {"group": "choir@example.org"}
+    source = storage.add_record(name, "rules", rule, actor=PAT)[1]
+    add = f"/modules/{name}/rules/new/?from={source}"
+    data = sent(body(signed_in.get(add)), group="lectors@example.org")
+    data |= {"preview": "1"}
+    base = storage.record_base(name, source)
+    now = {"group": "cantors@example.org"}
+    storage.save_record(name, "rules", source, now, actor=PAT, base=base)
+    headers = {**SCRIPT, "X-ParishKit-Region": "cf-region"}
+    answer = signed_in.post(add, data, headers=headers)
+    assert answer.status_code == 409 and not Run.objects.exists()
+    assert answer.json()["message"].startswith("No Preview:")
+
+
 def end_all():
     """Let every step that waits end well."""
     while step := queue.start_next(timezone.now(), 1):
@@ -288,13 +427,14 @@ def test_the_panel_reads_itself_and_opens_no_credential(
         raise AssertionError("a credential was opened")
 
     assert b"data-cf-preview-state" in read(signed_in, rule).content
-    run = ask(rule)
+    run = ask(rule, "admin@example.org")
     monkeypatch.setattr(previews, "missing_credential", never)
     first, second = read(signed_in, rule), read(signed_in, rule)
     assert first["X-ParishKit-Region"] == panel.REGION
     strip = partial(re.sub, r'name="csrfmiddlewaretoken" value="[^"]+"', "")
     assert strip(body(first)) == strip(body(second))
-    assert "data-said" not in body(first)
+    assert "data-said" not in body(first) and "data-saved" not in body(first)
+    assert f' data-run="{run.pk}"' in body(first)
     finish(run, added=14, unchanged=3)
     html = body(read(signed_in, rule))
     assert 'data-busy=""' in html
@@ -332,6 +472,49 @@ def test_cancel_answers_with_the_panel(signed_in, rule, loop):
     assert words(answer) == f"Run {run.pk} was cancelled."
     assert answer["X-ParishKit-Region"] == panel.REGION
     assert "The Preview was cancelled" in html and "data-inplace-focus" in html
+    assert " data-answered" in html  # so the button's line doesn't say it too
+    assert " data-answered" not in body(read(signed_in, rule))
+
+
+def test_only_who_asked_is_told_of_the_end(signed_in, rule, url, loop):
+    """The button's line says it, and somebody else's is not this person's."""
+    ask(rule)
+    end_all()
+    assert "data-said" not in body(read(signed_in, rule))
+    tell(signed_in, url)
+    end_all()
+    assert 'data-said="The Preview has finished.' in body(read(signed_in, rule))
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_cancel_asks_in_words_of_a_preview(signed_in, rule, url, started):
+    """It changes nothing, so nothing that it changed stays changed."""
+    run = ask(rule)
+    if started:
+        queue.start_next(run.queued_at, 1)
+    for page in (url, "/runs/"):
+        html = signed_in.get(page).content.decode()
+        assert "A Preview changes nothing, so there is nothing to undo." in html
+        assert ("It is stopped where it is." in html) == started
+        assert "stays changed" not in html and "has been changed" not in html
+
+
+def test_one_of_another_page_is_found_on_the_runs_page(signed_in, rule, url, loop):
+    """Its own page has the panel to cancel it in, and this one a link."""
+    link = re.compile(r'<a [^>]*id="cf-preview-runs" href="/runs/"[^>]*?( hidden)?>')
+    run = ask(rule)
+    here = signed_in.get(url).content.decode()
+    assert link.findall(here) == [" hidden"] and " data-elsewhere" not in here
+    assert "Wait for it, or cancel it." in here
+    module = f"/modules/{GROUPS.module}/"
+    there = signed_in.get(module).content.decode()
+    assert link.findall(there) == [""] and " data-elsewhere" in there
+    assert "Wait for it, or cancel it on the Runs page." in there
+    assert tell(signed_in, url).json()["message"].endswith(", or cancel it.")
+    refused = tell(signed_in, module).json()["message"]
+    assert refused.endswith(
+        f"(run {run.pk}). Wait for it, or cancel it on the Runs page."
+    )
 
 
 def test_cancel_asks_again_about_one_that_has_started(signed_in, rule, loop):

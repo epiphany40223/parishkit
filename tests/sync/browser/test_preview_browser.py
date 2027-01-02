@@ -11,7 +11,7 @@ from parishkit.sync.jobs.models import PreviewResult, Run
 from parishkit.sync.modules import storage
 
 from ..planned_jobs import GROUPS
-from ..runs_states import FakeLoop
+from ..runs_states import PROGRESS, FakeLoop
 from .conftest import ENGINES, axe_violations, visit, where
 
 pytestmark = [
@@ -23,7 +23,7 @@ RULE = {"group": "lectors@example.org", "enabled": True, "notify": "", "sources"
 NOTIFY, BUTTON, LINE = '[name="cfg:notify"]', "#cf-preview", "#cf-preview-reason"
 OURS, NEXT = "office@example.org", "#cf-preview-next"
 SINCE = "You have changed the form since."
-FINISHED = "The Preview has finished."
+FINISHED, OTHER = "The Preview has finished.", "[data-cf-preview-other]"
 # The words of the panel that run over.
 OVER = """() => [...document.querySelectorAll(".cf-preview *")]
   .filter((each) => !each.closest("thead, .visually-hidden"))
@@ -89,8 +89,8 @@ def running(rule):
     """Its own job is half way."""
     queue.finish(queue.start_next(timezone.now(), 1), "succeeded", timezone.now())
     step = queue.start_next(timezone.now(), 1)
-    step.progress = {
-        "phase": "Comparing the members of lectors@example.org",
+    step.progress = PROGRESS | {
+        "message": "Comparing the members of lectors@example.org",
         "done": 31,
         "total": 57,
         "unit": "members",
@@ -261,8 +261,21 @@ def test_cancel_ends_it_in_the_panel(page, rule):
     expect(page.locator("section.cf-preview")).to_contain_text("was cancelled")
     expect(page.locator("#cf-preview-line")).to_contain_text("was cancelled.")
     expect(page.locator("#cf-preview-region-h")).to_be_focused()
+    with page.expect_response(READS, timeout=15_000):
+        pass
+    expect(page.locator(LINE)).to_have_text("")  # it is said once
     expect(page.locator(BUTTON)).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator(NOTIFY)).to_have_value(OURS)
+
+
+def test_a_cancel_that_goes_by_itself_leaves_the_focus_in_the_panel(page, rule):
+    """The Preview ends while the person is on its button."""
+    press(page)
+    cancel = page.get_by_role("button", name="Cancel run")
+    cancel.focus()
+    end()
+    expect(cancel).to_have_count(0, timeout=15_000)
+    expect(page.locator("#cf-preview-region-h")).to_be_focused()
 
 
 def test_cancel_asks_again_when_it_has_started(page, rule):
@@ -276,6 +289,99 @@ def test_cancel_asks_again_when_it_has_started(page, rule):
     dialog.get_by_role("button", name="Keep running").click()
     expect(dialog).to_have_count(0)
     assert Run.objects.get().cancel_at is None
+
+
+def save_by_another(rule, **fields):
+    """Somebody else saves the rule so."""
+    base = storage.record_base(GROUPS.module, rule)
+    data = {**RULE, **fields}
+    storage.save_record(GROUPS.module, "rules", rule, data, actor=PAT, base=base)
+
+
+def ask_by_another(rule, **fields):
+    """Somebody else asks for a Preview of the rule so."""
+    base = storage.record_base(GROUPS.module, rule)
+    edit = storage.edit_record(
+        GROUPS.module, "rules", rule, {**RULE, **fields}, base=base
+    )
+    return previews.ask(storage.draft(edit), PAT, timezone.now())
+
+
+def test_the_form_is_not_taken_for_what_another_tried(page, rule):
+    """The panel says that it tried other settings: of somebody else's edits
+    while one's own are in the form, and of one's own after a reload. Only
+    one's own end is said on the button's line."""
+    press(page)
+    other, since = page.locator(OTHER), page.get_by_text(SINCE)
+    result, line = page.locator("section.cf-preview"), page.locator(LINE)
+    expect(other).to_be_hidden()
+    end()
+    expect(line).to_contain_text(FINISHED, timeout=15_000)
+    expect(other).to_be_hidden()
+    ask_by_another(rule, notify="records@example.org")
+    expect(other).to_be_visible(timeout=65_000)
+    expect(other).to_contain_text("This Preview tries other settings")
+    expect(line).to_contain_text(f"{PAT}'s Preview")
+    page.locator(NOTIFY).fill("more@example.org")
+    expect(since).to_be_hidden()
+    end(2)
+    expect(result).to_contain_text("Adds\xa02", timeout=15_000)
+    expect(other).to_contain_text("This Preview tried other settings")
+    expect(line).to_have_text("")
+    page.locator(NOTIFY).fill(OURS)
+    page.locator(BUTTON).click()
+    expect(result).to_contain_text("Next in line")
+    expect(other).to_be_hidden()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.reload()
+    expect(other).to_be_visible()
+
+
+def test_a_preview_of_what_is_saved_fits_only_a_form_that_shows_it(page, rule):
+    """One that was opened before the last save shows something else."""
+    ask_by_another(rule)
+    other, result = page.locator(OTHER), page.locator("section.cf-preview")
+    expect(result).to_contain_text("It tries what is saved now", timeout=65_000)
+    expect(other).to_be_hidden()
+    queue.cancel(Run.objects.get(), PAT, timezone.now())
+    expect(result).to_contain_text("was cancelled", timeout=15_000)
+    save_by_another(rule, notify="records@example.org")
+    ask_by_another(rule, notify="records@example.org")
+    expect(result).to_contain_text("It tries what is saved now", timeout=65_000)
+    expect(other).to_be_visible()
+
+
+def test_one_of_another_page_has_a_link(page, app, rule):
+    """To where it can be cancelled, for as long as it goes on."""
+    visit(page, app.url(f"/modules/{GROUPS.module}/"))
+    link, line = page.locator("#cf-preview-runs"), page.locator(LINE)
+    expect(link).to_be_hidden()
+    run = ask_by_another(rule)
+    expect(link).to_be_visible(timeout=65_000)
+    expect(line).to_contain_text("or cancel it on the Runs page.")
+    queue.cancel(run, PAT, timezone.now())
+    expect(link).to_be_hidden(timeout=65_000)
+    expect(line).to_have_text("")
+
+
+def test_a_page_that_is_left_keeps_no_names(page, rule):
+    """The browser may keep the page as it is for Back. Then the panel reads
+    itself again."""
+    press(page)
+    end()
+    result = page.locator("section.cf-preview")
+    expect(result).to_contain_text("person-0@example.org", timeout=15_000)
+    page.evaluate(
+        "() => window.dispatchEvent("
+        "new PageTransitionEvent('pagehide', { persisted: true }))"
+    )
+    expect(result).to_have_count(0)
+    page.evaluate(
+        "() => window.dispatchEvent("
+        "new PageTransitionEvent('pageshow', { persisted: true }))"
+    )
+    expect(result).to_contain_text("person-0@example.org")
+    expect(page.locator(NOTIFY)).to_have_value(OURS)
 
 
 def test_an_ended_session_keeps_the_edits(page, app, context, rule):
@@ -333,7 +439,7 @@ def test_a_new_record_is_added_once(page, app, fake_module):
         "() => [...new FormData(document.querySelector('#cf-form')).entries()]"
     )
     end()
-    expect(result).to_contain_text("Nothing was saved.", timeout=15_000)
+    expect(result).to_contain_text("Adds\xa01", timeout=15_000)
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Added as revision")
     expect(result).to_contain_text("what is saved now")
