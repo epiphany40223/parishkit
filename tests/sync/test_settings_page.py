@@ -17,6 +17,7 @@ from django.test import Client
 
 from parishkit.sync import secrets
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
+from parishkit.sync.accounts.words import WORDS, address_words
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core import settings_page
 from parishkit.sync.core.models import CoreSettings
@@ -480,6 +481,62 @@ def test_add_is_refused_at_the_field(configured, address, message):
     assert AllowlistEntry.objects.count() == 1
 
 
+def test_with_microsoft_the_section_asks_for_the_sign_in_name(configured):
+    """Sync compares the user principal name, which often is no email address."""
+    google = configured.get("/settings/administrators/").content.decode()
+    assert ">Email address</th>" in google and "Microsoft 365" not in google
+    intro = "Only these email addresses can sign in to Sync. Each address is linked to "
+    assert f">{intro}the account that first signs in with it.</p>" in google
+    add = "Their own parish staff email address, exactly as they sign in with it."
+    assert f'<p class="help" id="s-admin-help">{add}</p>' in google
+    # Not through configure(), which would sign everybody out.
+    IdentityProvider.objects.update(kind="entra", tenant_id=TENANT)
+    page = configured.get("/settings/administrators/").content.decode()
+    assert ">Microsoft 365 sign-in name</th>" in page
+    assert "Only these Microsoft 365 sign-in names can sign in to Sync." in page
+    help_text = page.split('id="s-admin-help">')[1].split("</p>")[0]
+    assert "Microsoft Entra admin center: it is the User principal name" in help_text
+    assert 'aria-describedby="s-admin-help s-admin-error"' in page
+    assert page.count("Enter a Microsoft 365 sign-in name to add.") == 2
+    section = page[page.index('id="admins-h"') :]
+    assert "email address" not in section.replace("differ from their email address", "")
+    response = post(
+        configured,
+        "/settings/administrators/add/",
+        {"address": "nope"},
+        region="admins-region",
+    )
+    assert response.status_code == 400
+    assert "Enter a full Microsoft 365 sign-in name" in response.content.decode()
+    assert address_words() is WORDS["entra"]
+    IdentityProvider.objects.all().delete()
+    assert address_words() is WORDS["google"]  # With none saved.
+
+
+@pytest.mark.parametrize(
+    ("saved", "other", "wanted"),
+    [
+        ("google", "entra", "must be there with their Microsoft 365 sign-in name"),
+        ("entra", "google", "must be there with their email address"),
+    ],
+)
+def test_sign_in_says_what_to_check_before_another_provider(
+    configured, saved, other, wanted
+):
+    """Else the change would lock everybody out. Shown only once the other is chosen."""
+    tenant = TENANT if saved == "entra" else ""
+    IdentityProvider.objects.update(kind=saved, tenant_id=tenant)
+    page = configured.get("/settings/sign-in/").content.decode()
+    (notice,) = re.findall(
+        r'<div class="notice notice-warning settings-.*?</div>', page, re.S
+    )
+    assert "<code>sudo parishkit-sync recover add NAME</code>" in notice
+    assert f'<p data-provider="{other}" hidden><strong>Before you save, check' in notice
+    assert notice.count("data-provider") == 1 and wanted in notice
+    shown = post(configured, "/settings/sign-in/", {"kind": other, "client_id": ""})
+    assert f'<p data-provider="{other}"><strong>Before' in shown.content.decode()
+
+
 def test_last_administrator_cannot_be_removed(configured):
     """Removing the only entry would lock everyone out: the server refuses
     it too, whatever the page showed."""
@@ -727,7 +784,9 @@ def test_the_wizard_and_settings_share_the_change_functions(monkeypatch):
     # UI-R-004: the wizard's step revisions and Settings' section versions
     # are built from the same saved values, by the same fingerprint.
     assert wizard.SAVED["provider"] is changes.saved_provider
-    assert wizard.SAVED["administrator"] is changes.saved_allowlist
+    # The wizard's has the kind of provider too, for which it asks the address.
+    AllowlistEntry.objects.create(address="admin@example.org")
+    assert wizard.SAVED["administrator"]() == ["google", changes.saved_allowlist()]
     assert wizard.SAVED["timezone"] is core_changes.saved_timezone
     assert parish.version() == wizard.revision("timezone", wizard.STEPS["setup"])
     calls = []

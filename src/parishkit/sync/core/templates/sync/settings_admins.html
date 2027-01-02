@@ -19,7 +19,7 @@ unlinked one has nothing to unlink. Every form carries the list's version
 {% include "sync/settings_notices.html" with what="the administrators" reload=False %}
 <div class="table-wrap" id="admins-table" role="region" aria-labelledby="admins-h" tabindex="0">
 <table class="table settings-admins">
-<thead><tr><th scope="col">Email address</th><th scope="col">Account</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+<thead><tr><th scope="col">{{ words.column }}</th><th scope="col">Account</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
 <tbody>
 {% for row in admins %}{% with entry=row.entry %}
 <tr>
@@ -78,12 +78,12 @@ last administrator's reason, or an update's.{% endcomment %}
   <input type="hidden" name="version" value="{{ form.version }}">
   <div class="field">
     <label class="label" for="s-admin-address">Add an administrator</label>
-    <p class="help" id="s-admin-help">Their own parish staff email address, exactly as they sign in with it.</p>
+    <p class="help" id="s-admin-help">{{ words.add_help }}</p>
     <input class="input" id="s-admin-address" name="address" type="text" inputmode="email" autocomplete="off" spellcheck="false" value="{{ address }}" aria-describedby="s-admin-help s-admin-error"{% if form.errors.address %} aria-invalid="true"{% endif %}>
     <p class="field-error" id="s-admin-error">{% if form.errors.address %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ form.errors.address }}{% endif %}</p>
   </div>
   <div class="settings-actions">
-    <button class="btn" id="add-admin" type="submit" aria-describedby="add-status-reason" data-inplace-working="Adding…" data-reason-prerequisite="Enter an email address to add."{% if not address %} aria-disabled="true" data-unavailable="prerequisite"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>Add administrator</button>
-    <p class="status-line" id="add-status" data-line-parts><span class="status-words"><span id="add-status-outcome" data-line-part="outcome" role="status"></span><span id="add-status-reason" data-line-part="reason">{% if not address %}Enter an email address to add.{% endif %}</span></span></p>
+    <button class="btn" id="add-admin" type="submit" aria-describedby="add-status-reason" data-inplace-working="Adding…" data-reason-prerequisite="{{ words.add_needed }}"{% if not address %} aria-disabled="true" data-unavailable="prerequisite"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-plus"/></svg>Add administrator</button>
+    <p class="status-line" id="add-status" data-line-parts><span class="status-words"><span id="add-status-outcome" data-line-part="outcome" role="status"></span><span id="add-status-reason" data-line-part="reason">{% if not address %}{{ words.add_needed }}{% endif %}</span></span></p>
   </div>
 </form>

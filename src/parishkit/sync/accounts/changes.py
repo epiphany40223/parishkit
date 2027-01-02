@@ -18,6 +18,7 @@ from parishkit.sync import audit, secrets
 from .identity import normalize_address
 from .models import AllowlistEntry, IdentityProvider
 from .providers import ENTRA, KINDS, valid_tenant_id
+from .words import address_words
 
 
 def saved_provider() -> list:
@@ -129,7 +130,7 @@ def add_entry(typed: str, *, actor: str) -> dict:
     """Put an address on the allowlist (refused under ``address``)."""
     address = normalize_address(typed)
     if address is None:
-        return {"address": "Enter a full email address, such as name@parish.org."}
+        return {"address": address_words().add_invalid}
     with transaction.atomic():
         if AllowlistEntry.objects.filter(address=address).exists():
             return {"address": f"{address} is already on the list."}

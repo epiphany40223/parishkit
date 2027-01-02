@@ -270,6 +270,105 @@ def test_administrator_step_needs_an_address(client):
     assert not AllowlistEntry.objects.exists()
 
 
+@pytest.mark.parametrize(
+    ("provider", "label", "help_text", "refusal"),
+    [
+        (
+            {},
+            "First administrator's email address",
+            "Their own parish staff account, the one they sign in with. Only exact "
+            "addresses on Sync's list can sign in.",
+            "Enter the email address the first administrator signs in with",
+        ),
+        (
+            {"kind": "entra", "tenant_id": TENANT},
+            "First administrator's Microsoft 365 sign-in name",
+            "Microsoft Entra admin center: it is the User principal name",
+            "Enter the Microsoft 365 sign-in name of the first administrator",
+        ),
+    ],
+    ids=["google", "entra"],
+)
+def test_the_administrator_step_asks_for_what_sync_compares(
+    client, provider, label, help_text, refusal
+):
+    """Entra's user principal name often is not the person's email address, which
+    would lock the first administrator out."""
+    claim(client, tokens.issue(SETUP))
+    client.post("/setup/provider/", {**GOOGLE_STEP, **provider})
+    page = text(client.get("/setup/administrator/"))
+    assert f'for="w-admin">{label}</label>' in page
+    assert help_text in page.split('id="w-admin-help">')[1].split("</p>")[0]
+    assert 'aria-describedby="w-admin-help w-admin-error"' in field_tag(page, "w-admin")
+    assert ("Microsoft 365" in page) is bool(provider)
+    page = text(client.post("/setup/administrator/", {"address": "x"}))
+    assert refusal in page
+
+
+ENTRA_STEP = {**GOOGLE_STEP, "kind": "entra", "tenant_id": TENANT}
+
+
+def saved_kind_of(client, step):
+    """Save the provider step as ``step``; where setup leads then."""
+    return client.post("/setup/provider/", step)["Location"]
+
+
+def test_another_kind_of_provider_asks_for_the_administrator_again(client):
+    """The address fitted the other provider. Setup cannot finish past it."""
+    through(client, "finish")
+    assert saved_kind_of(client, GOOGLE_STEP) == "/setup/finish/"
+    assert "Microsoft 365" not in text(client.get("/setup/finish/"))
+    assert saved_kind_of(client, ENTRA_STEP) == "/setup/administrator/"
+    for name in ("escrow", "timezone", "finish"):
+        answer = client.get(f"/setup/{name}/")
+        assert answer["Location"] == "/setup/administrator/"
+    assert client.get("/setup/")["Location"] == "/setup/administrator/"
+    assert client.post("/setup/finish/")["Location"] == "/setup/administrator/"
+    assert "First administrator" in text(client.get("/setup/left/"))
+    page = text(client.get("/setup/administrator/"))
+    (entry,) = AllowlistEntry.objects.all()
+    assert f'value="{entry.address}"' in field_tag(page, "w-admin")
+    answer = client.post("/setup/administrator/", {"address": "upn@example.org"})
+    assert answer["Location"] == "/setup/finish/"
+    page = text(client.get("/setup/finish/"))
+    assert '<p>upn@example.org</p><p class="small muted">Microsoft 365 sign-in' in page
+    assert saved_kind_of(client, ENTRA_STEP) == "/setup/finish/"
+
+
+def test_a_page_that_asked_for_the_other_kinds_name_is_out_of_date(client):
+    """Another tab changed the provider after this one opened the step."""
+    through(client, "escrow")
+    opened = client.get("/setup/administrator/").content.decode()
+    shown = re.search(r'name="revision" value="([^"]+)"', opened)[1]
+    assert saved_kind_of(client, ENTRA_STEP) == "/setup/administrator/"
+    answer = client.post(
+        "/setup/administrator/", {"address": "pat@example.org", "revision": shown}
+    )
+    assert answer.status_code == 409
+    page = text(answer)
+    assert "This page is out of date" in page
+    assert "First administrator's Microsoft 365 sign-in name" in page
+    assert 'value="pat@example.org"' in field_tag(page, "w-admin")
+    assert client.get("/setup/finish/")["Location"] == "/setup/administrator/"
+    assert not AllowlistEntry.objects.filter(address="pat@example.org").exists()
+
+
+def test_recovery_says_which_names_the_list_needs(client):
+    """It has no step for the list, and shows none of it."""
+    AllowlistEntry.objects.create(address="admin@example.org")
+    CoreSettings.load().finish_setup()
+    claim(client, tokens.issue(IDENTITY))
+    for step, name in (
+        (ENTRA_STEP, "Microsoft 365 sign-in name"),
+        (GOOGLE_STEP, "email address"),
+    ):
+        assert saved_kind_of(client, step) == "/setup/finish/"
+        page = text(client.get("/setup/finish/"))
+        assert f"Each must be on Sync's list with their {name}." in page
+        assert "<code>sudo parishkit-sync recover add NAME</code>" in page
+        assert "admin@example.org" not in page
+
+
 def info_notice(page: str, title: str) -> str:
     """The info status notice titled ``title`` (UI-R-022: an icon, a title
     and words); fails if the page has no such notice."""

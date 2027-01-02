@@ -23,6 +23,7 @@ from django.db import transaction
 from parishkit.sync import audit, notify
 from parishkit.sync.accounts.identity import normalize_address
 from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.accounts.words import address_words
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.setup import tokens
 from parishkit.sync.setup.instructions import setup_instructions
@@ -35,7 +36,7 @@ def address_argument(value: str) -> str:
     """Return the normalized address, or stop with a usage error."""
     address = normalize_address(value)
     if address is None:
-        raise CommandError(f"Not an email address: {value!r}")
+        raise CommandError(f"{address_words().recover_invalid}: {value!r}")
     return address
 
 
@@ -109,7 +110,7 @@ class Command(BaseCommand):
         if AllowlistEntry.objects.filter(address=address).exists():
             raise CommandError(f"{address} is already on the allowlist.")
         AllowlistEntry.objects.create(address=address, added_by=ACTOR)
-        message = f"Added {address} to the administrator allowlist."
+        message = address_words().recover_added.format(address)
         return message, {}, message
 
     def setup_token(self, value: str) -> tuple[str, dict, str]:

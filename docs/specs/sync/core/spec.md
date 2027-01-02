@@ -45,8 +45,9 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
   to show its account chooser, so after a refusal "Sign in with a different
   account" lets another account be picked.
 - Only addresses on the **administrator allowlist** may sign in. Each entry
-  is one specific email address; there are no domain-wide or
-  group-membership rules.
+  is one specific address (with Entra, a user principal name, which the
+  [pages ask for](../ui/spec.md#the-administrators-address)); there are no
+  domain-wide or group-membership rules.
 - **Verified identity:**
   - Google: the ID token's `email_verified` must be true.
   - Microsoft Entra: the app registration is **single-tenant**, pinned to the

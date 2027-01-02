@@ -56,7 +56,7 @@ so typing a new client ID moves nothing (UI-R-011).
   </div>
   <div class="notice notice-warning settings-warning">
     <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
-    <div class="notice-body"><p class="notice-title">A new provider, client ID or tenant signs everyone out</p><p>Every administrator, you included, signs in again with the new app. A new client secret alone keeps everyone signed in. If the new app doesn't work, someone with access to the Sync server can run <code>sudo parishkit-sync recover setup-token</code>.</p></div>
+    <div class="notice-body"><p class="notice-title">A new provider, client ID or tenant signs everyone out</p><p>Every administrator, you included, signs in again with the new app. A new client secret alone keeps everyone signed in. If the new app doesn't work, someone with access to the Sync server can run <code>sudo parishkit-sync recover setup-token</code>. If Sync refuses everyone's account, the list has the wrong names: they can add one with <code>sudo parishkit-sync recover add NAME</code>.</p>{% for name, words in switching %}<p data-provider="{{ name }}"{% if kind != name %} hidden{% endif %}><strong>{{ words }}</strong></p>{% endfor %}</div>
   </div>
   {% include "sync/settings_save.html" with id="provider" label="Save sign-in provider" %}
 </form>

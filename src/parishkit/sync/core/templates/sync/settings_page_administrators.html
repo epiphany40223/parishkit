@@ -2,7 +2,7 @@
 {% block section_heading_id %}admins-h{% endblock %}
 {% block section %}
     <h2 id="admins-h">Administrators</h2>
-    <p class="help settings-intro">Only these email addresses can sign in to Sync. Each address is linked to the account that first signs in with it.</p>
+    <p class="help settings-intro">{{ words.intro }}</p>
     <div id="admins-region">{% include "sync/settings_admins.html" %}</div>
     {% comment %}Outside the region, so it is the same live region before
     and after a swap: a confirm dialog's outcome is moved here once the
