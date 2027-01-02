@@ -2647,6 +2647,26 @@ that the old Sync is back. Each later run that finds the change still there says
 is, as a `--resume` that was cut since leaves no trace of its own. A run never takes its
 own failure for a cut.
 
+**The Dashboard tells of an update that failed**, once Sync's pages are up. The engine
+writes `update-status.json` whole at the end of each run, and Sync's unit mounts its
+directory read-only, at `/parishkit/updates`. The portal (`parishkit.sync.updates`) reads
+three things: whether a change waits for a person, and the release that failed, with when.
+A file that is missing, damaged or of another `format` says nothing. One that is there and
+cannot be used is logged, once for as long as that stays so. A release that ran, and that a
+person went back from (the outcome `rolled back from`), did not fail, so it has no alert.
+Any other outcome is a failure, one that the portal does not know too. The alert of a change
+that waits for a person has no link: until it ends, no page of Sync says more of it.
+
+The container does not start without that directory. So `units.start`, by which every tool
+starts Sync, makes it before it lifts the hold, root's with the image's group and 0750. One
+that is there with another owner, group or mode, where Sync might not read, is made anew,
+and so is a link or a file at its name. The log says so: a power cut may have left it
+half made. The next run of the updater writes its file again, and the alerts come back with
+it. Only the file's `last_update`, how the last update ended, is then lost. If the
+directory cannot be looked at, removed or made, Sync stays held. That is also so for a
+filesystem that somebody mounted at this directory itself, if its owner, group or mode is
+wrong: nothing unmounts it. No one-off mounts it.
+
 ### Cleaning up, room and releases
 
 **`prune`** has four parts: the sweep, [the last update's snapshot](#the-snapshot), the

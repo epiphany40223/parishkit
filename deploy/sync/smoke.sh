@@ -351,9 +351,11 @@ for reason in "Before it starts" "Another"; do
     changed=false
 done
 
+mkdir "$WORK/status"
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
-    -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
+    -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" \
+    -v "$WORK/status:/parishkit/updates:ro" "$IMAGE" >/dev/null
 # The production Caddyfile with one line added to its global block,
 # local_certs, so Caddy's own CA issues the test host's certificate. Nothing
 # else differs (tests/sync/test_image.py runs this same awk program).

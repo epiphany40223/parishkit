@@ -590,11 +590,17 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     day, where one is due each hour. It is what finds low disk. Not in the
     first two hours after Sync started, whose first pass may still go on.
     The free space that it measured before is left out then;
-  - an update rolled back;
+  - an update of Sync that a person has to finish, in red. It says whether jobs start
+    meanwhile;
+  - a release that could not be installed, with its day, for as long as an older one runs.
+    It says that Sync works as before, and that this stays until that release or a newer
+    one is installed, so that nobody takes it for a new fault after weeks. Both go by what
+    [the server's updater says](../host-tooling/spec.md#telling-people). While Sync is held,
+    its pages are down, so neither shows;
   - automatic updates off;
   - an update installing.
 
-  The last three come with updates. With no problems, one quiet line
+  The last two come with the update settings (13.7). With no problems, one quiet line
   replaces the stack.
 
   An alert appears at once, although it moves what is below it, which

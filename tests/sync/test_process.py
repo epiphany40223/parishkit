@@ -11,6 +11,8 @@ from django.db.backends.sqlite3.base import DatabaseWrapper
 from parishkit.sync import cli, runtime, scheduler, server
 from parishkit.sync.settings.base import sqlite_database
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 def test_cookie_names_are_sync_specific():
     """Sync's cookies cannot collide with another portal's on the same host."""
@@ -110,6 +112,7 @@ def test_production_settings_come_from_the_bootstrap(tmp_path, monkeypatch):
     import importlib
     import sys
 
+    monkeypatch.setenv("PARISHKIT_ROOT", "/parishkit")
     boot = runtime.load(
         overrides={"data_dir": tmp_path / "data"}, environ={"PARISHKIT_ROOT": "/x"}
     )
@@ -123,6 +126,11 @@ def test_production_settings_come_from_the_bootstrap(tmp_path, monkeypatch):
     key = runtime.secret_key(data / "secret_key")
     assert key == production.SECRET_KEY
     assert data / "maintenance" == production.SYNC_MAINTENANCE_FILE
+    # Where Sync's unit mounts what the server's updater writes.
+    unit = (ROOT / "deploy/sync/host/parishkit-sync.container").read_text()
+    said = production.SYNC_UPDATE_STATUS
+    assert said.name == "update-status.json"
+    assert f"Volume=/var/lib/parishkit-sync/status:{said.parent}:ro\n" in unit
     assert production.ALLOWED_HOSTS == []
     assert production.STORAGES["staticfiles"]["BACKEND"] == (
         "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"

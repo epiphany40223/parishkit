@@ -18,7 +18,8 @@ flushed before the next:
   ``hostfiles.trusted_proxies``, which the caller calls next.
 - ``prepare``: still behind the hold, the database and the pages' files as an image
   has them, by its own commands. The caller has the files in place by then.
-- ``start``: ``restart`` joins the pending list; what the next boot will run, and
+- ``start``: ``restart`` joins the pending list; the directory of the updater's status
+  file is there, which Sync's unit mounts; what the next boot will run, and
   what says which release that is, is flushed (R-DUR-6); the hold is lifted;
   systemd's count of the services' restarts is reset; they are started; and the
   call returns once the hold is gone and each is active and healthy (R-DUR-17).
@@ -38,6 +39,8 @@ Each function takes a hook's ``hooks.Context`` and uses its ``run``, ``store``
 and ``note``. Every wait is one held call (the deployment plan's "How the hooks
 wait"), which goes on for at most its limit if its tool is killed.
 """
+
+import stat
 
 from parishkit.hosttools import durable
 from parishkit.hosttools.hooks import HookFailed
@@ -60,6 +63,8 @@ PREPARE = (
 WAITING = "Waiting for "
 # What says which release runs, whichever of them is there.
 RECORDS = (paths.CHANGING, paths.STATE, paths.FILES.answers)
+# How the store says that something could not be done, beside ``OSError``.
+UNDONE = (durable.NotFlushed, durable.NotRemoved, durable.Untrusted)
 NEEDED = (paths.CADDYFILE, paths.SYNC_YAML, paths.HOST_COMMAND)
 
 
@@ -256,6 +261,36 @@ def prepare(context, one_offs, image, more=""):
         raise HookFailed(reason, advice=f"{refusal.advice} {more}".strip())
 
 
+def _status_dir(context):
+    """Have the directory of the updater's status file, which Sync's unit mounts: its
+    container does not start without it. One without the image's group and 0750 is made
+    anew, as Sync might not read in it: a power cut may have left it half made, or
+    somebody changed it. So is anything else at its name; a link is never followed. What
+    is in it goes too: each run of the updater writes its file anew, and only how the
+    last update ended is lost."""
+    store, path = context.store, paths.FILES.status_dir
+    try:
+        found = store.lstat(path)
+    except FileNotFoundError:
+        pass
+    else:
+        made = (stat.S_IFDIR | 0o750, 0, paths.ACCOUNT_ID)
+        if (found.st_mode, found.st_uid, found.st_gid) == made:
+            store.flush("the status file's directory", [path, path.parent])
+            return
+        context.note(
+            f"{path} was not a directory with the owner, group and mode that it needs, "
+            "so it is made anew. The next run of the updater writes the file again, "
+            "but how the last update ended is no longer in it."
+        )
+        at = store.open_trusted(path.parent)
+        try:
+            store.remove_tree_at(at, path.name)
+        finally:
+            store.close(at)
+    store.make_dir(path, 0o750, gid=paths.ACCOUNT_ID)
+
+
 def start(context):
     """Lift the hold, and have Sync running and healthy."""
     store = context.store
@@ -271,11 +306,12 @@ def start(context):
     there = [path for path in RECORDS if present(store, path)]
     places = [*there, *units, *NEEDED]
     try:
+        _status_dir(context)
         store.flush(
             "lifting the hold", [*places, *dict.fromkeys(p.parent for p in places)]
         )
         state.lift_hold(store)
-    except (durable.NotFlushed, state.Refused) as error:
+    except (*UNDONE, state.Refused, OSError) as error:
         raise failure(store, f"Sync stays held: {error}") from None
     every = [*ours, *others]
     context.note(

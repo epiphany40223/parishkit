@@ -1878,15 +1878,16 @@ updater still refuses, so a host that took it over stays as it was.
   - **A stop of the server while an update goes back** leaves Sync held for a person. The
     log of the next run names that case, and then what to do. Its event is kept before
     anything else, also by `--resume` and `--record-running`.
-- [ ] 13.5b **The Dashboard tells of an update that failed** (about 550; needs 13.5;
+- [x] 13.5b **The Dashboard tells of an update that failed** (about 350; needs 13.5;
   shared paths: `deploy/sync/`; `Refs #2226`). Sync's quadlet mounts the status file's
-  directory read-only. The installer makes it, and each tool that starts Sync looks for it
-  first, as the container would not start without it. Two alerts go by what the file says
+  directory read-only. What starts Sync makes it first, if it is missing, as the container
+  would not start without it. Two alerts go by what the file says
   now, so nobody dismisses them:
   - red, while a person is needed: an update of Sync did not finish;
   - yellow, while the release that failed is newer than the one that runs: it could not be
     installed. The text has the date, and says whether Sync works meanwhile. It stays until
-    that release or a newer one is installed.
+    that release or a newer one is installed. A release that a person went back from though
+    it ran has none.
 
   A file that is missing, damaged or of a newer form gives no alert. Tier L;
   `tests/sync/test_host_files.py`.

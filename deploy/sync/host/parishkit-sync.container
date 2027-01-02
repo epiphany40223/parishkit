@@ -31,6 +31,10 @@
 # installed fits the database (deployment spec, The start hold). Every
 # container unit of Sync's has it.
 #
+# /var/lib/parishkit-sync/status has what the updater says of updates, for the
+# Dashboard, and nothing else. This unit does not start without that directory, so
+# the tools make it, if it is missing, before they start Sync.
+#
 # An update replaces this file: to change its service, use a drop-in (see
 # parishkit-sync.network).
 [Unit]
@@ -52,6 +56,7 @@ Volume=parishkit-sync-data.volume:/parishkit/sync
 Volume=parishkit-sync-static.volume:/parishkit/sync/static
 Volume=/etc/parishkit-sync/sync.yaml:/parishkit/config/sync.yaml:ro
 Volume=/etc/parishkit-sync/keys:/parishkit/credentials/sync-keys:ro
+Volume=/var/lib/parishkit-sync/status:/parishkit/updates:ro
 HealthCmd=python3 -m parishkit.sync.healthcheck
 HealthInterval=60s
 HealthTimeout=10s

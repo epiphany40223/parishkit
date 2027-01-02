@@ -7,6 +7,7 @@ told ends in a command that helps (R-REF-13); and the limits of the hooks that
 start Sync hold every call in them.
 """
 
+import errno
 import json
 import re
 from pathlib import Path
@@ -59,8 +60,9 @@ def put(host, target):
 def installed(target=ONE, kind=SyncHost, recorded=True):
     """A host with ``target`` installed and running."""
     host = kind()
-    for where in paths.OWN_DIRS:
+    for where in paths.OWN_DIRS[:-1]:
         host.plant_dir(where)
+    host.plant_dir(paths.FILES.status_dir, 0o750, gid=paths.ACCOUNT_ID)
     put(host, target)
     host.plant(paths.SYNC_YAML, YAML)
     fields = {"release": ONE.tag, "version": ONE.version, "sync_image": ONE.image}
@@ -307,6 +309,94 @@ def test_sync_starts_once_healthy_with_nothing_left_owed(host):
     assert state.read_pending(host.durable()) == ()
     assert sorted(host.systemctl.started) == sorted(PAIR)
     assert len(notes) == 1 and "for at most 16 minutes" in notes[0]
+
+
+def test_the_directory_that_sync_mounts_is_there_before_it_starts(host):
+    """Without it the container does not start. One that is there stays as it is,
+    unless Sync might not read in it, as after a power cut that left it half made.
+    """
+    there = paths.FILES.status_dir
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    started(host)
+    assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+    for mode, uid, gid in (
+        (0o750, 0, paths.ACCOUNT_ID),
+        (0o700, 0, paths.ACCOUNT_ID),
+        (0o755, 0, paths.ACCOUNT_ID),
+        (0o750, 0, 0),
+        (0o750, paths.ACCOUNT_ID, paths.ACCOUNT_ID),
+    ):
+        node = host._lookup(there)
+        node.mode, node.uid, node.gid = mode, uid, gid
+        host.plant(paths.FILES.status, b"{}")
+        units.hold_and_stop(Hook(host))
+        notes = started(host)
+        assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+        as_made = (mode, uid, gid) == (0o750, 0, paths.ACCOUNT_ID)
+        assert bool(host.stat(paths.FILES.status)) is as_made
+        assert any("made anew" in note for note in notes) is not as_made
+
+
+@pytest.mark.parametrize("kind", ["link", "file"])
+def test_what_is_no_directory_at_its_name_is_replaced(host, kind):
+    """Though its owner, group and mode are right. What a link leads to stays."""
+    there = paths.FILES.status_dir
+    elsewhere, entries = there.with_name("mine"), host._lookup(there.parent).entries
+    del entries[there.name]
+    host.plant_dir(elsewhere, 0o750, gid=paths.ACCOUNT_ID)
+    host.plant(elsewhere / "kept", b"mine")
+    if kind == "link":
+        host.plant_link(there, elsewhere)
+        entries[there.name].mode, entries[there.name].gid = 0o750, paths.ACCOUNT_ID
+    else:
+        host.plant(there, b"", 0o750, gid=paths.ACCOUNT_ID)
+    units.hold_and_stop(Hook(host))
+    notes = started(host)
+    assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+    assert host.read(elsewhere / "kept") == b"mine"
+    assert any("writes the file again, but how the last" in note for note in notes)
+
+
+def test_that_directory_outlives_a_power_cut_though_a_killed_run_made_it(host):
+    there = paths.FILES.status_dir
+    parent = host._lookup(there.parent)
+    del parent.entries[there.name], parent.disk[there.name]
+    host.fs_mkdir(there, 0o750, 0, paths.ACCOUNT_ID)  # Seen, and not on the disk yet.
+    units.hold_and_stop(Hook(host))
+    started(host)
+    for found in host.reboots():
+        assert found.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+
+
+def test_that_directory_is_made_before_the_hold_is_lifted(host, monkeypatch):
+    """A container that is started between the two would not come up."""
+    there, held = paths.FILES.status_dir, []
+    real = type(host).fs_mkdir
+
+    def mkdir(self, path, *given):
+        if path == there:
+            held.append(state.held(host.durable()))
+        return real(self, path, *given)
+
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    monkeypatch.setattr(type(host), "fs_mkdir", mkdir)
+    started(host)
+    assert held == [True] and not state.held(host.durable())
+
+
+def test_sync_stays_held_if_that_directory_cannot_be_made(host, monkeypatch):
+    def full(*_, **__):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    there = paths.FILES.status_dir
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    monkeypatch.setattr(type(host), "fs_mkdir", full)
+    with pytest.raises(HookFailed, match="Sync stays held: .*No space left"):
+        started(host)
+    assert state.held(host.durable()) and not running(host)
 
 
 def test_every_installed_container_unit_is_started_not_the_pair_by_name(host):

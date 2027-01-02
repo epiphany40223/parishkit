@@ -1,12 +1,13 @@
 """The Dashboard in a browser (#2214 task 10)."""
 
+import json
 from datetime import timedelta
 
 import pytest
 from django.utils import timezone
 from playwright.sync_api import expect
 
-from parishkit.sync import scheduler
+from parishkit.sync import scheduler, updates
 from parishkit.sync.jobs import alerts
 from parishkit.sync.jobs.models import Run, Step
 
@@ -81,6 +82,22 @@ def test_what_has_stopped_passes_axe_and_fits(
     visit(page, app.url("/runs/"))
     jobs = page.locator("#runs-jobs")
     expect(jobs).to_contain_text("ParishSoft download is off")
+    passes(page, axe_source)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_an_update_that_failed_passes_axe_and_fits(
+    page, dashboard, axe_source, settings, tmp_path, monkeypatch, held
+):
+    """One that a person has to finish, and a release that could not be installed."""
+    monkeypatch.setattr(updates, "VERSION", "1.0.0")
+    failed = {"release": "sync-v2.0.0", "time": "2027-01-02T09:10:00Z"}
+    said = {"format": 1, "held_for_person": held, "failed": failed}
+    settings.SYNC_UPDATE_STATUS = tmp_path / "update-status.json"
+    settings.SYNC_UPDATE_STATUS.write_text(json.dumps(said))
+    dashboard("well")
+    words = "did not finish" if held else "could not be installed on"
+    expect(page.locator("#dash-alerts")).to_contain_text(words)
     passes(page, axe_source)
 
 

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from django.urls import reverse
 from django.utils import timezone
 
-from parishkit.sync import maintenance, scheduler
+from parishkit.sync import maintenance, scheduler, updates
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import health
 from parishkit.sync.modules import missing, registry
@@ -53,9 +53,9 @@ STARTED = timezone.now()
 
 @dataclass(frozen=True)
 class Alert:
-    """One thing that is wrong: what, why, and where it is put right. ``id``
-    is the same for as long as it stands. ``at`` is when it came to be, if
-    that matters."""
+    """One thing that is wrong: what, why, and where it is put right, if a page
+    of Sync helps with it (else ``url`` is empty). ``id`` is the same for as
+    long as it stands. ``at`` is when it came to be, if that matters."""
 
     id: str
     title: str
@@ -74,6 +74,7 @@ def standing(entries) -> list[Alert]:
     }
     lasts = {key: last_of(key, state__in=TOLD) for key in entries}
     found = [
+        *of_updates(),
         *of_scheduler(entries),
         *of_jobs(entries, stuck, lasts),
         *of_previews(entries, running),
@@ -83,6 +84,34 @@ def standing(entries) -> list[Alert]:
         *of_storage(),
     ]
     return sorted(found, key=lambda each: each.level != "danger")
+
+
+def of_updates() -> list[Alert]:
+    """An update of Sync that a person has to finish, or else a newer release that
+    could not be installed: as the server's updater says, until that is put right."""
+    found = updates.status()
+    log = "is in the log on the server, /var/log/parishkit/sync-update.log."
+    if found.held:
+        jobs = (
+            "No job starts until it is finished."
+            if maintenance.active()
+            else "Sync goes on working meanwhile."
+        )
+        words = f"{jobs} Ask your IT administrator to finish it. What to do {log}"
+        title = "An update of Sync did not finish"
+        # No link: while it waits for a person, no page of Sync says more.
+        return [Alert("update", title, words, "", "")]
+    if not found.failed:
+        return []
+    words = (
+        f"Sync {updates.VERSION} goes on working as before. Ask your IT administrator "
+        f"to look: what went wrong {log} This message stays until an update succeeds."
+    )
+    title = f"Sync {found.failed} could not be installed"
+    audit = reverse("sync:audit")
+    return [
+        Alert("release", title, words, audit, "Open Audit", "warning", found.at),
+    ]
 
 
 def last_of(key: JobKey, **which) -> Step | None:

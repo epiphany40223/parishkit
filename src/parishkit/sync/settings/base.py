@@ -198,6 +198,9 @@ X_FRAME_OPTIONS = "DENY"
 # Sync settings. The production profile fills these from the bootstrap file.
 SYNC_TRUSTED_PROXIES: tuple = ()
 SYNC_MAINTENANCE_FILE: Path | None = None
+# What the server's updater says of updates (``parishkit.sync.updates``), if Sync runs
+# on a server that has one.
+SYNC_UPDATE_STATUS: Path | None = None
 # The credential master keys (``parishkit.sync.secrets.keyring``), and where
 # that directory is on the host, for the escrow command. With no directory
 # there is no key, and storing a credential is refused.
