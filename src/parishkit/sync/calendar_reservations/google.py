@@ -123,9 +123,10 @@ class Google:
     stuck: one call may wait for several minutes in all. ``requests`` and
     ``bytes`` count what was asked and what came.
 
-    ``in_doubt`` is whether an answer was sent of which nothing says that
-    Google took it or didn't. It holds however a call ends, also when the job
-    is stopped within it.
+    ``in_doubt`` is whether an answer was sent of which nobody has said yet
+    that Google took it or didn't. It holds however a call ends, also when the
+    job is stopped within it. Whoever gets ``Sent.DONE`` and has told it
+    clears it.
     """
 
     def __init__(self, credential: str, *, alive: Callable[[], None] = lambda: None):
@@ -308,7 +309,6 @@ class Google:
         # Another's page, such as a proxy's, doesn't say that it was done.
         if reply.status_code != 200 or (content(reply) or {}).get("id") != event.id:
             raise Failed(UNCLEAR)
-        self.in_doubt = False
         return Sent.DONE
 
     def once(self, method: str, path: str, ends: float, **more: Any) -> Reply:

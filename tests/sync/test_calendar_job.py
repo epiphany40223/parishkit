@@ -582,6 +582,7 @@ def test_an_answer_that_may_have_been_taken_is_in_doubt(rooms, told):
     [
         ("the answer leaves", False),
         ("Google's word comes", False),
+        ("the log hasn't it yet", False),
         ("the wait after too many", True),
         ("the event is read again", True),
         ("the answer is counted", True),
@@ -612,6 +613,11 @@ def test_a_stop_while_answering_says_what_isnt_known(
     elif moment == "Google's word comes":
         monkeypatch.setattr(
             Context, "heartbeat", lambda ctx: rooms.server.changes and stopped()
+        )
+    elif moment == "the log hasn't it yet":
+        answer = Google.answer
+        monkeypatch.setattr(
+            Google, "answer", lambda *args, **more: answer(*args, **more) and stopped()
         )
     elif moment == "the wait after too many":
         rooms.server.first[hold] = [(429, "")]

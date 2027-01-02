@@ -279,6 +279,9 @@ def send(
     accept = one.answer is Answer.ACCEPT
     try:
         sent = google.answer(room.calendar, one.event, accept, zone=ctx.zone, ends=ends)
+        if sent is Sent.DONE:
+            ctx.log.info("%s", line(one.answer.value.capitalize(), room, one))
+            google.in_doubt = False  # only now does the log say what became of it
     except Failed as error:
         done = tally.accepted + tally.declined
         told = (
@@ -302,8 +305,6 @@ def send(
             tally.accepted += 1
         else:
             tally.declined += 1
-        # The line first, as the job may be stopped at the next use of ``ctx``.
-        ctx.log.info("%s", line(one.answer.value.capitalize(), room, one))
         ctx.count(updated=1)
     elif sent is Sent.REFUSED:
         refused(ctx, room, one, tally)
