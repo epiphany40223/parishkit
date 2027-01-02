@@ -5,8 +5,9 @@ files. The fake database and pages say whose they are: each image's ``migrate`` 
 ``collectstatic`` write its own name. So after whatever ends a run, a test can see
 **whether Sync is held, or has files, a database and pages of one release**. No released
 updater gets this far before task 15.7: these tests lift the one refusal for themselves.
-Going back (13.4) is not written yet, so a change that fails stays held for a person,
-whose ``--resume`` ends it. No test reaches a real Sync, Podman or service.
+A change that fails from ``migrate`` on stays held for a person, whose ``--resume`` ends
+it: putting the database back is not written yet. Before that the old release comes back
+(``test_back.py``). No test reaches a real Sync, Podman or service.
 """
 
 import contextlib
@@ -19,6 +20,7 @@ import re
 import pytest
 from hosttools.fakecurl import scripted
 from hosttools.fakefs import PowerCut
+from hosttools.fakeprogram import ended
 
 from parishkit.hosttools import durable, engine, hooks
 from parishkit.hosttools.hooks import HookFailed
@@ -89,12 +91,18 @@ def commands(host, tmp_path):
 
 @pytest.fixture
 def host(tmp_path, monkeypatch):
+    return updating(tmp_path, monkeypatch)
+
+
+def updating(tmp_path, monkeypatch):
     """ONE installed and running, TWO published, and an updater that may install."""
     made = server(tmp_path, monkeypatch, Steps)
     monkeypatch.setattr(before, "INSTALLS", True)
     monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
     ships(made, TWO, {**NEW_FILES, ADDED.name: b"[Volume]\nVolumeName=added\n"})
-    old = b"[Container]\nImage=example.org/dropped\n"
+    old = b"[Container]\nImage=@CADDY_IMAGE@\n"
+    ships(made, ONE, {**SHIPPED, DROPPED.name: old})
+    old = old.replace(b"@CADDY_IMAGE@", ONE.paired[hostfiles.CADDY].encode())
     made.plant(DROPPED, old)
     record = json.loads(made.read(paths.HOST_FILES))
     record["files"][str(DROPPED)] = [hashlib.sha256(old).hexdigest()]
@@ -126,6 +134,24 @@ def like(made, host, tmp_path):
     made.programs |= {k: v for k, v in host.programs.items() if k == str(paths.PYTHON)}
     made.systemctl.boot()
     return commands(made, tmp_path)
+
+
+def distinct(made, seen):
+    """Each server that a reboot of ``made`` may find, if ``seen`` has none like it.
+
+    Without the log, every line of which may be lost: that only multiplies the same
+    servers. ``/run`` and the log's directory are made again, as a boot does."""
+    for part in ("entries", "disk"):
+        getattr(made.root.entries["var"], part).pop("log", None)
+    podman = made.podman
+    rest = (podman.flag, frozenset(podman.images), repr(podman.healthy))
+    for found in made.reboots():
+        if (server := (found.snapshot(), rest)) in seen:
+            continue
+        seen.add(server)
+        found.plant_dir("/run")
+        found.plant_dir("/var/log")
+        yield found
 
 
 def again(host, tmp_path):
@@ -283,26 +309,18 @@ def fails(host, name, **how):
     host.podman.answers[name] = lambda *_: Outcome(**({"status": 1} | how))
 
 
-@pytest.mark.parametrize(
-    ("name", "migrations"),
-    [("maintenance", "none"), ("migrate", "partial"), ("collectstatic", "partial")],
-)
-def test_a_command_of_the_new_release_that_fails_leaves_sync_held(
-    host, tmp_path, name, migrations
-):
-    """And what the record says is what goes back: nothing but the files while it is
-    ``none``."""
-    answer = host.podman.answers.get(name)
+@pytest.mark.parametrize("name", ["migrate", "collectstatic"])
+def test_a_command_of_the_new_release_that_fails_leaves_sync_held(host, name):
+    """Before those, going back needs only the files (``test_back.py``)."""
+    answer = host.podman.answers[name]
     fails(host, name, output=b"CommandError: it is broken\n")
     status, said = run(host)
     assert status != 0 and "it is broken" in said and together(host) == "held"
     record = json.loads(host.read(paths.CHANGING))
-    assert (record["failed"], record["migrations"]) == (True, migrations)
+    assert (record["failed"], record["migrations"]) == (True, "partial")
     assert host.read(paths.SNAPSHOT) == DB and host.podman.flag == OURS
     # Once the cause is gone, a person goes on with it.
-    host.podman.answers.pop(name)
-    if answer:
-        host.podman.answers[name] = answer
+    host.podman.answers[name] = answer
     status, said = run(host, engine.RESUME)
     assert status == 0 and updated(host), said
 
@@ -383,8 +401,7 @@ def test_files_that_podman_cannot_use_stop_it_before_any_is_installed(host):
     status, said = run(host)
     assert status != 0 and "Podman cannot use this release's units" in said
     assert mine(host) == before_it
-    assert whose(host) == {ONE.image} and together(host) == "held"
-    assert json.loads(host.read(paths.CHANGING))["migrations"] == "none"
+    assert together(host) == "old" and running(host) >= BOTH
 
 
 @pytest.mark.parametrize("hosts", [[], ["*"], None, [1]])
@@ -412,9 +429,7 @@ def test_a_change_whose_snapshot_goes_meanwhile_leaves_the_database_alone(host):
 
     host.podman.answers["maintenance"] = loses
     status, said = run(host)
-    assert status != 0 and "no snapshot" in said and together(host) == "held"
-    assert json.loads(host.read(paths.CHANGING))["migrations"] == "none"
-    assert host.read(preflight.DATABASE) == of(ONE)
+    assert status != 0 and "no snapshot" in said and together(host) == "old"
 
 
 def test_the_way_back_is_on_the_disk_before_the_record_says_partial(host):
@@ -551,6 +566,44 @@ def test_a_start_that_was_cut_owes_nothing_once_it_is_recorded(
     assert updated(after) and state.unfinished(after.durable()) is None
 
 
+def test_what_is_owed_stays_so_while_caddy_is_down(host):
+    """Or the installer's repair would find nothing to start."""
+    assert run(host)[0] == 0
+    state.record_pending(host.durable(), ["restart"])
+    host.systemctl.active.discard("parishkit-sync-caddy.service")
+    hook = Hook(host)
+    assert change.serving(hook, TWO) == []
+    assert state.read_pending(host.durable()) == ("restart",)
+    assert "run the installer" in hook.notes[-1]
+
+
+def test_what_is_owed_stays_so_if_systemd_cannot_be_asked(host, monkeypatch):
+    """Its silence says that nothing is down, and is no answer."""
+    assert run(host)[0] == 0
+    state.record_pending(host.durable(), ["restart"])
+    real = type(host).run
+
+    def failing(self, call):
+        if call.argv[:3] == oneoff.NOT_ACTIVE[:3]:
+            return ended(Outcome(1), call)
+        return real(self, call)
+
+    monkeypatch.setattr(type(host), "run", failing)
+    hook = Hook(host)
+    assert change.serving(hook, TWO) == []
+    assert state.read_pending(host.durable()) == ("restart",)
+    assert "is not known" in hook.notes[-1]
+
+
+def test_a_reload_that_is_owed_is_done_before_it_is_cleared(host):
+    assert run(host)[0] == 0
+    state.record_pending(host.durable(), ["daemon-reload", "restart"])
+    host.calls.clear()
+    assert change.serving(Hook(host), TWO) == []
+    assert "daemon-reload" in [each.argv[-1] for each in host.calls]
+    assert state.read_pending(host.durable()) == ()
+
+
 def test_what_is_owed_to_other_files_than_what_runs_stays_so(host):
     assert run(host)[0] == 0
     state.record_pending(host.durable(), ["restart"])
@@ -604,8 +657,13 @@ def test_what_runs_is_named_by_its_image_and_held_to_its_record(host):
 
 def finished(host, tmp_path):
     """What the next runs make of a server: the timer's, or a person's ``--resume`` if
-    the change is marked failed."""
+    the change is marked failed. One that went back by itself is done too: no run tries
+    that release again."""
     for _ in range(4):
+        failed = json.loads(host.read(paths.STATE)).get("failed")
+        if host.stat(paths.CHANGING) is None and failed:
+            assert together(host) == "old" and running(host) >= BOTH
+            return failed["release"] == TWO.tag and host.podman.flag is None
         if host.stat(paths.CHANGING) is None and together(host) == "new":
             break
         left = json.loads(host.read(paths.CHANGING) or b"{}")
@@ -646,7 +704,7 @@ def test_a_power_cut_at_any_write_of_the_record_leaves_it_so_too(host, tmp_path)
     whole = again(host, tmp_path)
     begun = len(whole.operations)
     run(whole)
-    ends = set()
+    ends, seen = set(), set()
     for at, (_, *given) in enumerate(whole.operations):
         if at < begun or not {str(paths.CHANGING), str(paths.HOLD)} & {
             *map(str, given)
@@ -656,9 +714,7 @@ def test_a_power_cut_at_any_write_of_the_record_leaves_it_so_too(host, tmp_path)
         made.cut_at = at
         with contextlib.suppress(PowerCut):
             run(made)
-        for found in made.reboots():
-            # No test flushes /run, which a boot makes again.
-            found.plant_dir("/run")
+        for found in distinct(made, seen):
             after = like(found, made, tmp_path)
             ends.add(together(after))
             assert finished(after, tmp_path), at
@@ -703,6 +759,7 @@ def test_the_looks_after_the_start_fit_in_the_shared_limit(host):
         lambda: change.well(Hook(host)),
         lambda: change.serving(Hook(host), TWO),
     ):
+        state.record_pending(host.durable(), ["restart"])
         host.calls.clear()
         work()
         assert longest(host.calls) < hooks.SHORT

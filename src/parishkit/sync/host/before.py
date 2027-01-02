@@ -8,8 +8,8 @@ removed, and room for the new ones. Sync goes on meanwhile.
 
 **The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
 handed over. Behind it are the hooks up to Sync's stop (``barrier``), the copy of its
-database (``snapshot``), and the change with what follows it (``change``). What reads
-the database's tables, and what goes back, are not written yet.
+database (``snapshot``), and the change with what follows it (``change``). ``back``
+goes back. What reads the database's tables is not written yet.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -25,6 +25,7 @@ from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import said, status
 
 from . import (
+    back,
     barrier,
     calls,
     change,
@@ -64,6 +65,7 @@ LIMITS = {
     "barrier_off": units.LIMITS["barrier_off"],
     **snapshot.LIMITS,
     **change.LIMITS,
+    **back.LIMITS,
 }
 
 
@@ -334,6 +336,8 @@ HOOKS = {
     "resume": change.resume,
     "serving": change.serving,
     "barrier_off": barrier.barrier_off,
+    "rollback": back.rollback,
+    "undo": back.undo,
     "notify": notify,
     **dict.fromkeys(REFUSES, refuses),
 }

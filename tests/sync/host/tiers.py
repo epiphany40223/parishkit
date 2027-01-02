@@ -33,8 +33,9 @@ HERE = Path(__file__).parent
 # test files to the tier they are in.
 LOGIC = frozenset(
     words(
-        "test_backup.py test_barrier.py test_calls.py test_change.py test_command.py "
-        "test_drain.py test_failed.py test_hostfiles.py test_install_command.py "
+        "test_back.py test_backup.py test_barrier.py test_calls.py test_change.py "
+        "test_command.py test_drain.py test_failed.py test_hostfiles.py "
+        "test_install_command.py "
         "test_install_config.py test_install_host.py test_install_questions.py "
         "test_install_server.py test_install_setup.py "
         "test_install_start.py test_installer.py test_needs.py test_oneoff.py "

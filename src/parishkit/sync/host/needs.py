@@ -60,7 +60,7 @@ NEEDS = platforms.Needs("sync", "podman", RELEASES, PROGRAMS, ENDPOINTS)
 
 # How long systemd waits for a run that it stops, in seconds, before it kills it. The
 # run first ends the call it makes, which has ten seconds for that, and then undoes a
-# hand-over that it has not finished. An updater that needs longer brings a unit that
-# says so, and its first run by the timer only puts that in.
+# hand-over that it has not finished. Going back is not finished then: the engine ends
+# it at once and holds Sync for a person, so it needs no longer either.
 STOP_LIMIT = 900
 UNITS = timer.units("sync", STOP_LIMIT)

@@ -53,8 +53,8 @@ TOOLS: dict[str, build.Tool] = {
     "parishkit-sync-update": build.Tool(
         "parishkit-sync-update",
         named(
-            *("backup", "barrier", "before", "calls", "change", "cosign", "download"),
-            *("drain", "health"),
+            *("back", "backup", "barrier", "before", "calls", "change"),
+            *("cosign", "download", "drain", "health"),
             *("durable", "engine", "entry", "failed", "flow", "handoff", "hooks"),
             *("host", "hostfiles"),
             *("https", "jsondata", "layout", "locks", "names", "needs", "oneoff"),

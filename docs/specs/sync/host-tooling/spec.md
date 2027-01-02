@@ -264,6 +264,7 @@ structural tests enforce.
 | `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
 | `barrier` | the updater's hooks from there up to Sync's stop ([How an update waits for a job](#how-an-update-waits-for-a-job)) |
 | `change` | the updater's hooks from the change itself to its end ([The change](#the-change)) |
+| `back` | the updater's hooks that go back: `rollback` and `undo` ([Going back](#going-back)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
 | `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
@@ -2320,7 +2321,8 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `backup` | copies the database, once Sync is stopped ([The snapshot](#the-snapshot)) |
 | `change`, `start`, `page`, `health`, `resume`, `serving` | the change, and what follows it ([The change](#the-change)). No run gets there yet |
 | `schema_read` | not written yet: it refuses, and makes no call |
-| `rollback`, `undo`, `notify` | not written yet. Without the first two the engine leaves a failed change for a person |
+| `rollback`, `undo` | bring the old release back, as long as the database was not touched ([Going back](#going-back)) |
+| `notify` | not written yet |
 
 ### How an update waits for a job
 
@@ -2335,7 +2337,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
 | `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
 | `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot), and starts Sync again if it can't | given up: nothing was stopped, and the next try is in the next window |
-| `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log has the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
+| `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log says how Sync is and what to do: for one that is held, to leave it alone; for one that is stopped, how to start it; for one that runs, the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
 - **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
   to its end, the limit in Sync's settings and 105 s, and the update is given up. Before
@@ -2377,7 +2379,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 ### The snapshot
 
 Right before an update changes anything, `snapshot` copies the database, so that a
-release that fails can be undone (13.4). Sync is stopped and held then, and nothing of
+release that fails can be undone (13.4b). Sync is stopped and held then, and nothing of
 the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
 
 1. What is left of an earlier snapshot goes, `snapshot.for` first. `prune` removed it
@@ -2478,9 +2480,69 @@ is whole.
   other tool would refuse for it. Sync's containers began after the hold was lifted, so
   on the files that are installed, and `serving` has just found Sync well. So it clears
   what is owed, and a person needs no second command. It doesn't if the installed unit
-  names another image.
+  names another image, or if Caddy is not up: then the release is recorded all the same,
+  but the restart stays owed, so that the installer's repair starts Caddy.
 - **A `--resume` does all of it again.** Each step looks at what is there, so what is done
   already takes no harm.
+
+### Going back
+
+If the change or the new release fails, `back` has the old Sync running again. It does so
+only while the record's `migrations` is `none`: the database was not touched then, and
+only the host files go back. From `migrate` on it changes nothing yet, and the failed
+change is left for a person (13.4b restores the snapshot). The log then says whether Sync
+is stopped or the new one was started in maintenance mode, and names `--resume`. It asks
+Sync first. If somebody turned that mode off, its jobs may have begun: the log gives that
+as the reason why nothing goes back, and names `--record-running` too.
+
+| Hook | When | What it does |
+|---|---|---|
+| `rollback` | in the run whose change failed | the steps below, then the start, until Sync is healthy |
+| `undo` | in the next run, after a kill or a power cut | the steps below. The engine's `barrier_off` then starts Sync |
+
+Then the engine lowers the update's flag. After a `rollback` it also marks the release as
+failed, so the timer does not try it again.
+
+1. **One-offs.** `rollback` removes one of its own run that outlived its command, by its
+   exact name. Any other stops it. For `undo` every one does: the run that made it is
+   gone, and nothing tells whether it still works.
+2. **The old image reads the portal's name in `sync.yaml`**, and gives its host files,
+   which Podman's generator has to take. A record names only Sync's image, so the old
+   Caddy image is the one that Sync's image names in its label.
+3. Sync is held and stopped, without a wait for a job: none can have begun.
+4. **The old release's host files are installed.** That removes the units that only the
+   new release has, and writes those again that it dropped.
+5. The network is up, and its subnet trusted in `sync.yaml`, by the old image.
+
+- **Until step 3 nothing is changed.** From there Sync is held until all the files are
+  the old release's.
+- **`sync.yaml` is never put back**, as somebody may have written in it since. If the old
+  release does not know a key in it, going back stops at step 2 and names the key.
+- **The updater stays the newer one**, and so does every other tool: it may be the one
+  that can install the next release.
+- **A Sync that has all of the old release's files and is not held** is left alone. Then
+  only the end of going back was cut. Its restart may still be owed, which `barrier_off`
+  ends without a stop. Somebody may have turned maintenance mode off since, so a stop
+  here could cut off a job.
+- **Whatever makes either hook fail**, a disk that can't be written too, the log says what
+  to do. Only for a Sync that is held it says not to start it. One that is not held has
+  its files, its database and its pages of one release, so a person may start it.
+- **If `rollback` fails,** the change and the release are marked failed and Sync stays as
+  it is. The way out is `--resume`, which goes on to the new release, or with `--to` to
+  a newer one. If the old Sync runs and only its flag is left, the log has the command
+  that lowers it, and then `--record-running` ends the matter.
+- **If `undo` fails,** the timer's next run tries again. In a run by hand the engine marks
+  the change failed, and `--resume` is the way out.
+- **What the log says:** first that the old Sync runs again and its version, then what
+  failed. Nobody is told by a message yet (13.5).
+- **A signal is not a kill.** systemd sends one when the server shuts down. If it comes
+  while files are copied or while it goes back, the engine finishes nothing. It marks the
+  change failed, and Sync is left for a person. That takes two calls' ends at most, far
+  within the 900 s that the unit gives.
+- **One kill stays with a person** though nothing was lost: between the engine's own
+  record, which says `partial`, and the hook's `none`.
+- **A kill in a `rollback`** is for the next run's `undo`. The release is not marked as
+  failed then, so the next update tries it once more.
 
 ### Cleaning up, room and releases
 
@@ -2547,8 +2609,9 @@ the host files' directory and not in it, because what installs those refuses a f
 that it does not know.
 
 **Its units** give a run that systemd stops 900 s: a call ends within 10 s, and a
-hand-over that is not finished is then undone. An updater that needs longer brings
-a unit that says so. The first firing of the timer after that hand-over only puts the
+hand-over that is not finished is then undone. [Going back](#going-back) needs no
+longer: the engine does not finish it then. If a later updater does need longer, it
+brings a unit that says so. The first firing of the timer after that hand-over only puts the
 unit in, and the next one goes on.
 
 **A hand-over that is cut** leaves a whole updater at its path, always the old one or
@@ -2571,7 +2634,7 @@ record of each within its limit. A person then runs the newer updater's
 
 `backup DIR` (the host command's own flow, module `backup`) writes an
 online copy of Sync's database to a new file in DIR; the restore is the
-recovery tool's and the updater's (14.5, 13.4, R-OTH-12), and only its one-off and staging live here.
+recovery tool's and the updater's (14.5, 13.4b, R-OTH-12), and only its one-off and staging live here.
 The rules below are the PM's decision of 2026-12-08. That day the PM
 also changed how the copy becomes root's (after the second local
 review): root publishes a copy of its own, made in DIR, never the image's

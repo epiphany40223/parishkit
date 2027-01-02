@@ -49,7 +49,7 @@ from . import calls, failed, hostfiles, oneoff, paths, state
 
 # The limits of the updater's hooks that start Sync, which a test adds up from every
 # call in them (the plan's "The time limits of the hooks that wait").
-LIMITS = {"start": 2100.0, "barrier_off": 1700.0}
+LIMITS = {"start": 2100.0, "barrier_off": 1800.0}
 # The commands of a release's image that come before its start, in this order, and
 # what each does, in words.
 PREPARE = (
@@ -190,6 +190,27 @@ def reload(context):
     if "daemon-reload" in state.read_pending(context.store):
         do(context, "reload", "having systemd read the units again")
         state.clear_pending(context.store, "daemon-reload")
+
+
+def settled(context):
+    """Clear what a start that was cut still owes, for a Sync that is well: if the rest
+    of its services are up too. Else the installer's repair is to start them, and it
+    does so only for what is owed."""
+    ours, _ = containers(context.store)
+    ended = ask(context, "not active", "looking at Sync's services", ours)
+    if status(ended) == 0 and not (ended.output or b"").strip():
+        reload(context)
+        state.record_pending(context.store, ())
+        return
+    why = "Not all of Sync's services are up"
+    if status(ended) != 0:
+        why = (
+            f"Whether all of Sync's services are up is not known ({said(ended, 'it')})"
+        )
+    context.note(
+        f"{why}, so a restart is still owed. To start them, run the installer of the "
+        "release that runs again."
+    )
 
 
 def network(context):

@@ -147,7 +147,7 @@ class SyncHost(FakeHost):
         rebooted.podman.volumes = set(self.podman.volumes)
         rebooted.podman.registry = self.podman.registry
         rebooted.podman.ships = self.podman.ships
-        rebooted.podman.networks = self.podman.networks
+        rebooted.podman.networks = dict(self.podman.networks)
         rebooted.podman.answers = self.podman.answers
         rebooted.podman.flag = self.podman.flag
         rebooted.podman.healthy = dict(self.podman.healthy)

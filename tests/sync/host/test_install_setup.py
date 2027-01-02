@@ -701,6 +701,50 @@ def rebooted(host, tmp_path):
         yield prepared(found, tmp_path)
 
 
+# What the fakes keep of the past, which no later run can see; and their way to each
+# other.
+PAST = {"calls", "started", "reloads"}
+BESIDE = {"host", "podman"}
+
+
+def frozen(value):
+    """What ``value``, of a fake, holds, to compare: its functions aside."""
+    if dataclasses.is_dataclass(value):
+        fields = vars(value).items()
+        return tuple((n, frozen(v)) for n, v in fields if n not in PAST | BESIDE)
+    if isinstance(value, dict):
+        return frozenset((name, frozen(each)) for name, each in value.items())
+    if isinstance(value, set | frozenset):
+        return frozenset(map(frozen, value))
+    if isinstance(value, list | tuple):
+        return tuple(map(frozen, value))
+    return None if callable(value) else value
+
+
+def server_state(host, *more):
+    """All that the next run can find on ``host``: the disk, without the words of the
+    log, and everything that each fake holds, and ``more``. So two stops that leave the
+    same have the same next run."""
+
+    def quiet(shape, at=paths.ROOT):
+        if shape[0] == "dir":
+            inside = tuple((name, quiet(each, at / name)) for name, each in shape[-1])
+            return (*shape[:-1], inside)
+        logged = shape[0] == "file" and at.parent == paths.LOG_DIR
+        return (*shape[:4], *shape[5:]) if logged else shape
+
+    fakes = (host.podman, host.systemctl, host.getent, host.server, host.cosign)
+    beside = (host.quadlet, host.curl, host.space, host.listens, host.odd, *more)
+    return quiet(host.snapshot()), frozen((*fakes, *beside))
+
+
+@pytest.fixture(scope="module")
+def tried():
+    """The servers, each as a stop left it, from which the next run has finished: so
+    that each different one is tried once, in whichever test it comes first."""
+    return set()
+
+
 def again(host, name):
     """The next run, to its end."""
     install(host, name)
@@ -708,22 +752,30 @@ def again(host, name):
     finished(host, name)
 
 
+def once(host, name, tried):
+    """``again``, unless it has come to its end from just such a server."""
+    this = (server_state(host), name)
+    if this not in tried:
+        again(host, name)
+        tried.add(this)
+
+
 @SWEPT
 @pytest.mark.parametrize("how", ["power cut", "kill", "failure"])
 def test_any_operation_that_is_cut_leaves_sync_as_it_was_or_held(
-    tmp_path, scene, name, how
+    tmp_path, tried, scene, name, how
 ):
     probe = scene(tmp_path, Steps)
     begin, probe.came_by = len(probe.operations), []
     install(probe, name)
     steps = zip(probe.operations[begin:], probe.came_by, strict=True)
-    held, tried = set(), set()
+    held, met, seen = set(), set(), set()
     for index, ((operation, *_), lines) in enumerate(steps, begin):
         if how != "failure" and operation in LOOKS:
             continue  # The same server as at the next one.
-        if how == "failure" and lines in tried:
+        if how == "failure" and lines in met:
             continue  # The same lines of the code meet it, as for another file.
-        tried.add(lines)
+        met.add(lines)
         host = scene(tmp_path, Steps)
         before, had, up = mine(host), keys(host), running(host)
         if how == "failure":
@@ -746,19 +798,19 @@ def test_any_operation_that_is_cut_leaves_sync_as_it_was_or_held(
         for found in after:
             # After the same calls Podman has the same; a boot that also finds the
             # same files is the same server again.
-            seen = (len(host.calls), found.snapshot())
-            if how == "power cut" and seen in tried:
+            server = (len(host.calls), found.snapshot())
+            if how == "power cut" and server in seen:
                 continue
-            tried.add(seen)
+            seen.add(server)
             held.add(as_it_was_or_held(found, before, had, up))
-            again(found, name)
+            once(found, name, tried)
     assert held == {False, True}
 
 
 @SWEPT
 @pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])
 def test_any_call_that_goes_wrong_leaves_sync_as_it_was_or_held(
-    tmp_path, scene, name, how
+    tmp_path, tried, scene, name, how
 ):
     probe = scene(tmp_path)
     install(probe, name)
@@ -777,9 +829,9 @@ def test_any_call_that_goes_wrong_leaves_sync_as_it_was_or_held(
         # A reboot then, or the next run at once.
         for found in rebooted(host, tmp_path):
             as_it_was_or_held(found, before, had, up)
-            again(found, name)
+            once(found, name, tried)
         held.add(as_it_was_or_held(host, before, had, up))
-        again(prepared(host, tmp_path), name)
+        once(prepared(host, tmp_path), name, tried)
     assert held == {False, True}
 
 
