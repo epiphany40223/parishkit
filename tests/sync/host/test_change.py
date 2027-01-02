@@ -135,6 +135,24 @@ def like(made, host, tmp_path):
     return commands(made, tmp_path)
 
 
+def distinct(made, seen):
+    """Each server that a reboot of ``made`` may find, if ``seen`` has none like it.
+
+    Without the log, every line of which may be lost: that only multiplies the same
+    servers. ``/run`` and the log's directory are made again, as a boot does."""
+    for part in ("entries", "disk"):
+        getattr(made.root.entries["var"], part).pop("log", None)
+    podman = made.podman
+    rest = (podman.flag, frozenset(podman.images), repr(podman.healthy))
+    for found in made.reboots():
+        if (server := (found.snapshot(), rest)) in seen:
+            continue
+        seen.add(server)
+        found.plant_dir("/run")
+        found.plant_dir("/var/log")
+        yield found
+
+
 def again(host, tmp_path):
     """The same server, on which a run was killed or is to begin."""
     return like(host.killed(), host, tmp_path)
@@ -667,7 +685,7 @@ def test_a_power_cut_at_any_write_of_the_record_leaves_it_so_too(host, tmp_path)
     whole = again(host, tmp_path)
     begun = len(whole.operations)
     run(whole)
-    ends = set()
+    ends, seen = set(), set()
     for at, (_, *given) in enumerate(whole.operations):
         if at < begun or not {str(paths.CHANGING), str(paths.HOLD)} & {
             *map(str, given)
@@ -677,9 +695,7 @@ def test_a_power_cut_at_any_write_of_the_record_leaves_it_so_too(host, tmp_path)
         made.cut_at = at
         with contextlib.suppress(PowerCut):
             run(made)
-        for found in made.reboots():
-            # No test flushes /run, which a boot makes again.
-            found.plant_dir("/run")
+        for found in distinct(made, seen):
             after = like(found, made, tmp_path)
             ends.add(together(after))
             assert finished(after, tmp_path), at

@@ -8,6 +8,7 @@ the files are parsed, never imported.
 
 import ast
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -115,9 +116,17 @@ def python_files(*allowed):
 def users(name, *allowed):
     """The repository's Python files outside ``allowed`` that import the
     package ``name`` or a module of it. Every directory is scanned, so a
-    new one is covered by default."""
-    return [
-        str(path.relative_to(ROOT))
-        for path in python_files(*allowed)
-        if any(within(found, (name,)) for found in imports(path))
-    ]
+    new one is covered by default.
+
+    Only a file that has the package's last name as a word, in itself or in its
+    path (for a relative import), is parsed: no other can import it, and to
+    parse them all takes long."""
+    word = re.compile(rf"\b{re.escape(name.rpartition('.')[2])}\b")
+    found = []
+    for path in python_files(*allowed):
+        place = str(path.relative_to(ROOT))
+        if not word.search(place) and not word.search(path.read_text("utf-8")):
+            continue
+        if any(within(each, (name,)) for each in imports(path)):
+            found.append(place)
+    return found
