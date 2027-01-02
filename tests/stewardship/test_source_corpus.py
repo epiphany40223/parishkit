@@ -1,9 +1,11 @@
 """Canonical source normalization excludes unrelated PII and preserves availability."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
+from parishkit.parishsoft import RosterChoice
 from parishkit.stewardship.source.canonical import (
     InvalidSourcePayload,
     SourceReferenceSkew,
@@ -47,6 +49,17 @@ def test_corpus_has_separate_canonical_contacts_addresses_and_all_collections():
         for payload in collection.values():
             assert payload["schema_version"] == 1
             canonical_payload(payload)
+
+
+@pytest.mark.parametrize(
+    "rosters", [RosterChoice(), RosterChoice(ministries={12}, member_workgroups={4})]
+)
+def test_a_source_with_only_some_rosters_is_refused(rosters):
+    """Whichever were chosen: the others would read as ended memberships."""
+    full = source()
+    assert full.rosters is None and normalize_core(full, as_of=TODAY)["ministry"]
+    with pytest.raises(InvalidSourcePayload, match="only some rosters"):
+        normalize_core(replace(full, rosters=rosters), as_of=TODAY)
 
 
 def test_unneeded_provider_pii_cycles_and_pagination_never_enter_source_payloads():
