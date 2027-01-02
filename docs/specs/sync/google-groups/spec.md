@@ -9,8 +9,8 @@ a group, comes with later parts.
 ## Behavior
 
 A **rule** names one Google Group and says where its people come from. Sync adds
-whom the rule brings, removes whom it doesn't, and sets who is an owner. What a
-sync adds, removes and preserves is unchanged from
+everybody whom the rule brings, removes everybody else, and sets who is an owner.
+What a sync adds, removes and preserves is unchanged from
 [`pk-sync-ps-to-ggroup`](../../pk-sync-ps-to-ggroup/spec.md), but for the
 [differences](#differences). A test compares the two over thousands of made-up
 parishes and groups.
@@ -25,15 +25,15 @@ A rule has one list of sources, each of one of four types:
 
 | Type | Is a member | Is an owner |
 |---|---|---|
-| **Ministries** | everybody in any of them | who has a leader role there |
+| **Ministries** | everybody in any of them | anyone with a leader role there |
 | **Workgroup** | everybody in the workgroup | everybody in a leaders' workgroup, even if they aren't in the other |
-| **Ministry leaders** | who has a leader role in any of the ministries | all of them; or only an address at one of the domains given; or nobody |
-| **Ministry roles** | who has one of the roles named | who has one of the owners' roles named, or a leader role among the members' |
+| **Ministry leaders** | anyone with a leader role in any of the ministries | all of them; or only an address at one of the domains given; or nobody |
+| **Ministry roles** | anyone with one of the roles named | anyone with one of the owners' roles named, or with a leader role among the members' |
 
 Besides, two plain lists of addresses: **Always members** and **Always owners**.
 
-- **All sources count together.** Whom any brings is in the group, and who is an
-  owner by any of them is one.
+- **All sources count together.** Anyone whom one of them brings is in the group,
+  and is an owner if any of them says so.
 - **Leader roles** are a setting of the module, "Chairperson" and "Staff" at
   first. The list can't be empty: every owner would become a member.
 - **Every address of a person counts.** By domain decides for each address by
@@ -68,7 +68,7 @@ Besides, two plain lists of addresses: **Always members** and **Always owners**.
   always a member.
 - **A member without an address,** such as everybody in the organization together,
   is never touched, and is reported.
-- **Who was added in Google by hand is removed,** and who was removed by hand is
+- **Anyone added in Google by hand is removed,** and anyone removed by hand is
   added again. The form says so, and has Always members for them.
 
 ### Limits
@@ -85,7 +85,7 @@ From today's tool:
 
 1. **Ministries, workgroups and groups go by ID,** not by name. A name that changes
    is no longer a ministry that is gone.
-2. **Who has two roles in one ministry has both.** Today's tool knows only the last
+2. **Somebody with two roles in one ministry has both.** Today's tool knows only the last
    that ParishSoft sends, so a Chairperson who is also listed as a plain member may
    not be an owner.
 3. **A member without an address is left alone.** Today's tool ends with an error
@@ -97,8 +97,9 @@ From today's tool:
 
 They are generated from the settings (see [modules](../modules/spec.md)).
 
-- **A rule:** Google Group, On, Sources, Always members, Always owners, Who is told of changes, Note. A new rule is off. The note says what the
-  group is for, and is in the mail on its changes.
+- **A rule:** Google Group, On, Sources, Always members, Always owners,
+  Who is told of changes, Note. A new rule is off. The note says what the group is
+  for, and is in the mail on its changes.
 - **The module:** leader roles, and Google's mail domains.
 
 ## What changes from the CLI tool

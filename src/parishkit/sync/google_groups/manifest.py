@@ -88,8 +88,8 @@ class MinistrySource(ConfigModel):
     type: Literal["ministries"] = "ministries"
     ministries: Ministries = Field(
         title="Ministries",
-        description="Everybody in any of them is a member. Who has a leader role "
-        "there is an owner.",
+        description="Everybody in any of them is a member. Anyone with a leader "
+        "role there is an owner.",
     )
 
 
@@ -126,7 +126,7 @@ class LeaderSource(ConfigModel):
     type: Literal["leaders"] = "leaders"
     ministries: Ministries = Field(
         title="Ministries",
-        description="Only those who have a leader role in any of them.",
+        description="Only people with a leader role in any of them.",
     )
     owners: Literal["everyone", "by_domain", "nobody"] = Field(
         "everyone",
@@ -161,18 +161,18 @@ class RoleSource(ConfigModel):
     type: Literal["roles"] = "roles"
     ministries: Ministries = Field(
         title="Ministries",
-        description="Only those who have one of the roles below in any of them.",
+        description="Only people with one of the roles below in any of them.",
     )
     member_roles: Roles = Field(
         default_factory=list,
         title="Members' roles",
-        description="Who has one is a member, or an owner if it is one of the "
-        "module's leader roles. Write each as ParishSoft does.",
+        description="Anyone with one of these roles is a member, or an owner if it "
+        "is also one of the module's leader roles. Write each as ParishSoft does.",
     )
     owner_roles: Roles = Field(
         default_factory=list,
         title="Owners' roles",
-        description="Who has one is an owner.",
+        description="Anyone with one of these roles is an owner.",
     )
 
     @model_validator(mode="after")
@@ -206,8 +206,8 @@ class Rule(Record):
     sources: list[Source] = Field(
         default_factory=list,
         title="Sources",
-        description="Where the group's people come from. Whoever is in none of them "
-        "is removed from the group, unless listed below.",
+        description="Where the group's people come from. Anyone in the group who "
+        "isn't in one of these sources, or listed below, is removed.",
         json_schema_extra={"item_title": "Source"},
     )
     members: Addresses = Field(
@@ -224,7 +224,8 @@ class Rule(Record):
     notify: Addresses = Field(
         default_factory=list,
         title="Who is told of changes",
-        description="Each address gets an email when Sync has changed this group.",
+        description="Each of these addresses gets an email after Sync changes the "
+        "group.",
     )
     note: str = Field(
         "",
@@ -250,7 +251,7 @@ class Config(ConfigModel):
     leader_roles: Annotated[Roles, AfterValidator(some_role)] = Field(
         default_factory=lambda: ["Chairperson", "Staff"],
         title="Leader roles",
-        description="Who has one of these roles in a ministry leads it. Write each "
+        description="Anyone with one of these roles leads the ministry. Write each "
         "as ParishSoft does.",
     )
     mail_domains: Domains = Field(
