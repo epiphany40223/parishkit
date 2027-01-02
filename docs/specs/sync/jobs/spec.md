@@ -391,7 +391,8 @@ counted, and it missed nothing. It runs at its next time.
   when its settings or another part of the module's had a problem before that
   a save would leave, when the
   module or one of its producers has no credential that it can use, and during
-  an update.
+  an update. So it is when the module's whole settings are larger than 2 MiB
+  (*Proposed*).
 - **One that waits goes on after an update or a restart.** If the update
   changed the module's `config_version`, its document is of the old one, so it
   is skipped and asks to be previewed again.

@@ -305,7 +305,7 @@ renderer instead.
   unsaved edits and shows the planned changes (for example "adds 14 members
   to the group"). What it is asked with, how the edits reach the child, and
   how Preview queues, is in [Preview runs](../jobs/spec.md#preview-runs).
-  Preview and Run now are unavailable with their reason until
+  Run now is unavailable with its reason until
   [#2214](https://github.com/epiphany40223/parishkit/issues/2214).
 - Each save creates a **revision**: who, when, the `config_version` it was
   written in, and the full document. The UI shows diffs between revisions
