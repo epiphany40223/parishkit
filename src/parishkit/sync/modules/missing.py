@@ -134,16 +134,31 @@ def newest(kind: str) -> list[tuple[Manifest, schema.Node, dict]]:
     return found
 
 
+def without_off(document: dict, tree: schema.Node) -> dict:
+    """A module's document without the records that are turned off: no job
+    runs them, so nothing that they use is in the way."""
+    kept = dict(document)
+    for name, node in schema.collections(tree).items():
+        if node.item.child("enabled"):
+            kept[name] = [
+                item
+                for item in storage.items_of(document, name)
+                if not storage.enabled_is(item, False)
+            ]
+    return kept
+
+
 def standing() -> list[tuple[Manifest, str]]:
     """Each module whose newest config uses anything that is missing now, with
-    what and who uses it in words (``described``), for the Dashboard."""
+    what and who uses it in words (``described``), for the Dashboard. What is
+    turned off doesn't count."""
     found = []
     for manifest in registry.all():
         tree = registry.tree(manifest.name)
         if not schema.reference_kinds(tree):
             continue
         revision = ConfigRevision.objects.filter(module=manifest.name).first()
-        document = revision.document if revision else {}
+        document = without_off(revision.document, tree) if revision else {}
         uses = list(dict.fromkeys(schema.references_in(document, tree)))
         checked = references.broken(uses)
         if gone := [use for use in uses if checked and use in checked.missing]:

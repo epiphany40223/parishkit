@@ -108,6 +108,12 @@ def unsure() -> int:
     return 0 if _loop is None else _loop.unsure()
 
 
+def silent() -> int:
+    """For how many seconds the scheduler has made no pass, whether or not one
+    would succeed (``Loop.silent``)."""
+    return 0 if _loop is None else _loop.silent()
+
+
 def drain_limit() -> int | None:
     """The limit of the drain under way, in seconds (``Loop.drain_limit``)."""
     return None if _loop is None else _loop.drain_limit()

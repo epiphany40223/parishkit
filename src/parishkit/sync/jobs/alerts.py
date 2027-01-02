@@ -32,6 +32,10 @@ HEALTH = {health.LOW_DISK: "Disk space is low"}
 # Seconds without the database before it is said: another writer can hold it
 # for a few.
 TROUBLE = 30
+# Seconds without any pass of the scheduler, which makes one every few, before
+# it is said that it hangs. Then it sees no time and no changed schedule, so no
+# job's own record tells that it is late.
+SILENT = 300
 # How late the scheduler may see a job's time. It looks every few seconds, and
 # has seen it also where the job then waits in line or is caught up.
 LATE = timedelta(minutes=10)
@@ -101,6 +105,13 @@ def of_scheduler(entries) -> list[Alert]:
             "checks first whether the server's disk is full."
         )
         return [Alert("database", "No job can start", words, runs, "Open Runs")]
+    if scheduler.silent() >= SILENT:
+        words = (
+            # Without for how long: an alert whose words change is said again.
+            "The part of Sync that starts the jobs has not answered for more than "
+            f"{SILENT // 60} minutes. Ask your IT administrator to restart Sync."
+        )
+        return [Alert("silent", "No job can start", words, runs, "Open Runs")]
     zone = queue.parish_zone()
     if zone is not None:
         return of_delays(entries, zone)
@@ -149,25 +160,29 @@ def of_delays(entries, zone) -> list[Alert]:
 def of_jobs(entries, stuck, lasts) -> list[Alert]:
     """Each job that is paused, couldn't be stopped, or went badly the last
     time that it told; and each that was cut off since, as what it did then
-    isn't known. A job that is off has none: nobody waits for it."""
+    isn't known. A job that is off has none, as nobody waits for it, unless it
+    couldn't be stopped: then it may be running all the same."""
     found = []
     runs = reverse("sync:runs")
     for key, entry in entries.items():
-        if not entry.on:
-            continue
         name = f"{key.module}-{key.job}"
-        last = lasts[key]
-        cut = last_of(key, state=State.INTERRUPTED, started_at__isnull=False)
-        if cut and last and last.pk > cut.pk:
-            cut = None
         if key in stuck:
             words = (
                 "It may still be running, so it won't run again until Sync is "
+                "restarted. Ask your IT administrator to do that."
+                if entry.on
+                else "It was turned off since, but may still be running until Sync is "
                 "restarted. Ask your IT administrator to do that."
             )
             title = f"{entry.title} could not be stopped"
             found.append(Alert(f"stuck-{name}", title, words, runs, "Open Runs"))
             continue
+        if not entry.on:
+            continue
+        last = lasts[key]
+        cut = last_of(key, state=State.INTERRUPTED, started_at__isnull=False)
+        if cut and last and last.pk > cut.pk:
+            cut = None
         if entry.paused:
             ended = cut or last
             why = f"The last time: {ended.reason} " if ended and ended.reason else ""
@@ -195,16 +210,17 @@ def of_step(name: str, title: str, step: Step, **values) -> Alert:
 
 def of_skips(entries, stuck, lasts) -> list[Alert]:
     """The jobs skipped three times in a row: one alert for all those that
-    have the same reason. None for one that waits for a paused job."""
+    have the same reason. None for one that waits for a paused job, which has
+    an alert of its own."""
     many = JobClock.objects.filter(skips__gte=queue.SKIPS_ALERT)
     many = {JobKey(clock.module, clock.job) for clock in many}
     active = queue.active_steps() if many else {}
     found: dict[str, list[JobKey]] = {}
     for key, entry in entries.items():
-        needs = graph.plan([key]) if key in many and entry.on else ()
-        if needs and not any(entries[needed].paused for needed in needs):
-            why = in_the_way(key, needs, entries, active, stuck, lasts)
-            found.setdefault(why, []).append(key)
+        if key not in many or not entry.on or queue.waits_for_a_pause(key, entries):
+            continue
+        why = in_the_way(key, graph.plan([key]), entries, active, stuck, lasts)
+        found.setdefault(why, []).append(key)
     url = reverse("sync:runs")
     alerts = []
     for why, keys in found.items():

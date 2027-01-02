@@ -15,7 +15,7 @@ from parishkit.sync.jobs import dashboard as dash
 from parishkit.sync.jobs.models import JobClock, JobCrashes, Run, Step
 from parishkit.sync.logbook import health
 from parishkit.sync.logbook.models import LogHealth
-from parishkit.sync.modules.models import EntityName, ModuleState
+from parishkit.sync.modules.models import ConfigRevision, EntityName, ModuleState
 
 from .planned_jobs import (
     CONTACTS,
@@ -24,9 +24,11 @@ from .planned_jobs import (
     NOW,
     REPORT,
     ROSTERS,
+    planted,
     setting,
     turn_on,
 )
+from .revisions import rewrite_revision
 from .runs_states import REFUSED, ended, failed_download, run_of
 from .test_runs_page import loop, page, words  # noqa: F401
 
@@ -277,6 +279,53 @@ def test_a_job_that_could_not_be_stopped(loop):  # noqa: F811
     ((title, text),) = standing()
     assert title == "Google Groups sync could not be stopped"
     assert "until Sync is restarted" in text
+    # It may be running all the same once it is off, and won't run again is no
+    # news then.
+    turn_on()
+    ((title, text),) = standing()
+    assert title == "Google Groups sync could not be stopped"
+    assert text.startswith("It was turned off since, but may still be running")
+
+
+def test_a_module_with_a_job_that_could_not_be_stopped(dashboard):
+    """Its row says that before all else, also what went worse since."""
+    turn_on(DOWNLOAD, CONTACTS, REPORT)
+    run_of((CONTACTS, "running", 0, {"stuck": True}), ago=5)
+    ended((REPORT, "failed", 4, {"reason": "No."}), ago=3)
+    html = dashboard.read("dash-modules", address="/")
+    shown = row(html, "Constant Contact")
+    assert shown.startswith("Constant Contact On Can't be stopped")
+
+
+def test_why_a_job_is_paused_when_sync_itself_crashed(loop):  # noqa: F811
+    """What ended it last, and not the failure before that."""
+    turn_on(GROUPS)
+    ended((GROUPS, "failed", 4, {"reason": "No answer."}))
+    ended((GROUPS, "interrupted", 1, {"reason": queue.LEFT_RUNNING}))
+    JobCrashes.objects.create(
+        module=GROUPS.module, job=GROUPS.job, crashes=3, paused_at=timezone.now()
+    )
+    ((title, text),) = standing()
+    assert title == "Google Groups sync is paused"
+    assert f"The last time: {queue.LEFT_RUNNING}" in text and "No answer" not in text
+
+
+def test_what_is_red_comes_first(loop):  # noqa: F811
+    """However the alerts are found."""
+    turn_on(DOWNLOAD, GROUPS, ROSTERS)
+    ended((DOWNLOAD, "interrupted", 1, {"reason": queue.LEFT_RUNNING}))
+    ended((ROSTERS, "failed", 4, {"reason": "No."}))
+    found = [(each.level, each.title) for each in alerts.standing(catalog.entries())]
+    assert found == [
+        ("danger", "Ministry rosters sync failed"),
+        ("warning", "ParishSoft download was interrupted"),
+    ]
+
+
+def test_a_new_alert_is_said(dashboard):
+    """By a screen reader, as it comes."""
+    html = dashboard.read(address="/")
+    assert re.search(r'<div id="dash-alerts" aria-live="polite" ', html)
 
 
 def skips(key, count):
@@ -311,6 +360,42 @@ def test_three_skips_in_a_row(loop):  # noqa: F811
     )
     # What it waits for is paused, which says enough.
     assert titles() == ["ParishSoft download is paused"]
+
+
+@pytest.mark.parametrize("off", ["the job", "its module"])
+def test_a_paused_download_that_is_off_silences_nothing(loop, monkeypatch, off):  # noqa: F811
+    """Through the queue itself: three crashes pause it, and somebody turns it
+    off. Then it has no alert of its own, and every job that needs it is
+    skipped: that is told, on the page and once by a notification."""
+    sent, hour = [], timedelta(hours=1)
+    monkeypatch.setattr(queue, "alert", lambda level, *words: sent.append(words))
+    now = NOW
+    monkeypatch.setattr(alerts.timezone, "now", lambda: now)
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(now)
+    for _ in range(3):
+        queue.finish(planted(DOWNLOAD), "failed", now, reason="Died.", crashed=True)
+    title, text = "Google Groups sync was skipped", "ParishSoft download is off."
+    assert titles() == ["ParishSoft download is paused"]
+
+    def hours(count):
+        """Let Google Groups be due so many times."""
+        nonlocal now
+        for _ in range(count):
+            now += hour
+            assert queue.tick(now) and queue.start_next(now, 1) is None
+
+    hours(4)
+    assert titles() == ["ParishSoft download is paused"] and len(sent) == 1
+    if off == "the job":
+        setting(DOWNLOAD, enabled=False)
+    else:
+        ModuleState.objects.filter(module=DOWNLOAD.module).update(enabled=False)
+    hours(3)
+    assert standing() == [(f"{title} three times in a row", text)]
+    hours(4)
+    assert standing() == [(f"{title} three times in a row", text)]
+    assert sent[1:] == [(f"{title} 3 times in a row", text)]
 
 
 def test_the_reason_of_skips_is_todays(loop):  # noqa: F811
@@ -408,6 +493,25 @@ def test_the_database_can_not_be_used(late, loop):  # noqa: F811
     assert standing() == []
 
 
+def test_a_scheduler_that_hangs(late, loop):  # noqa: F811
+    """Then it sees no new schedule and no job that is turned on either, so
+    nothing but its own silence tells that they are late. One alert says it
+    for all of them, in words that stay the same."""
+    late(minutes=90)
+    loop.seconds_silent = 299
+    assert titles() == ["Google Groups sync is late"]
+    setting(GROUPS, schedule="every 2h")
+    turn_on(DOWNLOAD, GROUPS, ROSTERS, schedule="every 2h")
+    assert standing() == []
+    loop.seconds_silent = 300
+    ((title, text),) = alert = standing()
+    assert title == "No job can start" and "for more than 5 minutes" in text
+    loop.seconds_silent = 9000
+    assert standing() == alert
+    turn_on()
+    assert standing() == []
+
+
 def test_no_job_can_run(loop, monkeypatch):  # noqa: F811
     """Not in Sync's own container, or with a time zone that it doesn't know;
     with no job on, that is no matter."""
@@ -438,6 +542,24 @@ def test_something_a_rule_uses_is_missing(dashboard):
     on.update(enabled=True)
     assert len(titles()) == 2
     EntityName.objects.update(missing_since=None)
+    assert titles() == ["ParishSoft download failed"]
+
+
+def test_a_rule_that_is_off_misses_nothing(dashboard):
+    """It doesn't run, so it can't fail."""
+    dashboard.enter("gone")
+    missing = "Google Groups uses something that can't be found"
+    assert missing in titles()
+    revision = ConfigRevision.objects.get(module=GROUPS.module)
+    revision.document["rules"][0]["enabled"] = False
+    rewrite_revision(revision)
+    assert titles() == ["ParishSoft download failed"]
+
+
+def test_nothing_is_missing_before_a_service_has_answered(dashboard):
+    """Sync knows nothing of what the rules use then."""
+    dashboard.enter("gone")
+    EntityName.objects.all().delete()
     assert titles() == ["ParishSoft download failed"]
 
 

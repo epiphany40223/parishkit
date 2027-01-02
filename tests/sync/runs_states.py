@@ -42,6 +42,11 @@ class FakeLoop:
         self.fails = False
         self.seconds_unsure = 0
         self.drains = None
+        self.seconds_silent = 0
+
+    def silent(self):
+        """For how long it has made no pass."""
+        return self.seconds_silent
 
     def unsure(self):
         """For how long it hasn't been able to use the database."""

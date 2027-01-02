@@ -222,7 +222,9 @@ While the job is paused:
 - **Jobs that need its data are skipped** and say that it "is paused, as it
   crashed three times in a row". Run now is refused for them with the same
   words. These skips don't count toward the three in a row
-  ([Datasets](#datasets)), as the pause has raised its own alert.
+  ([Datasets](#datasets)), as the pause has raised its own alert. That holds
+  only while the paused job is on: once it or its module is turned off, its
+  alert is gone from the Dashboard, and the skips count.
 - A Preview runs, also with its data.
 - A restart or an update leaves it paused, and so does turning its module off
   and on.

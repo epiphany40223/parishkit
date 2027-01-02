@@ -8,7 +8,7 @@ in again as the page is reloaded: they say what the list shows.
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
 <script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
-{% block data_line %}<p class="data-line">Runs are kept as long as the log, and each job's last ones longer.<a href="{% url 'sync:runs' %}">Runs under way</a></p>{% endblock %}
+{% block data_line %}<p class="data-line">Runs are kept as long as the log, and each job's last ones longer. <a href="{% url 'sync:runs' %}">Runs under way</a></p>{% endblock %}
 {% block content %}
 <form class="runs-filters" id="history-filters" autocomplete="off" method="get" action="{% url 'sync:past-runs' %}" data-inplace data-inplace-region="history" data-inplace-status="history-line" data-inplace-working="Loading runs…">
   <div class="field"><label class="label" for="history-job">Job</label><select class="select" id="history-job" name="job">{% for value, words in jobs %}<option value="{{ value }}"{% if value == job %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></div>

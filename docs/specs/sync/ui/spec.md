@@ -528,7 +528,10 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
   where it is fixed. Each stays for as long as its problem does. The
   catalogue covers:
   - no job can run: Sync isn't in its own container, doesn't know the saved
-    time zone, or hasn't been able to use its database for 30 s;
+    time zone, or hasn't been able to use its database for 30 s, or the
+    scheduler hangs: it has done nothing at all for 5 minutes. Then it sees
+    no job that is turned on or has a new schedule, so this one alert stands
+    for every job that is late;
   - a job is late: its time passed more than 10 minutes ago, and the
     scheduler, which looks every few seconds, hasn't seen it. One that waits
     in line, is caught up or is let go was seen. Times from before Sync
@@ -544,13 +547,15 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     the alert that it failed;
   - rules that use a reference Sync can no longer find, in
     [the words for it](../modules/spec.md#missing-references), not the
-    prototype's "no longer in ParishSoft". A module that is off has none,
-    as it runs no rule: its own page still says it;
+    prototype's "no longer in ParishSoft". A rule or a module that is off has
+    none, as the rule doesn't run: the module's own page still says it;
   - jobs skipped three times in a row, one alert for all with the same
     reason ([jobs](../jobs/spec.md#datasets)). The reason is what is in the
-    way now. If nothing is, it says so;
+    way now. If nothing is, it says so. A job that waits for a paused one has
+    none while that one is on and so has its own alert;
   - a job that could not be stopped, which stays locked until Sync is
-    restarted ([jobs](../jobs/spec.md#never-twice-at-once));
+    restarted ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is
+    turned off, as it may still be running;
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;

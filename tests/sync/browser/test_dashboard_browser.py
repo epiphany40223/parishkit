@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 from parishkit.sync import scheduler
 from parishkit.sync.jobs.models import Run, Step
 
-from ..planned_jobs import DOWNLOAD, GROUPS
+from ..planned_jobs import DOWNLOAD, GROUPS, ROSTERS
 from ..runs_states import STATES, FakeLoop, ended
 from .conftest import ENGINES, axe_violations, visit, where
 
@@ -110,6 +110,19 @@ def test_only_an_alert_that_changed_is_drawn_again(page, dashboard):
     ended((GROUPS, "succeeded", 4, {}), (DOWNLOAD, "succeeded", 4, {}))
     expect(page.locator("#dash-all-clear")).to_be_visible(timeout=15_000)
     expect(page.locator("#dash-alerts .notice")).to_have_count(0)
+
+
+def test_a_new_alert_in_red_goes_above_the_others(page, dashboard):
+    """Also where it comes to a page that is open."""
+    dashboard("well")
+    ended((GROUPS, "interrupted", 4, {"reason": "Sync was stopped."}))
+    expect(notice(page, GROUPS)).to_be_visible(timeout=15_000)
+    ended((ROSTERS, "failed", 4, {"reason": "No answer."}))
+    expect(notice(page, ROSTERS)).to_be_visible(timeout=15_000)
+    titles = page.locator("#dash-alerts .notice-title")
+    expect(titles).to_contain_text(
+        ["Ministry rosters sync failed", "Google Groups sync was interrupted"]
+    )
 
 
 def test_an_alert_waits_for_a_press_to_end(page, dashboard):

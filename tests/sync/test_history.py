@@ -74,6 +74,14 @@ def test_a_run_in_one_row(past):
     assert row.endswith("Succeeded 1 min 37 s 16 added, 3 removed, 1 updated 212 MB")
 
 
+def test_the_words_above_the_list(signed_in):
+    """A space stands between the sentence and the link behind it."""
+    html = signed_in.get(PAST).content.decode()
+    line = re.search(r'<p class="data-line">(.*?)</p>', html).group(1)
+    words = re.sub(r"<[^>]*>", "", line)
+    assert words.endswith("each job's last ones longer. Runs under way")
+
+
 def test_what_went_wrong_first_is_said(past, page):  # noqa: F811
     """The download's failure, and not those skipped for it; the reason is
     escaped. One that never started says that."""
