@@ -1338,7 +1338,7 @@ also use; it merges outside the nightly release cutoff.
     nothing. `state` writes neither file any more.
   - The event goes to its one-off in `/var/lib/parishkit-sync/event.json`,
     which bash opens as Podman's standard input, since a held call has none.
-    Task 13.5 writes the file, and removes it once the image answers 0, 2 or
+    `notice` (13.5) writes the file, and removes it once the image answers 0, 2 or
     4.
 - [x] 12.2 **Pulls and host files** (about 1,450; needs 11.1; shared paths:
   `deploy/sync/`, and `ci.yml` if the Podman job changes; `Refs #2225`).
@@ -1423,7 +1423,7 @@ also use; it merges outside the nightly release cutoff.
   words, and it can change nothing of Sync's**. The host-tooling spec's [The
   updater](../host-tooling/spec.md#the-updater) has what each hook does. R-DUR-26.
   Tier L, and a Podman test for what it says of its images. Decided:
-  - **Nobody is told** of a refused or failed run until 13.5. This updater cannot
+  - **Nobody is told** of a refused or failed run. This updater cannot
     stop Sync, so that is accepted for the first release; 10.1 says it.
   - **`--record-running` refuses** until a later task has the check that Sync serves.
     The first to need it are 13.4 and 14.5.
@@ -1859,20 +1859,37 @@ updater still refuses, so a host that took it over stays as it was.
     - the flag's inode number and change time stay as they are over a start, a restart
       and a reboot;
     - the old release's `migrate` takes its own database once that is put back.
-- [ ] 13.5 **Telling people** (about 900; needs 13.3b and the answer to
-  [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
-  #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs
-  neither the portal nor the database; a trouble is kept in `notice.json` and
-  tried again until it is sent. After an update that ends well or is rolled
-  back, a one-off of the recorded release also writes the audit record
-  (`host-event`, 11.1). A release that does not know the command or the event
-  is logged once and not tried again. The status file's directory is mounted
-  read-only into the portal, and the policy's directory writable, both by the
-  quadlet. **A stop of the server while an update
-  goes back leaves Sync held for a person** (13.4a): the message names that case, and
-  what to do. **No parish may get automatic updates before somebody is told of a
-  failure:** the second release has this task, or its policy is off by default.
-  Tier L; `tests/sync/test_host_files.py`.
+- [x] 13.5 **How an update ended, in Sync's audit trail** (about 650; needs 13.4b; `Refs
+  #2226`). `notice` (new) has `notify` and `renotify`. Once an update has ended well,
+  has failed or went back, a one-off of the release that runs by then records it
+  (`host-event`, 11.1). [The host-tooling
+  spec](../host-tooling/spec.md#telling-people) has the rules. Tier L. Decided:
+  - **While Sync is held, nothing outside the log and the journal tells anybody.** Sync's
+    pages are down then, and it has no other way yet. That limit is accepted for now. So
+    15.7 stays blocked until people can be told outside Sync
+    ([Q1](#questions-for-the-administrator)), and until then automatic installing is off
+    by default.
+  - **No record is written before the change has come to its end,** as Sync's database may
+    be half migrated until then. What is not recorded yet waits in `notice.json`. It is
+    tried three times, then once a day, and given up after 7 days and ten tries.
+  - **A record that can't be written never makes an update fail**: the engine only logs what
+    goes wrong here. The updater keeps its locks meanwhile, for 140 s at most for one event
+    and 300 s in all.
+  - **A stop of the server while an update goes back** leaves Sync held for a person. The
+    log of the next run names that case, and then what to do. Its event is kept before
+    anything else, also by `--resume` and `--record-running`.
+- [ ] 13.5b **The Dashboard tells of an update that failed** (about 550; needs 13.5;
+  shared paths: `deploy/sync/`; `Refs #2226`). Sync's quadlet mounts the status file's
+  directory read-only. The installer makes it, and each tool that starts Sync looks for it
+  first, as the container would not start without it. Two alerts go by what the file says
+  now, so nobody dismisses them:
+  - red, while a person is needed: an update of Sync did not finish;
+  - yellow, while the release that failed is newer than the one that runs: it could not be
+    installed. The text has the date, and says whether Sync works meanwhile. It stays until
+    that release or a newer one is installed.
+
+  A file that is missing, damaged or of a newer form gives no alert. Tier L;
+  `tests/sync/test_host_files.py`.
 - [ ] 13.5a **The flag's path in the older hooks** (about 150; needs 13.5; `Refs #2226`).
   `barrier_off`, `resume`, `serving` and the installer read why the flag is up at
   `/parishkit/sync/maintenance`. With another `maintenance_file` in `sync.yaml` they
@@ -1900,12 +1917,14 @@ updater still refuses, so a host that took it over stays as it was.
   DIR`; a host command refused during the update. Tier E. Until 15.7 the test's
   own build lifts the refusal, as it swaps cosign's pin; the published tool has
   no such switch (R-REF-7).
-- [ ] 15.7 **The refusal lifted** (about 50; needs 13.5, 14.5 and 15.4, and is
+- [ ] 15.7 **The refusal lifted** (about 50; needs 13.5b, 14.5, 15.4 and Q1's way, and is
   merged last of this group; shared paths: `deploy/sync/`; `Refs #2226`). The
   one constant of 13.2, and its test turned round. 15.4 then runs the updater
   as published. Nothing else is in it, so that one review decides whether the
-  updater may change a site. That review first checks that a failure is told to
-  somebody (13.5), or that the policy is off by default. Then, **with the
+  updater may change a site. **It stays blocked until a failure is
+  told to somebody outside Sync** ([Q1](#questions-for-the-administrator)): while Sync is
+  held, its pages can't tell anybody (13.5). Until then automatic installing is off by
+  default. Then, **with the
   Administrator's go-ahead**, the second release, and 15.6's server updated by its
   nightly timer, with a power cut during one.
 
@@ -1923,10 +1942,11 @@ drains too.
   removed before it is published. The updater's snapshot keeps them: it
   never leaves the state directory, and going back should not sign every
   administrator out.
-- [ ] 13.7 **The portal's side** (its own design first; needs 13.5;
-  `Closes #2226`). The update settings (the policy file, P-9, P-21), the
-  state of updates on the Dashboard and About, and the alerts for a
-  rolled-back update, updates turned off and a lasting trouble. It needs a
+- [ ] 13.7 **The portal's side** (its own design first; needs 13.5b;
+  `Closes #2226`). The update settings (the policy file, P-9, P-21), whose
+  directory the quadlet mounts so that the portal can write in it; the
+  state of updates on the Dashboard and About; and the alerts for updates
+  turned off and a lasting trouble. It needs a
   prototype and the UI conventions' review, so it is planned apart. Until
   then the default policy applies, and `update --now` works.
 
@@ -1940,10 +1960,10 @@ in production, and 15.7 is last.
 | Needed for | Tasks | Pull requests |
 |---|---|---|
 | The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5, 14.5, 15.4, 15.7 | 12 |
+| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5 (with a and b), 14.5, 15.4, 15.7 | 14 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 31 pull requests, 13.2 and 14.2 being three of them each, and 13.1, 13.3, 13.4
+That is 33 pull requests, 13.2, 13.5 and 14.2 being three of them each, and 13.1, 13.3, 13.4
 and 14.3 two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
@@ -1966,6 +1986,9 @@ counted.
     settings to keep.
   - (c) Journal and log only, with automatic updates off until (a) exists. A
     person then runs every update and sees how it ends.
+
+  Until this is decided, (c) holds. 13.5 and 13.5b tell only on Sync's own pages, which
+  are down while Sync is held.
 
 Settled on 2027-01-01, as they follow from earlier decisions: Podman stays in
 Sync's hooks, with no shared runtime interface yet; Ubuntu 24.04 first, 26.04

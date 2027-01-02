@@ -119,9 +119,14 @@ class SyncHost(FakeHost):
         return ended(self.odd.pop(argv[0], said), call)
 
     def _bash(self, argv, call):
-        """Bash, which becomes the quadlet generator, or asks systemctl or Sync."""
+        """Bash, which becomes the quadlet generator or a Podman that reads a file, or
+        asks systemctl or Sync."""
         if argv[2] == oneoff.DRAIN:
             return self.podman.drain(argv, call)
+        if tuple(argv[: len(oneoff.READING)]) == oneoff.READING:
+            reads, *podman = argv[len(oneoff.READING) :]
+            assert self.stat(PurePosixPath(reads)) is not None, f"no {reads} to read"
+            return self.podman(podman, call)
         asks_systemctl = str(paths.SYSTEMCTL) in argv
         return (self.systemctl.through_bash if asks_systemctl else self.quadlet)(
             argv, call

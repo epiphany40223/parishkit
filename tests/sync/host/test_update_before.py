@@ -40,6 +40,7 @@ class Hook:
     def __init__(self, host, record=None):
         self.host, self.store, self.notes = host, host.durable(), []
         self.note, self.record = self.notes.append, record
+        self.clock = host.now
         self.state = json.loads(host.read(paths.STATE))
 
     def run(self, call):
@@ -90,7 +91,7 @@ def test_the_hooks_are_what_the_shared_engine_takes():
     assert hooks.defects(module) == []
 
 
-@pytest.mark.parametrize("name", [*before.REFUSES, "notify"])
+@pytest.mark.parametrize("name", before.REFUSES)
 def test_no_hook_of_a_change_does_anything(host, name):
     before_it = host.snapshot()
     with pytest.raises(HookFailed, match="This updater") as no:
