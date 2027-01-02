@@ -14,7 +14,15 @@ from django.conf import settings as configured
 from django.utils import timezone
 
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.modules import lookups, names, pickers, references, storage
+from parishkit.sync.modules import (
+    lookups,
+    names,
+    pickers,
+    references,
+    registry,
+    schema,
+    storage,
+)
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
 from parishkit.sync.secrets import credentials, slots
@@ -32,6 +40,9 @@ READS = "f-ministries-list-reads"
 GONE = "No longer found in ParishSoft, or no longer shared with Sync's account"
 
 pytestmark = pytest.mark.django_db
+
+
+ELSEWHERE = "came from another organization's list."
 
 
 def install(settings):
@@ -217,22 +228,63 @@ def test_what_another_organization_showed_isnt_saved(signed_in):
         refused = choose(signed_in, address, 10, 20, proofs=[chosen])
         assert refused.status_code == 400
         html = markup.unescape(body(refused))
-        assert "Choose Ministry 20 again: Sync can't tell that it exists." in html
+        assert f"Choose Lectors again, or remove it: it {ELSEWHERE}" in html
         assert f'data-proof="{chosen}"' in html
+        assert chips(html) == {"10": "Ushers", "20": "Lectors"}
     assert stored(address) == [10]
     move(7)  # back again: it is this one's after all
     assert choose(signed_in, address, 10, 20, proofs=[chosen]).status_code == 200
     assert stored(address) == [10, 20]
 
 
+def test_those_of_another_organization_are_named_as_they_were_chosen(signed_in):
+    """Apart from those that nobody looked up, five at most."""
+    address = team(10)
+    move(8)
+    people = ["Lectors", "Ushers", "Cantors", "Sacristans", "Greeters", "Ringers"]
+    proofs = [proof(number, name) for number, name in enumerate(people, 20)]
+
+    def words(*ids):
+        """What the field says to these."""
+        refused = choose(signed_in, address, *ids, proofs=proofs)
+        assert refused.status_code == 400
+        return markup.unescape(body(refused))
+
+    two = f"Choose Lectors and Ushers again, or remove them: they {ELSEWHERE}"
+    assert two in words(20, 21)
+    assert f"Choose Ministry 90 again: Sync can't tell that it exists. {two}" in words(
+        20, 90, 21
+    )
+    every = "Lectors, Ushers, Cantors, Sacristans, Greeters and 1 more"
+    assert f"Choose {every} again, or remove them" in words(*range(20, 26))
+
+
+@pytest.mark.parametrize("now", [7, 8])
+def test_a_field_for_one_says_where_its_choice_came_from(settings, now):
+    """Its name stands in the field, above the words."""
+    here = "sync.fake_module.planned"
+    settings.SYNC_MODULES = [f"{here}.DOWNLOAD", f"{here}.ROSTERS"]
+    move(now)
+    node = schema.collections(registry.tree("rosters"))["rosters"].item
+    use = Use("ps_member_workgroup", 200)
+    pick = pickers.Pick(use, Found("Readers"), timezone.now(), 7)
+    picks = pickers.sent("rosters", {"pick:x": pickers.proof("rosters", pick)})
+    part = {"target": {"type": "workgroup", "base": 200, "leader": None}}
+    wrong = pickers.unknown(node, part, {}, picks)
+    assert list(wrong.values()) == ([] if now == 7 else [pickers.ELSEWHERE])
+
+
 def test_an_older_configs_number_is_no_excuse(signed_in):
     """Ministry 20 was in the config once. Chosen from another organization's
-    list it may be any other here. What is as it was stays."""
+    list it may be any other here. What is as it was stays. The chip has the
+    name by which the person chose it, not the other one's."""
     address = team(10)
     team(20)
+    saw({20: "Bell Choir"})
     move(8)
     refused = choose(signed_in, address, 10, 20, proofs=[proof(20, "Lectors")])
     assert refused.status_code == 400 and stored(address) == [10]
+    assert chips(body(refused))["20"] == "Lectors"
     ours = proof(20, "Bell Choir", organization=8)
     both = [ours, proof(20, "Lectors")]
     assert choose(signed_in, address, 10, 20, proofs=both).status_code == 200

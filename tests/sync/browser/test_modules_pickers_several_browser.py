@@ -174,8 +174,8 @@ def test_what_was_taken_from_another_organizations_list_is_refused(
     move(8)
     page.locator("#cf-save").click()
     mark = page.locator(f"{F}-error")
-    both = f"Ministry {IDS['Lectors']}; Ministry {IDS['Ushers']}"
-    expect(mark).to_contain_text(f"Choose {both} again")
+    expect(mark).to_contain_text("Choose Lectors and Ushers again, or remove them")
+    assert chips(page) == ["Lectors", "Ushers"]
     assert names_of(address) == ["Lectors"]
     other = {IDS["Ushers"]: Found("Bell Ringers"), IDS["Lectors"]: Found("Lectors")}
     opened(page, begun, found=other)

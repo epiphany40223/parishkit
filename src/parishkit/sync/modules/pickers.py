@@ -38,6 +38,7 @@ SALT = "parishkit.sync.reference"
 # (``forms.Field.key``): outside the config's own names.
 PROOF_PREFIX = "pick:"
 AGAIN = "Choose it again: Sync can't tell that it exists."
+ELSEWHERE = "Choose it again: it came from another organization's list."
 NO_ID = "Enter the whole ID."
 # How long a rename is told beside an entity's new name.
 RENAMED = timedelta(days=30)
@@ -77,9 +78,9 @@ class Pick(NamedTuple):
 
 class Picks(dict):
     """What a form's proofs stand for: by entity, its ``Pick`` and the proof.
-    ``refused`` has the proofs of those shown for another organization."""
+    ``refused`` has the same of those shown for another organization."""
 
-    refused: Mapping[references.Use, str] = MappingProxyType({})
+    refused: Mapping[references.Use, tuple[Pick, str]] = MappingProxyType({})
 
 
 def proof(module: str, pick: Pick) -> str:
@@ -120,7 +121,7 @@ def sent(module: str, post) -> Picks:
     picks, refused = Picks(), {}
     for pick, text in read:
         if pick.use.kind in lookups.PARISHSOFT and pick.organization != ours:
-            refused[pick.use] = text
+            refused[pick.use] = pick, text
         else:
             picks[pick.use] = pick, text
     picks.refused = {use: refused[use] for use in refused.keys() - picks.keys()}
@@ -149,14 +150,38 @@ def unknown(node: schema.Node, part: dict, keys: dict, picks: Picks) -> dict:
         mine = schema.references_in(item.stored, item.node)
         mine = [use for use in dict.fromkeys(mine) if use.id and use in new]
         if mine and item.several:
-            which = "; ".join(references.numbered(use) for use in mine[: table.NAMED])
-            more = len(mine) - table.NAMED
-            which += f" and {more} more" if more > 0 else ""
-            they = "it exists" if len(mine) == 1 else "they exist"
-            wrong[item.path] = f"Choose {which} again: Sync can't tell that {they}."
+            wrong[item.path] = choose_again(mine, picks)
         elif mine:
-            wrong[item.path] = AGAIN
+            wrong[item.path] = ELSEWHERE if mine[0] in picks.refused else AGAIN
     return wrong
+
+
+def choose_again(mine: list[references.Use], picks: Picks) -> str:
+    """The words for those of a list that must be chosen again. One from
+    another organization's list has the name by which the person chose it, and
+    may be missing on this list: then only removing it helps."""
+    said = []
+    if strange := [use for use in mine if use not in picks.refused]:
+        which = "; ".join(references.numbered(use) for use in strange[: table.NAMED])
+        more = len(strange) - table.NAMED
+        which += f" and {more} more" if more > 0 else ""
+        they = "it exists" if len(strange) == 1 else "they exist"
+        said.append(f"Choose {which} again: Sync can't tell that {they}.")
+    if theirs := [use for use in mine if use in picks.refused]:
+        named = [
+            picks.refused[use][0].found.name or references.numbered(use)
+            for use in theirs[: table.NAMED]
+        ]
+        if (more := len(theirs) - table.NAMED) > 0:
+            named.append(f"{more} more")
+        *first, last = named
+        which = f"{', '.join(first)} and {last}" if first else last
+        them, they = ("it", "it") if len(theirs) == 1 else ("them", "they")
+        said.append(
+            f"Choose {which} again, or remove {them}: {they} came from another "
+            "organization's list."
+        )
+    return " ".join(said)
 
 
 def remember(node: schema.Node, part: dict, picks: Mapping) -> None:
@@ -341,8 +366,11 @@ def chip(use: references.Use, row, picks: Picks) -> dict:
     the current names, if it has one, or from what was just chosen: its name
     and its second line, that Sync can no longer find it (``missing``), the
     name it had until lately (``was``), and the ``proof`` that came with it. A
-    refused one stays with it, so that a second Save is refused too."""
-    pick, text = picks.get(use, (None, picks.refused.get(use, "")))
+    refused one keeps its own, so that a second Save is refused too, and the
+    name by which it was chosen: its number may be another entity's here."""
+    if use in picks.refused:
+        row = None
+    pick, text = picks.get(use) or picks.refused.get(use, (None, ""))
     known = pick.found if pick else row or names.Found("")
     return {
         "id": use.id,

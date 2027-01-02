@@ -605,7 +605,10 @@ Single-reference fields use the same picker with single selection.
   parish's any more, the save is refused with "Choose it again", however often
   it is sent. That holds for an ID of the history too, as the same number may be
   another ministry's now, and for one that the record had before, if Done took it
-  from that list. A calendar's ID is the same for every account, so its
+  from that list. The words and the chip have the name by which the person chose
+  it, and say that removing it helps too, as the new list may not have it: "Choose
+  Lectors and Ushers again, or remove them: they came from another organization's
+  list." A calendar's ID is the same for every account, so its
   proof holds on after the account was changed.
 - **The name is stored with the save,** in the
   [current-names table](#current-names-table), as of the time at which the

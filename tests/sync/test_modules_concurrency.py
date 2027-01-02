@@ -17,6 +17,7 @@ from django.db import connections
 from django.utils import timezone
 
 from parishkit.sync import runtime
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import lookups, names, references, storage, upgrades
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.modules.names import Found
@@ -170,6 +171,47 @@ def test_two_people_checking_at_once_share_one_lookup(
     finally:
         answer.set()
         lookups.reset()
+
+
+def test_the_source_cant_change_before_the_names_are_stored(
+    file_database, monkeypatch, settings
+):
+    """Somebody confirms another organization just after the lookup saw that its
+    own is still the parish's. That waits until the names are stored: the look
+    and the storing are one transaction."""
+    settings.SYNC_MODULES = ["sync.fake_module.planned.TEAMS"]
+    CoreSettings.objects.update_or_create(
+        pk=1, defaults={"parishsoft_organization_id": 7}
+    )
+    lectors = references.Use("ps_ministry", 4417)
+    names.register({lectors})
+    source = lookups.source_of("teams", "ps_ministry")
+    lookup = lookups.Lookup("teams", "ps_ministry", source)
+    order, real = [], lookups.source_of
+
+    def confirm():
+        """Confirm another organization, as Settings does."""
+        CoreSettings.objects.update(parishsoft_organization_id=8)
+        order.append("confirmed")
+        connections.close_all()
+
+    other = threading.Thread(target=confirm)
+
+    def look(*args):
+        """Look, and give the other one time to get in between, if it can."""
+        found = real(*args)
+        other.start()
+        other.join(MEETING_TIMEOUT)
+        order.append("looked")
+        return found
+
+    answer = lookups.Answer({4417: Found("Lectors")})
+    monkeypatch.setattr(lookups, "import_string", lambda path: lambda *args: answer)
+    monkeypatch.setattr(lookups, "source_of", look)
+    lookups.attempt(lookup, frozenset([4417]), "made-up")
+    other.join(30)
+    assert order == ["looked", "confirmed"]
+    assert lookup.state == lookups.DONE and references.name(lectors) == "Lectors"
 
 
 def test_two_retries_at_once_write_one_upgrade(fake_module, file_database, monkeypatch):
