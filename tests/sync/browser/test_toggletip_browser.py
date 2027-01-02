@@ -1,7 +1,7 @@
 """The shared toggletip (#2610, UI-R-005) in Sync's browser engines.
 
-The checks are the shared component's own (``tests/shared_ui``); Sync's pages
-do not load it yet (#2601).
+The checks are the shared component's own (``tests/shared_ui``). Logs and
+Audit use it for Search's help (#2517), which ``test_logs_browser.py`` checks.
 """
 
 import pytest

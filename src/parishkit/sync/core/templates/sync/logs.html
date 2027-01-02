@@ -1,18 +1,28 @@
 {% extends "sync/base.html" %}
 {% load static %}
 {% comment %}
-The Logs and Audit pages (#2215; Sync UI spec "Logs and Audit", prototype
-logs.html; logbook/pages.py). One viewer for both: the retention line,
-then the viewer region the in-place helper swaps (filters, results, pager
-and exports), which components/logs.js wires: the custom range in the
-browser's zone (UI-R-018), conditional fields (UI-R-014), the address
+The Logs and Audit pages (#2215, laid out results first in #2517; Sync UI
+spec "Logs and Audit", prototype logs.html; logbook/pages.py). One viewer
+for both: the heading, with how long records are kept and the exports, then
+the viewer region the in-place helper swaps (filter bar, results and
+pager), which components/logs.js wires: the custom range in the browser's
+zone (UI-R-018), conditional fields (UI-R-014), More filters, the address
 (history.replaceState), expanded rows, Newer records and the exports.
+The exports stand outside the region, so an answer leaves them and their
+line alone; they take the results' filters from it (data-logs-state).
 No inline script or style (UI-S-001).
 {% endcomment %}
-{% block head %}<link rel="stylesheet" href="{% static 'sync/components/logs.css' %}">
+{% block head %}<link rel="stylesheet" href="{% static 'parishkit/toggletip.css' %}">
+<link rel="stylesheet" href="{% static 'sync/components/logs.css' %}">
+<script src="{% static 'parishkit/toggletip.js' %}" defer></script>
 <script src="{% static 'sync/components/logs.js' %}" defer></script>{% endblock %}
-{% block data_line %}<p class="data-line">{{ intro }}</p>{% endblock %}
+{% block data_line %}<p class="data-line">{{ intro }} {{ kept }} <a href="{% url 'sync:settings-logs' %}">Change in Settings</a></p>{% endblock %}
+{% block header_actions %}<div class="logs-page-actions{% if not zone_known %} is-long{% endif %}" id="logs-page-actions">
+          <div class="actions">
+            {% for fmt, label, url in exports %}<button class="btn btn-sm btn-wrap" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
+          </div>
+          <p class="status-line" id="logs-export-status" data-line-parts><span class="status-words"><span id="logs-export-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-export-status-reason" data-line-part="reason"></span></span></p>
+        </div>{% endblock %}
 {% block content %}
-<p class="logs-retention"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-history"/></svg><span>{{ retention }}{% if kind == "logs" %} <a href="{% url 'sync:settings-logs' %}">Change this in Settings</a>{% endif %}</span></p>
 <div class="logs-viewer" id="logs-viewer">{% include "sync/logs_viewer.html" %}</div>
 {% endblock %}

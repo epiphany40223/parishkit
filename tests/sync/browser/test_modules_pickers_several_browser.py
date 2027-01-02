@@ -468,6 +468,9 @@ def opened_again(page, app, begun, scroll=0):  # noqa: F811
         "(list, to) => { list.scrollTop = to; }", scroll
     )
     page.evaluate(STILL)
+    # The list has moved under the pointer, which WebKit may notice only later:
+    # the row under it would then be kept, and not the first one in view.
+    page.mouse.move(0, 0)
 
 
 def new_list(page, begun, more=(), gone=()):  # noqa: F811

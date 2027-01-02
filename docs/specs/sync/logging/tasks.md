@@ -223,3 +223,4 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   - [x] **4.3** Settings: a Logs section with the three retention limits, validated in place (UI-R-010), and audited.
   - [x] **4.4** Browser tests: axe at 320 and 1440 px in both schemes; filters surviving a reload; the expand control; the pager; export downloads; a search syntax message. Plus the DejaVu Linux run.
   - [x] **4.5** Docs: the UI spec's Logs and Audit section (any changes the build settles), and the spec cross-links.
+  - [x] **4.6** Results first ([#2517](https://github.com/epiphany40223/parishkit/issues/2517)), per the prototype as it is now: one filter bar with More filters, the exports and how long records are kept in the heading, and one line about the results. The first row shows without scrolling at 1280×800 and 360×740 (`tests/sync/browser/test_logs_layout_browser.py`).

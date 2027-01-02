@@ -28,7 +28,7 @@ from parishkit.sync import audit, logbook
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import MIB, CoreSettings
-from parishkit.sync.logbook import pages, query, search, views
+from parishkit.sync.logbook import query, search, views
 from parishkit.sync.logbook.models import LogRecord
 
 from .leaks import leaked
@@ -166,7 +166,8 @@ def test_the_step_filter_lists_the_runs_steps(signed_in, planned):
 
     assert shown() == ([], "Enter a run first.")
     assert shown(run="  ") == ([], "Enter a run first.")
-    assert shown(run="x") == ([], "Sync has no such run any more.")
+    assert shown(run="x") == ([], "Enter a run first.")  # it is no run's number
+    assert shown(run="7") == ([], "Sync has no such run any more.")
     run = ended((DOWNLOAD, "succeeded", 5, {}), (GROUPS, "succeeded", 5, {}))
     first, second = (str(step.pk) for step in run.steps.order_by("position"))
     steps = [(first, "ParishSoft download"), (second, "Google Groups sync")]
@@ -286,30 +287,166 @@ def test_the_filter_knows_every_actor_that_is_no_person():
 
 
 def test_the_retention_lines(signed_in):
-    """Each page says how long its records are kept; Logs links to the
-    Settings section that changes it."""
+    """Each page's heading says how long its records are kept, and links to
+    the Settings section that changes it."""
+    link = '<a href="/settings/logs/">Change in Settings</a>'
     page = html(signed_in.get("/logs/"))
-    assert (
-        "Logs older than 90 days are deleted, or sooner if Sync&#x27;s data "
-        "reaches 1 GB." in page
-    )
-    assert '<a href="/settings/logs/">Change this in Settings</a>' in page
-    assert ">Everything kept (90 days)</option>" in page
+    assert f"Kept 90 days, or less once Sync&#x27;s data reaches 1 GB. {link}" in page
+    assert ">Everything</option>" in page  # a phone would cut a longer choice
     page = html(signed_in.get("/audit/"))
     assert (
-        "Audit records are kept for 2 years. Only that limit removes them; "
-        "nobody can edit or delete them." in page
+        "Kept 2 years; nothing else removes them, and nobody can edit or "
+        f"delete them. {link}" in page
     )
-    assert ">Everything kept (2 years)</option>" in page
+    assert ">Everything</option>" in page
     settings = CoreSettings.load()
     settings.log_max_age_days, settings.log_size_cap_bytes = 1, 250 * MIB
     settings.audit_max_age_days = 400
     settings.save()
-    assert (
-        "Logs older than 1 day are deleted, or sooner if Sync&#x27;s data "
-        "reaches 250 MB." in html(signed_in.get("/logs/"))
+    assert "Kept 1 day, or less once Sync&#x27;s data reaches 250 MB." in html(
+        signed_in.get("/logs/")
     )
-    assert "kept for 400 days." in html(signed_in.get("/audit/"))
+    assert "Kept 400 days; nothing" in html(signed_in.get("/audit/"))
+
+
+# ---- The line about the results (#2517) --------------------------------------
+
+
+def about_results(page: str) -> str:
+    """The line above the table, as text."""
+    line = page.split('<p class="logs-summary">')[1].split("</p>")[0]
+    return unescape(re.sub(r"<[^>]+>", "", line)).strip()
+
+
+@pytest.mark.parametrize(
+    "address, words",
+    [
+        ("", "2 records in the last 24 hours showing 1–2"),
+        ("range=1h", "2 records in the last hour showing 1–2"),
+        ("range=7d", "2 records in the last 7 days showing 1–2"),
+        ("range=30d", "2 records in the last 30 days showing 1–2"),
+        ("range=all", "2 records in everything kept showing 1–2"),
+        (
+            "range=custom&from=2026-01-01T00:00Z",
+            "2 records in the custom range showing 1–2",
+        ),
+        ("module=core", "1 record from Sync itself in the last 24 hours showing 1–1"),
+        (
+            "module=fake-module&range=all",
+            "1 record from Fake module in everything kept showing 1–1",
+        ),
+        ("run=42", "No records of run 42 in the last 24 hours"),
+        ("run=42&range=all", "No records of run 42"),
+        ("run=42&module=core&range=all", "No records of run 42 from Sync itself"),
+        (
+            "run=42&module=core",
+            "No records of run 42 from Sync itself in the last 24 hours",
+        ),
+        ("level=error", "No matching records in the last 24 hours"),
+        ("job=x", "No matching records in the last 24 hours"),
+        (
+            "run=42&step=9",
+            "No matching records of run 42 in the last 24 hours",
+        ),
+        ("q=Sync", "1 matching record in the last 24 hours showing 1–1"),
+        # A search of only a space is none.
+        ("q=%20", "2 records in the last 24 hours showing 1–2"),
+    ],
+)
+def test_the_results_line_says_what_is_shown(signed_in, fake_module, address, words):
+    """The count, the run and the module if the results are of one, the time
+    range, and the rows shown. Any other filter makes them "matching" ones:
+    there are more in that time. (The dot before "showing" is the style's.)"""
+    log("of Sync")
+    log("of a module", module="fake-module")
+    assert about_results(html(signed_in.get(f"/logs/?{address}"))) == words
+
+
+def test_audits_results_line_is_about_audits_filters(signed_in):
+    """An actor is one that it doesn't name."""
+    audit.record("sign_in", outcome="refused")
+    words = about_results(html(signed_in.get("/audit/?range=all")))
+    assert words == "1 record in everything kept showing 1–1"
+    words = about_results(html(signed_in.get("/audit/?actor=host")))
+    assert words == "No matching records in the last 7 days"
+
+
+def test_the_results_line_of_a_later_page(signed_in):
+    """Which of the records are on it."""
+    for n in range(60):
+        log(f"m{n}")
+    before = hidden(html(signed_in.get("/logs/")), 'id="logs-next"', "before")
+    words = about_results(html(signed_in.get(f"/logs/?before={before}")))
+    assert words == "60 records in the last 24 hours showing 51–60"
+
+
+def test_a_refused_apply_leaves_the_results_line_to_its_results(signed_in):
+    """The line is about the records shown, those of the last filters that
+    worked, not about the filters just refused."""
+    log("kept")
+    page = html(
+        signed_in.get(
+            "/logs/?run=abc&range=1h&shown=range%3D7d%26level%3Dinfo", headers=VIEWER
+        )
+    )
+    assert about_results(page) == "1 record in the last 7 days showing 1–1"
+
+
+# ---- More filters (#2517) ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "address, count",
+    [
+        ("", 0),
+        ("level=error&q=x&range=7d", 0),
+        ("module=core", 1),
+        ("range=custom&from=2026-01-01T00:00Z&to=2026-02-01T00:00Z", 1),
+        ("range=custom&module=core&job=x&run=7&step=9", 5),
+    ],
+)
+def test_more_filters_counts_those_set_in_it_and_starts_closed(
+    signed_in, address, count
+):
+    """A closed band never hides that it narrows the results: its button has
+    the count, and its name has it in words. The bar's own filters don't
+    count; a custom range counts once."""
+    page = html(signed_in.get(f"/logs/?{address}"))
+    button = page.split('id="lf-more-toggle"')[1].split("</button>")[0]
+    shown = re.search(r'data-more-count aria-hidden="true">([^<]*)<', button)[1]
+    words = re.search(r"data-more-words>([^<]*)<", button)[1]
+    assert (shown, words) == ((str(count), f" ({count} set)") if count else ("", ""))
+    assert 'aria-expanded="false"' in button
+    assert 'aria-controls="lf-more"' in button
+    assert " hidden" in tag(page, "lf-more")
+
+
+@pytest.mark.parametrize(
+    "address, opened",
+    [
+        ("run=abc", True),
+        ("range=custom&from=x", True),
+        ("range=custom&to=x", True),
+        ("q=%22open", False),
+    ],
+)
+def test_more_filters_opens_for_an_error_in_it(signed_in, address, opened):
+    """A field marked in a closed band would be an error nobody sees."""
+    page = html(signed_in.get(f"/logs/?{address}"))
+    assert (" hidden" not in tag(page, "lf-more")) is opened
+    assert f'aria-expanded="{str(opened).lower()}"' in tag(page, "lf-more-toggle")
+
+
+def test_audits_more_filters_holds_from_to_and_module(signed_in):
+    """Audit has no job, run or step to filter by, so it counts none that its
+    address has."""
+    page = html(signed_in.get("/audit/?run=42&step=3&job=x"))
+    assert re.search(r'data-more-count aria-hidden="true">([^<]*)<', page)[1] == ""
+    page = html(signed_in.get("/audit/"))
+    band = page.split('id="lf-more"')[1].split("</form>")[0]
+    assert re.findall(r'name="([a-z]+)"', band) == ["from", "to", "module", "shown"]
+    bar = page.split('id="lf-form"')[1].split('id="lf-more"')[0]
+    assert re.findall(r' name="([a-z]+)"', bar) == ["q", "range", "actor"]
 
 
 # ---- Field errors (UI-R-015) -------------------------------------------------
@@ -370,7 +507,8 @@ def test_the_viewer_region_answers_in_place_with_the_views_address(signed_in):
     page = html(response)
     assert response.status_code == 200
     assert response["X-ParishKit-Region"] == "logs-viewer"
-    assert "<html" not in page and "logs-retention" not in page
+    assert "<html" not in page
+    assert "logs-page-actions" not in page and "Change in Settings" not in page
     assert status_words(response) == "Showing 1–1 of 1 record."
     assert 'data-query="range=24h&amp;level=warning"' in page
     assert messages(page) == ["one"]
@@ -384,9 +522,10 @@ def test_the_viewer_region_answers_in_place_with_the_views_address(signed_in):
 
 
 def test_a_refused_apply_keeps_the_last_results_that_worked(signed_in):
-    """400 with the region: the fields marked, the status line says so, and
-    the results (and the address) are the last filters that worked, which
-    the form carries as ``shown``."""
+    """400 with the region: the fields marked, the summary says so (the
+    bar's line is left to Search's error), and the results, the address and
+    what an export sends are the last filters that worked, which the form
+    carries as ``shown``."""
     log("warning", level=30)
     log("info")
     response = signed_in.get(
@@ -395,12 +534,14 @@ def test_a_refused_apply_keeps_the_last_results_that_worked(signed_in):
     )
     page = html(response)
     assert response.status_code == 400
-    assert status_words(response) == pages.REFUSED
+    assert "X-ParishKit-Status" not in response
+    assert "The filters weren't applied" in page
     assert 'aria-invalid="true"' in tag(page, "lf-q")
     assert selected(page, "lf-level") == "error"
     assert 'value="&quot;open"' in tag(page, "lf-q")
     assert messages(page) == ["warning"]
     assert 'data-query="range=24h&amp;level=warning"' in page
+    assert 'data-filters="range=24h&amp;level=warning"' in page
     assert "The results below are from the last filters that worked." in page
 
 
@@ -420,7 +561,8 @@ def test_a_search_sqlite_refuses_on_an_in_place_apply_keeps_the_last_results(
     )
     page = html(response)
     assert response.status_code == 400
-    assert status_words(response) == pages.REFUSED
+    assert "X-ParishKit-Status" not in response
+    assert "The filters weren't applied" in page
     assert 'aria-invalid="true"' in tag(page, "lf-q")
     assert selected(page, "lf-level") == "warning"
     assert messages(page) == ["info", "warning"]
@@ -507,7 +649,7 @@ def test_newer_records_answers_the_rows_after_the_newest_shown(signed_in):
     assert response["X-ParishKit-Region"] == "logs-newer"
     assert messages(answer) == ["later 2", "later 1", "later 0"]
     assert f'data-last="{later[-1].id}"' in answer and "data-more" not in answer
-    assert status_words(response) == "Added 3 newer records."
+    assert status_words(response) == "3 newer records added at the top."
 
 
 def test_newer_records_says_when_too_many_are_waiting(signed_in, monkeypatch):
@@ -528,16 +670,30 @@ def test_newer_records_refuses_bad_filters_as_json(signed_in):
 # ---- Exports -----------------------------------------------------------------
 
 
-def test_the_export_buttons_carry_the_results_filters(signed_in):
-    """Each export reads what the results show: the same filters."""
-    page = html(signed_in.get("/logs/?level=warning&q=lectors"))
-    assert (
-        'data-export-url="/logs/export.csv?range=24h&amp;level=warning&amp;q=lectors"'
-        in page
+def test_the_viewer_carries_the_results_filters_for_the_exports(signed_in):
+    """The exports stand in the heading, which no answer replaces, so they
+    name only their addresses; the filters, those of the results, are the
+    viewer's, without the cursor of a later page (logs.js joins them)."""
+    for n in range(30):
+        log(f"lectors {n}", level=30)
+    page = html(signed_in.get("/logs/?level=warning&q=lectors&size=25"))
+    before = hidden(page, 'id="logs-next"', "before")
+    page = html(
+        signed_in.get(f"/logs/?level=warning&q=lectors&size=25&before={before}")
     )
-    assert 'data-export-url="/audit/export.jsonl?range=7d"' in html(
-        signed_in.get("/audit/")
-    )
+    assert 'data-export-url="/logs/export.csv"' in tag(page, "logs-export-csv")
+    filters = "range=24h&amp;level=warning&amp;q=lectors&amp;size=25"
+    assert f'data-query="{filters}&amp;before={before}"' in page
+    assert f'data-filters="{filters}"' in page
+    heading = page.split('<div class="page-header">')[1].split('id="logs-viewer"')[0]
+    assert heading.count("data-export-url") == 2 == page.count("data-export-url")
+    for button in ("logs-export-csv", "logs-export-jsonl"):  # why it waits
+        described = 'aria-describedby="logs-export-status-reason"'
+        assert described in tag(page, button)
+    assert 'id="logs-export-status-reason"' in heading
+    page = html(signed_in.get("/audit/"))
+    assert 'data-export-url="/audit/export.jsonl"' in tag(page, "logs-export-jsonl")
+    assert 'data-filters="range=7d"' in page
 
 
 @pytest.mark.parametrize("headers", [SCRIPT, {}])

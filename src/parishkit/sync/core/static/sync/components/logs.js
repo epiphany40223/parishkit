@@ -8,12 +8,15 @@
  * - the custom range is typed in the browser's zone and sent as ISO 8601
  *   with the browser's offset at that time; a sent value is shown in
  *   local time again, and sent unchanged unless its field is edited
- *   (UI-R-018); a typed time the clocks skipped is refused at its field
- *   (UI-R-015);
+ *   (UI-R-018); a typed time the clocks skipped, or an unfinished one, is
+ *   refused at its field (UI-R-015);
  * - From and To are unavailable, with their reason, unless the range is
  *   custom; they stay in place, since hiding them would move the fields
  *   after them (UI-R-014, UI-R-011). Step loses its list as the run is
  *   edited, until that run is applied;
+ * - More filters opens the band of less-used fields, and says how many of
+ *   them are set; the band stays as the person left it over an answer
+ *   (#2517);
  * - Clear filters is unavailable, with its reason, while what is shown
  *   and every field are at the defaults, re-checked on each edit
  *   (UI-R-013);
@@ -24,25 +27,34 @@
  * - a row's fields expand in place (aria-expanded, aria-controls);
  * - Newer records and the exports read through sync.js's read() (no queue,
  *   busy flag or abort logic of their own: the buttons' busy reason is
- *   sync.js's), with the one working indicator (UI-R-023);
+ *   sync.js's), with the one working indicator (UI-R-023). The exports
+ *   stand in the page's heading, outside the region, and take the results'
+ *   filters from it as they are pressed;
  * - one viewer request at a time: while one is out, every other viewer
- *   control is held (holdViewer), so answers never cross.
+ *   control, the exports included, is held (holdViewer), so answers never
+ *   cross.
  *
- * Listeners are delegated to the viewer region, so a swapped-in viewer
- * works like the first. No dependencies, no inline script (UI-S-001,
- * UI-S-002).
+ * Listeners are delegated to the viewer region (and the exports' group), so
+ * a swapped-in viewer works like the first. No dependencies, no inline
+ * script (UI-S-001, UI-S-002).
  */
 (function () {
   "use strict";
 
   var sync = null;
   var view = null;
+  // The exports' group, in the page's heading.
+  var exports = null;
+  // Whether More filters is open: a swapped-in viewer opens like the last.
+  var bandOpen = false;
   // The id of the control to focus after the next swap, when the control
   // that acted was a field rather than a submit button (Rows per page).
   var refocus = "";
   var STOPPED = "Export failed: Sync stopped responding while preparing the file. Try again.";
   var SKIPPED = "That time doesn't exist here: the clocks went forward. Choose a time outside the change.";
-  // The server's words for a refused Apply (logbook.pages.REFUSED).
+  var UNFINISHED = "Finish the date and time, or clear it for no limit.";
+  // A refusal of this script's own (checkTimes), which has no summary; the
+  // server's refusals have one.
   var REFUSED = "The filters weren't applied: fix the problem marked above.";
   var BUSY = /(^|\s)busy(\s|$)/;
   var DAY_MS = 86400000;
@@ -51,7 +63,8 @@
   function init() {
     sync = window.ParishKitSync;
     view = document.getElementById("logs-viewer");
-    if (!sync || !view) {
+    exports = document.getElementById("logs-page-actions");
+    if (!sync || !view || !exports) {
       return;
     }
     prepare();
@@ -61,6 +74,7 @@
     view.addEventListener("input", onEdit);
     view.addEventListener("change", onEdit);
     view.addEventListener("click", onClick);
+    exports.addEventListener("click", onClick);
     // Before sync.js's listener (on the document): a skipped time stops
     // Apply here. After it: a request sync.js sent holds the viewer.
     view.addEventListener("submit", checkTimes);
@@ -76,21 +90,53 @@
         refocus = "";
       }
     }, true);
-    // UI-R-013: a page shown again from the back/forward cache re-checks
-    // what is available, as fields may have been restored without events.
-    // It does not redraw the time fields: they hold what the person typed,
-    // which may differ from what was last sent.
-    window.addEventListener("pageshow", function (event) {
-      if (event.persisted) {
-        syncAvailability();
-      }
-    });
+    // UI-R-013: a page shown again by Back re-checks what is available and
+    // what More filters counts, as the browser may have put the fields'
+    // values back without events: from the back/forward cache, or into a page
+    // loaded anew, after this script ran (#4510). It does not redraw the time
+    // fields: they hold what the person typed, which may differ from what
+    // was last sent.
+    window.addEventListener("pageshow", syncAvailability);
   }
 
-  /** Brings the filter form in line with its values: local times, availability. */
+  /** Brings the filter form in line with its values: local times,
+   *  availability, and More filters open if it was, or if the server opened
+   *  it (a field in it is in error). */
   function prepare() {
     view.querySelectorAll("[data-local-for]").forEach(showLocal);
     syncAvailability();
+    openBand(bandOpen || !document.getElementById("lf-more").hidden);
+  }
+
+  /* ---- More filters (#2517) ---------------------------------------------- */
+
+  /** Opens or closes the band, and remembers it for the next viewer. */
+  function openBand(open) {
+    bandOpen = open;
+    document.getElementById("lf-more").hidden = !open;
+    document.getElementById("lf-more-toggle").setAttribute("aria-expanded", String(open));
+  }
+
+  /** Opens the band when ``field`` is in it, so that it can take focus. */
+  function reveal(field) {
+    if (field && document.getElementById("lf-more").contains(field)) {
+      openBand(true);
+    }
+  }
+
+  /**
+   * Says on More filters how many filters in the band are set, as the server
+   * counts them (logbook.pages): each field with a value, and a custom range
+   * as one. The words are for a screen reader, in the button's name.
+   */
+  function countBand() {
+    var range = view.querySelector("[data-range]");
+    var set = range.value === "custom" ? 1 : 0;
+    view.querySelectorAll("[data-more-field]").forEach(function (field) {
+      set += field.value.trim() ? 1 : 0;
+    });
+    view.querySelector("[data-more-count]").textContent = set ? String(set) : "";
+    view.querySelector("[data-more-words]").textContent = set ? " (" + set + " set)" : "";
   }
 
   /** After a swap: prepare, write the address, and put focus back if asked. */
@@ -203,33 +249,37 @@
   }
 
   /**
-   * Apply with a custom range end the clocks skipped: nothing is sent
-   * (sync.js never sees the submission); the field is marked with its
-   * message on its reserved line (UI-R-015), Apply's line says why, and
-   * focus goes to the first one marked. Editing it clears the mark.
+   * Apply with a custom range end that the clocks skipped, or that is typed
+   * only in part (its value is then empty, which would pass for an open
+   * end, so the browser's own badInput tells): nothing is sent (sync.js
+   * never sees the submission); the field is marked with its message on its
+   * reserved line (UI-R-015), the bar's line says why, and focus goes to
+   * the first one marked, in More filters, which opens if it was closed.
+   * Editing it clears the mark.
    */
   function checkTimes(event) {
     var range = view.querySelector("[data-range]");
     if (event.target.id !== "lf-form" || !range || range.value !== "custom") {
       return;
     }
-    var skipped = Array.prototype.filter.call(view.querySelectorAll("[data-local-for]"), function (input) {
-      return !sendLocal(input);
+    var refused = Array.prototype.filter.call(view.querySelectorAll("[data-local-for]"), function (input) {
+      return !sendLocal(input) || input.validity.badInput;
     });
-    if (!skipped.length) {
+    if (!refused.length) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    skipped.forEach(function (input) {
+    refused.forEach(function (input) {
       input.setAttribute("aria-invalid", "true");
       var error = document.getElementById(input.id + "-error");
       error.textContent = "";
       error.appendChild(errorIcon());
-      error.appendChild(document.createTextNode(SKIPPED));
+      error.appendChild(document.createTextNode(input.validity.badInput ? UNFINISHED : SKIPPED));
     });
     sync.say(document.getElementById("lf-status"), REFUSED, "error");
-    skipped[0].focus({ preventScroll: true });
+    reveal(refused[0]);
+    refused[0].focus({ preventScroll: true });
   }
 
   /** The error icon a field's error line starts with (logs_field_error.html). */
@@ -284,6 +334,7 @@
         document.getElementById("lf-step-help").textContent = typed ? "Apply the run first." : "Enter a run first.";
       }
     }
+    countBand();
     syncClear();
   }
 
@@ -346,7 +397,8 @@
     }
   }
 
-  /** An edit: its mark clears, the conditional fields follow, Rows per page applies. */
+  /** An edit: its mark clears, the conditional fields follow (a custom range
+   *  opens More filters, where its ends are), Rows per page applies. */
   function onEdit(event) {
     var field = event.target;
     clearMark(field);
@@ -358,6 +410,9 @@
       sendLocal(field);
     }
     syncAvailability();
+    if (field.hasAttribute("data-range") && field.value === "custom") {
+      openBand(true);
+    }
     if (field.id === "logs-size" && event.type === "change") {
       refocus = field.id;
       field.form.requestSubmit();
@@ -377,7 +432,9 @@
    * - sync.js's counted hold (ParishKitSync.hold) makes the fields
    *   read-only or inert and the buttons inert, all but ``acting``, which
    *   keeps its busy reason, spinner and working words (UI-R-023); those
-   *   words, "Loading records…", are why the rest waits;
+   *   words, "Loading records…", are why the rest waits. The exports, in
+   *   the page's heading, are held with it: an export sends the filters of
+   *   the results, which the answer may replace;
    * - every other viewer form gets sync.js's "held" reason, so sync.js
    *   refuses it however it is submitted (Enter in a field, Rows per
    *   page's requestSubmit).
@@ -394,12 +451,14 @@
     forms.forEach(function (other) {
       sync.addReason(other, "held");
     });
-    var held = sync.hold(view, acting, { buttons: true });
+    var held = [view, exports].map(function (part) {
+      return sync.hold(part, acting, { buttons: true });
+    });
     return function () {
       forms.forEach(function (other) {
         sync.removeReason(other, "held");
       });
-      sync.release(held);
+      held.forEach(sync.release);
     };
   }
 
@@ -428,8 +487,14 @@
 
   /* ---- Clicks: a row's fields, Newer records, the exports ---------------- */
 
-  /** Routes a click to its control. */
+  /** Routes a click to its control. A summary's link to a field in a closed
+   *  More filters opens it first; the link then goes there itself. */
   function onClick(event) {
+    var entry = event.target.closest && event.target.closest("[data-error-for]");
+    if (entry) {
+      reveal(document.getElementById(entry.getAttribute("data-error-for")));
+      return;
+    }
     var button = event.target.closest && event.target.closest("button");
     if (!button || button.getAttribute("aria-disabled") === "true") {
       return;
@@ -438,6 +503,8 @@
       // Its answer replaces the whole viewer, the button with it: focus
       // goes back to Newer records once the first page is in.
       refocus = "logs-newer";
+    } else if (button.id === "lf-more-toggle") {
+      openBand(!bandOpen);
     } else if (button.hasAttribute("data-logs-toggle")) {
       toggle(button);
     } else if (button.id === "logs-newer") {
@@ -583,32 +650,38 @@
     body.insertBefore(fragment, body.firstChild);
     sync.enhance(body);
     recount(added);
-    sync.say(line, "Added " + countWords(added, "newer record") + ".", "ok");
+    sync.say(line, countWords(added, "newer record") + " added at the top.", "ok");
   }
 
-  /** Updates the pager's and the export's counts after ``added`` new rows. */
+  /** Updates the counts above the table and in the pager after ``added``
+   *  new rows (on the first page, where Newer records works). */
   function recount(added) {
     var state = view.querySelector("[data-logs-state]");
     var count = Number(state.getAttribute("data-count")) + added;
     var end = Number(state.getAttribute("data-end")) + added;
     state.setAttribute("data-count", count);
     state.setAttribute("data-end", end);
-    view.querySelector("[data-count-line]").textContent =
-      "Showing 1–" + end.toLocaleString("en-US") + " of " + countWords(count, "record");
-    view.querySelector("[data-export-count]").textContent = countWords(count, "record") + " to export";
+    var rows = "1–" + end.toLocaleString("en-US");
+    var counted = view.querySelector("[data-results-count]");
+    counted.textContent = countWords(count, counted.getAttribute("data-noun"));
+    view.querySelector("[data-results-showing]").textContent = "showing " + rows;
+    view.querySelector("[data-count-line]").textContent = "Showing " + rows + " of " + countWords(count, "record");
   }
 
   /**
-   * Exports in place: the button works while a check (the export's
-   * check=1 preflight: the filters, the filename and the count, nothing
-   * audited) is out, and the rest of the viewer, the other export
-   * included, waits (holdViewer). Then the browser downloads the file
-   * itself (never fetched into memory here), and the status line says it
-   * is ready; a refusal or no answer says why.
+   * Exports the results' records, whatever the bar says meanwhile: the
+   * filters are those the viewer now shown was made with (data-filters).
+   * In place: the button works while a check (the export's check=1
+   * preflight: the filters, the filename and the count, nothing audited) is
+   * out, and the viewer and the other export wait (holdViewer). Then the
+   * browser downloads the file itself (never fetched into memory here), and
+   * the status line says it is ready; a refusal or no answer says why.
    */
   function exportFile(button) {
     var line = document.getElementById("logs-export-status");
-    var url = button.getAttribute("data-export-url");
+    var url = button.getAttribute("data-export-url") + "?" +
+      view.querySelector("[data-logs-state]").getAttribute("data-filters");
+    exports.classList.add("is-used"); // on a phone its line opens (logs.css)
     working(button, true);
     var release = holdViewer(button, null);
     /** Ends the working state and the hold, and shows ``words``. */
@@ -617,7 +690,7 @@
       release();
       sync.say(line, words, kind);
     }
-    sync.read(url + (url.indexOf("?") < 0 ? "?" : "&") + "check=1")
+    sync.read(url + "&check=1")
       .then(function (response) {
         if (!response) {
           done("Export failed: " + sync.endedWords("Sign in again, then try again."), "error");
@@ -636,8 +709,7 @@
           }
           download(url);
           done("Export ready: " + data.filename + ", " + countWords(data.records, "record") +
-            ". Your browser is saving it. The export is recorded in Audit." +
-            (data.note ? " " + data.note : ""), "ok");
+            ". Recorded in Audit." + (data.note ? " " + data.note : ""), "ok");
         });
       })
       .catch(function () {

@@ -106,7 +106,7 @@ ALLOWED = [
     ),
     (
         "logs.js",
-        "skipped[0].focus({ preventScroll: true });",
+        "refused[0].focus({ preventScroll: true });",
         "Apply refused in the browser: focus goes to the first field to fix",
     ),
     (
@@ -175,7 +175,7 @@ ALLOWED = [
     (
         "toggletip.js",
         "if (document.activeElement !== button) button.focus({ preventScroll: true });",
-        "the shared toggletip (Sync's pages don't load it yet): the person"
+        "the shared toggletip (Logs and Audit load it, #2517): the person"
         " pressed it or Escape, or its note closed around focus: focus is on"
         " its own button",
     ),

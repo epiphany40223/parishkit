@@ -1071,7 +1071,11 @@ pages read and send is in the logging spec's
   the page actions, at the heading's right on a laptop, with their status
   line under them. The buttons alone set that group's width, and the line
   reserves two lines, so a result wraps under the buttons without moving
-  them or anything below.
+  them or anything below. While the saved time zone is unknown it reserves
+  the lines that its longer result needs. On a narrow screen, where that room
+  would be a gap above Search, it opens as an export is pressed and then
+  stays: what is below moves down once (recorded under
+  [Exceptions](#exceptions)).
 - **Filter bar:** one row holding Search, Time range and Level (Audit:
   Actor), then Apply filters, Clear filters and More filters. More
   filters is last so the band it opens follows it in focus order as well
@@ -1087,17 +1091,18 @@ pages read and send is in the logging spec's
     filters: From, To, Module, Job, Run and Step (Audit: From, To and
     Module). It opens below the button, so no control moves. Its button
     counts the filters set there, a custom range counting as one, so a
-    closed band never hides a filter that is narrowing the results.
-    Choosing Custom range opens it.
-  - **Search help** is behind a button beside Search, a note that floats
-    over the page, so opening it moves nothing. It hangs from Search's
-    start edge and is never wider than the screen. The note is also the
-    field's description, so a screen reader hears it without opening it;
-    opening it says it aloud. Escape, moving on with Tab, or a click
-    elsewhere closes it. It reads: "Finds records containing every word.
-    Use "quotes" for a phrase, and end a word with * to match its start.
-    OR, AND, NOT and minus signs have no special meaning." The rule is the
-    logging spec's
+    closed band never hides a filter that is narrowing the results. A page
+    opens with the band closed, unless a field there is in error, and an
+    answer leaves it as it was. Choosing Custom range opens it.
+  - **Search help** is behind a button beside Search: the family's
+    [toggletip](../../ui-conventions/spec.md#family-components), a note that
+    floats over the page under its button, so opening it moves nothing. The
+    note is also the field's description, so a screen reader hears it
+    without opening it; opening it says it aloud. Its button, Escape, or a
+    press elsewhere or on the note closes it; moving on with Tab leaves it
+    open. It reads: "Finds records containing every word. Use "quotes" for a
+    phrase, and end a word with * to match its start. OR, AND, NOT and minus
+    signs have no special meaning." The rule is the logging spec's
     [search syntax](../logging/spec.md#search-syntax).
   - From and To stay in place, unavailable with their reason, unless the
     range is custom: hiding them would move the fields after them
@@ -1112,9 +1117,9 @@ pages read and send is in the logging spec's
     another is typed, it has only "Any step", and its help line says to enter
     or apply the run first.
   - One reserved line under the bar holds Search's error or the result of
-    Apply or Clear (a refusal empties the result), then Clear's reason. It
-    reserves two lines on a narrow screen, where the longest message
-    wraps.
+    Apply or Clear (a refusal empties the result, as its summary says it),
+    then Clear's reason. It reserves two lines on a narrow screen, where the
+    longest message wraps.
   - More filters' count keeps its room when there is none to show, so
     the button never changes width.
   - Apply, Clear, Previous, Next and Rows per page read the viewer again
@@ -1147,17 +1152,27 @@ pages read and send is in the logging spec's
     here: the clocks went forward. Choose a time outside the change." A
     typed time that happens twice (the fall-back overlap) means the earlier
     one. An end the page came with is sent unchanged, seconds and all,
-    until its field is edited.
+    until its field is edited. Such a refusal, and that of a part-typed
+    date, sends nothing and has no summary: the bar's line says it, and
+    focus goes to the field, in More filters, which opens.
 - **Results:** one line above the table says what is shown ("3,214
   records from Google Groups in the last 24 hours · showing 1–50"), with
-  Show newer records at its end; the "Results" heading is for screen
-  readers only. The table shows time (with seconds, in the browser's
-  zone), level (an icon and a word), module, job and message. A
-  disclosure expands a row's fields in place; nested values show as
-  compact JSON. An empty table says "No logs yet" or "No records match
-  these filters", the second with Clear filters. A successful Apply
-  removes a refused Apply's summary, so the results come back up under
-  the bar.
+  Show newer records at its end. It names the time range ("in everything
+  kept" without a limit), and the module or the run when the results are of
+  one, so that whoever comes from Runs sees why there are so few. Of a run
+  with everything kept it says only "38 records of run 42 · showing 1–38".
+  The other filters stand in the bar or are counted on More filters; with
+  one of them set, the line counts "matching records" ("3 matching records
+  in the last 24 hours"), as there may be more. On a narrow screen "Showing
+  1–50" has a line of its own, whose room is there without any records too,
+  so Show newer records under it doesn't move.
+  The "Results" heading is for screen readers only. The
+  table shows time (with seconds, in the browser's zone), level (an icon
+  and a word), module, job and message. A disclosure expands a row's fields
+  in place; nested values show as compact JSON. An empty table says "No
+  logs yet" or "No records match these filters", the second with Clear
+  filters. A successful Apply removes a refused Apply's summary, so the
+  results come back up under the bar.
 - **Newer records:** a button at the end of the results line, on the first
   page only (elsewhere unavailable with its reason), adds the records
   after the newest one shown at the top, in place, and updates the
@@ -1170,14 +1185,16 @@ pages read and send is in the logging spec's
   ([#2460](https://github.com/epiphany40223/parishkit/issues/2460)).
 - **Below the table:** the pager ("Showing 1–50 of N records", Previous,
   Next, and Rows per page: 25, 50 or 100).
-- **Exports:** the button works ("Preparing export…") while the export's
-  check answers, and the other export waits. Then the browser downloads
-  the file itself, and the line reads "Export ready: (the file name), N
-  records. Recorded in Audit.", and if the server doesn't know the saved
-  time zone, that the file's date is in UTC and to choose the zone again in
-  Settings. A refusal
-  reads "Export failed:" and its reason; no answer reads "Export failed:
-  Sync stopped responding while preparing the file. Try again." (the
+- **Exports** hold all the records that the results are from, by the filters
+  that were applied, not by what was typed since. The button works
+  ("Preparing export…") while the export's check answers, and the other
+  export waits, as both do while the viewer is read. Then the browser
+  downloads the file itself, and the line reads "Export ready: (the file
+  name), N records. Recorded in Audit." If the server doesn't know the saved
+  time zone, it adds that the file's date is in UTC and to choose the time zone
+  again in Settings. A refusal reads "Export failed:" and its reason; no answer
+  reads "Export failed: Sync stopped responding while preparing the file. Try
+  again." (the
   [exports](../logging/spec.md#exports)).
 - **Audit** uses the same viewer and the same bar, with time, actor, what
   happened (the action in words, then its target, such as "Credential
@@ -1373,6 +1390,17 @@ One more has the Administrator's 2027-01-01 approval
   [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). Below 40rem
   the notice's button takes a line only while it is shown, as an empty line
   would stand above every table without a broken record.
+
+One more was decided for the pages laid out results first
+([#2517](https://github.com/epiphany40223/parishkit/issues/2517)); the
+Administrator may change it:
+
+- **On a phone Logs and Audit move down once, as the first export is
+  pressed**, against
+  [UI-R-011](../../ui-conventions/spec.md#controls-and-saving). Wherever
+  the export buttons are under the heading, as they are on a tablet too,
+  their line gets its room then and keeps it, as an empty line would stand
+  above Search on every visit.
 
 One more (*Proposed*) waits for the Administrator's approval
 ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):
