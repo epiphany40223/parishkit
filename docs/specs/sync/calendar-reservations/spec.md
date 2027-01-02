@@ -108,6 +108,26 @@ every waiting booking in every room. The setting starts at 25. All dates of a
 series count as one, and a booking of two rooms as two. Today's tool has no
 limit.
 
+### A run, step by step
+
+1. **Before any request:** without a calendar there is nothing to do, and the run
+   succeeds. Without a domain or a credential it fails.
+2. **Every calendar is read,** within 5 minutes, and decided on. If Google can't
+   be asked, the run ends here and nothing is answered.
+3. **The limit** on declined reservations is checked over all calendars that could
+   be read.
+4. **The answers are sent,** a calendar at a time: first the declines that rest on
+   nothing else, then what is accepted, then the declines that rest on that. The
+   whole run may take 10 minutes. If Google can't be asked any more, the run ends
+   there and says how many were answered. The next run does the rest.
+5. **The run fails at its end** if a calendar was left alone or is gone, or if
+   Google refused an answer. The others have been answered by then.
+
+**A Preview** reads and decides in the same way and lists each answer, declines
+first. It sends nothing. A Preview of one calendar looks at that one alone. Over
+the limit it still succeeds, as a Preview that fails shows no list, and that list
+is what the Administrator has to look at. It says that a run would answer nothing.
+
 ### What a run says
 
 - **A calendar that was left alone** is named in the reason, with the day and
@@ -118,7 +138,14 @@ limit.
   that is what it says.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
-  each once for each version of the event.
+  each once for each version of the event. For that Sync keeps a mark of each, from
+  which nothing of the event can be read, for up to 500 of one calendar. More are
+  only counted. A Preview's summary says where the first five are.
+- **An answer of which Sync doesn't know whether Google took it** has a log line
+  that says so, also when the job is stopped at that moment. It isn't sent again:
+  the next run reads what the calendar's answer is.
+- **An event that changed meanwhile** is counted in the summary, not logged. The
+  next run decides on it.
 - **An event of somebody else's that has guests, but not the calendar's own
   entry,** can't be answered, as it can't be told whether it waits. The summary
   counts these and names them by day and time. A booking that only such an event
@@ -126,9 +153,11 @@ limit.
 - **The log has one line for each answer:** the room, the event's day and time,
   its title, who booked, the answer and the reason (the Administrator,
   2027-01-02). So an administrator can tell a person what became of a booking.
-  The title and the address come from outside: each is put on one line, without
-  characters that can't be seen, cut at 200 characters, and escaped on the page
-  and in exports like any text of the log.
+  The title and the address come from outside. They stand at the end of the line,
+  so that they can't pass for the rest. Each is put on one line, without characters
+  that can't be seen, cut at 200 characters, and escaped on the page and in exports
+  like any text of the log. An invitation that is left for a person, and an answer
+  that Google refused, have the same line.
 - **No person stands in a run's summary or reason, or in an alert.** A Preview's
   list shows the title and who booked, as the log does.
 - **Nothing keeps** the guests, the description, the place, a link, the key or
@@ -214,7 +243,10 @@ It shows:
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
 his word at that time. One question stands out: whether answering one date of a
-series changes the version of its other dates ([Asking Google](#asking-google)).
+series changes the version of its other dates, and one room's answer that of the
+same event in another room ([Asking Google](#asking-google)). What Google says to
+an answer comes together in two places: `Google.answer`, and `send` in
+`calendar_reservations/job.py`.
 
 ## What changes from the CLI tool
 

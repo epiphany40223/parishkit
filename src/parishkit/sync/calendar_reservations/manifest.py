@@ -1,6 +1,6 @@
 """The module's manifest and its settings.
 
-It isn't in ``SYNC_MODULES`` yet: the job named here comes with a later slice
+It isn't in ``SYNC_MODULES`` yet: that comes with a later slice
 (docs/specs/sync/calendar-reservations/tasks.md).
 """
 
