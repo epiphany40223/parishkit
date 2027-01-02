@@ -265,8 +265,9 @@ def _status_dir(context):
     """Have the directory of the updater's status file, which Sync's unit mounts: its
     container does not start without it. One without the image's group and 0750 is made
     anew, as Sync might not read in it: a power cut may have left it half made, or
-    somebody changed it. What is in it goes too, as each run of the updater writes its
-    file anew."""
+    somebody changed it. So is anything else at its name; a link is never followed. What
+    is in it goes too: each run of the updater writes its file anew, and only how the
+    last update ended is lost."""
     store, path = context.store, paths.FILES.status_dir
     try:
         found = store.lstat(path)
@@ -278,8 +279,9 @@ def _status_dir(context):
             store.flush("the status file's directory", [path, path.parent])
             return
         context.note(
-            f"{path} did not have the owner, group and mode that it needs, so it is "
-            "made anew. The next run of the updater writes what was in it again."
+            f"{path} was not a directory with the owner, group and mode that it needs, "
+            "so it is made anew. The next run of the updater writes the file again, "
+            "but how the last update ended is no longer in it."
         )
         at = store.open_trusted(path.parent)
         try:

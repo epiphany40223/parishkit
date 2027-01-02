@@ -2650,9 +2650,12 @@ that waits for a person has no link: until it ends, no page of Sync says more of
 The container does not start without that directory. So `units.start`, by which every tool
 starts Sync, makes it before it lifts the hold, root's with the image's group and 0750. One
 that is there with another owner, group or mode, where Sync might not read, is made anew,
-and the log says so: a power cut may have left it half made. Its file comes back with the
-next run of the updater. If the directory cannot be looked at or made, Sync stays held. No
-one-off mounts it.
+and so is a link or a file at its name. The log says so: a power cut may have left it
+half made. The next run of the updater writes its file again, and the alerts come back with
+it. Only the file's `last_update`, how the last update ended, is then lost. If the
+directory cannot be looked at, removed or made, Sync stays held. That is also so for a
+filesystem that somebody mounted at this directory itself, if its owner, group or mode is
+wrong: nothing unmounts it. No one-off mounts it.
 
 ### Cleaning up, room and releases
 

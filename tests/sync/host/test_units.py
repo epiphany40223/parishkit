@@ -338,6 +338,26 @@ def test_the_directory_that_sync_mounts_is_there_before_it_starts(host):
         assert any("made anew" in note for note in notes) is not as_made
 
 
+@pytest.mark.parametrize("kind", ["link", "file"])
+def test_what_is_no_directory_at_its_name_is_replaced(host, kind):
+    """Though its owner, group and mode are right. What a link leads to stays."""
+    there = paths.FILES.status_dir
+    elsewhere, entries = there.with_name("mine"), host._lookup(there.parent).entries
+    del entries[there.name]
+    host.plant_dir(elsewhere, 0o750, gid=paths.ACCOUNT_ID)
+    host.plant(elsewhere / "kept", b"mine")
+    if kind == "link":
+        host.plant_link(there, elsewhere)
+        entries[there.name].mode, entries[there.name].gid = 0o750, paths.ACCOUNT_ID
+    else:
+        host.plant(there, b"", 0o750, gid=paths.ACCOUNT_ID)
+    units.hold_and_stop(Hook(host))
+    notes = started(host)
+    assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+    assert host.read(elsewhere / "kept") == b"mine"
+    assert any("writes the file again, but how the last" in note for note in notes)
+
+
 def test_that_directory_outlives_a_power_cut_though_a_killed_run_made_it(host):
     there = paths.FILES.status_dir
     parent = host._lookup(there.parent)
