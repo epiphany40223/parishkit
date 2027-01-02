@@ -11,7 +11,9 @@ takes the host files and the updater out of Sync's own.
 - **The server itself** (``install_server``), which a running Sync does not notice.
 - **Behind the hold:** the keyring, the host files and ``sync.yaml``'s name. A first
   install is always held. A repair is only if something of Sync's differs, is not
-  finished or does not run well: otherwise the steps that run go on.
+  finished or does not run well: otherwise the steps that run go on. Before that, a
+  job that runs is waited for (``drain``), also where a first install that was cut had
+  got as far as a Sync that runs.
 
 It ends with Sync held, or never stopped, and nothing goes back by itself: the next
 run looks at what is there and finishes. ``first_start`` starts a Sync that is held.
@@ -25,6 +27,7 @@ from parishkit.hosttools.supervise import Call, said, status
 
 from . import (
     calls,
+    drain,
     hostfiles,
     install_config,
     install_server,
@@ -38,7 +41,7 @@ from .install_questions import NAME
 
 # The limits of these two hooks, which a test adds up from every call in them (the
 # deployment plan's "The time limits of the hooks that wait").
-LIMITS = {"fetch": 8000.0, "setup": 2600.0}
+LIMITS = {"fetch": 8000.0, "setup": 10900.0}
 # The pair's containers, by their units' names.
 PAIR = tuple(unit.removesuffix(".container") for unit in hostfiles.CONTAINERS)
 
@@ -119,7 +122,7 @@ def setup(context, answers):
     if first or reasons:
         if not first:
             context.note(f"Sync has to stop, since {'; and '.join(reasons)}.")
-        units.hold_and_stop(context)
+        drain.hold_and_stop(context)
     else:
         context.note("Sync runs well as this release has it, so it is not stopped.")
     install_config.keyring(context, one_offs, target.image)

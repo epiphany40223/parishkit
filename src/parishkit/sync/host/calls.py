@@ -106,6 +106,14 @@ CALLS = {
     "maintenance off stopped": one_off_call("maintenance", "off"),
     "health": (*_HEALTH, "--json"),
     "idle": (*_HEALTH, "--idle"),
+    # Why the flag is up, in its own file, where the image's commands keep it.
+    "flag": (*_INSIDE, "head", "-c", "4096", str(paths.IMAGE_FLAG)),
+    # The running job waited for (``drain``): first the flag raised and ``/health``
+    # asked; then a turn of the wait, the same again. That leaves the flag as it is if
+    # it is somebody else's.
+    "drain begin": (*oneoff.DRAINING, oneoff.LOWER, "0", "<reason>"),
+    "drain": (*oneoff.DRAINING, oneoff.LOWER, str(oneoff.TURN)),
+    "drain theirs": (*oneoff.DRAINING, oneoff.LEAVE, str(oneoff.TURN)),
     # By digest alone. Quiet, since its progress is no answer.
     "image exists": (_PODMAN, "image", "exists", "<pinned>"),
     "pull": (_PODMAN, "pull", "--quiet", "<pinned>"),
@@ -189,6 +197,8 @@ LIMITS = {
     "wait down": 90.0,
     "wait healthy": oneoff.START_LIMIT,
     "remove image": 120.0,
+    # A turn, and time for its last questions on a slow server.
+    **dict.fromkeys(("drain", "drain theirs"), oneoff.TURN + 65.0),
 }
 
 

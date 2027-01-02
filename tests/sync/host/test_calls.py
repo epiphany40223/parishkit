@@ -169,6 +169,8 @@ def test_each_calls_limit_is_its_own():
         "wait down": 90,
         "wait healthy": 930,
         "remove image": 120,
+        "drain": 120,
+        "drain theirs": 120,
     }
     # The host command says how long a killed run's call may hold the lock, and
     # takes the two from where it can read them.
@@ -223,6 +225,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "maintenance off stopped": "parishkit-sync maintenance off",
         "health": f"{health} --json",
         "idle": f"{health} --idle",
+        "flag": "head -c 4096 /parishkit/sync/maintenance",
         "migrate": "parishkit-sync migrate",
         "collectstatic": "parishkit-sync collectstatic --noinput",
         "bootstrap": "parishkit-sync bootstrap",
@@ -230,7 +233,9 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     }
     spec = (ROOT / SPEC).read_text()
     section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]
-    commands = re.findall(r"^\| `((?:parishkit-sync|python3) [^`]+)` \|", section, re.M)
+    commands = re.findall(
+        r"^\| `((?:parishkit-sync|python3|head) [^`]+)` \|", section, re.M
+    )
     assert sorted(commands) == sorted(set(asked.values()))
 
 
@@ -259,6 +264,7 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
         assert lines.count(twice) == 2
     for once in (
         '"maintenance on" reason="Smoke test"',
+        'answers "Smoke test" flag',
         'answers \'{"format": 1, "maintenance": false, "changed": true}\' '
         '"maintenance off"',
         "asked idle",

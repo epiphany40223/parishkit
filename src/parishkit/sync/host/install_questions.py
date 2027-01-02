@@ -182,6 +182,13 @@ def _not_public(given):
     )
 
 
+# What is said of the job that a stop of Sync would cut off (``drain``).
+WAITS = (
+    "If a job runs then, this waits until it has ended, for as long as Sync's settings "
+    "let an update wait: an hour, if nobody changed that, and two at most."
+)
+
+
 def summary(kind, before, answer, warning=None, also=()):
     """What the run will change on the server, for the confirmation. ``before`` is
     the name saved so far, and ``answer`` the one to use; ``warning`` is that of a
@@ -204,7 +211,7 @@ def summary(kind, before, answer, warning=None, also=()):
             f"they are missing, and its swapfile of 1 GB, {paths.SWAPFILE}, if this "
             "server has no swap in use.",
             *also,
-            "- Sync may stop for some minutes, and a job that runs then is cut off.",
+            f"- Sync may stop for some minutes. {WAITS}",
             "- Sync's data and its keys are kept.",
         ]
         return "\n".join(lines)
@@ -224,8 +231,5 @@ def summary(kind, before, answer, warning=None, also=()):
         "- Sync's updater and its timer, which install later releases by themselves.",
     ]
     if kind == UNFINISHED:
-        lines.append(
-            "- Sync, if it runs already, stops for some minutes, and a job that runs "
-            "then is cut off."
-        )
+        lines.append(f"- Sync, if it runs already, stops for some minutes. {WAITS}")
     return "\n".join(lines)

@@ -99,6 +99,8 @@ TABLE = {
             "pathlib.PurePosixPath import:stat stat.S_IMODE stat.S_ISDIR stat.S_ISREG"
         )
     ),
+    # The running job waited for: pure logic over the run it is given.
+    "drain": set(),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
     # The updater's hooks, and its releases: only what the modules above them and the

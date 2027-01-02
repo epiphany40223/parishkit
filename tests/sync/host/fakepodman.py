@@ -44,8 +44,14 @@ answers the calls the tools make, as Podman 4.9 does:
 - ``network exists NAME``: 0 if it exists, 1 if not;
 - ``rm --force NAME``: 0 once removed, running or not; 1, "no such
   container", for a name that is not there;
-- ``exec NAME ...``, for a command whose last word ``answers`` has: that answer if
-  the container runs, else 125;
+- ``exec NAME ...``, if the container runs, else 125: for a command whose last word
+  ``answers`` has, that answer; Sync's ``maintenance on`` and ``off``, which keep
+  ``flag``, the reason of the maintenance flag on the data volume (None while it is
+  down), and ``head`` of its file; and the health check's ``--json``, by ``healthy``
+  and the flag;
+- bash's wait for Sync's running job (``oneoff.DRAIN``): the flag raised if it is told
+  a reason; then the time that it waits, which ``passes`` is told and which a test
+  lets its job run on in; then ``--json``'s answer;
 - ``run`` with the options the tools use (a volume that is not there is made): 125
   if the name is taken (in
   Podman's words for that) or the image is not there (``--pull=never``);
@@ -73,7 +79,7 @@ from pathlib import PurePosixPath
 from hosttools.fakeprogram import Outcome as Ending
 from hosttools.fakeprogram import ended
 
-from parishkit.sync.host import paths
+from parishkit.sync.host import oneoff, paths
 
 
 @dataclass
@@ -94,6 +100,10 @@ class Outcome(Ending):
 # rm), and Podman's own failure.
 ABSENT = 1
 FAILED = 125
+
+# What Sync's ``/health`` answers while all is well and no job runs.
+WELL = {"status": "ok", "database": True, "storage": "ok", "config_upgrades": "ok"}
+WELL |= {"steps_running": 0, "steps_stuck": 0, "steps_unsure": 0, "drain_limit": 3600}
 
 # The options of ``podman run`` the tools pass: those that take a value,
 # and those that do not.
@@ -160,6 +170,9 @@ class FakePodman:
         }
     )
     also_named: set = field(default_factory=set)
+    flag: str | None = None
+    healthy: dict = field(default_factory=lambda: dict(WELL))
+    passes: Callable[[int], None] | None = None
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is Podman's own argument list,
@@ -214,7 +227,7 @@ class FakePodman:
             return self._rm(arguments[2], call)
         if command == "run":
             return self._run(arguments[1:], call)
-        if command == "exec" and arguments[-1] in self.answers:
+        if command == "exec":
             return ended(self._exec(arguments[1], arguments[2:]), call)
         raise AssertionError(f"the fake Podman does not model: podman {arguments}")
 
@@ -268,7 +281,42 @@ class FakePodman:
         if not self.containers[name].running:
             said = "Error: can only create exec sessions on running containers\n"
             return Outcome(FAILED, said.encode())
-        return self.answers[words[-1]]({}, words)
+        if words[-1] in self.answers:
+            return self.answers[words[-1]]({}, words)
+        if words[-1] == "--json":
+            said = self.healthy | {"maintenance": self.flag is not None}
+            return Outcome(0, json.dumps(said).encode() + b"\n")
+        if words[:1] == ("head",) and words[-1] == str(paths.IMAGE_FLAG):
+            if self.flag is None:
+                return Outcome(1, b"head: cannot open it: No such file or directory\n")
+            return Outcome(0, f"{self.flag}\n".encode())
+        if words[:2] == ("parishkit-sync", "maintenance"):
+            action, *reason = words[2:]
+            assert (action, len(reason)) in (("on", 1), ("off", 0))
+            was, self.flag = self.flag, reason[0] if reason else None
+            said = {
+                "maintenance": bool(reason),
+                "changed": (was is None) == (len(reason) == 1),
+            }
+            return Outcome(0, json.dumps({"format": 1, **said}).encode() + b"\n")
+        raise AssertionError(f"the fake Podman does not model: podman exec {words}")
+
+    def drain(self, argv, call):
+        """Bash's wait for the running job, without its clock."""
+        assert tuple(argv[: len(oneoff.DRAINING)]) == oneoff.DRAINING, argv
+        _, turn, *reason = argv[len(oneoff.DRAINING) :]
+        wrote = b""
+        sync = oneoff.NETWORK  # Its container has the same name.
+        if reason:
+            raised = self._exec(sync, ("parishkit-sync", "maintenance", "on", *reason))
+            if raised.status:
+                return ended(raised, call)
+            wrote = raised.output
+        if int(turn) and self.passes:
+            self.passes(int(turn))
+        healthcheck = ("python3", "-m", "parishkit.sync.healthcheck", "--json")
+        said = self._exec(sync, healthcheck)
+        return ended(Outcome(said.status, wrote + said.output), call)
 
     def _rm(self, name, call):
         """Remove a container by its exact name, running or not."""

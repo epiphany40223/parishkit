@@ -17,6 +17,7 @@ from parishkit.hosttools import https
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.sync.host import (
     calls,
+    drain,
     failed,
     install_setup,
     install_start,
@@ -310,9 +311,12 @@ def test_the_first_start_has_time_for_every_call_in_it(tmp_path):
     text = host.read(paths.SYNC_YAML).replace(NEW_SUBNET.encode(), b"10.89.7.0/24")
     host.plant(paths.SYNC_YAML, text, mode=0o644)
     record(host, subnets=["10.89.7.0/24"])
+    host.podman.flag = drain.REASON.format(60)
     settled(host)
     start(host)
     total = spent(host.calls) + removals(host.calls)
+    # And Sync's first answer does not come.
+    total += oneoff.CALL_LIMIT + oneoff.GRACE + drain.AGAIN
     limit = install_start.LIMITS["first_start"]
     assert total < limit
     row = rf"\| `first_start` \| [^|]+ \| {total:,.0f} \| {limit:,.0f} \|"
@@ -352,7 +356,9 @@ def test_a_sync_that_is_well_has_no_reasons_and_nothing_changes(host):
     reasons, hook = asked(host)
     assert reasons == [] and hook.notes == [] and host.snapshot() == before
     made = {calls.argv(name) for name in install_start.LOOKS}
-    assert {call.argv for call in host.calls} == made
+    # Why the flag is up is asked only if it is.
+    flag = {calls.argv("flag"), calls.argv("maintenance off")}
+    assert {call.argv for call in host.calls} == made - flag
 
 
 @pytest.mark.parametrize(

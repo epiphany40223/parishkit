@@ -525,6 +525,7 @@ later release may add any of them.
 | --- | --- | --- |
 | `parishkit-sync maintenance on [REASON]` | Raises the update flag, with the reason the portal shows | `{"format": 1, "maintenance": true, "changed": BOOL}` |
 | `parishkit-sync maintenance off` | Lowers it | `{"format": 1, "maintenance": false, "changed": BOOL}` |
+| `head -c 4096 /parishkit/sync/maintenance` | Reads why the flag is up, from its file | The reason on a line, or nothing if it has none |
 | `python3 -m parishkit.sync.healthcheck --json` | Asks the portal's `/health` | `/health`'s answer |
 | `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
@@ -723,6 +724,9 @@ which the site was busy
 | `steps_unsure` 600 or more | Gives up, with `busy`'s words |
 | Anything else | Asks again, and gives up at the end of the wait |
 
+- **A repair**, which also waits before it stops Sync, goes by both tables too, but
+  goes on where a Sync gives no answer for a minute
+  ([host tooling](../host-tooling/spec.md#how-a-repair-waits-for-a-job)).
 - **To give up** is to fail: the run ends as abandoned, the barrier is lowered,
   and the jobs go on. The next try is in the next window, not 15 minutes later
   ([HT-R-023](../../host-tooling/spec.md#maintenance-barrier)), and the portal

@@ -53,7 +53,7 @@ class Hook:
 
     def __init__(self, host, installed=False, stop=None):
         self.host, self.notes, self.store = host, [], host.durable(stop)
-        self.note = self.notes.append
+        self.note, self.left = self.notes.append, 20000.0
         self.state = {"release": "sync-v1.2.3"} if installed else {"install_id": "x"}
         for read in ("fs_read", "fs_pread"):
             setattr(host, read, self.guarded(getattr(host, read)))
@@ -68,6 +68,12 @@ class Hook:
             return data
 
         return guarded
+
+    def pause(self, seconds):
+        """Let ``seconds`` go by at once; what is left of the hook's limit."""
+        self.left -= seconds
+        assert self.left > 0, "a wait that never ends"
+        return self.left
 
     def run(self, call):
         """A held call, if one of the installer's holders takes it."""
