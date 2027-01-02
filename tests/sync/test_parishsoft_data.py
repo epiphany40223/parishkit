@@ -485,9 +485,8 @@ def strangers(kind, number, *who, start="2000-01-01", end=None):
     ]
 
 
-UNUSABLE = (
-    "can't be used: ParishSoft's own lists of active people have nobody of those on it"
-)
+NONE = "can't be used: none of the people on it are among ParishSoft's active people"
+MOST = "can't be used: most of the people on it aren't among ParishSoft's active people"
 
 
 @pytest.mark.parametrize(
@@ -531,7 +530,7 @@ def test_the_log_names_a_roster_that_can_not_be_used(caplog):
     data.store(ctx_of(), parish.loaded(), today=parish.TODAY)
     (said,) = [line for line in caplog.messages if "can't be used" in line]
     assert said == (
-        f"Ministry 300 ('Readers') {UNUSABLE}: 4 rows. What it fills is left alone."
+        f"Ministry 300 ('Readers') {NONE} (4 of 4 rows). What it fills is left alone."
     )
 
 
@@ -548,6 +547,59 @@ def test_two_strangers_or_somebody_known_leave_a_roster_usable(who, usable):
     else:
         with pytest.raises(data.Unusable):
             given.ministries[300]
+
+
+@pytest.mark.parametrize(
+    ("unknown", "known", "usable"),
+    [
+        (79, 1, False),
+        (9, 3, True),  # too few to say
+        (9, 1, True),
+        (10, 1, False),
+        (10, 9, False),
+        (10, 10, True),  # half
+        (11, 10, False),
+        (11, 11, True),
+    ],
+)
+def test_a_roster_of_mostly_strangers_can_not_be_used(caplog, unknown, known, usable):
+    """Those who are left would be all that stays of a group. Rows count here, as
+    somebody may have two."""
+    parish.ANSWERS["ministry/301/minister/list"] = [
+        parish.term(14, "x", "2000-01-01") for _ in range(900)
+    ]
+    strangers("ministries", 300, *range(1000, 1000 + unknown), *[11] * known)
+    parish.ANSWERS["ministry/300/minister/list"] += [
+        parish.term(12, "x", "2000-01-01", "2001-01-01") for _ in range(200)
+    ]
+    data.store(ctx_of(), parish.loaded(), today=parish.TODAY)
+    said = [line for line in caplog.messages if "can't be used" in line]
+    assert (
+        said == []
+        if usable
+        else said
+        == [
+            f"Ministry 300 ('Readers') {MOST} ({unknown} of {unknown + known} rows). "
+            "What it fills is left alone."
+        ]
+    )
+
+
+def test_the_reason_is_true_where_somebody_is_known():
+    """It never says that nobody is."""
+    parish.ANSWERS["ministry/301/minister/list"] = [
+        parish.term(14, "x", "2000-01-01") for _ in range(900)
+    ]
+    strangers("ministries", 300, *range(1000, 1079), 11)
+    _, made = begin(("morning", 300), ("noon", 302))
+    assert made.status == "succeeded" and "unusable=1)" in made.summary
+    step, result = run_next()
+    assert result.status == "failed" and not result.crashed
+    assert result.reason == (
+        f"Ministry 300 {MOST}. What it fills was left alone. It is used by a choir "
+        "rule with no name."
+    )
+    assert parish.FILLED == {"noon": []}
 
 
 def test_a_ministry_is_judged_by_the_terms_that_count_today():
@@ -588,7 +640,8 @@ def test_eighty_people_of_one_ministry_do_not_vanish():
     step, result = run_next()
     assert result.status == "failed" and not result.crashed
     assert result.reason == (
-        f"Ministry 300 {UNUSABLE}. It is used by a choir rule with no name."
+        f"Ministry 300 {NONE}. What it fills was left alone. It is used by a choir "
+        "rule with no name."
     )
     # It is there, so nobody is told to look for it.
     for gone in ("missing", "no longer found", "can't be found"):

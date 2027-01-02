@@ -138,7 +138,8 @@ def test_that_check_finds_a_target_that_is_filled_from_half_its_rules(
 def test_that_check_wants_an_unusable_roster_to_fail_the_step(settings, monkeypatch):
     """Else a group could stay out of date for months, and nobody be told."""
     settings.SYNC_MODULES = parish.PATHS
-    harmless = type("Harmless", (data.NotLoaded,), {"why": data.Unusable.why})
+    words = {name: getattr(data.Unusable, name) for name in ("what", "why")}
+    harmless = type("Harmless", (data.NotLoaded,), words)
     monkeypatch.setattr(data, "Unusable", harmless)
     with pytest.raises(AssertionError, match="unusable: the step didn't fail"):
         check("choirs", CHOIRS)

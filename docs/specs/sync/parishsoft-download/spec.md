@@ -51,13 +51,16 @@ options of the load and the parish's day can't differ from what is stored.
   - A roster that exists and has nobody active in it is empty. One that is gone
     raises `MissingReference`
     ([Module API](../jobs/spec.md#something-that-is-missing)).
-  - **One that names nobody whom ParishSoft's own lists have raises `Unusable`**,
-    a kind of `MissingReference` (decided 2027-01-02): at least 3 different
-    people, and none of them is known. Of a ministry only the terms that count
-    that day are judged. The download succeeds, and its log and its count of
-    such rosters say so. Whatever the roster fills stays as it is, and the step
-    of the module fails, with a reason that names the roster and the rules.
-    As an empty one it would remove everyone.
+  - **One that names hardly anybody whom ParishSoft's own lists have raises
+    `Unusable`**, a kind of `MissingReference` (decided 2027-01-02). The download
+    succeeds, and its log and its count of such rosters say so. Whatever the
+    roster fills stays as it is, and the step of the module fails, with a reason
+    that names the roster and the rules. Taken as it is, it would remove nearly
+    everyone.
+    - *Proposed:* it names at least 3 different people and none of them is known,
+      or at least 10 of its rows name somebody unknown and these are more than
+      half.
+    - Of a ministry only the terms that count that day are judged.
   - **One that this download wasn't asked for raises `NotLoaded`**, whether it
     exists or not. Nothing lists the rosters there are, as such a list would
     silently leave out those that weren't loaded.
