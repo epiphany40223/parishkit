@@ -1338,12 +1338,13 @@ what each section holds and how it saves is in the
     doesn't open the confirmed one, a warning says what a change would bring.
     The rules are the core spec's
     [The ParishSoft connection](../core/spec.md#the-parishsoft-connection).
-  - **Email:** *Proposed.* How Sync [sends email](../providers/spec.md#mail):
+  - **Email** (the Administrator, 2027-01-02): how Sync
+    [sends email](../providers/spec.md#mail):
     - The Google account with its state, as on a module's page, and a link to
       choose it under Credentials. Below it stands the address that email
       comes from. While no account is chosen, the three steps that Google
       needs stand there instead. After that they are folded under "What Google
-      needs".
+      needs", and a Save leaves them open or closed.
     - The sender's name, with the page's Save.
     - "Send a test message", to the signed-in administrator. It uses what is
       saved, so it is unavailable with "Save your changes first." while the

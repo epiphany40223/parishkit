@@ -85,9 +85,9 @@ Used by the [ministry rosters](../ministry-rosters/spec.md) module.
     email was perhaps sent, and it can run again from its start. So a module
     notes in `ctx.state` what an email reports before it sends it. After a
     message that came to nothing in its minute, the next ones get one try each
-    until one gets through. *Proposed:* a message goes to at most 50 addresses,
-    and one job sends at most 300 in a run, so that a mistake can't write to
-    the whole parish. A Preview shows both.
+    until one gets through. A message goes to at most 50 addresses, and one job
+    sends at most 300 in a run, so that a mistake can't write to the whole
+    parish (the Administrator, 2027-01-02). A Preview shows both.
   - **The test message** of Settings goes to the signed-in administrator
     alone, within 15 seconds, and one at a time. That is less than gunicorn's
     `graceful_timeout`, so that a stop of Sync can wait for it. The portal
