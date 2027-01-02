@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum, StrEnum
 
-from .domains import plain
+from parishkit.sync.modules.domains import plain
+
 from .events import DECLINED, WAITING, Event
 
 
