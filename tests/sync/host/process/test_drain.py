@@ -55,7 +55,7 @@ esac
 case "$*" in
   *"maintenance on "*) echo "${{@: -1}}" >{where}/flag; echo raised ;;
   *"maintenance off") rm -f {where}/flag; echo lowered ;;
-  *--idle) [ -e {where}/job ] && exit 3; exit 0 ;;
+  *--idle) [ -e {where}/unsure ] && exit 1; [ -e {where}/job ] && exit 3; exit 0 ;;
   *--json) [ -e {where}/job ] && echo running || echo none ;;
   *) exit 125 ;;
 esac
@@ -227,6 +227,18 @@ def test_a_turn_ends_while_the_job_runs_on(machine, sync, output):
     result = supervisor.run(call_of(sync, output, seconds=2, reason=()))
     assert result.status == 0 and read(output) == "running\n"
     assert asked(sync, "maintenance") == 0 and asked(sync, "--idle") == 1
+
+
+def test_a_turn_is_never_at_once_while_sync_cannot_say(machine, sync, output):
+    """As while its database fails. The next turn asks again."""
+    supervisor, _ = machine
+    (sync / "unsure").touch()
+    began = time.monotonic()
+    result = supervisor.run(call_of(sync, output, reason=()))
+    took = time.monotonic() - began
+    assert result.status == 0 and read(output) == "running\n"
+    assert 5 <= took < 5 + 5 and asked(sync, "--idle") == 1
+    assert asked(sync, "--json") == 1
 
 
 def test_the_first_call_raises_the_flag_and_asks_at_once(machine, sync, output):

@@ -202,10 +202,24 @@ class Jobs:
             self.events.append(("started", self.now))
 
     def turn(self, seconds):
-        """One waiting call: it asks every five seconds, and ends once none runs."""
+        """One waiting call: it asks every five seconds, and ends once none runs, or
+        five seconds after Sync could not say. (The process tests hold the script to
+        this.)"""
         ends = self.now + seconds
-        while self.now < ends and self.host.podman.healthy["steps_running"]:
+        while self.now < ends and (idle := self.idle()) != 0:
             self.tick(5)
+            if idle != 3:
+                break
+
+    def idle(self):
+        """What ``healthcheck --idle`` ends with, by its own rules."""
+        podman = self.host.podman
+        said, unsure = podman.healthy, podman.healthy.get("steps_unsure", 0)
+        if "--json" in podman.answers or not said["database"]:
+            return 1
+        if said["steps_stuck"] or unsure >= drain.UNSURE:
+            return 1
+        return 3 if said["steps_running"] else 0
 
 
 @pytest.fixture
@@ -340,6 +354,24 @@ def test_while_sync_cannot_say_what_runs_no_job_is_said_to_run(host):
     assert first.startswith("Sync cannot say at the moment whether a job runs. ")
     assert "until none does, for at most 60 minutes" in first and "cancel" not in first
     assert ["cannot say" in each for each in more] == [True, True, False]
+
+
+def test_while_the_database_fails_it_waits_without_a_line_for_each_question(host):
+    jobs = Jobs(host, 9000)
+    healthy, real, turns = host.podman.healthy, host.podman.passes, []
+
+    def passes(seconds):
+        began = jobs.now
+        real(seconds)
+        turns.append(jobs.now - began)
+        healthy["steps_unsure"] = jobs.now
+
+    host.podman.passes, healthy["database"] = passes, False
+    refused(host, "cannot say whether a job runs", jobs)
+    # Never at once, and for the ten minutes that the spec gives it.
+    assert set(turns) == {5} and jobs.now == drain.UNSURE
+    left = [each for each in jobs.hook.notes if each.startswith("Still waiting")]
+    assert 9 <= len(left) <= 12
 
 
 @pytest.mark.parametrize("words", [drain.STUCK, drain.CANNOT_SAY])
@@ -489,13 +521,14 @@ def test_a_refusal_leaves_anybody_elses_flag(host):
     assert host.podman.flag == TOLD
 
 
-def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host):
+@pytest.mark.parametrize("reason", [TOLD, ""])
+def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host, reason):
     jobs = Jobs(host, 9000, stuck=100)
     real = host.podman.passes
 
     def passes(seconds):
         real(seconds)
-        host.podman.flag = TOLD
+        host.podman.flag = reason
 
     host.podman.passes = passes
     hook, before = fetched(host)
@@ -503,7 +536,7 @@ def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host):
     with pytest.raises(HookFailed, match="could not be stopped"):
         install_setup.setup(hook, given())
     untouched(host, before)
-    assert host.podman.flag == TOLD
+    assert host.podman.flag == reason
 
 
 def test_a_refusal_lowers_its_own_flag_though_its_reason_cannot_be_read(host):

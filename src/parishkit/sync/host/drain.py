@@ -42,6 +42,9 @@ PATIENCE, AGAIN = 60.0, 10.0
 UNSURE = 600
 # How long after its limit Sync has surely stopped a job that it can stop.
 SLACK = 105
+# The least time between two lines that say what is still waited for: a turn can be
+# as short as five seconds, while Sync cannot say what runs.
+EVERY = 50
 # What ``judge`` finds.
 DONE, WAIT, REFUSED = "done", "wait", "refused"
 REASON = (
@@ -188,13 +191,13 @@ class Drain:
             )
             following = "drain theirs"
             self.began = context.pause(0)
-        told = False
+        told = None
         while found:
             waited = self.began - context.pause(0)
             verdict = judge(found, True)
             self.hold_to(verdict)
             if verdict[0] == DONE:
-                if told:
+                if told is not None:
                     context.note("No job runs any more. Stopping Sync.")
                 return
             if waited > found.limit + SLACK:
@@ -203,10 +206,13 @@ class Drain:
             runs = f"{found.running} job{' runs' if found.running == 1 else 's run'}"
             if found.unsure:  # The count is of when its database last answered.
                 runs = "Sync cannot say at the moment whether a job runs"
-            if told:
-                context.note(f"Still waiting: {runs}, at most {left} more.")
+            now = context.pause(0)
+            if told is not None:
+                if told - now >= EVERY:
+                    told = now
+                    context.note(f"Still waiting: {runs}, at most {left} more.")
             else:
-                told = True
+                told = now
                 begins = (
                     f"{runs}. Waiting until none does, for at most {left}."
                     if found.unsure
@@ -230,9 +236,12 @@ class Drain:
 
     def give_up(self):
         """Lower the flag, if it is a repair's own: also by its reason now, if that can
-        be read, as somebody may have put another there. If that fails it is only
-        said."""
-        if not self.reason or not repairs(flag(self.context) or self.reason):
+        be read, as somebody may have put another there, or one with no reason. If
+        that fails it is only said."""
+        if not self.reason:
+            return
+        reason = flag(self.context)
+        if reason is not None and not repairs(reason):
             return
         if why := lower(self.context):
             self.context.note(f"{why}. Until then Sync starts no job.")

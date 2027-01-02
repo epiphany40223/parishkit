@@ -253,10 +253,12 @@ SERVICE = UNIT_PREFIX + r"[a-z0-9-]*\.service"
 SERVICES = f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}"
 # A wait for Sync's running steps to end (``drain``): at most ``$3`` seconds, asking
 # Sync's container every five. The last line of its output is then ``/health``'s
-# answer. With a reason in ``$4`` it first raises the maintenance flag. Once a hook is
-# told to end (Ctrl-C, a lost connection, a stop) it may start nothing, so the call
-# itself lowers the flag, if it is to (``$2``). Each command is in the background, so
-# that bash acts on the signal at once, and not when the command has ended.
+# answer. While Sync cannot say whether a step runs, as when its database fails, this
+# ends after one pause, never at once: its caller asks again. With a reason in ``$4``
+# it first raises the maintenance flag. Once a hook is told to end (Ctrl-C, a lost
+# connection, a stop) it may start nothing, so the call itself lowers the flag, if it
+# is to (``$2``). Each command is in the background, so that bash acts on the signal
+# at once, and not when the command has ended.
 #
 # The signal also ends Podman's client, but not what it started in the container. So a
 # "maintenance on" that was just asked for may still raise the flag after the "off".
@@ -284,8 +286,10 @@ if [ -n "$reason" ]; then
 fi
 while [ $SECONDS -lt $until ]; do
   run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --idle
-  [ $? = 3 ] || break
+  idle=$?
+  [ $idle = 0 ] && break
   run sleep 5
+  [ $idle = 3 ] || break
 done
 run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --json"""
 DRAINING = (str(paths.BASH), "-c", DRAIN, "bash", str(paths.PODMAN))

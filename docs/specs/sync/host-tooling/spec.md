@@ -2003,8 +2003,9 @@ as interrupted. So:
 1. `/health` is asked, and the flag is raised. The reason, which every page shows, says
    how long this waits, by that answer.
 2. Held calls follow each other, each of at most 55 s. Each asks every 5 s whether a
-   step runs, and ends once none does. After each the run judges the whole answer, and
-   says how long the wait may still take.
+   step runs, and ends once none does. If Sync can't say, as while its database fails,
+   the call ends after 5 s, and the next one asks again. After each the run judges the
+   whole answer. About once a minute it says how long the wait may still take.
 3. At 0 Sync is held and stopped at once, a few seconds after the job's end. The flag is
    still up, so no run in line has started in between.
 4. Once Sync runs again, `first_start` lowers the flag. The runs in line start then, and
@@ -2013,6 +2014,10 @@ as interrupted. So:
 
 The calls are short because a run that is killed leaves its call, which holds the
 server's locks until it ends.
+
+**A known limit:** if the flag has to be raised again late in a very long job, that job
+has its whole time again, and `setup` can run out of its own. The repair then fails with
+nothing stopped, and the flag may stay up until the next run.
 
 | What happens | The repair |
 |---|---|
