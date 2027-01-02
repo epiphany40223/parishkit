@@ -85,9 +85,9 @@ def test_it_updates_itself(page, dashboard):
     expect(link).to_be_focused()
 
 
-def notice(page, key):
-    """An alert by its job."""
-    return page.locator(f"#dash-notice-bad-{key.module}-{key.job}")
+def notice(page, key, what="bad"):
+    """An alert by its job: that it went badly, or was ``cut`` off."""
+    return page.locator(f"#dash-notice-{what}-{key.module}-{key.job}")
 
 
 def test_only_an_alert_that_changed_is_drawn_again(page, dashboard):
@@ -116,7 +116,7 @@ def test_a_new_alert_in_red_goes_above_the_others(page, dashboard):
     """Also where it comes to a page that is open."""
     dashboard("well")
     ended((GROUPS, "interrupted", 4, {"reason": "Sync was stopped."}))
-    expect(notice(page, GROUPS)).to_be_visible(timeout=15_000)
+    expect(notice(page, GROUPS, "cut")).to_be_visible(timeout=15_000)
     ended((ROSTERS, "failed", 4, {"reason": "No answer."}))
     expect(notice(page, ROSTERS)).to_be_visible(timeout=15_000)
     titles = page.locator("#dash-alerts .notice-title")
