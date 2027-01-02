@@ -390,7 +390,8 @@ def test_a_sync_that_cannot_say_what_runs_gives_no_answer(host):
 def test_a_silent_sync_is_asked_again_for_a_minute_and_then_gives_no_answer(host, name):
     silent(host)
     refused(Hook(host), "no answer that can be used .*no HTTP", name)
-    assert [each.argv[-2:] for each in host.calls[1:]][1] == (oneoff.ASK_ONLY, "60")
+    asked = [each.argv[-2:] for each in host.calls]
+    assert asked[2 + (name == "barrier_on")] == (oneoff.ASK_ONLY, "60")
     host.podman._exec = type(host.podman)._exec.__get__(host.podman)
     silent(host, 1, 1)
     assert not before.HOOKS[name](Hook(host))
@@ -411,6 +412,17 @@ def test_the_barriers_reason_says_to_what_and_how_long(host, limit):
     assert barrier.MINE.fullmatch(host.podman.flag)
     assert re.fullmatch(calls.FIELDS["reason"], host.podman.flag)
     assert not drain.MINE.fullmatch(host.podman.flag)
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_the_barrier_removes_this_runs_reading_and_no_others(host, stopped):
+    own, others = oneoff.name(1, RUN_ID), oneoff.name(1, "0" * 16)
+    for name in (own, others):
+        host.podman.containers[name] = Container(ONE.image)
+    if stopped:
+        down(host)
+    barrier.barrier_on(Hook(host))
+    assert own not in host.podman.containers and others in host.podman.containers
 
 
 def test_each_tool_knows_its_own_reason_alone():

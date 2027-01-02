@@ -168,6 +168,19 @@ def test_what_changes_while_it_reads_is_not_in_it(sites, tmp_path, monkeypatch):
     assert schema_fingerprint.render(found) == sites["fresh"][1]
 
 
+def test_the_database_is_opened_for_reading_only(sites, tmp_path, monkeypatch):
+    """A reader with a mistake must not be able to write."""
+    path = tmp_path / "sync.sqlite3"
+    dbcopy.backup(sites["fresh"][0], path)
+    kept = path.read_bytes()
+    monkeypatch.setattr(
+        schema_read, "definitions", lambda it: it.execute("CREATE TABLE mine (a text)")
+    )
+    with pytest.raises(sqlite3.OperationalError, match="readonly database"):
+        schema_read.fingerprint(path)
+    assert path.read_bytes() == kept
+
+
 def compared(before, after):
     """What differs between two fingerprints."""
     return schema_fingerprint.compare(before, after)
@@ -363,6 +376,197 @@ def test_an_equal_schema_written_otherwise_is_equal(one, other):
     assert changed(before, after) == set()
 
 
+PLAIN = "CREATE TABLE t (a text, name text)"
+PROGRAM = "CREATE TRIGGER g AFTER INSERT ON t WHEN {} BEGIN {}; END"
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        ["CREATE TABLE t (a text DEFAULT {})"],
+        ["CREATE TABLE t (a text CHECK (a <> {}))"],
+        ["CREATE TABLE t (a text, CONSTRAINT c CHECK (a <> {}))"],
+        [PLAIN, "CREATE INDEX i ON t (a) WHERE a <> {}"],
+        [PLAIN, "CREATE INDEX i ON t (a || {})"],
+        [PLAIN, "CREATE VIEW v AS SELECT a FROM t WHERE a <> {}"],
+        [PLAIN, PROGRAM.format("new.a <> {}", "SELECT 1")],
+        [PLAIN, PROGRAM.format("new.a IS DISTINCT FROM {}", "SELECT 1")],
+        [PLAIN, PROGRAM.format("1", "SELECT RAISE(ABORT, {})")],
+        [PLAIN, PROGRAM.format("1", "INSERT INTO t (a) VALUES ({})")],
+        ["CREATE VIRTUAL TABLE w USING fts5(a, tokenize={})"],
+    ],
+)
+def test_a_text_in_double_quotes_keeps_its_case(form):
+    """SQLite takes ``"New"`` for a text where there is no such name."""
+    upper, lower = (
+        ('"New"', '"new"')
+        if "fts5" not in form[0]
+        else (
+            "\"unicode61 tokenchars 'X'\"",
+            "\"unicode61 tokenchars 'x'\"",
+        )
+    )
+    one, other = ([each.replace("{}", it) for each in form] for it in (upper, lower))
+    assert len(changed(read(*one), read(*other))) == 1
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        PROGRAM.format('new.a <> "{}"', "SELECT 1"),
+        PROGRAM.format("1", 'SELECT RAISE(ABORT, "{}") FROM t'),
+        PROGRAM.format("1", 'INSERT INTO t (name) VALUES ("{}")'),
+        PROGRAM.format("1", 'DELETE FROM t; INSERT INTO t (a) VALUES ("{}")'),
+    ],
+)
+def test_a_text_that_is_spelled_as_a_column_elsewhere_keeps_its_case(form):
+    one, other = (read(PLAIN, form.format(word)) for word in ("Name", "name"))
+    assert changed(one, other) == {("triggers", "t.g")}
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        ["CREATE TABLE t (a text, {} text CHECK ({} <> ''), CHECK ({} <> a))"],
+        ["CREATE TABLE t (a text DEFAULT (CAST(1 AS {})), name text)"],
+        [PLAIN, "CREATE INDEX i ON t (a) WHERE {} <> ''"],
+        [PLAIN, "CREATE UNIQUE INDEX i ON t (lower({}) COLLATE {} DESC)"],
+        [PLAIN, "CREATE VIEW v ({}) AS SELECT {} FROM t ORDER BY {}"],
+        [PLAIN, "CREATE VIEW v AS SELECT x.a FROM t AS x, t {} WHERE {}.a = x.a"],
+        [PLAIN, "CREATE VIEW v AS SELECT a AS {} FROM t ORDER BY {}"],
+        [PLAIN, "CREATE VIEW v AS SELECT a {} FROM t"],
+        [PLAIN, PROGRAM.format("new.{} > 1", "UPDATE t SET {} = {}")],
+        [PLAIN, "CREATE TRIGGER g AFTER UPDATE OF a, {} ON t BEGIN SELECT 1; END"],
+        [PLAIN, PROGRAM.format("1", "INSERT INTO t (a, {}) VALUES (1, 2)")],
+        [PLAIN, PROGRAM.format("1", "DELETE FROM t WHERE {} = new.{}")],
+    ],
+)
+def test_a_name_is_the_same_however_it_is_quoted(form):
+    found = []
+    for word in ("name", "NAME", '"name"', '"Name"', "[Name]", "`Name`"):
+        if "COLLATE" in form[-1]:
+            made = [form[0], form[1].replace("COLLATE {}", "COLLATE NoCase")]
+        else:
+            made = form
+        made = [each.replace("{}", word) for each in made]
+        # A column's own name keeps its case, as SQLite gives it.
+        found.append({(k, n.lower()): d for (k, n), d in read(*made).items()})
+    assert all(each == found[0] for each in found)
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        "SELECT a AS {} FROM t ORDER BY {}",
+        "SELECT a {} FROM t",
+        "SELECT {}(a) FROM t",
+    ],
+)
+def test_so_is_one_that_is_no_columns(view):
+    """An alias, and a function."""
+    one, *others = (
+        read(PLAIN, f"CREATE VIEW v AS {view.replace('{}', word)}")
+        for word in ("lower", "LOWER", '"lower"', '"Lower"', "[Lower]", "`Lower`")
+    )
+    assert all(changed(one, each) == set() for each in others)
+
+
+def test_the_names_of_tables_are_the_same_however_they_are_quoted():
+    tables = [PLAIN, "CREATE TABLE u (b text)"]
+    one, *others = (
+        read(
+            *tables,
+            f"CREATE VIEW v1 AS SELECT b FROM u JOIN {word}",
+            f"CREATE VIEW v2 AS SELECT a FROM u, {word}",
+            f"CREATE VIEW v3 AS SELECT a FROM {word}",
+            PROGRAM.format("1", f"INSERT INTO {word} VALUES (1, 2)"),
+            f"CREATE TRIGGER h AFTER INSERT ON {word} BEGIN SELECT 1; END",
+            f"CREATE TRIGGER j AFTER INSERT ON u BEGIN UPDATE {word} SET a = 1; END",
+            f"CREATE TABLE w (b text REFERENCES {word} ({column}))",
+        )
+        for word, column in (
+            *(("t", "name"), ("T", "NAME"), ('"t"', '"name"')),
+            *(('"T"', '"Name"'), ("[T]", "[Name]"), ("`T`", "`Name`")),
+        )
+    )
+    assert all(changed(one, each) == set() for each in others)
+
+
+def test_only_the_letters_of_ascii_have_no_case():
+    """To SQLite "é" and "É" are two columns."""
+    text = "CREATE TABLE t (é int, É int, CHECK ({} > 1))"
+    for one, other in (("é", "É"), ('"é"', '"É"')):
+        after = changed(read(text.format(one)), read(text.format(other)))
+        assert after == {("constraints", "t check")}
+
+
+def test_a_default_is_a_text_in_any_quotes_or_none():
+    text = "CREATE TABLE t (a text DEFAULT {})"
+    made = [read(text.format(word)) for word in ("New", '"New"', "[New]", "`New`")]
+    assert all(each == made[0] for each in made)
+    for one, other in (("New", "new"), ("null", '"null"'), ("TRUE", '"TRUE"')):
+        after = changed(read(text.format(one)), read(text.format(other)))
+        assert after == {("columns", "t.a")}
+    assert read(text.format("NULL")) == read(text.format("null"))
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE INDEX mine ON people (age + 2)",
+        "CREATE INDEX mine ON people (length(name), age)",
+        "CREATE INDEX mine ON people (age + 1 DESC)",
+        "CREATE INDEX mine ON people (age + 1 COLLATE NOCASE)",
+        "CREATE INDEX mine ON people (age + 1) WHERE age > 2",
+        "CREATE INDEX mine ON people (age)",
+    ],
+)
+def test_an_index_on_an_expression_is_read_as_that(sql):
+    """Somebody made it by hand, which is what the comparison is for."""
+    base = made(mine="CREATE INDEX mine ON people (age + 1)")
+    assert changed(made(), base) == {("indexes", "mine")}
+    assert changed(base, made(mine=sql)) == {("indexes", "mine")}
+    again = 'create index "mine" on "people"("AGE"+/* one */1 ASC)'
+    assert changed(base, made(mine=again)) == set()
+
+
+def test_an_index_on_a_full_text_tables_own_table_is_seen():
+    after = made(mine="CREATE INDEX mine ON words_docsize (sz)")
+    assert changed(made(), after) == {("indexes", "mine")}
+
+
+def test_the_order_of_unnamed_checks_does_not_count():
+    """A column that was altered has them in another."""
+    one = (
+        "CREATE TABLE t (a int CHECK (a > 0) CHECK (a < 9), CHECK (a <> 5), CHECK (1))"
+    )
+    other = (
+        "CREATE TABLE t (a int CHECK (a < 9) CHECK (a > 0), CHECK (1), CHECK (a<>5))"
+    )
+    assert changed(read(one), read(other)) == set()
+
+
+def test_tokens_in_their_one_form():
+    sql = '0x1F 0X1f 1.5E3 .5 [a "b] `c``d` "e""f" \'it\'\'s\''
+    assert schema_read.tokens(sql, "it") == [
+        *("0x1f", "0x1f", "1.5e3", ".5"),
+        *('"a ""b"', '"c`d"', '"e""f"', "'it''s'"),
+    ]
+
+
+def test_a_name_with_quotes_in_it_is_read():
+    odd = 'CREATE TABLE t ("say ""a""" int CHECK ("say ""a""" > 1))'
+    same = 'CREATE TABLE t ([say "a"] int CHECK (`say "a"` > 1))'
+    assert changed(read(odd), read(same)) == set()
+
+
+def test_two_objects_of_one_name_are_an_error():
+    """Else one would hide the other."""
+    tables = ['CREATE TABLE "a.b" (c int)', 'CREATE TABLE a ("b.c" int)']
+    with pytest.raises(schema_read.Unreadable, match="a.b.c is there twice"):
+        read(*tables)
+
+
 def test_a_quoted_keyword_is_no_keyword():
     """``"null"`` names a column, and ``null`` is none."""
     bare, quoted = (
@@ -382,7 +586,6 @@ def test_a_quoted_keyword_is_no_keyword():
         (["CREATE TABLE t (a int, b int AS (a + 1) STORED)"], "t has"),
         (["CREATE TABLE t (a int NOT NULL ON CONFLICT IGNORE)"], "t has"),
         (["CREATE TABLE t (a int, UNIQUE (a) ON CONFLICT IGNORE)"], "t has"),
-        (["CREATE TABLE t AS SELECT 1 AS a", "CREATE INDEX i ON t (a + 1)"], "index i"),
         (
             [
                 "CREATE TABLE t (a int REFERENCES u (b), "

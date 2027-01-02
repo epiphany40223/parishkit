@@ -2341,7 +2341,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 |---|---|---|
 | `preflight` | looks for what would fail the update, while Sync still runs: a one-off container that is there, a Sync that is held, a `trusted_proxies` in `sync.yaml` that could not get the network's subnet, and a `sync.yaml` that the running or the new release cannot read | refused |
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
-| `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
+| `barrier_on` | removes this run's own one-off that read the schema, if it is still there, and raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
 | `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot), and starts Sync again if it can't | given up: nothing was stopped, and the next try is in the next window |
 | `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log says how Sync is and what to do: for one that is held, to leave it alone; for one that is stopped, how to start it; for one that runs, the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
@@ -2418,6 +2418,15 @@ the reader knows it.
 **What cannot be compared refuses nothing,** as no server may be kept from a fix by this
 check: a release without the command (status 4) or without a fingerprint, one that is not
 verified, or a reading that failed. The log says "not compared", with the reason.
+A reading that Podman left behind is removed again at the barrier. If that fails too, the
+update is given up with nothing stopped, and the log has the command that removes it.
+
+**The one exception** is a reading that cannot be stopped, since it may still act: it
+ends the run with status 2, and the update waits for a person.
+
+**What a word in double quotes means** SQLite decides by what names there are: a text, if
+there is no such name. So the reader keeps the case of such a word, unless it is surely a
+name.
 
 ### The snapshot
 

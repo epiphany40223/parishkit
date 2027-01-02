@@ -533,7 +533,7 @@ later release may add any of them.
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
-| `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
+| `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing in it | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
 
 An answer is one line of ASCII JSON on standard output; its reader ignores
@@ -611,7 +611,9 @@ know gives 1, not 4, while the file cannot be read.
   have; a network is written in its shortest form. The host's tools compare two
   files by it ([Host files](../host-tooling/spec.md#host-files)).
 - **`schema-fingerprint`** prints names and digests, never data or a definition. It
-  fails (1), and names the object, if it cannot take a definition apart: that is never
+  opens the database for reading only. While Sync is stopped, SQLite may still leave an
+  empty write-ahead log (`-wal`) and its index (`-shm`) beside it, which the next to
+  open the database uses or removes. It fails (1), and names the object, if it cannot take a definition apart: that is never
   an answer without the object.
 - **`migrate`** only goes forward. On the database of a newer release it
   changes nothing and still exits 0, so 0 does not say that the database is

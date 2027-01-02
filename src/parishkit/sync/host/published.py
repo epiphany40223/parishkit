@@ -21,7 +21,8 @@ NAMED = 50
 REPORT_IT = (
     "If somebody here changed the database by hand, have them undo exactly that, and "
     "change nothing else in it. If nobody did, tell us what the log says of it: "
-    f"{state.HELP}. That page is public."
+    f"{state.HELP}. That page is public: look first, and leave out any name that a "
+    "person at your parish made."
 )
 # The record's list of accepted differences, as ``Record.unread`` names it.
 ACCEPTED = "upgrade.accepted_schema_differences"

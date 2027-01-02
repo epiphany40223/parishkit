@@ -2879,8 +2879,8 @@ decision, *Proposed* until the Administrator approves them.
     index and foreign-key pragmas. For SQLite, `sqlite_master`'s SQL
     text is read only for the facts that no pragma reports: checks,
     triggers, views, whether a foreign key is deferred,
-    `AUTOINCREMENT`, a column's collation, a partial index's condition,
-    and a full-text table's definition. That text keeps each object as
+    `AUTOINCREMENT`, a column's collation, an index's expressions, a
+    partial one's condition, and a full-text table's definition. That text keeps each object as
     it was typed, and `ALTER TABLE`, a rename or Django's rebuilding of
     a table leave other text in an equal schema. So each of these facts
     is read into a form of its own, and no table's whole text is ever

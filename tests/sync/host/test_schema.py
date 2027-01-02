@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from hosttools import fakecosign
 from hosttools.fakecurl import scripted
+from hosttools.fakeprogram import ended
 
 from parishkit import schema_fingerprint
 from parishkit.hosttools import releases
@@ -199,6 +200,49 @@ def test_a_one_off_that_stays_is_said_too(host, monkeypatch):
     assert "Remove it by hand" in schema.schema_read(Hook(host), ONE)
 
 
+def hangs(host, monkeypatch, removals):
+    """Have the reading hang and go on, and as many ``removals`` of it fail; return the
+    names that were to be removed."""
+    real, asked = host.podman._rm, []
+    host.podman.answers["schema-fingerprint"] = lambda *_: Outcome(
+        -15, timed_out=True, leaves=True
+    )
+
+    def remove(name, call):
+        if not oneoff.is_name(name):
+            return real(name, call)
+        asked.append(name)
+        if len(asked) <= removals:
+            return ended(Outcome(125, b"Error: the store is locked\n"), call)
+        return real(name, call)
+
+    monkeypatch.setattr(host.podman, "_rm", remove)
+    return asked
+
+
+def test_a_reading_that_went_on_is_removed_once_more_before_sync_stops(
+    host, monkeypatch
+):
+    """Else ``quiesce``, and every later run, would refuse for what it left."""
+    asked = hangs(host, monkeypatch, 1)
+    status, said = run(host)
+    assert status == 0 and updated(host), said
+    assert "not compared: " in said and "It may still be running" in said
+    assert asked[0] == asked[1] and len({*asked}) == 1
+    assert not [name for name in host.podman.containers if oneoff.is_name(name)]
+
+
+def test_one_that_still_cannot_be_removed_is_said_and_stops_the_update(
+    host, monkeypatch
+):
+    files = mine(host)
+    asked = hangs(host, monkeypatch, 2)
+    status, said = run(host)
+    del host.podman.containers[asked[0]]
+    assert status != 0 and undone(host, files) is None
+    assert said.count("Remove it by hand: ") == 2 and "is still there" in said
+
+
 # Whole updates.
 
 
@@ -221,6 +265,7 @@ def test_a_database_that_differs_is_not_updated_and_sync_goes_on(host):
     assert status != 0 and undone(host, files) is None
     assert f"In the database only: index by_hand (found {A})." in said
     assert "1 difference, named in the update log" in said
+    assert "public: look first, and leave out any name that a person" in said
     assert "refused before anything stopped" in said and state.HELP in said
     # The way to do it all the same.
     assert f"sudo parishkit-sync-update --now --to {TWO.tag} " in said

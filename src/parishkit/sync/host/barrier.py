@@ -79,7 +79,7 @@ GO_ON = (
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
-LIMITS = {"barrier_on": 500.0, "quiesce": 14300.0}
+LIMITS = {"barrier_on": 600.0, "quiesce": 14300.0}
 # ``busy`` has the shared limit of 300. After so many it has no time for one call more.
 ENOUGH = 200.0
 
@@ -230,7 +230,15 @@ def ours(reason):
 def barrier_on(context):
     """Have Sync start nothing more: raise its maintenance flag, unless somebody's is
     up. A Sync that is stopped starts nothing. ``HookFailed``, with nothing stopped, if
-    nobody can tell whose the flag is that is up."""
+    nobody can tell whose the flag is that is up.
+
+    First the one-off that read the schema is removed once more: a Podman that hung may
+    have kept it, and ``quiesce`` and every later run would refuse for it."""
+    try:
+        one_off = oneoff.name(1, context.run_id)  # ``schema_read`` makes no other.
+        calls.OneOffs(context.run_id).remove(context.run, one_off)
+    except HookFailed as error:
+        context.note(str(error))
     update = Update(context)
     found = update.look()
     if found is None:

@@ -12,16 +12,18 @@ its own:
 
 - of a table: its checks, whether each foreign key is deferred, ``AUTOINCREMENT``, and
   each column's collation;
-- of an index: the condition of a partial one;
+- of an index: the condition of a partial one, and an expression in place of a column;
 - of the full-text search table, a trigger and a view: the definition.
 
 An expression is kept as its tokens (``tokens``), in which quotes, case, comments and
-spaces do not count, unless they mean something.
+spaces do not count, unless they mean something. SQLite takes a word in double quotes
+for a text where it finds no such name, so such a word keeps its case unless it is
+surely a name (``settled``).
 
 **What cannot be taken apart is an error that names the object** (``Unreadable``), never
 "no difference". So the reader knows only the clauses that Sync's own tables can have:
-a migration that uses another (a generated column, an index on an expression) fails the
-tests until it is added here.
+a migration that uses another (a generated column, say) fails the tests until it is
+added here.
 
 A change of what is rendered here also raises ``schema_fingerprint.FORMAT_VERSION``;
 a test holds the two together.
@@ -32,6 +34,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import string
 from dataclasses import dataclass, field
 
 from parishkit import schema_fingerprint
@@ -61,8 +64,15 @@ RESERVED = """
     true false
 """
 KEYWORDS = frozenset(RESERVED.split())
+# The bare words that are a value of their own after DEFAULT: any other is a text.
+VALUES = frozenset(
+    ("null", "true", "false", "current_date", "current_time", "current_timestamp")
+)
+# What each table has besides its columns.
+ROWID = frozenset(("rowid", "oid", "_rowid_"))
+# SQLite's own spaces: what else Python calls one is a letter to it.
 TOKEN = re.compile(
-    r"""(?P<space>\s+|--[^\n]*|/\*.*?\*/)
+    r"""(?P<space>[ \t\n\f\r]+|--[^\n]*|/\*.*?\*/)
     |(?P<text>[xX]?'(?:[^']|'')*')
     |(?P<quoted>"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\])
     |(?P<number>(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?![\w$]))
@@ -71,6 +81,8 @@ TOKEN = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 PLAIN = re.compile(r"[^\W\d][\w$]*")
+# SQLite knows the case of these letters alone: "é" and "É" are two names.
+LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 # What a foreign key does when its target goes or changes.
 ACTIONS = (
     *(("set", "null"), ("set", "default"), ("cascade",), ("restrict",)),
@@ -85,10 +97,19 @@ class Unreadable(ValueError):
 def identifier(name):
     """A name in the one form that it has here, however it was quoted: a word, unless
     it would then mean something else."""
-    lowered = name.lower()
+    lowered = name.translate(LOWER)
     if PLAIN.fullmatch(name) and lowered not in KEYWORDS:
         return lowered
-    return '"' + lowered.replace('"', '""') + '"'
+    return _quoted(lowered)
+
+
+def spelled(text):
+    """A word that is a text, or may be one: as ``identifier``, but in its own case."""
+    return identifier(text) if text == text.translate(LOWER) else _quoted(text)
+
+
+def _quoted(text):
+    return '"' + text.replace('"', '""') + '"'
 
 
 def _unquoted(text):
@@ -97,20 +118,115 @@ def _unquoted(text):
     return text[1:-1] if end == "]" else text[1:-1].replace(end * 2, end)
 
 
+class Token(str):
+    """A token in its one form, and how it is if it is a text (``spelled``)."""
+
+    spelled = ""
+    double = False  # Whether it was in double quotes.
+
+
 def tokens(sql, what):
-    """The SQL of the object ``what`` as its tokens, each in one form: a text and a
-    number as written, a name as ``identifier`` has it, any other word in lower case."""
+    """The SQL of the object ``what`` as its tokens, each in one form: a text as
+    written, a name as ``identifier`` has it, any other word in lower case."""
     found, at = [], 0
     while at < len(sql):
         each = TOKEN.match(sql, at)
         if each is None:
             raise Unreadable(f"the definition of {what} cannot be read at {at}")
         at, kind = each.end(), each.lastgroup
+        if kind == "space":
+            continue
+        text = each[0]
         if kind == "quoted":
-            found.append(identifier(_unquoted(each[0])))
-        elif kind != "space":
-            found.append(each[0] if kind == "text" else each[0].lower())
+            text = _unquoted(text)
+            token = Token(identifier(text))
+        else:
+            token = Token(text if kind == "text" else text.translate(LOWER))
+        token.spelled = spelled(text) if kind in ("quoted", "word") else str(token)
+        token.double = each[0].startswith('"')
+        found.append(token)
     return found
+
+
+def settled(found, names):
+    """The tokens of an expression in which ``names`` are known, each in its one form: a
+    word in double quotes keeps its case unless it is one of them, or stands where only
+    a name can."""
+    return [
+        each.spelled
+        if each.double and each not in names and not _named(found, at)
+        else each
+        for at, each in enumerate(found)
+    ]
+
+
+def _named(found, at):
+    """Whether only a name can be at ``at``: before or behind a dot, before a
+    parenthesis, after one of some words, or right behind a value, as its alias."""
+    last = found[at - 1] if at else ""
+    if "." in (last, *found[at + 1 : at + 2]) or found[at + 1 : at + 2] == ["("]:
+        return True
+    if last == "from":
+        return found[at - 2 : at - 1] != ["distinct"]  # IS DISTINCT FROM has a value.
+    if last in ("as", "collate", "into", "join", "update"):
+        return True
+    return last not in KEYWORDS and re.match(r"[\w\"')]", last) is not None
+
+
+def default(sql, what):
+    """A column's default. It knows no names, so a word by itself is a text, in
+    whatever quotes or in none."""
+    found = tokens(sql, what)
+    if len(found) == 1 and found[0] not in VALUES:
+        return [found[0].spelled]
+    return settled(found, ())
+
+
+def view(sql, what, columns):
+    """The definition of a view: names alone, and its statement. ``columns`` has those
+    of each table."""
+    found = tokens(sql, what)
+    if "as" not in found:
+        raise Unreadable(f"the definition of {what} has no statement")
+    head = found.index("as")
+    return [*found[:head], *_statement(found[head:], columns)]
+
+
+def trigger(sql, what, columns):
+    """The definition of a trigger: before its condition are only names, the condition
+    knows none, and then come statements."""
+    found = tokens(sql, what)
+    if "begin" not in found:
+        raise Unreadable(f"the definition of {what} has no statements")
+    body = found.index("begin")
+    head = found.index("when") if "when" in found[:body] else body
+    made, rest = [*found[:head], *settled(found[head:body], ())], found[body:]
+    while ";" in rest:
+        end = rest.index(";") + 1
+        made += _statement(rest[:end], columns)
+        rest = rest[end:]
+    return made + rest
+
+
+def _statement(found, columns):
+    """The tokens of a statement. It knows the columns of each table in it, and each
+    alias; but those of the table that it inserts into only where it lists them."""
+    names, own, listed, made, clause = set(ROWID), set(), True, [], ""
+    for last, each in zip(["", *found], found, strict=False):
+        (own if last == "into" else names).update(columns.get(each, ()))
+        if each in ("(", "select", "from", "where", "group", "order"):
+            clause = each
+        another = last == "," and clause == "from" and each in columns
+        if last == "as" or another:
+            names.add(each)
+    for at, each in enumerate(found):
+        if each in ("select", "values", "conflict"):
+            listed = each == "conflict"
+        known = names | own if listed else names
+        if found[max(at - 4, 0) : at - 3] == ["raise"]:
+            known = ()  # Its message.
+        made.append(settled(found, known)[at])
+    return made
 
 
 class Clauses:
@@ -309,8 +425,10 @@ def _default(part):
         part.one()
 
 
-def condition(sql, what):
-    """The condition of the partial index ``what``."""
+def index(sql, what, names):
+    """The parts of the index ``what``, as expressions without their direction, which
+    its pragma has, and the condition of a partial one, or None. ``names`` are its
+    table's."""
     clauses = Clauses(tokens(sql, what), what)
     clauses.need("create")
     clauses.take("unique")
@@ -318,20 +436,31 @@ def condition(sql, what):
     clauses.name()
     clauses.need("on")
     clauses.name()
-    clauses.group()
+    parts = []
+    for part in clauses.parts():
+        if part.left[-1:] in (["asc"], ["desc"]):
+            part.left.pop()
+        parts.append(settled(part.left, names))
+    if not clauses.left:
+        return parts, None
     clauses.need("where")
     if not clauses.left:
         raise clauses.unknown()
-    return clauses.left
+    return parts, settled(clauses.left, names)
 
 
 def virtual(sql, what):
-    """The module of the virtual table ``what``, and what it is given."""
+    """The module of the virtual table ``what``, and what it is given. The module
+    reads an option's value, so that keeps its case."""
     clauses = Clauses(tokens(sql, what), what)
     clauses.need("create", "virtual", "table")
     clauses.name()
     clauses.need("using")
-    module, given = clauses.name(), clauses.group()
+    module, given, value = clauses.name(), [], False
+    for each in clauses.group():
+        value = each != "," and value
+        given.append(each.spelled if value else each)
+        value = value or each == "="
     clauses.end()
     return [module, given]
 
@@ -351,6 +480,19 @@ class Inventory:
             "SELECT type, name, tbl_name, sql FROM sqlite_master"
         ):
             self.sql[kind, name] = (on, sql)
+        # What is on a table or refers to one has its name as it was typed there.
+        self.named = {
+            identifier(name): name
+            for kind, name in self.sql
+            if kind in ("table", "view")
+        }
+        self.columns = {}
+        for name, column in self.rows(
+            "SELECT t.name, c.name FROM pragma_table_list AS t, "
+            "pragma_table_xinfo(t.name) AS c "
+            "WHERE t.schema = 'main' AND t.type IN ('table', 'shadow')"
+        ):
+            self.columns.setdefault(identifier(name), {*ROWID}).add(identifier(column))
         for name, kind, without_rowid, strict in self.rows(
             "SELECT name, type, wr, strict FROM pragma_table_list "
             "WHERE schema = 'main' ORDER BY name"
@@ -364,14 +506,17 @@ class Inventory:
                     "relations", name, [kind, *virtual(self.text(kind, name), name)]
                 )
             elif kind == "view":
-                self.add("relations", name, [kind, tokens(self.text(kind, name), name)])
+                made = view(self.text(kind, name), name, self.columns)
+                self.add("relations", name, [kind, made])
             else:
-                # A full-text table's own: that table's definition decides what it is.
+                # A full-text table's own: that table's definition decides what it is,
+                # but for an index that somebody gave it.
                 self.add("relations", name, [kind])
+                self.indexes(name, ("c",))
         for (kind, name), (on, sql) in self.sql.items():
             if kind == "trigger":
-                what = f"{on}.{name}"
-                self.add("triggers", what, tokens(sql, what))
+                what = f"{self.named.get(identifier(on), on)}.{name}"
+                self.add("triggers", what, trigger(sql, what, self.columns))
 
     def rows(self, query, *given):
         """All that ``query`` gives."""
@@ -402,17 +547,21 @@ class Inventory:
         )
         if [identifier(each[1]) for each in columns] != said.columns:
             raise Unreadable(f"the definition of {name} has other columns than it")
-        for at, column, kind, not_null, default, key, hidden in columns:
+        for at, column, kind, not_null, value, key, hidden in columns:
             what = f"{name}.{column}"
-            default = None if default is None else tokens(default, what)
+            value = None if value is None else default(value, what)
+            kind = kind.translate(LOWER)
             collation = said.collations.get(identifier(column), "binary")
-            definition = [at, kind.lower(), not_null, default, key, hidden, collation]
+            definition = [at, kind, not_null, value, key, hidden, collation]
             self.add("columns", what, definition)
+        names = self.columns[identifier(name)]
         for check, expressions in said.named.items():
-            self.add("constraints", f"{name} check {check}", expressions)
+            made = [settled(each, names) for each in expressions]
+            self.add("constraints", f"{name} check {check}", made)
         for column, expressions in said.unnamed.items():
             what = f"{name}.{column}" if column else name
-            self.add("constraints", f"{what} check", sorted(expressions))
+            made = sorted(settled(each, names) for each in expressions)
+            self.add("constraints", f"{what} check", made)
         self.references(name, said.deferred)
         self.indexes(name)
 
@@ -424,8 +573,10 @@ class Inventory:
             "FROM pragma_foreign_key_list(?) ORDER BY id, seq",
             name,
         ):
+            target = self.named.get(identifier(target), target)
             key = keys.setdefault(number, (target, on_update, on_delete, []))
-            key[3].append(pair)
+            column, other = pair
+            key[3].append([column, None if other is None else identifier(other)])
         seen = set()
         for target, on_update, on_delete, pairs in keys.values():
             columns = [column for column, _ in pairs]
@@ -439,24 +590,31 @@ class Inventory:
         if seen != deferred.keys():
             raise Unreadable(f"{name} lacks a foreign key of its definition")
 
-    def indexes(self, name):
-        """A table's indexes. Those that SQLite makes for a key are constraints, as
-        their names only count them."""
-        for index, unique, origin, partial in self.rows(
+    def indexes(self, name, origins=("c", "u", "pk")):
+        """A table's indexes of these ``origins``: made by themselves, or by SQLite for
+        a key. The latter are constraints, as their names only count them."""
+        for made, unique, origin, partial in self.rows(
             'SELECT name, "unique", origin, partial FROM pragma_index_list(?)', name
         ):
+            if origin not in origins:
+                continue
             parts = self.rows(
                 'SELECT name, "desc", coll FROM pragma_index_xinfo(?) '
                 "WHERE key = 1 ORDER BY seqno",
-                index,
+                made,
             )
-            columns = [part[0] for part in parts]
-            if None in columns:
-                raise Unreadable(f"the index {index} is on an expression")
-            parts = [[column, desc, coll.lower()] for column, desc, coll in parts]
+            columns, where = [part[0] for part in parts], None
+            parts = [
+                [column, desc, coll.translate(LOWER)] for column, desc, coll in parts
+            ]
             if origin == "c":
-                where = condition(self.text("index", index), index) if partial else None
-                self.add("indexes", index, [name, unique, parts, where])
+                if partial or None in columns:
+                    names = self.columns[identifier(name)]
+                    said, where = index(self.text("index", made), made, names)
+                    for part, expression in zip(parts, said, strict=True):
+                        if part[0] is None:  # An expression, or the row's number.
+                            part[0] = expression
+                self.add("indexes", made, [name, unique, parts, where])
             else:
                 key = {"u": "unique", "pk": "primary key"}[origin]
                 self.add("constraints", f"{name} {key} ({', '.join(columns)})", parts)
