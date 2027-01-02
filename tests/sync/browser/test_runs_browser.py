@@ -411,6 +411,32 @@ def log(page, runs, monkeypatch):
     return more
 
 
+@pytest.fixture
+def read(page, log):
+    """The same page with a clock that can run ahead. Gives a function that
+    lets the log's next read come now, in place of after its wait, and waits
+    for its answer. The waits themselves are in test_polling_browser.py."""
+    sent = []
+
+    def of_the_log(request):
+        """Whether the log sent it."""
+        return request.headers.get("x-parishkit-region") == "runs-log"
+
+    def ahead():
+        """Run the clock until the next read is out, and no further: 20 s
+        without an answer would make it a failed one."""
+        with page.expect_response(lambda found: of_the_log(found.request)):
+            sent.clear()
+            for _ in range(36):
+                if not sent:
+                    page.clock.run_for(500)
+
+    page.on("request", lambda each: of_the_log(each) and sent.append(each))
+    page.clock.install()
+    visit(page, page.url)
+    return ahead
+
+
 def last_line(page, number):
     """Wait until the newest line on the page is this one."""
     expect(page.locator(".runs-log-words").last).to_have_text(
@@ -435,15 +461,17 @@ def test_the_log_follows_its_newest_line(page, log, width):
     expect(page.locator(JUMP)).to_have_attribute("aria-disabled", "true")
 
 
-def test_scrolled_up_the_log_stays_where_it_is(page, log):
+def test_scrolled_up_the_log_stays_where_it_is(page, log, read):
     """The person reads on. The line says so, and how many lines came; Jump
     to latest shows them and keeps the focus."""
     page.evaluate("document.getElementById('runs-log').scrollTop = 100")
     expect(page.locator(LOG_LINE)).to_have_text("Paused while you read.")
     before = where(page, ["#runs-log", "#runs-waiting-h", JUMP])
     log(1)
+    read()
     expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
     log(2)
+    read()
     expect(page.locator(BELOW)).to_have_text("3 new lines below.", timeout=15_000)
     assert page.evaluate(SCROLLED) == 100
     assert where(page, ["#runs-log", "#runs-waiting-h", JUMP]) == before
@@ -477,11 +505,12 @@ def test_selected_text_stays_in_the_log(page, log):
     assert page.evaluate("String(window.getSelection())")
 
 
-def test_the_log_keeps_a_limited_number_of_lines(page, log):
+def test_the_log_keeps_a_limited_number_of_lines(page, log, read):
     """Following, the newest. Nothing is taken from above what a person reads,
     so then it stops before there are too many, and Jump to latest shows what
     is newest by then."""
     log(30)
+    read()
     last_line(page, 69)
     assert page.evaluate(NUMBERS) == list(range(20, 70))
     page.evaluate("document.getElementById('runs-log').scrollTop = 0")
@@ -489,9 +518,11 @@ def test_the_log_keeps_a_limited_number_of_lines(page, log):
     for lines in (40, 40):
         below = page.locator(BELOW).inner_text()
         log(lines)
+        read()
         expect(page.locator(BELOW)).not_to_have_text(below, timeout=15_000)
     expect(page.locator(BELOW)).to_have_text("80 new lines below.")
     log(40)
+    read()
     expect(page.locator(BELOW)).to_have_text(MANY, timeout=15_000)
     assert page.evaluate(NUMBERS) == list(range(20, 150))
     assert page.evaluate(SCROLLED) == 0
@@ -500,7 +531,7 @@ def test_the_log_keeps_a_limited_number_of_lines(page, log):
     assert page.evaluate(NUMBERS) == list(range(140, 190))
 
 
-def test_resizing_keeps_to_the_end(page, log):
+def test_resizing_keeps_to_the_end(page, log, read):
     """A phone that is turned wraps the lines anew. It follows on, and a person
     who reads earlier lines isn't taken from them."""
     sizes = [(390, 844), (844, 390), (390, 844), (1440, 900), (320, 600)]
@@ -509,12 +540,14 @@ def test_resizing_keeps_to_the_end(page, log):
         page.wait_for_function(AT_END)
         expect(page.locator(LOG_LINE)).to_have_text(FOLLOWING)
         log(1)
+        read()
         last_line(page, number)
         page.wait_for_function(AT_END)
     page.evaluate(SCROLL_UP)
     expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
     page.set_viewport_size({"width": 1440, "height": 900})
     log(1)
+    read()
     expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
     expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
 
@@ -528,7 +561,7 @@ def fail_the_log(route):
 
 
 @pytest.mark.parametrize("width", [1440, 640, 480, 390, 320])
-def test_nothing_the_log_says_moves_what_is_below(page, log, width):
+def test_nothing_the_log_says_moves_what_is_below(page, log, read, width):
     """Paused, with few or many lines below, and when the reads fail."""
     page.set_viewport_size({"width": width, "height": 900})
     page.wait_for_function(AT_END)
@@ -542,15 +575,18 @@ def test_nothing_the_log_says_moves_what_is_below(page, log, width):
     expect(page.locator(LOG_LINE)).to_have_text(PAUSED)
     same()
     log(1)
+    read()
     expect(page.locator(BELOW)).to_have_text("1 new line below.", timeout=15_000)
     same()
     # A full answer may have left some out, so none of it is added.
     log(60)
+    read()
     expect(page.locator(BELOW)).to_have_text(MANY, timeout=15_000)
     assert page.evaluate(NUMBERS) == list(range(0, 41))
     same()
     page.route("**/runs/?after=*", fail_the_log)
-    page.evaluate(READ_NOW)
+    for _ in range(3):
+        read()
     expect(page.locator(LOG_LINE)).to_contain_text(
         "Couldn't check for updates", timeout=20_000
     )
@@ -642,15 +678,18 @@ def test_each_line_is_shown_once_whatever_drops_a_read(page, log):
     assert page.evaluate(NUMBERS) == list(range(0, 46))
 
 
-def test_reads_of_the_log_that_fail(page, log):
+def test_reads_of_the_log_that_fail(page, log, read):
     """Its own line says so after the third, and no longer once one succeeds."""
     page.route("**/runs/?after=*", fail_the_log)
     log(1)
+    for _ in range(3):
+        read()
     expect(page.locator(LOG_LINE)).to_contain_text(
         "Couldn't check for updates", timeout=20_000
     )
     expect(page.locator(LINE)).to_have_text("")
     page.unroute("**/runs/?after=*", fail_the_log)
+    read()
     expect(page.locator(LOG_LINE)).to_have_text(
         "Following the latest lines.", timeout=20_000
     )
