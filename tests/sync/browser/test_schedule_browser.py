@@ -129,10 +129,10 @@ def test_the_parishs_zone_is_named_where_the_browsers_is_another(
     try:
         visit(page, app.url(TAB))
         words = page.locator("#sched-state-sync [data-sched-zone]")
-        for _ in range(2):
+        for hours in ("3", "6"):
             expect(words).to_have_text("Eastern (New York)")
             expect(words).to_be_visible(visible=zone == "Asia/Tokyo")
-            page.fill("#sched-sync-hours", "3")
+            page.fill("#sched-sync-hours", hours)
             page.click("#sched-save-sync")
             expect(page.locator("#sched-status-sync-outcome")).to_have_text("Saved.")
     finally:
