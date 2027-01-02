@@ -390,3 +390,16 @@ def test_production_collects_hashed_names_and_rewrites_the_import(tmp_path):
         assert f'@import url("../{stored}");' in text
         assert f'@import url("../parishkit/{name}")' not in text
         assert (tmp_path / stored).is_file()
+
+
+SCRIPTS = sorted([*SYNC.glob("**/static/**/*.js"), *FAMILY.rglob("*.js")])
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda path: path.name)
+def test_no_script_has_two_functions_of_one_name(script):
+    """Of two in the same scope the later one silently takes every call. Read by
+    indentation: those of the script's outermost function, or of the script."""
+    names = re.findall(
+        r"^(?:  )?(?:async )?function\*? (\w+)", script.read_text("utf-8"), re.MULTILINE
+    )
+    assert [name for name in set(names) if names.count(name) > 1] == []

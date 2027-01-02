@@ -3346,7 +3346,7 @@
 
   /**
    * Notes what each part of ``root`` is, as the server sent it, if it is
-   * made of parts (``fill``).
+   * made of parts (``fillParts``).
    */
   function noteParts(root) {
     Array.prototype.forEach.call(root.children, function (part) {
@@ -3359,7 +3359,7 @@
    * each of its children has an id, and those that are the same in
    * ``content`` stay as they are: a live region then says only what is new.
    */
-  function fill(region, content) {
+  function fillParts(region, content) {
     if (!region.hasAttribute("data-poll-parts")) {
       region.replaceChildren(content);
       return;
@@ -3401,7 +3401,7 @@
     var drawOutcomes = keepOutcomes(region, content);
     var scrollBack = keepScroll(region);
     holdHeight(region);
-    fill(region, content);
+    fillParts(region, content);
     try {
       prepare(region);
       drawOutcomes();
