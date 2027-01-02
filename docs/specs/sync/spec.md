@@ -164,8 +164,33 @@ Consequences:
 - The installer disables `multipathd` (27 MB, useless on a single-disk VM)
   and adds a 1 GB swapfile as a safety net only.
 
-Re-measure once the core app exists
-([#2212](https://github.com/epiphany40223/parishkit/issues/2212)).
+Measured again on 2027-01-02 with Sync's own image, portal, scheduler and
+steps (arm64, container limited to 340 MB), as they were just before
+[#4580](https://github.com/epiphany40223/parishkit/pull/4580) was merged
+(da8862f2ae), with
+[`tools/sync-memory`](../../../tools/sync-memory/measure.sh). The jobs were made
+up: a download that writes a dataset of 7.4 MB, and jobs that read it, with the
+number of people of the parish above.
+
+| What ran, while pages were opened | Container at most, MB |
+|---|---|
+| No job | 101 |
+| One job | 173 |
+| Two jobs at once | 248 |
+| Three jobs at once | 329 |
+| One job that takes too much | ended at the limit, 340 |
+
+- Each step took at most 98 MB. What its process shares with the portal's
+  counts only once, so each adds about 75 MB to the container.
+- The container's use was read once a second, so a short peak may be higher.
+- The job that took too much was ended by the server, alone. The portal went on
+  answering, and the step says "It was stopped by the server, perhaps because
+  memory ran out."
+- With the 176 MB that the droplet's own system took, one job leaves about
+  110 MB of its 458 MB. So one at a time fits a 512 MB server, and two don't.
+- This was a container and not a server, and amd64 may differ a little. To be
+  confirmed on a real 512 MB server with the real download
+  ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)).
 
 ## Language and stack
 

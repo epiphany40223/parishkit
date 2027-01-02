@@ -320,8 +320,8 @@ transaction, or an outer read), which it joins and leaves to its owner.
   past 64 MB (other data fills the cap, or a reader kept the WAL from
   emptying) quiets the early trigger for 15 minutes, since a pass a minute
   later could do no better; hourly passes go on.
-  [#2214](https://github.com/epiphany40223/parishkit/issues/2214) may move
-  passes onto the scheduler; `run_pass` stays the entry point.
+  Passes have a thread of their own and not the scheduler's, so that none
+  holds up the start of a job.
 - **One pass at a time.** `post_worker_init` runs in every worker, so a pass
   first takes a database lease (`parishkit.sync.logbook.lease`): one row per
   job, holding the holder (host, process and a random part) and an expiry,

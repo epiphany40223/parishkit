@@ -119,6 +119,8 @@ OWNED = {
         "deploy/sync/*",
         "requirements/sync.txt",
         "requirements/sync-build.*",
+        # Measures Sync's memory by hand (#2214): no job runs it.
+        "tools/sync-memory/*",
     ),
     "stewardship": (
         "src/parishkit/stewardship/*",
