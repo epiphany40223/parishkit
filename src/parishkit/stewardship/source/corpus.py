@@ -323,6 +323,9 @@ def normalize_core(source, *, as_of, families=None, doubled=None):
         raise InvalidSourcePayload(
             "A shared source corpus and parish civil date are required."
         )
+    if source.rosters is not None:
+        # A roster that wasn't loaded would read as ended memberships (#2729).
+        raise InvalidSourcePayload("A source with only some rosters is refused.")
     _id(source.organization_id)
     if source.pledges or source.contributions:
         raise InvalidSourcePayload("Unscoped giving cannot be normalized as core data.")

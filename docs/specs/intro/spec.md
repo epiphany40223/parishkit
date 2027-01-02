@@ -436,7 +436,17 @@ contains both the HTTP client and the parish data model.
   the raw field is rewritten as those addresses joined by `"; "`), then
   filters per flags
   (`active_only`, `parishioners_only`, `include_deceased`,
-  `load_contributions`). Derived fields are namespaced with a `"py "` prefix
+  `load_contributions`). `rosters` (a `RosterChoice` of IDs) loads only
+  those WorkGroup and Ministry rosters, each of which costs at least one
+  request, and the lists of names of the kinds it uses
+  ([#2729](https://github.com/epiphany40223/parishkit/issues/2729)). The data
+  carries the choice, and a roster that was not loaded has no entry, while an
+  empty one has an entry without rows, so that the two can be told apart. Code
+  that takes each missing membership for one that has ended needs a full load;
+  Stewardship refuses any other. `today` gives the day by which a Ministry
+  membership is current, instead of the computer's own date. No command-line
+  tool uses either option, and nor does Stewardship. Derived fields are
+  namespaced with a `"py "` prefix
   (e.g. `"py members"`, `"py ministries"`, `"py emailAddresses"`) to separate
   them from raw API fields.
 - **Domain helpers** used across tools: email splitting/normalization,
