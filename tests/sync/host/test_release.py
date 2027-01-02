@@ -112,20 +112,29 @@ def workflow_checks():
             break
         body.append(line.strip())
     commands = "\n".join(body).replace("\\\n", " ").splitlines()
-    assert commands[3].startswith("if ")
-    return commands[:3]
+    # Not the two that must fail, which an `if` runs.
+    return [each for each in commands if each.startswith("cosign ")]
 
 
 def test_the_three_checks_are_the_workflows_own_commands_quiet_and_held():
     named = {
         "cosign": str(paths.COSIGN),
-        "${IDENTITY}": WHO,
+        "${identity}": WHO,
+        "${provenance}": cosign.PROVENANCE,
+        "${asset}": "/run/parishkit-sync-install/it",
+        "${asset}.sigstore.json": "/run/parishkit-sync-install/its",
         "${OIDC_ISSUER}": cosign.OIDC_ISSUER,
         "${REFERENCE}": IMAGE,
     }
     calls = verify_calls(IMAGE, WHO, 7)
+    file, *checks = workflow_checks()
+    work = paths.WORK_DIR
+    asset = cosign.verify_blob_call(
+        release.PINNED, release.SIGNED_BY, work / "it", work / "its", "1.2.3", 7
+    )
+    assert asset.argv == tuple(named.get(word, word) for word in shlex.split(file))
     expected = []
-    for command in workflow_checks():
+    for command in checks:
         # Each drops its standard output, as each call is quiet.
         assert command.endswith(" > /dev/null")
         words = shlex.split(command.removesuffix(" > /dev/null"))
@@ -147,7 +156,7 @@ def test_the_identity_is_the_workflows_run_of_the_releases_tag():
     workflow = (REPO / ".github/workflows/sync-release.yml").read_text()
     assert re.search(r"\n  SIGNER: (\S+)\n", workflow)[1] == release.SIGNER
     assert re.search(r"\n  OIDC_ISSUER: (\S+)\n", workflow)[1] == cosign.OIDC_ISSUER
-    # The push's identity, in "Name the image and its signer".
+    # The push's identity, in "Verify as the installer will".
     pushed = 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"'
     assert f"\n            {pushed}\n" in workflow
     assert WHO == (

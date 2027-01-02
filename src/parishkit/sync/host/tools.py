@@ -40,8 +40,8 @@ def named(*names):
 
 # The host command and the updater are built into Sync's image
 # (deploy/sync/Dockerfile) and installed from it. The installer is no part of an
-# image: it is to be an asset of each release (15.2). Its module is ``installer``,
-# since ``install`` is the shared one's name.
+# image: it is an asset of each release (deploy/sync/release_assets.py). Its module
+# is ``installer``, since ``install`` is the shared one's name.
 TOOLS: dict[str, build.Tool] = {
     "parishkit-sync": build.Tool(
         "parishkit-sync",

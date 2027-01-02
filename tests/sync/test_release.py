@@ -12,6 +12,7 @@ file (tests/sync), so a change to deploy/sync runs it.
 """
 
 import datetime
+import hashlib
 import importlib.util
 import json
 import re
@@ -64,15 +65,22 @@ def test_releases_run_on_sync_tags_and_a_dispatch(workflow):
 
 
 def test_each_job_has_only_the_permissions_it_needs(workflow):
-    """Nothing by default. Only publish can write packages, sign or attest,
-    and only release can write contents; the jobs a dry run reaches hold
-    neither."""
+    """Nothing by default. Only publish and sign can write packages, only sign
+    can sign or attest, and only release can write contents; the jobs a dry
+    run reaches hold none of these."""
     assert workflow["permissions"] == {}
     jobs = workflow["jobs"]
+    assert list(jobs) == [
+        *("validate", "build", "publish-gate", "publish", "sign", "release")
+    ]
     assert jobs["validate"]["permissions"] == {"actions": "read", "contents": "read"}
     assert jobs["build"]["permissions"] == {"contents": "read"}
     assert jobs["publish-gate"]["permissions"] == {"actions": "read"}
     assert jobs["publish"]["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+    }
+    assert jobs["sign"]["permissions"] == {
         "contents": "read",
         "packages": "write",
         "id-token": "write",
@@ -85,9 +93,10 @@ def test_each_job_has_only_the_permissions_it_needs(workflow):
 
 def test_a_dry_run_never_publishes(workflow):
     """publish runs for a sync-v tag push or a rehearsal on main, each only
-    once its gate passed; release for a tag push only, once publish passed.
-    Both say !cancelled() and name each result that must have passed, so
-    neither depends on how a skip in the job graph propagates."""
+    once its gate passed; sign for the same two, once publish passed; release
+    for a tag push only, once sign passed. Each says !cancelled() and names
+    each result that must have passed, so none depends on how a skip in the
+    job graph propagates."""
     jobs = workflow["jobs"]
     tag = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/sync-v')"
     rehearsal = (
@@ -102,12 +111,16 @@ def test_a_dry_run_never_publishes(workflow):
     )
     assert tag in publish and rehearsal in publish
     assert "dry-run" not in publish
+    sign = " ".join(jobs["sign"]["if"].split())
+    assert sign == publish.replace("needs.publish-gate.", "needs.publish.")
+    assert jobs["sign"]["needs"] == ["validate", "build", "publish"]
     release = " ".join(jobs["release"]["if"].split())
     assert release == (
         "${{ !cancelled() && needs.validate.result == 'success' && "
-        f"needs.publish.result == 'success' && {tag} }}}}"
+        "needs.publish.result == 'success' && "
+        f"needs.sign.result == 'success' && {tag} }}}}"
     )
-    assert jobs["release"]["needs"] == ["validate", "publish"]
+    assert jobs["release"]["needs"] == ["validate", "publish", "sign"]
     gate = " ".join(jobs["publish-gate"]["if"].split())
     assert tag in gate and rehearsal in gate
 
@@ -120,6 +133,9 @@ def test_publishing_waits_for_a_protected_environment(workflow):
     jobs = workflow["jobs"]
     chosen = "${{ github.event_name == 'push' && 'sync-release' || 'sync-rehearsal' }}"
     assert jobs["publish"]["environment"] == {"name": chosen}
+    # One approval: sign can't start without publish.
+    assert [name for name in jobs if "environment" in jobs[name]] == ["publish"]
+    assert "publish" in jobs["sign"]["needs"]
     gate = jobs["publish-gate"]
     assert "publish-gate" in jobs["publish"]["needs"]
     (step,) = gate["steps"]
@@ -164,7 +180,7 @@ def test_only_sync_image_names_are_built_pushed_signed_or_attested(workflow):
     for line in text.splitlines():
         if image_lines.search(line):
             assert "stewardship" not in line.lower(), line
-    name = steps(workflow["jobs"]["publish"])["Name the image and its signer"]["run"]
+    name = steps(workflow["jobs"]["publish"])["Name the image"]["run"]
     assert 'image="${SYNC_IMAGE}"' in name
     assert 'image="${SYNC_REHEARSAL_IMAGE}"' in name
 
@@ -238,7 +254,7 @@ def test_the_built_image_is_gated_described_and_smoke_tested(workflow):
     assert 'deploy/sync/smoke.sh "${IMAGE}" "${VERSION}"' in smoke["run"]
     names = list(build)
     assert names.index("Refuse fixable High or Critical findings") < names.index(
-        "Upload the image and its SBOM"
+        "Upload the image"
     )
 
 
@@ -247,40 +263,202 @@ def test_the_pushed_image_is_smoked_from_the_registry_by_digest(workflow):
     saved copy), checks it is the built image, and runs smoke.sh on it,
     before anything is signed."""
     publish = steps(workflow["jobs"]["publish"])
-    names = list(publish)
     smoke = publish["Smoke-test the pushed image, pulled by digest under Podman"]
     assert 'podman pull --quiet "${REFERENCE}"' in smoke["run"]
     assert "podman load" not in smoke["run"]
     assert 'deploy/sync/smoke.sh "${REFERENCE}" "${VERSION}"' in smoke["run"]
     assert smoke["env"]["SYNC_IMAGE_RUNTIME"] == "podman"
-    assert names.index(
-        "Smoke-test the pushed image, pulled by digest under Podman"
-    ) < names.index("Sign the image")
+    # Another job signs, once this one passed.
+    assert "cosign" not in str(workflow["jobs"]["publish"])
 
 
 def test_signing_and_attestations_go_to_the_registry_and_are_verified(workflow):
     """Keyless signature, provenance and SBOM attestations pushed to the
     registry, then verified with the exact identity (never a regexp), and
     another release's identity refused."""
-    publish = steps(workflow["jobs"]["publish"])
+    sign = steps(workflow["jobs"]["sign"])
     for name in ("Attest the image's build provenance", "Attest the image's SBOM"):
-        assert publish[name]["with"]["push-to-registry"] is True
-    assert publish["Sign the image"]["run"] == 'cosign sign --yes "${REFERENCE}"'
-    verify = publish["Verify as the installer will"]["run"]
+        given = sign[name]["with"]
+        assert given["push-to-registry"] is True
+        # It needs a permission that the job doesn't have.
+        assert given["create-storage-record"] is False
+    assert sign["Sign the image"]["run"] == 'cosign sign --yes "${REFERENCE}"'
+    verify = sign["Verify as the installer will"]["run"]
     assert "regexp" not in WORKFLOW.read_text()
-    assert verify.count('--certificate-identity "${IDENTITY}"') == 3
+    # The image's signature and two attestations, and each file's own.
+    assert verify.count('--certificate-identity "${identity}"') == 4
     assert "https://slsa.dev/provenance/v1" in verify
     assert "https://spdx.dev/Document/v2.3" in verify
-    assert '--certificate-identity "${WRONG}"' in verify
-    assert "io.parishkit.sync.caddy-image" in verify
+    assert verify.count('--certificate-identity "${wrong}"') == 2
     env = workflow["env"]
     assert env["SIGNER"] == (
         "https://github.com/epiphany40223/parishkit/.github/workflows/sync-release.yml"
     )
     assert env["OIDC_ISSUER"] == "https://token.actions.githubusercontent.com"
-    name = publish["Name the image and its signer"]["run"]
-    assert 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"' in name
-    assert 'identity="${SIGNER}@refs/heads/main"' in name
+    assert 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"' in verify
+    assert 'identity="${SIGNER}@refs/heads/main"' in verify
+
+
+def test_nothing_of_the_image_runs_where_it_is_signed(workflow):
+    """The sign job has the signing identity. It runs cosign, GitHub's actions and
+    this commit's own tools; it never has the image, and starts no container."""
+    sign = workflow["jobs"]["sign"]
+    used = {step["uses"].partition("@")[0] for step in sign["steps"] if "uses" in step}
+    assert used == {
+        "actions/checkout",
+        "actions/download-artifact",
+        "actions/upload-artifact",
+        "sigstore/cosign-installer",
+        "actions/attest-build-provenance",
+        "actions/attest",
+    }
+    (loaded,) = [
+        step["with"]["name"]
+        for step in sign["steps"]
+        if "download-artifact" in step.get("uses", "")
+    ]
+    assert loaded == "sync-sbom"
+    script = "\n".join(step.get("run", "") for step in sign["steps"])
+    assert "podman" not in script and "smoke.sh" not in script
+    assert set(re.findall(r"\bdocker (\S+(?: inspect)?)", script)) == {
+        "login",
+        "manifest inspect",
+    }
+    assert set(re.findall(r"\bpython3? (\S+)", script)) == {
+        "deploy/sync/release_assets.py",
+        '"${GITHUB_WORKSPACE}/tools/ci/release_record.py"',
+    }
+    assert "pip" not in script and "curl" not in script
+    # Nor does any other job sign.
+    for name, job in workflow["jobs"].items():
+        assert name == "sign" or not re.search(r"cosign (?:sign|attest)", str(job))
+        assert name == "sign" or "actions/attest" not in str(job)
+
+
+def test_what_goes_from_job_to_job_is_compared_with_an_output(workflow):
+    """An artifact could be replaced, a job's output can't: the image by its ID, the
+    SBOM and each file of the release by its sha256, each before it is used."""
+    jobs = workflow["jobs"]
+    publish, sign, last = (steps(jobs[name]) for name in ("publish", "sign", "release"))
+    downloads = {
+        (name, step["with"]["name"])
+        for name, job in jobs.items()
+        for step in job["steps"]
+        if "download-artifact" in step.get("uses", "")
+    }
+    assert downloads == {
+        ("publish", "sync-image"),
+        ("sign", "sync-sbom"),
+        ("release", "release-record"),
+    }
+    built = "${{ needs.build.outputs.image_id }}"
+    for name in (
+        "Load the built image",
+        "Compare the pushed image with the commit",
+        "Smoke-test the pushed image, pulled by digest under Podman",
+    ):
+        assert publish[name]["env"]["IMAGE_ID"] == built
+        assert re.search(r'test "\$\(.*\)" = "\$\{IMAGE_ID', publish[name]["run"])
+    names = list(publish)
+    assert names.index("Load the built image") < names.index(
+        "Push the image and record its digest"
+    )
+    sbom = sign["Check that the SBOM is the one the build job made"]
+    assert sbom["env"] == {"SBOM_SHA256": "${{ needs.build.outputs.sbom }}"}
+    assert sbom["run"] == (
+        'echo "${SBOM_SHA256}  ${RUNNER_TEMP}/sbom/sbom.spdx.json" '
+        "| sha256sum --check --strict"
+    )
+    made = sign["Make the release's files"]
+    assert made["env"]["INSTALLER"] == "${{ needs.build.outputs.installer }}"
+    assert made["env"]["SCRIPT"] == "${{ needs.build.outputs.script }}"
+    assert "sha256sum --check --strict" in made["run"]
+    names = list(sign)
+    signed = names.index("Sign the image")
+    assert names.index("Check that the SBOM is the one the build job made") < signed
+    assert names.index("Make the release's files") < signed
+    files = last["Publish the GitHub Release"]
+    assert files["env"]["FILES"] == "${{ needs.sign.outputs.files }}"
+    check_files = files["run"].index('test "${found}" != "${FILES}"')
+    assert check_files < files["run"].index("gh release upload")
+
+
+def test_the_image_is_compared_with_the_commit_before_it_is_signed(workflow):
+    """Once as it was built, and once as the registry gives it back; the record names
+    the updater of that one."""
+    jobs = workflow["jobs"]
+    for job, step, image in (
+        ("build", "Compare the image with the commit", "IMAGE_ID"),
+        ("publish", "Compare the pushed image with the commit", "REFERENCE"),
+    ):
+        found = steps(jobs[job])[step]
+        assert f'release_check.py image "${{{image}}}"' in found["run"]
+        assert '--commit "${COMMIT}"' in found["run"]
+        assert found["env"]["COMMIT"] == "${{ needs.validate.outputs.commit }}"
+    compared = steps(jobs["publish"])["Compare the pushed image with the commit"]["run"]
+    assert 'docker pull --quiet "${REFERENCE}"' in compared
+    made = steps(jobs["sign"])["Make the release's files"]["env"]
+    assert made["UPDATER_SHA256"] == "${{ needs.publish.outputs.updater_sha256 }}"
+    assert made["DIGEST"] == "${{ needs.publish.outputs.digest }}"
+
+
+def test_a_dry_run_makes_the_releases_files_too(workflow):
+    """A fault in them then stops it, and a release before anything is pushed."""
+    trial = steps(workflow["jobs"]["build"])["Make the release's files for a trial"]
+    real = steps(workflow["jobs"]["sign"])["Make the release's files"]
+    for step in (trial, real):
+        assert "deploy/sync/release_assets.py --version" in step["run"]
+        assert step["env"]["PREVIOUS"] == "${{ needs.validate.outputs.previous }}"
+        assert "bash -n" in step["run"]
+
+
+def test_the_files_are_made_and_the_updater_built_as_the_workflow_does(tmp_path):
+    """The scripts run this checkout's build tool as a program; what they make,
+    tests/sync/host/test_release_assets.py reads with Sync's own tools."""
+    assets = load("sync_release_assets", ROOT / "deploy/sync/release_assets.py")
+    updater = hashlib.sha256(check.built(check.UPDATER, "0.1.0")).hexdigest()
+    options = ["--version", "0.1.0", "--updater-sha256", updater, "--previous", "none"]
+    options += ["--image", f"ghcr.io/epiphany40223/parishkit-sync@sha256:{'a' * 64}"]
+    assert assets.main([*options, "--out", str(tmp_path / "out")]) == 0
+    assert len(list((tmp_path / "out").iterdir())) == 4
+    wrong = ["--version", "one", *options[2:], "--out", str(tmp_path / "other")]
+    assert assets.main(wrong) == 1
+    assert assets.EPOCH == check.EPOCH
+    dockerfile = (ROOT / "deploy/sync/Dockerfile").read_text()
+    assert f"SOURCE_DATE_EPOCH={check.EPOCH} " in dockerfile
+
+
+def test_a_published_release_is_never_made_again(workflow):
+    """A re-run of all jobs would else put another image under the same version,
+    signed as the first. So each job that could asks first, and only for a tag: a dry
+    run of main has the version of its last release."""
+    for name in ("validate", "publish", "sign"):
+        first, second = workflow["jobs"][name]["steps"][:2]
+        assert first["uses"].startswith("actions/checkout@")
+        assert second["run"] == "tools/ci/release-unpublished.sh", name
+        assert second["if"] == "${{ github.event_name == 'push' }}"
+        assert second["env"] == {"GH_TOKEN": "${{ github.token }}"}
+
+
+def test_what_a_later_job_needs_is_kept_as_long_as_a_run_can_live(workflow):
+    """An approval may take 30 days, and a run 35."""
+    kept = [
+        step["with"]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "upload-artifact" in step.get("uses", "")
+    ]
+    assert len(kept) == 3
+    for each in kept:
+        assert each["retention-days"] == 35 and each["overwrite"] is True
+
+
+def test_a_release_that_nobody_can_pull_is_not_published(workflow):
+    """GitHub may make a new package private. That job asks without a login."""
+    job = workflow["jobs"]["release"]
+    first = job["steps"][0]
+    assert "docker manifest inspect" in first["run"] and "exit 1" in first["run"]
+    assert "docker login" not in str(job)
 
 
 # ---------------------------------------------------------------------------

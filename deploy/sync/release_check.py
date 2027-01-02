@@ -28,16 +28,37 @@ the same grype report, weekly and on pull requests that change Sync's image
 files (#2516): there a refusal is the alert, and blocks nothing; here it
 blocks the release.
 
+``image``: what the image of this release has for a host is this checkout's
+(task 15.2). A host runs those files as root, and the image's signature only
+says which workflow built it. So the directory SHARE holds exactly the units,
+the Caddyfile and the two tools, byte for byte the checkout's or built from it
+again, all root's, with the modes the Dockerfile sets; and the image says that
+it is of this version, commit, Caddy image and kind of machine. Nothing in the
+image runs: a container is made, never started, and its files are copied out.
+The updater's sha256, for the release's record, is printed and, given
+--output ($GITHUB_OUTPUT), appended to that file as updater_sha256=.
+
+``previous``: prints the tag of the release before this one, by GitHub's list
+of published releases, or "none" before the first. A draft is none. With
+--releasing it refuses a version that is not newer than every published one.
+
 Exit status: 0 when the check passes, 1 when it refuses (or its inputs
 cannot be read), 2 for a usage error. Standard library only.
 """
 
 import argparse
 import datetime
+import hashlib
+import io
 import json
+import os
 import re
+import subprocess
 import sys
-from pathlib import Path
+import tarfile
+import tempfile
+import time
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 SYNC_LOCK = "requirements/sync.txt"
@@ -63,6 +84,13 @@ ENTRY_KEYS = {
     "review_by",
     "reason",
 }
+
+# What the image has for a host, and the tools that are built into it.
+SHARE = PurePosixPath("/usr/local/share/parishkit-sync")
+COMMAND, UPDATER = "parishkit-sync", "parishkit-sync-update"
+EPOCH = "315532800"  # The Dockerfile's, for the same bytes.
+# Sync's release tags, and no other product's.
+TAG = re.compile(r"sync-v((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})")
 
 
 def log(message):
@@ -319,6 +347,190 @@ def check_scan(image, report_path, accepted_path, today):
     return 0
 
 
+class Unanswered(Exception):
+    """A program gave no answer that can be used, which says nothing about what was
+    asked."""
+
+
+def answer(*command, env=None, limit=300):
+    """What ``command`` prints. Its messages go to the log."""
+    try:
+        ran = subprocess.run(
+            command, stdout=subprocess.PIPE, check=False, timeout=limit, env=env
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Unanswered(f"{' '.join(command[:2])}: {error}") from None
+    if ran.returncode:
+        raise Unanswered(f"{' '.join(command[:2])} failed (exit {ran.returncode})")
+    return ran.stdout
+
+
+def built(name, version):
+    """The host tool ``name`` as the Dockerfile builds it, from this checkout."""
+    environment = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    environment["SOURCE_DATE_EPOCH"] = EPOCH
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / name
+        # -B: no bytecode written into the checkout.
+        command = (sys.executable, "-B", "-m", "parishkit.sync.host.tools", name)
+        answer(*command, "--release", version, "--out", str(out), env=environment)
+        return out.read_bytes()
+
+
+def host_files(version):
+    """What the image must have at SHARE, by path: each file's bytes, or None for a
+    directory."""
+    host = SHARE / "host"
+    files = {SHARE: None, host: None}
+    deploy = ROOT / "deploy/sync"
+    for path in (deploy / "Caddyfile", *sorted((deploy / "host").iterdir())):
+        files[host / path.name] = path.read_bytes()
+    files[host / COMMAND] = built(COMMAND, version)
+    files[SHARE / UPDATER] = built(UPDATER, version)
+    return files
+
+
+def shipped(image):
+    """The entries of a tar archive of what ``image`` has at SHARE: each one's path,
+    kind, owner, mode and bytes."""
+    container = answer("docker", "create", image).decode().strip()
+    try:
+        archive = answer("docker", "cp", f"{container}:{SHARE}", "-")
+    finally:
+        try:
+            answer("docker", "rm", container)
+        except Unanswered as error:  # On a runner that is thrown away.
+            log(f"container {container} is left behind: {error}")
+    found = []
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            for entry in tar:
+                kind = "file" if entry.isreg() else "directory" if entry.isdir() else ""
+                data = tar.extractfile(entry).read() if entry.isreg() else None
+                mode, owner = entry.mode & 0o7777, (entry.uid, entry.gid)
+                found.append((SHARE.parent / entry.name, kind, owner, mode, data))
+    except tarfile.TarError as error:
+        raise Unanswered(f"docker cp gave no whole archive ({error})") from None
+    return found
+
+
+def file_differences(found, expected):
+    """How the entries ``found`` differ from the files ``expected``."""
+    seen = set()
+    for path, kind, owner, mode, data in found:
+        name = repr(str(path))  # The image's own word.
+        if path in seen:
+            yield f"{name} is there twice"
+        seen.add(path)
+        if path not in expected:
+            yield f"{name} does not belong there"
+            continue
+        wanted = expected[path]
+        if kind != ("directory" if wanted is None else "file"):
+            yield f"{name} is of another kind"
+            continue
+        if owner != (0, 0):
+            yield f"{name} is not root's"
+        if mode != (0o755 if wanted is None else 0o644):
+            yield f"{name} has the mode {mode:04o}"
+        if data != wanted:
+            yield f"{name} is not the checkout's"
+    for path in expected.keys() - seen:
+        yield f"{str(path)!r} is missing"
+
+
+def says(image):
+    """What ``image`` says of itself."""
+    try:
+        (found,) = json.loads(answer("docker", "image", "inspect", image))
+        labels = found["Config"]["Labels"] or {}
+        return {
+            "the system": found["Os"],
+            "the kind of machine": found["Architecture"],
+            "the version": labels.get("org.opencontainers.image.version"),
+            "the commit": labels.get("org.opencontainers.image.revision"),
+            "the Caddy image": labels.get("io.parishkit.sync.caddy-image"),
+        }
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Unanswered(f"docker image inspect: {error!r}") from None
+
+
+def check_image(image, version, commit, output):
+    """Exit status of ``image``."""
+    caddy = (ROOT / "deploy/sync/caddy-image").read_text().strip()
+    wanted = dict(
+        zip(
+            ("the system", "the kind of machine", "the version", "the commit")
+            + ("the Caddy image",),
+            ("linux", "amd64", version, commit, caddy),
+            strict=True,
+        )
+    )
+    try:
+        expected = host_files(version)
+        wrong = [
+            f"{what} is {found!r}, not {wanted[what]!r}"
+            for what, found in says(image).items()
+            if found != wanted[what]
+        ]
+        wrong += file_differences(shipped(image), expected)
+    except (Unanswered, OSError, ValueError) as error:
+        log(f"refused: the image could not be compared: {error}")
+        log("this is not the image's fault; re-run this run's failed jobs")
+        return 1
+    for each in sorted(wrong):
+        log(f"refused: the image is not this commit's: {each}")
+    if wrong:
+        log("never sign or use this image")
+        return 1
+    sha256 = hashlib.sha256(expected[SHARE / UPDATER]).hexdigest()
+    log(f"the image's {len(expected) - 2} host files are this commit's")
+    print(f"updater_sha256={sha256}")
+    if output is not None:
+        with open(output, "a", encoding="ascii") as stream:
+            stream.write(f"updater_sha256={sha256}\n")
+    return 0
+
+
+def published(repository):
+    """The versions of Sync's published releases, as GitHub lists them. The list has
+    every product's, so an empty one is no answer."""
+    command = ("gh", "api", "--paginate", f"repos/{repository}/releases?per_page=100")
+    for pause in (5, 15, None):
+        try:
+            lines = answer(*command, "--jq", ".[] | [.tag_name, .draft] | @json")
+            listed = [json.loads(line) for line in lines.splitlines()]
+            if not listed or any(type(draft) is not bool for _, draft in listed):
+                raise Unanswered("GitHub's list of releases is empty or malformed")
+            tags = [TAG.fullmatch(tag) for tag, draft in listed if not draft]
+            return [numbers(tag[1]) for tag in tags if tag]
+        except (Unanswered, ValueError, TypeError) as error:
+            log(f"cannot list the published releases: {error}")
+        if pause is None:
+            return None
+        time.sleep(pause)
+
+
+def numbers(version):
+    """A dotted version as numbers."""
+    return tuple(int(part) for part in version.split("."))
+
+
+def check_previous(version, releasing, repository):
+    """Exit status of ``previous``."""
+    found = published(repository)
+    if found is None:
+        log("refused: nothing says which release came before; re-run the failed jobs")
+        return 1
+    if releasing and found and max(found) >= numbers(version):
+        newest = ".".join(map(str, max(found)))
+        log(f"refused: sync-v{newest} is published, and {version} is not newer")
+        return 1
+    older = [each for each in found if each < numbers(version)]
+    print("sync-v" + ".".join(map(str, max(older))) if older else "none")
+    return 0
+
+
 def main(argv=None):
     """Run one check; the module docstring describes each."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -329,7 +541,20 @@ def main(argv=None):
     scan.add_argument("--image", choices=IMAGES, required=True)
     scan.add_argument("--report", required=True)
     scan.add_argument("--accepted", default=str(ROOT / ACCEPTED))
+    image = sub.add_parser("image")
+    image.add_argument("name")
+    image.add_argument("--version", required=True)
+    image.add_argument("--commit", required=True)
+    image.add_argument("--output")
+    previous = sub.add_parser("previous")
+    previous.add_argument("--version", required=True)
+    previous.add_argument("--releasing", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "image":
+        return check_image(args.name, args.version, args.commit, args.output)
+    if args.command == "previous":
+        repository = os.environ["GITHUB_REPOSITORY"]
+        return check_previous(args.version, args.releasing, repository)
     if args.command == "locks":
         return check_locks(args.root)
     today = datetime.datetime.now(datetime.UTC).date()

@@ -41,10 +41,10 @@ LOGIC = frozenset(
         "test_install_server.py test_install_setup.py "
         "test_install_start.py test_installer.py test_needs.py test_notice.py "
         "test_oneoff.py test_preflight.py test_preflight_disk.py "
-        "test_release.py test_release_record.py test_schema.py "
-        "test_setup_codes.py test_snapshot.py test_state.py test_synchost.py "
-        "test_tools.py test_units.py test_update.py test_update_before.py "
-        "test_update_published.py"
+        "test_release.py test_release_assets.py test_release_record.py "
+        "test_schema.py test_setup_codes.py test_snapshot.py test_state.py "
+        "test_synchost.py test_tools.py test_units.py test_update.py "
+        "test_update_before.py test_update_published.py"
     )
 )
 STRUCTURAL = frozenset(
