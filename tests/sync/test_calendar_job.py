@@ -7,6 +7,7 @@ over the answers that it gets, as Google does.
 
 import json
 import logging
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,7 @@ from parishkit.sync.calendar_reservations import job
 from parishkit.sync.calendar_reservations.google import Google
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import queue
-from parishkit.sync.jobs.context import Outbox, context_for
+from parishkit.sync.jobs.context import Context, Outbox, context_for
 from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State
@@ -198,13 +199,13 @@ def test_what_waits_is_answered_and_logged(rooms):
         (LIBRARY, "club", "declined"),
     ]
     assert result.summary == "Accepted 1 and declined 2 in 2 calendars."
-    by_pat = "booked by pat@example.org"
+    by_pat = "Booked by pat@example.org"
     assert logged(events, reading=True) == [
         "Read 2 calendars: 4 events, 3 waiting.",
-        f"Accepted. Parish Hall, {WHEN}. {OPEN} “Title of choir”, {by_pat}",
-        f"Declined. Parish Hall, {WHEN}. {TAKEN} “Title of late”, {by_pat}",
-        f"Declined. Library, {WHEN}. {MAY_NOT} “Title of club”, booked by "
-        "sam@elsewhere.example",
+        f"Accepted. Parish Hall, {WHEN}. {OPEN} {by_pat}: “Title of choir”",
+        f"Declined. Parish Hall, {WHEN}. {TAKEN} {by_pat}: “Title of late”",
+        f"Declined. Library, {WHEN}. {MAY_NOT} Booked by sam@elsewhere.example: "
+        "“Title of club”",
     ]
     assert [one for one in events if isinstance(one, Counts)][-1].updated == 3
     assert not listed(events)
@@ -234,7 +235,7 @@ def test_words_from_outside_cant_forge_a_line(rooms):
     rooms.book(HALL, "b", "10:00-11:00", summary="x" * 5000)
     _, events = step(settings_of())
     first, second = logged(events)
-    assert first.endswith("“Choir Accepted. Library”, booked by p @example.org")
+    assert first.endswith(" Booked by p @example.org: “Choir Accepted. Library”")
     assert second.count("x") < 210
     assert "\n" not in first + second
 
@@ -261,6 +262,16 @@ def test_a_decline_waits_for_the_booking_that_it_rests_on(rooms, monkeypatch):
     ]
 
 
+def test_a_decline_for_an_earlier_booking_waits_for_nothing(rooms):
+    """The room is taken already, by what an earlier run accepted."""
+    rooms.book(HALL, "held", status="accepted", created="2027-01-01T00:00:00Z")
+    rooms.book(HALL, "free", "10:00-11:00")
+    rooms.book(HALL, "late")
+    result, _ = step(settings_of())
+    assert rooms.answers == [(HALL, "late", "declined"), (HALL, "free", "accepted")]
+    assert result.summary == "Accepted 1 and declined 1 in 2 calendars."
+
+
 # ---- Nothing is answered -----------------------------------------------------
 
 
@@ -274,13 +285,13 @@ def test_a_preview_lists_and_changes_nothing(rooms):
     assert listed(events) == [
         Change(
             "Accept in Parish Hall",
-            f"{WHEN}: An event without a title, booked by pat@example.org",
+            f"{WHEN}. Booked by pat@example.org: An event without a title",
             OPEN,
             False,
         ),
         Change(
             "Decline in Parish Hall",
-            f"{WHEN}: “Title of late”, booked by pat@example.org",
+            f"{WHEN}. Booked by pat@example.org: “Title of late”",
             f"{TAKEN} An event without a title, {WHEN}.",
             True,
         ),
@@ -291,7 +302,9 @@ def test_a_preview_lists_and_changes_nothing(rooms):
     )
     assert logged(events) == [] and storage.state.keys(NAME) == []
     result, _ = step(settings_of(), preview=True, record="library")
-    assert result.summary.startswith("Would answer none in 1 calendar.")
+    assert result.summary.startswith(
+        "Would answer none in 1 calendar. This Preview looked at Library alone. 1 inv"
+    )
 
 
 def test_too_many_declines_stop_the_run(rooms):
@@ -311,8 +324,8 @@ def test_too_many_declines_stop_the_run(rooms):
     result, events = step(settings_of(most=3))
     assert rooms.answers == [] and logged(events) == []
     assert result.reason == (
-        "4 reservations would be declined, and the limit is 3. Nothing was "
-        "answered. Look at the Preview. If it is right, raise the limit."
+        "Nothing was answered. 4 reservations would be declined, and the limit is "
+        "3. Look at the Preview. If it is right, raise the limit."
     )
     result, events = step(settings_of(most=3), preview=True)
     assert result.status == "succeeded" and len(listed(events)) == 7
@@ -335,22 +348,74 @@ def test_without_a_domain_or_a_calendar_google_isnt_asked(rooms, preview):
 # ---- Calendars that can't be used --------------------------------------------
 
 
-@pytest.mark.parametrize("preview", [False, True])
-def test_one_that_is_gone_is_told_and_the_others_go_on(rooms, preview):
+def missed(calendar):
+    """Whether Sync has stored that this calendar is missing."""
+    found = references.broken({Use("calendar", calendar)})
+    return bool(found and found.missing)
+
+
+def test_one_that_is_gone_is_told_and_the_others_go_on(rooms):
     """It goes the way of everything that the settings refer to and that is
     missing."""
     del rooms.held[HALL]
     rooms.book(LIBRARY, "club")
-    result, _ = step(settings_of(), preview)
-    assert len(rooms.answers) == (0 if preview else 1)
-    did = "Would accept 1 and decline 0" if preview else "Accepted 1 and declined 0"
+    result, _ = step(settings_of())
+    assert len(rooms.answers) == 1 and missed(HALL)
     assert result.reason == (
         f"Calendar {HALL} ('Parish Hall') is no longer found in Google Calendar, or no "
         "longer shared with Sync's account. It is used by calendar 'Parish Hall'. "
-        f"{did} in 1 calendar."
+        "Accepted 1 and declined 0 in 1 calendar."
     )
-    missing = references.broken({Use("calendar", HALL)})
-    assert bool(missing and missing.missing) is not preview
+
+
+def test_a_preview_names_what_cant_be_used_and_lists_the_others(rooms):
+    """One that fails would show no list. What is gone has its ID there, and
+    isn't stored as missing."""
+    rooms.book(LIBRARY, "club")
+    gone = "Google says that it has no such calendar for Sync's account."
+    would = "Would accept 1 and decline 0 in 1 calendar."
+    hall = rooms.held.pop(HALL)
+    result, events = step(settings_of(), preview=True)
+    assert result.summary == f"Parish Hall ({HALL}) was left alone. {gone} {would}"
+    assert len(listed(events)) == 1 and rooms.answers == [] and not missed(HALL)
+    unnamed = "chapel@example.org"
+    result, _ = step(settings_of(unnamed, LIBRARY), preview=True)
+    assert result.summary == f"{unnamed} was left alone. {gone} {would}"
+    rooms.held[HALL] = hall
+    rooms.server.first[f"calendars/{HALL}/events"] = [error(403, "forbidden")]
+    result, events = step(settings_of(), preview=True)
+    assert result.summary.startswith("Parish Hall was left alone. Sync's account may")
+    assert result.summary.endswith(would) and len(listed(events)) == 1
+    del rooms.held[HALL]
+    result, _ = step(settings_of(), preview=True, record=HALL.split("@")[0])
+    assert result.summary.endswith(
+        f"{gone} Nothing would be answered. This Preview looked at Parish Hall alone."
+    )
+
+
+def test_what_cant_be_used_is_named_however_the_run_ends(rooms):
+    """After what was answered, as a long reason is cut at its end."""
+    forbidden = error(403, "forbidden")
+    where = f"calendars/{HALL}/events"
+    left = "Parish Hall was left alone. Sync's account may not answer for it."
+    for name in ("a", "b"):
+        rooms.book(LIBRARY, name, booker="sam@elsewhere.example")
+    rooms.server.first[where] = [forbidden]
+    result, _ = step(settings_of(most=1))
+    assert result.reason.startswith("Nothing was answered. 2 reservations would be")
+    assert f"raise the limit. {left}" in result.reason
+    rooms.server.first[where] = [forbidden]
+    rooms.server.first[f"calendars/{LIBRARY}/events/b"] = [CUT]
+    result, _ = step(settings_of())
+    assert f"1 of 2 invitations was answered. The next run does the rest. {left}" in (
+        result.reason
+    )
+    rooms.server.first[where] = [forbidden]
+    rooms.server.first[f"calendars/{LIBRARY}/events"] = [(503, "")] * 4
+    result, _ = step(settings_of())
+    assert result.reason.startswith(
+        f"Nothing was answered. Google Calendar can't answer now. {left}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -386,7 +451,22 @@ def test_a_time_that_cant_be_read_is_named_by_what_it_says(rooms):
         "No invitation waits in 1 calendar."
     )
     result, _ = step(settings_of(HALL))
-    assert result.reason.endswith("the calendar. Nothing was answered.")
+    assert result.reason.startswith("Nothing was answered. Parish Hall was left alone")
+
+
+def test_an_event_without_the_calendars_own_entry_is_named(rooms):
+    """Nobody could tell otherwise that the room may wait there."""
+    for name, clock in (("a", "08:00-09:00"), ("b", "19:00-20:00")):
+        rooms.book(HALL, name, clock)["attendees"].pop()
+    for preview in (False, True):
+        result, events = step(settings_of(), preview)
+        assert result.status == "succeeded" and logged(events) == []
+        assert result.summary == (
+            "No invitation waits in 2 calendars. 2 events have guests, but Google "
+            "doesn't show the calendar among them, so Sync can't tell whether an "
+            "invitation waits. Look at: Parish Hall, Mar 4, 2027, 8:00 AM, "
+            f"Parish Hall, {WHEN}."
+        )
 
 
 def test_a_reason_names_a_few_and_counts_the_rest(rooms):
@@ -397,7 +477,8 @@ def test_a_reason_names_a_few_and_counts_the_rest(rooms):
         rooms.server.first[f"calendars/{one}/events"] = [error(403, "forbidden")]
     result, _ = step(settings_of(*many))
     assert result.reason.count("was left alone") == 5
-    assert result.reason.endswith("And 2 more can't be used. Nothing was answered.")
+    assert result.reason.startswith("Nothing was answered. room0@example.org was left")
+    assert result.reason.endswith("And 2 more can't be used.")
 
 
 # ---- Google can't be asked ---------------------------------------------------
@@ -409,7 +490,55 @@ def test_a_failure_while_reading_answers_nothing(rooms):
     rooms.server.first[f"calendars/{LIBRARY}/events"] = [(503, "")] * 4
     result, _ = step(settings_of())
     assert rooms.answers == []
-    assert result.reason == "Google Calendar can't answer now. Nothing was answered."
+    assert result.reason == "Nothing was answered. Google Calendar can't answer now."
+
+
+def test_each_part_has_its_time(rooms, monkeypatch):
+    """5 minutes to read, and 10 for the whole run, both from its start. Each
+    request is a sign of life."""
+    ends, alive = {}, []
+    for name in ("events", "answer"):
+        real = getattr(Google, name)
+
+        def timed(*args, real=real, name=name, **more):
+            """The real one, and the time that it was given."""
+            ends.setdefault(name, []).append(more["ends"] - time.monotonic())
+            return real(*args, **more)
+
+        monkeypatch.setattr(Google, name, timed)
+    monkeypatch.setattr(Context, "heartbeat", lambda ctx: alive.append(1))
+    rooms.book(HALL, "choir")
+    rooms.book(LIBRARY, "club")
+    step(settings_of())
+    assert [round(left, -1) for left in ends["events"]] == [300, 300]
+    assert [round(left, -1) for left in ends["answer"]] == [600, 600]
+    assert len(alive) >= len(rooms.server.asked) - 1  # a token's goes with the next
+
+
+def test_when_the_time_for_reading_is_over_nothing_is_answered(rooms, monkeypatch):
+    """Nor is anything more asked."""
+    monkeypatch.setattr(job, "READING", 0)
+    rooms.book(HALL, "choir")
+    result, _ = step(settings_of())
+    assert result.reason == "Nothing was answered. Google Calendar can't answer now."
+    assert rooms.answers == []
+
+
+@pytest.mark.parametrize("cause", ["time", "too many"])
+def test_an_answer_that_surely_wasnt_taken_is_no_doubt(rooms, monkeypatch, cause):
+    """The time was over before it was sent, or Google took no more."""
+    rooms.book(HALL, "choir")
+    if cause == "time":
+        monkeypatch.setattr(job, "RUN", 0)
+    rooms.server.first[f"calendars/{HALL}/events/choir"] = [(429, "")] * 5
+    result, events = step(settings_of())
+    assert result.reason == (
+        "Google Calendar can't answer now. 0 of 1 invitation was answered. The next "
+        "run does the rest."
+    )
+    assert logged(events) == [] and rooms.answers == []
+    sent = [one for one in rooms.server.asked if one[0] == "PATCH"]
+    assert len(sent) == (0 if cause == "time" else 5)
 
 
 def test_a_failure_while_answering_ends_the_run(rooms):
@@ -453,11 +582,71 @@ def test_an_answer_that_google_refuses_fails_the_run_at_its_end(rooms):
     assert [one for one in events if isinstance(one, Counts)][-1].errors == 1
 
 
+def test_an_event_that_never_changed_and_is_refused_again_fails_the_run(rooms):
+    """Else each run would be green, and nobody would hear of it."""
+    one = rooms.book(HALL, "choir")
+    rooms.book(HALL, "late", created="2027-02-02T00:00:00Z")
+    where = f"calendars/{HALL}/events/choir"
+    changed = error(412, "conditionNotMet")
+
+    def refused(*told):
+        """A run in which Google says this to the answer."""
+        rooms.server.first[where] = [*told]
+        return step(settings_of())
+
+    result, events = refused(changed)
+    assert result.status == "succeeded" and logged(events) == []
+    assert storage.state.keys(NAME) == ["changed room"]
+    assert "choir" not in str(storage.state.get(NAME, "changed room"))
+    step(settings_of(), preview=True)
+    one["etag"] = '"choir-2"'  # now it did change
+    assert refused(changed)[0].status == "succeeded"
+    for _ in range(2):
+        result, events = refused(changed)
+        assert result.reason.startswith(
+            "Answered none in 2 calendars. Google refused 1 answer. 1 invitation"
+        )
+        (said,) = logged(events)
+        assert said.startswith(
+            "Google refused this answer, though the event is as it was: accepted. Par"
+        )
+    result, _ = refused()
+    assert result.status == "succeeded" and len(rooms.answers) == 2
+    rooms.book(HALL, "next", "10:00-11:00")
+    step(settings_of())
+    assert storage.state.keys(NAME) == []
+
+
+def test_what_changed_is_kept_though_the_run_fails_after_it(rooms):
+    """Else the next run would take it for the first time."""
+    rooms.book(HALL, "a", "08:00-09:00")
+    rooms.book(HALL, "b")
+    rooms.server.first = {
+        f"calendars/{HALL}/events/a": [error(412, "conditionNotMet")],
+        f"calendars/{HALL}/events/b": [CUT],
+    }
+    result, _ = step(settings_of())
+    assert result.status == "failed"
+    assert storage.state.keys(NAME) == ["changed room"]
+
+
+def test_a_calendar_that_isnt_checked_for_conflicts(rooms):
+    """Both are accepted, and a time that can't be read is no fault there."""
+    hall = {"id": "room", "calendar": HALL, "conflicts": False}
+    rooms.book(HALL, "first")
+    rooms.book(HALL, "second")
+    rooms.book(HALL, "odd", status="accepted")["end"] = {"dateTime": "soon"}
+    result, _ = step(settings_of(hall))
+    assert [answer for *_, answer in rooms.answers] == ["accepted"] * 2
+    assert result.status == "succeeded"
+
+
 # ---- What is left for a person -----------------------------------------------
 
 
-def test_what_is_left_for_a_person_is_logged_once_for_each_version(rooms):
-    """It is there again in every run, and is never a failure."""
+def test_what_is_left_for_a_person_is_logged_once(rooms):
+    """It is there again in every run, and is never a failure. A guest's reply
+    makes another version of it, but nothing new for a person."""
     one = rooms.book(HALL, "choir", booker="")
     words = f"Left for a person. Parish Hall, {WHEN}. It doesn't say who booked. "
     for lines in ([f"{words}“Title of choir”"], [], []):
@@ -467,13 +656,47 @@ def test_what_is_left_for_a_person_is_logged_once_for_each_version(rooms):
             "Answered none in 2 calendars. 1 invitation is left for a person."
         )
     one["etag"] = '"choir-2"'
-    assert len(logged(step(settings_of())[1])) == 1
+    assert logged(step(settings_of())[1]) == []
+    for change in (
+        {"start": {"dateTime": "2027-03-04T18:00:00-05:00"}},
+        {"end": {"dateTime": "2027-03-04T21:00:00-05:00"}},
+        {"end": {"dateTime": "soon"}, "creator": {"email": "pat@example.org"}},
+        {"creator": {"email": "sam@example.org"}},
+    ):
+        one.update(change)
+        assert len(logged(step(settings_of())[1])) == 1
+        assert logged(step(settings_of())[1]) == []
     rooms.server.first[f"calendars/{HALL}/events"] = [error(403, "forbidden")]
     step(settings_of())
     assert logged(step(settings_of())[1]) == []
     assert storage.state.keys(NAME) == ["left room"]
     step(settings_of(LIBRARY))
     assert storage.state.keys(NAME) == []
+
+
+def test_marks_go_with_the_last_calendar(rooms):
+    """Nothing is kept of what isn't in the settings. A Preview leaves it."""
+    rooms.book(HALL, "choir", booker="")
+    step(settings_of())
+    empty = {**settings_of(), "calendars": []}
+    step(empty, preview=True)
+    assert storage.state.keys(NAME) == ["left room"]
+    step(empty)
+    assert storage.state.keys(NAME) == []
+
+
+def test_a_blocked_calendar_keeps_what_was_logged(rooms):
+    """What waits there isn't known while a time can't be read."""
+    rooms.book(HALL, "choir", booker="")
+    assert len(logged(step(settings_of())[1])) == 1
+    rooms.book(HALL, "other", "10:00-11:00")
+    odd = rooms.book(HALL, "odd", status="accepted")
+    odd["end"] = {"dateTime": "soon"}
+    assert "was left alone" in step(settings_of())[0].reason
+    assert storage.state.keys(NAME) == ["left room"]
+    rooms.held[HALL].remove(odd)
+    (said,) = logged(step(settings_of())[1])
+    assert said.startswith("Accepted.")
 
 
 def test_so_many_are_left_that_some_are_only_counted(rooms, monkeypatch):

@@ -107,6 +107,11 @@ class Gone(Unusable):
     asks: one that is no longer shared with it looks the same."""
 
 
+class InDoubt(Failed):
+    """An answer was sent, and nothing says whether Google took it. After any
+    other ``Failed`` it surely didn't."""
+
+
 class Sent(Enum):
     """What became of an answer."""
 
@@ -130,6 +135,7 @@ class Google:
         # The series of what this run answered, or an event's own ID. An event has
         # the same in each room.
         self.answered: set[str] = set()
+        self.out = False  # whether the last request left, and not only its token's
         self.requests = self.bytes = 0
 
     def events(
@@ -240,8 +246,9 @@ class Google:
         room. Only Google can show that. So if this run answered such a one, and
         this event is the same but for its version, the answer is sent once more.
 
-        Raises ``Failed`` when Google can't be asked or doesn't say what it
-        did. This answer may then have been taken, and no more are to be sent.
+        Raises ``Failed`` when Google can't be asked, or when the time is over
+        before this answer is sent, and ``InDoubt`` when it doesn't say what it
+        did with it. No more answers are to be sent then.
         """
         sent = self.send(calendar, event, accept, ends)
         if sent is Sent.CHANGED and event.series in self.answered:
@@ -288,26 +295,28 @@ class Google:
         for wait in (*ANSWER_WAITS, None):
             try:
                 reply = self.once("PATCH", path, ends, **sent)
-            except TimedOut:
-                raise Failed(BUSY) from None
+            except Failed as error:
+                words = BUSY if isinstance(error, TimedOut) else error.words
+                raise (InDoubt if self.out else Failed)(words) from None
             if wait is None or not too_fast(reply):
                 break
             self.wait(wait, reply, ends, BUSY)
         if words := said(reply):
-            raise Failed(words)
+            raise (Failed if 400 <= reply.status_code < 500 else InDoubt)(words)
         if reply.status_code in (404, 410, 412):
             return Sent.CHANGED
         if 400 <= reply.status_code < 500:
             return Sent.REFUSED
         # Another's page, such as a proxy's, doesn't say that it was done.
         if reply.status_code != 200 or (content(reply) or {}).get("id") != event.id:
-            raise Failed(UNCLEAR)
+            raise InDoubt(UNCLEAR)
         return Sent.DONE
 
     def once(self, method: str, path: str, ends: float, **more: Any) -> Reply:
         """One request, with a token from before if there is one. It has a
         connection of its own, as that alone can end a request in time."""
         ends = min(ends, time.monotonic() + REQUEST)
+        self.out = False
         try:
             with quiet(), google_calendar.Session(ends) as session:
                 if not self.token:
@@ -315,6 +324,9 @@ class Google:
                         session, self.credential, SCOPES, NO_GRANT
                     )
                 session.headers["Authorization"] = f"Bearer {self.token}"
+                if time.monotonic() >= ends:
+                    raise TimedOut
+                self.out = True
                 self.requests += 1
                 reply = session.request(method, f"{google_calendar.API}/{path}", **more)
                 self.bytes += len(reply.content)

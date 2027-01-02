@@ -11,6 +11,7 @@ log line of an answer. Nothing else that the job says may hold them.
 import hashlib
 import time
 from collections.abc import Iterable, Iterator
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -24,16 +25,19 @@ from parishkit.sync.modules.table import plural
 
 from .decide import Answer, Decision, Plan, decide, declined
 from .events import WAITING, Event, shown
-from .google import Gone, Google, Sent, Unusable
+from .google import Gone, Google, InDoubt, Sent, Unusable
 
 READING = 5 * 60  # seconds for reading all calendars
 RUN = 10 * 60  # seconds for the whole run, below the job's own limit
 # The most invitations of one calendar that are remembered as logged, so that
 # each run doesn't log them again. More are only counted.
 MOST_LEFT = 500
-LEFT = "left "  # begins the key under which a calendar's are remembered
+# These begin the keys under which marks of a calendar's events are kept: those
+# left for a person, and those of which Google said that they had changed.
+LEFT, CHANGED = "left ", "changed "
 
 NO_DOMAIN = "Enter at least one domain under Who may book. Nothing was answered."
+NOTHING = "Nothing was answered."
 LATER = "The next run decides on them."
 
 
@@ -67,6 +71,8 @@ def run(ctx: Context) -> str:
     answered. Returns the run's summary."""
     began = time.monotonic()
     rooms = rooms_of(ctx)
+    if not ctx.preview:
+        forget(ctx, rooms)
     if not rooms:
         return "There are no calendars yet."
     if not ctx.config.domains:
@@ -80,24 +86,23 @@ def run(ctx: Context) -> str:
     if ctx.preview:
         would(ctx, rooms, tally)
     elif over:
-        raise StepFailed(
-            " ".join(
-                [
-                    *some(tally.faults),
-                    f"{plural(many, 'reservation')} would be declined, and the limit "
-                    f"is {most}. Nothing was answered. Look at the Preview. If it is "
-                    "right, raise the limit.",
-                ]
-            )
+        told = (
+            f"{NOTHING} {plural(many, 'reservation')} would be declined, and the "
+            f"limit is {most}. Look at the Preview. If it is right, raise the limit."
         )
+        raise StepFailed(" ".join([told, *some(tally.faults)]))
     else:
         answer(ctx, google, rooms, tally, began + RUN)
         note_left(ctx, rooms)
-    said = summary(ctx, rooms, tally, many if over else 0)
-    if tally.faults or tally.refused or any_gone:
+    first, *more = summary(ctx, rooms, tally, many if over else 0)
+    faults = [*some(tally.faults)]
+    # A long reason is cut at its end.
+    said = [first, *faults] if first == NOTHING else [*faults, first]
+    said = " ".join([*said, *more])
+    if not ctx.preview and (tally.faults or tally.refused or any_gone):
         # What is gone is named before this (``jobs.missing.reported``).
-        raise StepFailed(" ".join([*some(tally.faults), said]))
-    return said
+        raise StepFailed(said)
+    return said  # a Preview that fails would show no list
 
 
 def rooms_of(ctx: Context) -> list[Room]:
@@ -137,14 +142,18 @@ def read(
     any_gone, seen = False, 0
     for room in rooms:
         try:
-            with ctx.looking_up("calendar", room.calendar, gone=is_gone):
+            with looking_up(ctx, room):
                 found = google.events(room.calendar, now=now, zone=zone, ends=ends)
         except MissingReference:
             any_gone = True
         except Unusable as error:
-            tally.faults.append(f"{room.name} was left alone. {error.words}")
+            name = room.name
+            if isinstance(error, Gone) and name != missing.cut(room.calendar):
+                name = f"{name} ({missing.cut(room.calendar)})"
+            tally.faults.append(f"{name} was left alone. {error.words}")
         except Failed as error:
-            raise StepFailed(f"{error.words} Nothing was answered.") from None
+            said = [f"{NOTHING} {error.words}", *some(tally.faults)]
+            raise StepFailed(" ".join(said)) from None
         else:
             seen += len(found)
             room.plan = decide(
@@ -166,6 +175,15 @@ def read(
         sum(len(room.plan.decisions) for room in rooms if room.plan),
     )
     return any_gone
+
+
+def looking_up(ctx: Context, room: Room) -> AbstractContextManager:
+    """What a calendar is read in. In a run, one that is gone goes the way of
+    everything missing, which fails the step. A Preview would then show no list
+    for the others, so there it is a fault like any other."""
+    if ctx.preview:
+        return nullcontext()
+    return ctx.looking_up("calendar", room.calendar, gone=is_gone)
 
 
 def is_gone(error: Exception) -> bool:
@@ -209,22 +227,42 @@ def answer(
     ctx: Context, google: Google, rooms: list[Room], tally: Tally, ends: float
 ) -> None:
     """Send the answers, a calendar at a time. If Google can't be asked any
-    more, the run fails there."""
+    more, the run fails there.
+
+    Google may say that an event has changed since it was read. The next run
+    reads it again. If it is the same then, and Google says so again, something
+    else is wrong, and it would go on without an end and unseen: that answer
+    counts as refused.
+    """
     total = sum(1 for _ in of(rooms, Answer.ACCEPT, Answer.DECLINE))
     if not total:
         return
     phase = ctx.phase("Answering", total=total, unit="invitations")
     for room in rooms:
-        accepted = set()
-        for one in in_turn(room.plan) if room.plan else ():
+        if room.plan is None:
+            continue
+        key = CHANGED + room.record
+        before, changed, accepted = set(ctx.state.get(key, [])), [], set()
+        for one in in_turn(room.plan):
             needs = rests_on(one)
             if needs is not None and needs not in accepted:
                 tally.later += 1
-            else:
-                sent = send(ctx, google, room, one, tally, ends, total)
-                if sent is Sent.DONE and one.answer is Answer.ACCEPT:
-                    accepted.add(one.event.id)
+                phase.advance()
+                continue
+            sent = send(ctx, google, room, one, tally, ends, total)
+            if sent is Sent.DONE and one.answer is Answer.ACCEPT:
+                accepted.add(one.event.id)
+            if sent is Sent.CHANGED:
+                each = mark(one.event.id, one.event.version)
+                changed.append(each)
+                remember(ctx, key, changed[-MOST_LEFT:])  # the next may fail
+                if each in before:
+                    refused(ctx, room, one, tally, ", though the event is as it was")
+                else:
+                    tally.later += 1
             phase.advance()
+        if before and not changed:
+            remember(ctx, key, [])
 
 
 def send(
@@ -238,25 +276,21 @@ def send(
 ) -> Sent:
     """Send one answer, log it and count it. Everything that Google may say to
     an answer comes together here."""
-    accept, sent = one.answer is Answer.ACCEPT, None
+    accept, doubt = one.answer is Answer.ACCEPT, True
     try:
-        sent = google.answer(
-            room.calendar, one.event, accept, zone=ctx.zone, ends=ends
-        )
+        sent = google.answer(room.calendar, one.event, accept, zone=ctx.zone, ends=ends)
+        doubt = False
     except Failed as error:
+        doubt = isinstance(error, InDoubt)
         done = tally.accepted + tally.declined
-        raise StepFailed(
-            " ".join(
-                [
-                    *some(tally.faults),
-                    f"{error.words} {done} of {plural(total, 'invitation')} "
-                    f"{'was' if done == 1 else 'were'} answered. The next run does "
-                    "the rest.",
-                ]
-            )
-        ) from None
+        told = (
+            f"{error.words} {done} of {plural(total, 'invitation')} "
+            f"{'was' if 1 in (done, total) else 'were'} answered. The next run does "
+            "the rest."
+        )
+        raise StepFailed(" ".join([told, *some(tally.faults)])) from None
     finally:
-        if sent is None:  # also as the job is stopped
+        if doubt:  # also as the job is stopped
             ctx.log.warning(
                 "%s",
                 line(
@@ -272,15 +306,19 @@ def send(
             tally.declined += 1
         ctx.count(updated=1)
         ctx.log.info("%s", line(one.answer.value.capitalize(), room, one))
-    elif sent is Sent.CHANGED:
-        tally.later += 1
-    else:
-        tally.refused += 1
-        ctx.count(errors=1)
-        ctx.log.warning(
-            "%s", line(f"Google refused this answer: {one.answer.value}", room, one)
-        )
+    elif sent is Sent.REFUSED:
+        refused(ctx, room, one, tally)
     return sent
+
+
+def refused(
+    ctx: Context, room: Room, one: Decision, tally: Tally, more: str = ""
+) -> None:
+    """Log and count an answer that Google doesn't take, which fails the run."""
+    tally.refused += 1
+    ctx.count(errors=1)
+    what = f"Google refused this answer{more}: {one.answer.value}"
+    ctx.log.warning("%s", line(what, room, one))
 
 
 def line(what: str, room: Room, one: Decision) -> str:
@@ -290,9 +328,10 @@ def line(what: str, room: Room, one: Decision) -> str:
 
 
 def booking(event: Event) -> str:
-    """An event's title and who booked it, in words from outside."""
+    """Who booked an event, and its title, in words from outside. The title is
+    last: anybody can write one that looks like a name here."""
     who = shown(event.booker)
-    return f"{titled(event)}, booked by {who}" if who else titled(event)
+    return f"Booked by {who}: {titled(event)}" if who else titled(event)
 
 
 def titled(event: Event) -> str:
@@ -304,23 +343,31 @@ def titled(event: Event) -> str:
 
 
 def note_left(ctx: Context, rooms: list[Room]) -> None:
-    """Log each invitation that is left for a person, once for each version of
-    its event: it is there again in every run."""
+    """Log each invitation that is left for a person, once: it is there again in
+    every run. It is another if its time, who booked it or the reason is, but
+    not when a guest replies, though that makes a version of its own."""
     for room in rooms:
         if room.plan is None or room.plan.blocked:
             continue  # what it holds isn't known, so what was logged stands
         found = of([room], Answer.LEAVE)
-        left = {mark(one.event): one for _, one in islice(found, MOST_LEFT)}
+        left = {}
+        for _, one in islice(found, MOST_LEFT):
+            event = one.event
+            when = (event.start, event.end, event.near)
+            left[mark(event.id, *when, event.booker, one.why)] = one
         before = set(ctx.state.get(LEFT + room.record, []))
         for each, one in left.items():
             if each not in before:
                 ctx.log.info("%s", line("Left for a person", room, one))
         if left.keys() != before:
             remember(ctx, LEFT + room.record, sorted(left))
-    kept = {LEFT + room.record for room in rooms}
-    for key in set(ctx.state.keys()) - kept:  # calendars no longer in the settings
-        if key.startswith(LEFT):
-            ctx.state.delete(key)
+
+
+def forget(ctx: Context, rooms: list[Room]) -> None:
+    """Drop what is kept of calendars that are no longer in the settings."""
+    kept = {start + room.record for room in rooms for start in (LEFT, CHANGED)}
+    for key in set(ctx.state.keys()) - kept:
+        ctx.state.delete(key)
 
 
 def remember(ctx: Context, key: str, marks: list[str]) -> None:
@@ -331,9 +378,9 @@ def remember(ctx: Context, key: str, marks: list[str]) -> None:
         ctx.state.delete(key)
 
 
-def mark(event: Event) -> str:
-    """A version of an event, as a mark that says nothing of it."""
-    whole = f"{event.id}\n{event.version}".encode()
+def mark(*parts: object) -> str:
+    """These parts of an event as a mark that says nothing of it."""
+    whole = repr([str(part) for part in parts]).encode()
     return hashlib.sha256(whole).hexdigest()[:16]
 
 
@@ -354,20 +401,21 @@ def would(ctx: Context, rooms: list[Room], tally: Tally) -> None:
         ctx.count(updated=1)
         ctx.change(
             f"{'Accept' if accept else 'Decline'} in {room.name}",
-            f"{one.event.near}: {booking(one.event)}",
+            f"{one.event.near}. {booking(one.event)}",
             why,
             loses=not accept,
         )
 
 
-def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> str:
-    """What the run did, or would do, without a word of who booked. ``over`` is
-    how many reservations it would decline, if that is over the limit."""
+def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> list[str]:
+    """What the run did, or would do, in sentences, without a word of who
+    booked. ``over`` is how many reservations it would decline, if that is over
+    the limit."""
     left = list(of(rooms, Answer.LEAVE))
-    used = sum(1 for room in rooms if room.plan and not room.plan.blocked)
-    where = f"in {plural(used, 'calendar')}"
+    used = [room for room in rooms if room.plan and not room.plan.blocked]
+    where = f"in {plural(len(used), 'calendar')}"
     if not used:
-        said = ["Nothing was answered."]
+        said = ["Nothing would be answered." if ctx.preview else NOTHING]
     elif tally.accepted or tally.declined:
         did = (
             f"Would accept {tally.accepted} and decline {tally.declined}"
@@ -379,6 +427,8 @@ def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> str:
         said = [f"{'Would answer' if ctx.preview else 'Answered'} none {where}."]
     else:
         said = [f"No invitation waits {where}."]
+    if ctx.preview_record is not None:
+        said.append(f"This Preview looked at {rooms[0].name} alone.")
     if over:
         said.append(
             f"But a run would answer nothing, as it would decline "
@@ -399,7 +449,17 @@ def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> str:
         if ctx.preview:  # a run logs each
             places = [f"{room.name}, {one.event.near}" for room, one in left]
             said.append(f"Look at: {missing.listed(places, missing.NAMED)}.")
-    for room in rooms:
-        if room.plan and room.plan.unreadable and not room.plan.blocked:
+    unlisted = [
+        f"{room.name}, {event.near}" for room in used for event in room.plan.unlisted
+    ]
+    if unlisted:
+        many = len(unlisted)
+        said.append(
+            f"{plural(many, 'event')} {'has' if many == 1 else 'have'} guests, but "
+            "Google doesn't show the calendar among them, so Sync can't tell whether "
+            f"an invitation waits. Look at: {missing.listed(unlisted, missing.NAMED)}."
+        )
+    for room in used:
+        if room.plan.unreadable:
             said.append(f"In {room.name}, {unreadable(room)}.")
-    return " ".join(said)
+    return said

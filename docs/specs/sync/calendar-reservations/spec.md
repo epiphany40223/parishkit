@@ -124,9 +124,18 @@ limit.
    Google refused an answer. The others have been answered by then.
 
 **A Preview** reads and decides in the same way and lists each answer, declines
-first. It sends nothing. A Preview of one calendar looks at that one alone. Over
-the limit it still succeeds, as a Preview that fails shows no list, and that list
-is what the Administrator has to look at. It says that a run would answer nothing.
+first. It sends nothing. A Preview of one calendar looks at that one alone, and
+says so. A Preview that fails shows no list, so it still succeeds in two cases in
+which a run fails:
+
+- Over the limit, it lists what the Administrator has to look at, and says that a
+  run would answer nothing.
+- With a calendar that is gone or can't be used, it names that one first, with the
+  reason, and with its ID if it is gone. Then it lists the others.
+
+**Known, and as in today's tool:** all calendars are read before anything is
+answered. If somebody puts an event on a room's calendar by hand in those
+minutes, Sync doesn't see it, and may still accept an invitation for that time.
 
 ### What a run says
 
@@ -138,14 +147,22 @@ is what the Administrator has to look at. It says that a run would answer nothin
   that is what it says.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
-  each once for each version of the event. For that Sync keeps a mark of each, from
+  each once, and again if its time, who booked it or the reason is another. A
+  guest's reply changes none of these. For that Sync keeps a mark of each, from
   which nothing of the event can be read, for up to 500 of one calendar. More are
   only counted. A Preview's summary says where the first five are.
 - **An answer of which Sync doesn't know whether Google took it** has a log line
   that says so, also when the job is stopped at that moment. It isn't sent again:
-  the next run reads what the calendar's answer is.
+  the next run reads what the calendar's answer is. If the time was over before it
+  was sent, or Google only said "too many requests", it surely wasn't taken, and
+  there is no such line.
 - **An event that changed meanwhile** is counted in the summary, not logged. The
-  next run decides on it.
+  next run decides on it. Sync keeps a mark of it and its version. If the next run
+  reads the same version, and Google says again that it has changed, that counts as
+  a refused answer: it is logged, and the run fails. Otherwise nobody would hear of
+  it.
+- **A long reason is cut at its end.** So it begins with "Nothing was answered",
+  the limit, or how many were answered, where a run stops early.
 - **An event of somebody else's that has guests, but not the calendar's own
   entry,** can't be answered, as it can't be told whether it waits. The summary
   counts these and names them by day and time. A booking that only such an event
@@ -154,10 +171,10 @@ is what the Administrator has to look at. It says that a run would answer nothin
   its title, who booked, the answer and the reason (the Administrator,
   2027-01-02). So an administrator can tell a person what became of a booking.
   The title and the address come from outside. They stand at the end of the line,
-  so that they can't pass for the rest. Each is put on one line, without characters
-  that can't be seen, cut at 200 characters, and escaped on the page and in exports
-  like any text of the log. An invitation that is left for a person, and an answer
-  that Google refused, have the same line.
+  the title last, so that they can't pass for the rest. Each is put on one line,
+  without characters that can't be seen, cut at 200 characters, and escaped on the
+  page and in exports like any text of the log. An invitation that is left for a
+  person, and an answer that Google refused, have the same line.
 - **No person stands in a run's summary or reason, or in an alert.** A Preview's
   list shows the title and who booked, as the log does.
 - **Nothing keeps** the guests, the description, the place, a link, the key or
