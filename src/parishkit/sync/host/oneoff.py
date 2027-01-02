@@ -338,6 +338,11 @@ def is_name(found):
     return NAME.fullmatch(found) is not None
 
 
+def is_of(found, token):
+    """Whether the one-off ``found`` is of the run with this ``token``."""
+    return is_name(found) and found.removeprefix(PREFIX).partition("-")[2] == token
+
+
 def check(call):
     """Refuse a Podman call that would make a container without the flags
     it must have (R-OTH-2): each host's ``run`` calls this before it

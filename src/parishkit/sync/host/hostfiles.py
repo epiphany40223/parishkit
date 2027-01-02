@@ -44,7 +44,7 @@ import hashlib
 import ipaddress
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from parishkit.hosttools import durable, jsondata, records
@@ -287,6 +287,20 @@ def check_image(run, target, architecture, reference, references):
                 f"The image {reference} {words} {shown(str(has))}, but "
                 f"{target.tag} is {expected}. Nothing of it is used"
             )
+
+
+def with_caddy(run, target):
+    """``target`` with the Caddy image that its own image names, if it has none: a
+    record of a change names Sync's alone. Sync's was verified when it was installed."""
+    if target.paired.get(CADDY):
+        return target
+    what = f"reading which Caddy image {target.tag} has"
+    found = parsed(answer(run, "inspect", what, pinned=target.image), what)
+    try:
+        caddy = found[0]["Config"]["Labels"][CADDY_LABEL]
+    except (LookupError, TypeError):
+        raise HookFailed(f"{target.image} names no Caddy image") from None
+    return replace(target, paired={CADDY: caddy})
 
 
 # What an image ships.

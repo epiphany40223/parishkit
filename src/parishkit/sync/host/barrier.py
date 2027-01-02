@@ -48,6 +48,10 @@ BY_HAND = (
     "starts. To turn it off, once Sync runs: sudo podman "
     + " ".join(calls.argv("maintenance off")[1:])
 )
+RECORD_IT = (
+    "If a later run then says that the change is marked failed, record the release "
+    "that runs: sudo parishkit-sync-update --record-running"
+)
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
@@ -310,6 +314,7 @@ def barrier_off(context):
         _undo(context)
     except (HookFailed, OSError):  # The second as on a full disk.
         context.note(BY_HAND)
+        context.note(RECORD_IT)
         raise
 
 

@@ -192,6 +192,22 @@ def reload(context):
         state.clear_pending(context.store, "daemon-reload")
 
 
+def settled(context):
+    """Clear what a start that was cut still owes, for a Sync that is well: if the rest
+    of its services are up too. Else the installer's repair is to start them, and it
+    does so only for what is owed."""
+    ours, _ = containers(context.store)
+    ended = ask(context, "not active", "looking at Sync's services", ours)
+    if status(ended) == 0 and not (ended.output or b"").strip():
+        reload(context)
+        state.record_pending(context.store, ())
+        return
+    context.note(
+        "Not all of Sync's services are up, so a restart is still owed. To start them, "
+        "run the installer of the release that runs again."
+    )
+
+
 def network(context):
     """Have Podman's network up, behind the hold and with Sync down.
 

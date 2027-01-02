@@ -652,9 +652,9 @@ def test_a_sync_that_gives_no_answer_keeps_the_record_for_the_next_run(host):
     _, hook = raised(host)
     silent(host)
     said = refused(hook, "no answer that can be used", "barrier_off")
-    assert said.endswith(
-        "sudo podman exec parishkit-sync parishkit-sync maintenance off"
-    )
+    command = "sudo podman exec parishkit-sync parishkit-sync maintenance off"
+    assert barrier.BY_HAND.endswith(command)
+    assert said.endswith(f"{command} {barrier.RECORD_IT}")
     host.podman._exec = type(host.podman)._exec.__get__(host.podman)
     barrier.barrier_off(hook)
     assert host.podman.flag is None
@@ -688,7 +688,8 @@ def test_a_full_disk_fails_the_undoing_and_the_log_has_the_command(host, monkeyp
     monkeypatch.setattr(state, "record_pending", full)
     with pytest.raises(OSError, match="No space left"):
         barrier.barrier_off(hook)
-    assert hook.notes[-1] == barrier.BY_HAND and host.podman.flag == OURS
+    assert hook.notes[-2:] == [barrier.BY_HAND, barrier.RECORD_IT]
+    assert host.podman.flag == OURS
     monkeypatch.undo()
     barrier.barrier_off(hook)
     assert host.podman.flag is None and running(host) == BOTH

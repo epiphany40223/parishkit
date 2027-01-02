@@ -192,6 +192,5 @@ def serving(context, release):
         return [*filter(None, [why]), *found]
     store = context.store
     if state.read_pending(store) and hostfiles.unit_image(store) == release.image:
-        units.reload(context)
-        state.record_pending(store, ())
+        units.settled(context)
     return []

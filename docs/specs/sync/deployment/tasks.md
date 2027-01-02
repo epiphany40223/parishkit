@@ -952,7 +952,7 @@ yet; each row names the task that uses it.
 | `release`: `compare` (a release published again) | Kept: `fetch` (14.2) | `Steps.fetch` does not compare the record's image with `state.json`'s on a repair (14.2). In an update the running release's record must already name the running image. |
 | `paths` | Kept | It gains the shared files and a second `Layout` (11.1). |
 | `tools` | Kept | It gains the updater, and the new module lists. |
-| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. It never uses `backup`'s restore, which waits for 13.4 and 14.5, nor `oneoff`'s `volume_exists` and `image_exists`, which are the installer's (14.1). |
+| `command`, `oneoff`, `backup` | Kept | The host command is Sync's alone. 11.1 and 12.3 change it a little. It never uses `backup`'s restore, which waits for 13.4b and 14.5, nor `oneoff`'s `volume_exists` and `image_exists`, which are the installer's (14.1). |
 
 ### What the shared code assumes that does not fit Sync
 
@@ -973,7 +973,7 @@ yet; each row names the task that uses it.
 - **Its rollback.** One record covers a change and going back. After a power
   cut past the point of no return the next run restores nothing by itself: it
   marks the record failed and waits for a person, unless the product's
-  `undo` shows that the change had not begun (13.4).
+  `undo` shows that the database was not touched (13.4a).
 - **Its messages.** Every line is scrubbed of secrets on the terminal too
   (`output.Output`), so `handoff` cannot print a setup code (14.3).
 - **Its options.** No `--host`, no `--rollback`.
@@ -1009,8 +1009,8 @@ yet; each row names the task that uses it.
 | 7.2f Host files and the dry run | 12.2 |
 | 7.3 Host changes | 12.2 (host files, units, `sync.yaml`, pending list), 14.2 (account, keyring, swapfile, `multipathd`); the confirmation's list is 14.1's summary |
 | 7.4 A change, part 1 | 12.3 (hold), 13.2 (snapshot), 13.3 (`migrate`, `collectstatic`); the record and `state.json` are shared |
-| 7.5 A change, part 2 | 12.3 (start and stop), 13.3 and 14.3 (health), 13.4 (power-cut sweep); the HTTPS check is `https.check` |
-| 7.6 Going back | 13.4 (by itself), 14.5 (by a person) |
+| 7.5 A change, part 2 | 12.3 (start and stop), 13.3 and 14.3 (health), 13.4a and 13.4b (power-cut sweep); the HTTPS check is `https.check` |
+| 7.6 Going back | 13.4a and 13.4b (by itself), 14.5 (by a person) |
 | 8.1, 8.2 End to end | 15.3, 15.4 (CI), 15.6 (a real server) |
 | 9.1 Release assets | 13.1, 15.1, 15.2 |
 | 10.1 Install guide | 10.1, kept under its number, which a test looks for |
@@ -1064,16 +1064,16 @@ out.
 | R-DUR-1 | Done (`durable`, `statefiles`, `snapshot`); the rollback copy 14.5 |
 | R-DUR-2, 3, 20, 21, 22 | Done; the structural tests cover each new module |
 | R-DUR-4, 6, 16, 17 | 12.3, used by 13.2, 13.3 and 14.3 |
-| R-DUR-5 | `engine.Update.gate` writes the record; the barrier before `migrate` is 13.3, before a restore 13.4 |
+| R-DUR-5 | `engine.Update.gate` writes the record; the barrier before `migrate` is 13.3, before a restore 13.4b |
 | R-DUR-7, 12, 13 | 14.5 |
 | R-DUR-8, 11 | Done (`snapshot`) |
-| R-DUR-9 | The making done (`snapshot`); the check before a restore 13.4 |
+| R-DUR-9 | The making done (`snapshot`); the check before a restore 13.4b |
 | R-DUR-10 | Done (`snapshot`); its `--rollback` half 14.5 |
 | R-DUR-14 | Shared: `engine.Update.gate` and `finish`; a first install's mark, `Steps.save` and `record` |
 | R-DUR-15 | Changed: shared, after the health check (`finish`, `Steps.record`) |
 | R-DUR-18, 19 | 12.2 |
 | R-DUR-23 | cosign done (`cosign.install`); the keyring 14.2b |
-| R-DUR-25 | 13.4, as restated in the requirement |
+| R-DUR-25 | Done (`back`), as restated in the requirement |
 | R-DUR-26 | 11.1, called by `setup` (14.2a) and `prune` (13.1) |
 | R-LCK-1 to 4, 6, 7, 8, 11 | Done (`locks`, `Installer.take_locks`, `engine.Update.take_locks`, `entry.holding`); 14.5 for the recovery tool |
 | R-LCK-5, 9, 16 | Done (the host command) |
@@ -1102,7 +1102,7 @@ out.
 | R-OTH-5, 8, 9 | Done (`cosign`, `download`, `distro`; `tests/test_host_cosign_pins.py`) |
 | R-OTH-6, 7 | `releases.record`, `Resolver.check_image`; the label 12.2; the calls 11.1; a release published again 14.2 |
 | R-OTH-10, 14 | 14.2b, 14.2a |
-| R-OTH-12 | 13.4, 14.5 |
+| R-OTH-12 | 13.4b, 14.5 |
 | R-OTH-15 | 15.3 |
 | R-OTH-19 | 13.3, 14.3, as restated |
 | R-OTH-20 | 15.2 |
@@ -1212,14 +1212,14 @@ today's values, in seconds:
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start`, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | the portal's name read by a one-off, host files with a unit that goes, the flag raised by a one-off, `migrate` and `collectstatic`, and one removal | 4,420 | 4,600 |
 | `resume` | the flag's reason read, the flag lowered, and `/health` asked for up to a minute, all of it twice | 550 | 700 |
-| `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
-| `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
+| `undo` | the look for one-offs, the old image's label, the portal's name read by a one-off, the pair stopped, host files with a unit that goes, the network and its subnet as in `start` | 1,630 | 1,750 |
+| `rollback` | as `undo`, without the label; a one-off removed; then the start as in `barrier_off` | 2,780 | 2,900 |
 
-Each call counts at its limit and its 10 s grace. All but the last two sums are
-tests', which make the calls and add them up (`test_install_setup.py`,
-`test_install_start.py`, `test_units.py`, `test_update_before.py`,
-`test_barrier.py`, `test_snapshot.py` and `test_change.py`); those two are
-estimates until 13.4 writes those hooks, and its tests correct them.
+Each call counts at its limit and its 10 s grace. All sums are tests', which make the
+calls and add them up (`test_install_setup.py`, `test_install_start.py`,
+`test_units.py`, `test_update_before.py`, `test_barrier.py`, `test_snapshot.py`,
+`test_change.py` and `test_back.py`).
+`rollback`'s is for an untouched database, until 13.4b adds the rest.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
 run (`TimeoutStartSec=infinity`), and neither the engine nor the installer has
@@ -1453,8 +1453,8 @@ also use; it merges outside the nightly release cutoff.
   - **The image has it beside `host/`**, as
     `/usr/local/share/parishkit-sync/parishkit-sync-update`: the record of 15.2 names
     that path. The installer (14.3b) installs it, with `needs.UNITS`.
-  - **Its units give a stopped run 900 s.** 13.4, whose rollback takes longer, raises
-    `needs.STOP_LIMIT` (a test holds it above the longest grace alone).
+  - **Its units give a stopped run 900 s** (`needs.STOP_LIMIT`; a test holds it above
+    the longest grace alone). Going back needs no more (13.4a).
   - **The policy's file** may be the portal's account's too, as Sync's Settings will
     write it.
   - **`--check` is a small one of Sync's own**, since Stewardship's is not shared. One
@@ -1751,7 +1751,7 @@ updater still refuses, so a host that took it over stays as it was.
   - **`schema_read` moved to 11.2,** which adds the command that it runs.
 
   What the next tasks need to know:
-  - **13.4:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
+  - **13.4b:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
     release, and the file's size and sha256, before anything is changed.
   - **14.5:** `backup` removes the last snapshot before it makes its own. The run's
     backup must be in `rollback/`, whole and flushed, before that (R-DUR-7).
@@ -1807,57 +1807,43 @@ updater still refuses, so a host that took it over stays as it was.
     hold after any cut) and `finished` (what the next runs make of it). Its cuts are at
     every call, and at each write of the record and the hold. Every other operation is
     still to be swept.
-- [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3b; `Refs #2226`).
-  `rollback`, when the change or the new release fails: the hold and the stop
-  (`units.hold_and_stop` with `going_back`, never without it), the
-  old release's own host files, and its start. **Only if `migrations` is not
-  `none`** does it also restore the snapshot (if `snapshot.for` names the old
-  release and fits the file: R-DUR-9) and run the old release's `migrate` and
-  `collectstatic`, after
-  removing, by its exact name, a one-off of this run that outlived its client.
-  While it is `none` the database was not touched, and a container that writes
-  it must not be running when `undo` may start Sync. It removes units that only
-  the new release ships, but no tool: the updater and the recovery tool stay,
-  the newer release's, also after going back to 0.0.1, which has no recovery
-  tool. `undo`, for the next run after a kill or a power cut: while
-  `migrations` is `none` it puts the old release's host files back, and the
-  engine's `barrier_off` then starts Sync again; for anything else it says at
-  once that the change began (`FAILED`), and the engine holds Sync for a
-  person. While `migrations` is `none` and any one-off container exists, it
-  gives no answer (a `HookFailed` with no outcome): the timer's run leaves the
-  record as it is, and the next firing tries again (`engine.Update.put_off`).
-  In a run by hand the engine marks the change failed instead, as it does for
-  every `undo` without an answer, and `--resume` goes on. Without `undo`, a
-  power cut while only files were copied would leave Sync stopped until
-  somebody came. Two narrow cases stay held: a kill between the engine's own
-  record and the hook's `none`, and a signal (not a kill) during the file copy,
-  which the engine always marks failed (`engine.Update.interrupted`). An
-  ordinary reboot sends that signal. Tests: a whole update with a kill, a power
-  cut, a signal and a failure at every host operation; after each, the next run
-  has Sync running on the release of its database, or held and said so. Among
-  them: a copy that fails, and a kill at each step of the rollback that
-  follows; and an `undo` beside a one-off that still runs, which starts
-  nothing. **`trusted_proxies`** is called by `rollback` and by `undo`, each after
-  its `install`, with the network up and the old release's image, and before
-  anything starts Sync.
-  **`sync.yaml` is not put back:** an older release refuses to start with a key
-  that it does not know. 13.2's `preflight` refuses an update with such a file, so
-  this is one that somebody added since. Both hooks have the old release's image
-  read the file first (`hostfiles.read_bootstrap`), and if it refuses, they fail
-  before they change anything and say the key that it names, since no tool changes
-  another setting. The way out that they name, tested for each:
-  - after `rollback` the change is marked failed, and taking the key out does
-    not start the rollback again. `parishkit-sync-update --resume` goes forward,
-    to the release that failed, or with `--to` to a newer one; it needs the key
-    taken out only if that release does not know it either. To the old release
-    the way is 14.5's recovery tool, with the key taken out first. Until 14.5
-    exists there is none, and the words name `--resume` alone;
-  - `undo` fails with no outcome, so a timer's run leaves the record unmarked:
-    once the key is out, the next firing undoes the change, or
-    `parishkit-sync-update --record-running` does at once. In a run by hand the
-    engine marks the change failed, and then the way out is `rollback`'s.
+- [x] 13.4a **Going back while the database is untouched** (about 700; needs 13.3b;
+  `Refs #2226`). `back` (new): `undo`, and `rollback` while `migrations` is `none`. [The
+  host-tooling spec](../host-tooling/spec.md#going-back) has the steps, and what a cut in
+  each leaves. From `migrate` on both change nothing, and the change is left for a person.
+  R-DUR-25. Tier L. Decided:
+  - **The unit's 900 s stay.** A rollback may take longer, but the engine does not finish
+    one that systemd stops: it ends the call and holds Sync for a person. A test holds
+    that end well within the 900 s.
+  - **The old Caddy image comes from the old image's label**, since the record of a change
+    names only Sync's.
+  - **A Sync that already runs as the old release is not stopped again** by an `undo`.
+  - **The words say first that the old Sync runs again**, and its version, then what
+    failed.
 
-  R-DUR-5, 25, R-OTH-12. Tier L.
+  What the next task needs to know:
+  - **13.4b:** `back._files` is all that goes back besides the database. The snapshot
+    goes between its `hold_and_stop` and its `install`, `migrate` and `collectstatic`
+    after the `install`. The snapshot is to be read before anything stops.
+  - **13.4b:** `tests/sync/host/test_back.py` has the sweep of an update that fails before
+    `migrate`: every call in four ways, and every operation of `rollback` with a power cut.
+- [ ] 13.4b **Going back with the database** (about 900; needs 13.4a; shared paths:
+  `deploy/sync/smoke.sh`; `Refs #2226`). `rollback` from `migrate` on. It reads the
+  snapshot before anything stops: `snapshot.for` must name the old release and fit the
+  file (R-DUR-9). Under the hold it gives the restore a copy of it, flushes that and the
+  record (R-DUR-5), and has the old image's `restore` put it in place (R-OTH-12). Once the
+  old files are in, it runs the old `migrate` and `collectstatic` (`units.prepare`).
+  `disk_needs` asks for the database's size once more, where the database is. Decided:
+  - **If the new Sync runs and somebody lowered the update's flag, nothing goes back:**
+    jobs may have run since. The new release stays up, and the log says why and what a
+    person can do.
+  - **The engine's rule stays:** a cut from `migrate` on, also while going back, is left
+    for a person. The record never says `none` again.
+
+  `smoke.sh` gets the `restore` command. Tests: a whole update with a kill, a power cut, a
+  signal and a failure at every host operation, for a failure at each step; after each,
+  Sync runs on the release of its database, or is held and the log says so. Also going
+  back to 0.0.1, which has no recovery tool. Within 60 s with 13.4a's on a Mac. Tier L.
 - [ ] 13.5 **Telling people** (about 900; needs 13.3b and the answer to
   [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
   #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs
@@ -1867,17 +1853,19 @@ updater still refuses, so a host that took it over stays as it was.
   (`host-event`, 11.1). A release that does not know the command or the event
   is logged once and not tried again. The status file's directory is mounted
   read-only into the portal, and the policy's directory writable, both by the
-  quadlet. **No parish may get automatic updates before somebody is told of a
+  quadlet. **A stop of the server while an update
+  goes back leaves Sync held for a person** (13.4a): the message names that case, and
+  what to do. **No parish may get automatic updates before somebody is told of a
   failure:** the second release has this task, or its policy is off by default.
   Tier L; `tests/sync/test_host_files.py`.
-- [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4; shared paths:
+- [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4b; shared paths:
   `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
   FILE`, a host file of the image, in place of the installer's `--rollback`.
   It follows HT-R-033: the server-wide, intent and deployment locks, in that
   order; refused while a `changing` record is not marked failed;
   `state.json` never written; its last line names `parishkit-sync-update
   --record-running`. It verifies the older release, keeps the backup's copy,
-  takes a snapshot, then reuses 13.4's steps through `backup.stage_restore`,
+  takes a snapshot, then reuses 13.4b's steps through `backup.stage_restore`,
   `restore_call` and `clear_restoring`, and lowers the maintenance flag.
   Every copy is counted at its real size, and `stage_restore` refuses more
   than `backup.LARGEST`, as the backup does. R-DUR-7, 10, 12, 13, R-LCK-1,
@@ -1932,11 +1920,11 @@ in production, and 15.7 is last.
 | Needed for | Tasks | Pull requests |
 |---|---|---|
 | The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4, 13.5, 14.5, 15.4, 15.7 | 11 |
+| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5, 14.5, 15.4, 15.7 | 12 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 30 pull requests, 13.2 and 14.2 being three of them each, and 13.1, 13.3 and 14.3
-two each. 15.6 is a person's run, not code.
+That is 31 pull requests, 13.2 and 14.2 being three of them each, and 13.1, 13.3, 13.4
+and 14.3 two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.
