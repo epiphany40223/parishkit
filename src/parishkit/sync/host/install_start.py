@@ -14,8 +14,7 @@ names the command that does.
 """
 
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.output import shown
-from parishkit.hosttools.supervise import said, status
+from parishkit.hosttools.supervise import status
 
 from . import (
     calls,
@@ -28,6 +27,7 @@ from . import (
     state,
     units,
 )
+from . import health as health_of
 from .install_questions import NAME, SHOWN
 
 # ``first_start``'s limit, which a test adds up from every call in it (the deployment
@@ -134,40 +134,19 @@ def _not_well(reason):
 def health(context, answers):
     """Why Sync is not healthy, each reason with what to do; empty when it is. What
     does not keep it from working is only said."""
-    runs = install_host.running_release(context)
-    if runs is None:
-        return [_not_well("Sync does not run")]
-    if runs != context.target.image:
-        return [
-            _not_well(
-                f"Sync runs the image {shown(runs)}, which is not that of "
-                f"{context.target.tag}"
-            )
-        ]
-    what = "asking Sync whether it is well"
-    ended = calls.result(context.run, "health", what)
-    if status(ended) != 0:  # No answer, which a busy moment gives too.
-        context.pause(ONCE_MORE)
+
+    def ask(what):
         ended = calls.result(context.run, "health", what)
-    if status(ended) != 0:
-        return [_not_well(f"{what} failed: {said(ended, 'it')}")]
-    found = hostfiles.parsed(ended.output or b"", what)
-    if not isinstance(found, dict):
-        found = {}
-    if found.get("maintenance") is True:
-        _maintenance(context)
-    if found.get("storage") == "warning":
-        context.note(
-            "Sync has little room left for its logs. After you sign in, its pages say "
-            "more."
-        )
-    if found.get("database") is not True:  # Its settings cannot be read then either.
-        return [_not_well("Sync cannot use its database")]
-    if found.get("config_upgrades") != "ok":
-        return [_not_well("an upgrade of Sync's settings failed")]
-    if found.get("status") != "ok":  # A reason that only a later release knows.
-        return [_not_well("Sync says that it is not well")]
-    return []
+        if status(ended) != 0:  # No answer, which a busy moment gives too.
+            context.pause(ONCE_MORE)
+            ended = calls.result(context.run, "health", what)
+        return ended
+
+    why = health_of.problem(
+        *(context, install_host.running_release(context), ask),
+        lambda: _maintenance(context),
+    )
+    return [] if why is None else [_not_well(why)]
 
 
 def _maintenance(context):

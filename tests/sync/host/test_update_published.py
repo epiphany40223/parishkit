@@ -22,6 +22,7 @@ from parishkit.hosttools.supervise import Supervisor
 from parishkit.sync.host import (
     before,
     calls,
+    hostfiles,
     paths,
     published,
     release,
@@ -400,12 +401,55 @@ def test_what_this_updater_does_not_do_is_refused(host, source):
     host.calls.clear()
     for ask in (
         lambda: source.named(ONE.image),
-        lambda: source.fetch(TWO, before.images(None, TWO)),
         lambda: source.check_schema(ONE, "x"),
     ):
         with pytest.raises(release.Refused, match="This updater"):
             ask()
     assert host.calls == []
+
+
+def release_of(host, source):
+    """``TWO`` as the engine has it, both images of which the registry has."""
+    caddy = TWO.paired[hostfiles.CADDY]
+    host.podman.registry[caddy] = ("amd64", {})
+    source.run.held_call = host.run  # The run holds no lock here.
+    return published._found(TWO.tag, TWO.version, source.record(TWO.tag))
+
+
+def test_a_run_that_installs_fetches_both_images_and_takes_nothing_out(host, source):
+    files, target = mine(host), release_of(host, source)
+    host.podman.calls.clear()
+    assert source.fetch(target, before.images(None, target)) is None
+    assert {TWO.image, TWO.paired[hostfiles.CADDY]} <= host.podman.images
+    assert {call[0] for call in host.podman.calls} == {"image", "pull"}
+    assert mine(host) == files and running(host) == BOTH
+    # Once more, as in the next run: nothing is pulled twice.
+    host.podman.calls.clear()
+    source.fetch(target, before.images(None, target))
+    assert not asked(host, ("pull", "--quiet"))
+
+
+def test_neither_image_is_pulled_if_nobody_signed_syncs(host, source):
+    target = release_of(host, source)
+    host.cosign.signed.pop(TWO.image)
+    with pytest.raises(resolve.Refused, match="is not verified as signed"):
+        source.fetch(target, before.images(None, target))
+    assert not {TWO.image, TWO.paired[hostfiles.CADDY]} & host.podman.images
+
+
+@pytest.mark.parametrize("wrong", ["architecture", "version", "Caddy"])
+def test_an_image_that_is_not_what_the_record_says_is_refused(host, source, wrong):
+    target = release_of(host, source)
+    machine, labels = host.podman.registry[TWO.image]
+    labels = dict(labels)
+    if wrong == "architecture":
+        host.podman.registry[TWO.paired[hostfiles.CADDY]] = ("arm64", {})
+    else:
+        label = hostfiles.VERSION_LABEL if wrong == "version" else hostfiles.CADDY_LABEL
+        labels[label] = "9.9.9"
+    host.podman.registry[TWO.image] = (machine, labels)
+    with pytest.raises(hooks.HookFailed, match="Nothing of it is used"):
+        source.fetch(target, before.images(None, target))
 
 
 def test_the_resolution_ends_before_the_engines_own_limit(source, monkeypatch):

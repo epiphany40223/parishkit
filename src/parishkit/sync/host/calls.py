@@ -99,10 +99,11 @@ def _every(verb):
 
 
 CALLS = {
-    # The update flag, made and removed as the image's user (R-OTH-11); and
-    # removed while the container is stopped.
+    # The update flag, made and removed as the image's user (R-OTH-11); and both
+    # while the container is stopped. Raised so, one that is up keeps its reason.
     "maintenance on": (*_INSIDE, "parishkit-sync", "maintenance", "on", "<reason>"),
     "maintenance off": (*_INSIDE, "parishkit-sync", "maintenance", "off"),
+    "maintenance on stopped": one_off_call("maintenance", "on", "--keep", "<reason>"),
     "maintenance off stopped": one_off_call("maintenance", "off"),
     "health": (*_HEALTH, "--json"),
     "idle": (*_HEALTH, "--idle"),

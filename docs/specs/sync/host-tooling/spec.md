@@ -254,6 +254,7 @@ structural tests enforce.
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `installer` | the installer's entry point: the parts that the shared one is given, and the check of every call ([The installer](#the-installer)) |
 | `install_host`, `install_questions` | the installer's hooks that only look: `host_checks`, `running_release` and `questions` ([The installer](#the-installer)) |
+| `health` | whether Sync is well, by its own `/health`: one check for the installer and the updater |
 | `install_setup` | the installer's `fetch` and `setup`, whole, and every call that its hooks hold ([Fetching, and setting Sync up](#fetching-and-setting-sync-up)) |
 | `failed` | what a command of Sync's image wrote when it failed: the line that matters, and all that the log may have ([The first start, and the end](#the-first-start-and-the-end)) |
 | `install_start` | the installer's `first_start`, `health`, `page` and `handoff` ([The first start, and the end](#the-first-start-and-the-end)) |
@@ -2330,7 +2331,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 | `preflight` | looks for what would fail the update, while Sync still runs: a one-off container that is there, a Sync that is held, a `trusted_proxies` in `sync.yaml` that could not get the network's subnet, and a `sync.yaml` that the running or the new release cannot read | refused |
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
 | `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
-| `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync | given up: nothing was stopped, and the next try is in the next window |
+| `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot) | given up: nothing was stopped, and the next try is in the next window |
 | `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log has the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
 - **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
@@ -2343,13 +2344,21 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
   update raises it again once Sync answers, as a repair does, and the job has its whole
   time from then. So here too `quiesce` can run out of its own time, late in a very long
   job. The update is then given up with nothing stopped, and `barrier_off` lowers the
-  flag. **A known limit:** during such a call, or while Sync gives no answer after it,
-  the update cannot tell a person who lowers its flag from the call that does, so it
+  flag. (In a `--resume` that then makes a snapshot, that may have too little time left.
+  The run ends there, as after any failure of the copy.) **A known limit:** during such a
+  call, or while Sync gives no answer after it, the update cannot tell a person who lowers its flag from the call that does, so it
   raises the flag again; and a flag that a person puts up in its place then can be
   lost.
-- **Whose the flag is:** an update's own has one form of reason (`barrier.MINE`), which
-  the next run knows. One that a killed repair left is taken over, and lowered at the
-  end: no repair can be at work while an update has the locks. Anybody else's stays up
+- **A Sync that is down** gets no flag from `barrier_on`. But the new release must not
+  start without one: its jobs would begin before it is proved healthy, and going back
+  would lose what they did. So before the start `flag_up` has a one-off of the new image
+  raise it. The two cannot pass each other: it refuses unless Sync is held, nothing
+  starts Sync behind the hold, and the hold is lifted only after the one-off said that
+  the flag is up. A one-off that may still run, as after a signal, stops the next run
+  before it starts anything. A flag that is up already keeps its reason.
+- **Whose the flag is:** an update's own has one of two forms of reason
+  (`barrier.MINE`), which the next run knows. One that a killed repair left is taken
+  over, and lowered at the end: no repair can be at work while an update has the locks. Anybody else's stays up
   with its reason, the update goes on behind it, and the log says so. If the reason
   cannot be read, `barrier_off` fails rather than leave a flag that nobody lowers.
 - **Ctrl-C** during the wait lowers the flag at once, by the waiting call, as in a
@@ -2394,12 +2403,21 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
 - **A failure** ends the update, and the old Sync starts. What was copied is removed at
   once, since Sync needs the room.
 - **There is never more than one.** The last update's goes before anything is downloaded:
-  nobody needs it then, as the release that runs has its own database. **A failed
-  change's is never removed or replaced:** it is the only way back, so a run that goes on
-  with such a change removes none, and the engine asks for none.
-- **A failed change may have none.** If the copy fails in an update by hand, and then the
-  old Sync does not start either, the change is marked failed before there is a snapshot.
-  A `--resume` of it must make one before it changes anything, which is task 13.3's.
+  nobody needs it then, as the release that runs has its own database.
+- **A failed change's** goes by the record's `migrations`, in every `--resume` of it:
+  - **Anything but `none`:** it is never removed or replaced. The database may be half
+    migrated, so this copy is the only way back.
+  - **`none`:** a new one is made, whether there is one or not. No migration has touched
+    the database, so it still is the old release's own, and an older copy is no better.
+    It may be worse: the old Sync may have run for days since, and going back would lose
+    them. There may also be none, if the copy failed and then the old Sync did not start
+    either. The engine asks for no `backup` in a `--resume`, and writes `partial` before
+    it calls `change`. So `quiesce` makes this one, as soon as Sync is down. If it can't,
+    the run ends there, with Sync held and the record as it was, and the next `--resume`
+    tries again. `preflight` and `disk_needs` ask for its size and room beforehand, while
+    Sync may still run.
+- **So once `migrations` is not `none`, there is a whole snapshot** of the old release's
+  database, whatever way the change came there.
 - **A database over 2 GiB is not updated**, as `backup DIR` copies no more either
   (`backup.LARGEST`). That stops security fixes too. So `preflight` refuses it while
   Sync still runs, `--check` shows it, and both say what to do: set the size cap in
@@ -3056,7 +3074,10 @@ makes unnecessary, kept so its number is not reused.
 - **R-DUR-11** One snapshot is kept, and free space is checked first. An
   update removes the last one before it downloads anything, while the
   release that runs has its own database. An unfinished change's snapshot
-  is never removed or replaced.
+  is never removed or replaced once its `migrations` is not `none`. While it is
+  `none`, no migration has touched the database: a `--resume` then makes a new
+  snapshot in the old one's place, so that going back loses nothing that the
+  old release wrote since.
 - **R-DUR-12** A `--rollback`'s backup is copied (in chunks, against a
   deadline, space checked) into `/var/lib/parishkit-sync/rollback/`,
   root's 0600, before Sync is stopped; only that copy is restored; it

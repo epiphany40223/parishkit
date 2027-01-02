@@ -6,13 +6,16 @@ spec, How an update waits for a job).
   update that waited for a moment without one might never come. Only one that cannot be
   stopped is, and a Sync that cannot say what runs gives no answer.
 - ``barrier_on`` raises Sync's maintenance flag, behind which nothing starts.
-- ``quiesce`` waits until no job runs (``drain``), then holds and stops Sync.
+- ``quiesce`` waits until no job runs (``drain``), then holds and stops Sync. In a
+  run that goes on with a change that failed before any migration, it then makes the
+  snapshot (``snapshot.again``): the engine asks for no ``backup`` then.
 - ``barrier_off`` undoes both. The engine asks it when an update is put off or given up
   before its change, and the timer's next run asks it after a cut.
 
 **The flag** is an update's own by its reason (``MINE``), so the next run knows it too.
 One that a repair left, which was killed, is taken over. Anybody else's stays up, with
-its reason, and the update goes on behind it.
+its reason, and the update goes on behind it. A Sync that was down had none raised, so
+``flag_up`` has one up before the new release first starts.
 
 **A Sync that gives no answer** is no reason to stop it, unlike in a repair: the update
 waits until the longest that a job can take, and gives up.
@@ -24,17 +27,19 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT, shown
 from parishkit.hosttools.supervise import said, status
 
-from . import calls, drain, hostfiles, oneoff, paths, state, units
+from . import calls, drain, failed, hostfiles, oneoff, paths, snapshot, state, units
 
 REASON = (
     "Updating to {} once the running job has ended, for which it waits {} minutes at "
     "most."
 )
 VERSION = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,9}){2}")
+# The same of a Sync that was down before the update could raise it.
+WHILE_DOWN = "Updating to {}."
 MINE = re.compile(
-    re.escape(REASON)
-    .replace(r"\{\}", VERSION.pattern, 1)
-    .replace(r"\{\}", "[0-9]{1,3}")
+    f"{re.escape(REASON)}|{re.escape(WHILE_DOWN)}".replace(
+        r"to\ \{\}", rf"to\ {VERSION.pattern}"
+    ).replace(r"\{\}", "[0-9]{1,3}")
 )
 # What a person can do about a flag that an update could not lower.
 BY_HAND = (
@@ -43,8 +48,9 @@ BY_HAND = (
     + " ".join(calls.argv("maintenance off")[1:])
 )
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
-# longest limit that Sync's settings have, as no constant can follow a setting.
-LIMITS = {"barrier_on": 500.0, "quiesce": 7900.0}
+# longest limit that Sync's settings have, as no constant can follow a setting, and
+# for the snapshot after it.
+LIMITS = {"barrier_on": 500.0, "quiesce": 12500.0}
 
 
 def preflight(context, target):
@@ -188,12 +194,37 @@ def barrier_on(context):
 
 
 def quiesce(context):
-    """Have Sync held and down, once no job of its runs."""
+    """Have Sync held and down, once no job of its runs; and its database copied, if
+    only this hook can (``snapshot.again``)."""
     update = Update(context)
     _wait(update)
     if reasons := one_offs(context):
         raise HookFailed(reasons[0])
     units.hold_and_stop(context)
+    if snapshot.again(context):
+        snapshot.backup(context)
+
+
+def flag_up(context, made):
+    """Have the maintenance flag up in a Sync that is held and down, by one of the
+    one-offs ``made``, before the new release starts: else its jobs could begin before
+    it is proved healthy, and going back would lose what they did. One that is up keeps
+    its reason.
+
+    Behind the hold nothing starts Sync meanwhile, and whoever lifts it does so only
+    after this has returned."""
+    if not state.held(context.store):
+        raise HookFailed(
+            "Sync is not held, so it could start before its maintenance mode is on"
+        )
+    what = "turning Sync's maintenance mode on before it starts"
+    ended = made.result(
+        *(context.run, "maintenance on stopped", what),
+        image=context.target.image,
+        reason=WHILE_DOWN.format(context.target.version),
+    )
+    if status(ended) != 0:
+        raise HookFailed(f"{what} failed: {failed.words(ended, 'it')}")
 
 
 def _wait(update):

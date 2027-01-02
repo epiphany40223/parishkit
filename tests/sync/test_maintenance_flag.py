@@ -59,7 +59,31 @@ def test_the_reason_is_optional_cleaned_and_cut(flag):
     assert maintenance.reason() == text[:-1]
 
 
-@pytest.mark.parametrize("reason", ["-x", "--help", "--version", "--config=/x"])
+def test_a_flag_that_is_up_can_be_kept_with_its_reason(flag, capsys):
+    """What an update asks of a Sync that is down: the flag is up afterwards, and
+    somebody's reason stays."""
+    assert run(flag, "on", "--keep", "Updating to 0.0.2") == 0
+    assert answer(capsys) == {"format": 1, "maintenance": True, "changed": True}
+    assert maintenance.reason() == "Updating to 0.0.2"
+    assert run(flag, "on", "--keep", "Another") == 0
+    assert answer(capsys) == {"format": 1, "maintenance": True, "changed": False}
+    assert maintenance.reason() == "Updating to 0.0.2"
+    # Without the option it is as ever: the reason is set again.
+    assert run(flag, "on", "Another") == 0
+    assert maintenance.reason() == "Another"
+    assert os.listdir(flag.parent) == ["maintenance"]
+
+
+def test_a_kept_flag_that_is_a_link_stays_one(flag, tmp_path):
+    """Anything at the name counts as up."""
+    flag.symlink_to(tmp_path / "nowhere")
+    assert run(flag, "on", "--keep", "ours") == 0
+    assert flag.is_symlink() and maintenance.active()
+
+
+@pytest.mark.parametrize(
+    "reason", ["-x", "--help", "--version", "--config=/x", "--keep"]
+)
 def test_a_reason_is_never_read_as_an_option(flag, reason):
     """After the command, everything is the command's own."""
     assert run(flag, "on", reason) == 0
@@ -68,7 +92,11 @@ def test_a_reason_is_never_read_as_an_option(flag, reason):
 
 @pytest.mark.parametrize(
     "args, status",
-    [([], 2), (["on", "a", "b"], 2), (["off", "a"], 2), (["drain"], 4), (["ON"], 4)],
+    [
+        *(([], 2), (["on", "a", "b"], 2), (["off", "a"], 2), (["drain"], 4)),
+        *((["ON"], 4), (["on", "--other", "a"], 2), (["on", "a", "--keep"], 2)),
+        *((["on", "--keep", "a", "b"], 2), (["off", "--keep", "a"], 2)),
+    ],
 )
 def test_other_arguments_change_nothing(flag, capsys, args, status):
     """2 for a wrong call, 4 for an action this release does not know."""

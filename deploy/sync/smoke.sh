@@ -59,7 +59,7 @@ WORK=$(mktemp -d)
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
-    "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup")
+    "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-maintenance")
 # A shell command as the root of a container (the runtime may itself run without
 # root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
@@ -319,6 +319,19 @@ expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
 limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'
 log "ok: a copy of the database before an update"
 
+# The flag as an update has it up before it starts a Sync that was down. The second
+# call finds it up, and leaves its reason. Sync is asked for it once it runs.
+changed=true
+for reason in "Before it starts" "Another"; do
+    asked "maintenance on stopped" reason="$reason"
+    got=$(limited "maintenance on, while Sync is down" "$CALL_LIMIT" \
+        "$RT" run --rm --name "$TAG-maintenance" --network none \
+        "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$IMAGE" "${WORDS[@]}")
+    [ "$got" = "{\"format\": 1, \"maintenance\": true, \"changed\": $changed}" ] ||
+        fail "maintenance on, while Sync is down, answered '$got'"
+    changed=false
+done
+
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
     -v "$TAG-keys:/parishkit/credentials/sync-keys:ro" "$IMAGE" >/dev/null
@@ -409,9 +422,11 @@ reports_maintenance() {
     grep -q "\"maintenance\": $1[,}]" "$WORK/asked.json" ||
         fail "/health does not report maintenance as $1: $(cat "$WORK/asked.json")"
 }
-answers '{"format": 1, "maintenance": true, "changed": true}' \
-    "maintenance on" reason="Smoke test"
+# It was up from the start, and a call in a Sync that runs sets its own reason.
 reports_maintenance true
+answers "Before it starts" flag
+answers '{"format": 1, "maintenance": true, "changed": false}' \
+    "maintenance on" reason="Smoke test"
 answers "Smoke test" flag
 answers '{"format": 1, "maintenance": false, "changed": true}' "maintenance off"
 reports_maintenance false

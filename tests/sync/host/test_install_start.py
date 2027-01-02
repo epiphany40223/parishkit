@@ -19,6 +19,7 @@ from parishkit.sync.host import (
     calls,
     drain,
     failed,
+    health,
     install_setup,
     install_start,
     oneoff,
@@ -416,6 +417,26 @@ def test_a_sync_that_gives_no_answer_is_not_well(host):
     host.podman.answers["--json"] = lambda *_: Outcome(0, b"no JSON\n")
     with pytest.raises(HookFailed, match="no answer that can be used"):
         install_start.health(Hook(host), given())
+
+
+def test_an_update_asks_the_same_in_its_own_way(host):
+    """Its own maintenance mode is to be on, and it has no pause."""
+    hook, seen = Hook(host), []
+    hook.pause = None
+
+    def problem(runs=ONE.image, **fields):
+        said = answering(host, **fields)
+        host.podman.answers["--json"] = lambda *_: said
+        return health.problem(
+            *(hook, runs, lambda what: calls.result(hook.run, "health", what)),
+            lambda: seen.append(1),
+        )
+
+    assert problem(maintenance=True) is None and seen == [1]
+    assert problem() is None and seen == [1] and hook.notes == []
+    assert "settings failed" in problem(config_upgrades="failed")
+    assert problem(None) == "Sync does not run"
+    assert OLDER in problem(OLDER)
 
 
 # The page, and the last words.

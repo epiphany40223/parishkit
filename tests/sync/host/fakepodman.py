@@ -303,15 +303,22 @@ class FakePodman:
                 return Outcome(1, b"head: cannot open it: No such file or directory\n")
             return Outcome(0, f"{self.flag}\n".encode())
         if words[:2] == ("parishkit-sync", "maintenance"):
-            action, *reason = words[2:]
-            assert (action, len(reason)) in (("on", 1), ("off", 0))
-            was, self.flag = self.flag, reason[0] if reason else None
-            said = {
-                "maintenance": bool(reason),
-                "changed": (was is None) == (len(reason) == 1),
-            }
-            return Outcome(0, json.dumps({"format": 1, **said}).encode() + b"\n")
+            return self._maintenance(*words[2:])
         raise AssertionError(f"the fake Podman does not model: podman exec {words}")
+
+    def _maintenance(self, action, *reason):
+        """Sync's ``maintenance``, which leaves a flag that is up with ``--keep``."""
+        keep = reason[:1] == ("--keep",)
+        reason = reason[keep:]
+        assert (action, len(reason)) in (("on", 1), ("off", 0))
+        was = self.flag
+        if not (keep and was is not None):
+            self.flag = reason[0] if reason else None
+        said = {
+            "maintenance": bool(reason),
+            "changed": (was is None) == (len(reason) == 1),
+        }
+        return Outcome(0, json.dumps({"format": 1, **said}).encode() + b"\n")
 
     def drain(self, argv, call):
         """Bash's wait for the running job, without its clock: it says how long it
@@ -459,6 +466,8 @@ class FakePodman:
         self.started.append((name, image, options, command, call.terminal))
         if command[:1] and command[0] in self.answers:
             outcome = self.answers[command[0]](options, command)
+        elif command[:1] == ("maintenance",):
+            outcome = self._maintenance(*command[1:])
         else:
             outcome = self.outcomes.pop(0) if self.outcomes else Outcome()
         if outcome.acts is not None:

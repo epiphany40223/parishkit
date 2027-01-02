@@ -215,7 +215,10 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     # deployment spec's table has them.
     asked = {}
     for name in calls.CALLS.keys() - {"create", "network"}:  # These run nothing.
-        fields = {"reason": "[REASON]"} if name == "maintenance on" else {}
+        fields = {
+            "maintenance on": {"reason": "[REASON]"},
+            "maintenance on stopped": {"reason": "REASON"},
+        }.get(name, {})
         if calls.CONTAINER in calls.CALLS[name] or "<image>" in calls.CALLS[name]:
             words = calls.inside(name, **fields)
             entry = () if calls.CONTAINER in calls.CALLS[name] else ("parishkit-sync",)
@@ -224,6 +227,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     assert asked == {
         "maintenance on": "parishkit-sync maintenance on [REASON]",
         "maintenance off": "parishkit-sync maintenance off",
+        "maintenance on stopped": "parishkit-sync maintenance on --keep REASON",
         "maintenance off stopped": "parishkit-sync maintenance off",
         "health": f"{health} --json",
         "idle": f"{health} --idle",
@@ -274,6 +278,8 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     for once in (
         '"maintenance on" reason="Smoke test"',
         'answers "Smoke test" flag',
+        'asked "maintenance on stopped" reason="$reason"',
+        'answers "Before it starts" flag',
         'answers \'{"format": 1, "maintenance": false, "changed": true}\' '
         '"maintenance off"',
         "asked idle",
@@ -289,7 +295,10 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
 def test_one_offs_mount_what_the_smoke_test_mounts():
     (body,) = re.findall(r"^SYNC_MOUNTS=\((.*?)^\)", SMOKE, re.M | re.S)
     smoke = [word.split(":", 1)[1] for word in shlex.split(body) if word != "-v"]
-    for name in ("migrate", "collectstatic", "host event", "maintenance off stopped"):
+    for name in (
+        *("migrate", "collectstatic", "host event"),
+        *("maintenance on stopped", "maintenance off stopped"),
+    ):
         argv = filled(name)
         mounted = [argv[at + 1] for at, word in enumerate(argv) if word == "--volume"]
         assert [mount.split(":", 1)[1] for mount in mounted] == smoke

@@ -9,11 +9,13 @@ the copy is on the disk, and names the release, the copy's size and its sha256. 
 cut at any moment leaves either a whole snapshot with its name, or none.
 
 ``prune`` removes the last update's, before anything is downloaded, so there is never
-more than one. Nobody needs it then: the release that runs has its own database. **A
-change that failed keeps its snapshot**, which is its only way back: in a run that goes
-on with such a change, nothing here removes or makes any. But one that failed before its
-snapshot was whole has none to keep, as when the old Sync did not start again after a
-failed copy. Task 13.3 sees to that.
+more than one. Nobody needs it then: the release that runs has its own database.
+
+**A change that failed once migrations may have begun keeps its snapshot**, which is its
+only way back: a run that goes on with it makes and removes none. One that failed before
+that gets a new one in each such run (``again``), whether it has one or not: no
+migration has touched the database then, so it still is the old release's own. The old
+Sync may even have run for days since, and an older copy would lose those.
 
 Until the change begins, whatever fails here ends with the old Sync started again.
 """
@@ -78,9 +80,27 @@ def too_large(size):
     )
 
 
+def again(context):
+    """Whether this run goes on with a change that failed before any migration. Then
+    ``barrier.quiesce`` makes the snapshot: the engine asks for no ``backup`` in such a
+    run, and has written over what the record says here by the time it asks for
+    ``change``."""
+    record = context.record
+    return (
+        record is not None
+        and record.get("failed") is True
+        and record.get("migrations") == "none"
+    )
+
+
+def _makes(context):
+    """Whether this run makes a snapshot, asked before it has a record of its own."""
+    return context.record is None or again(context)
+
+
 def refusals(context):
     """Why no snapshot could be made, asked while Sync still runs; or no reason."""
-    if context.record is not None:
+    if not _makes(context):
         return []
     found = too_large(preflight.database_size(context.store))
     if found is None:
@@ -92,14 +112,19 @@ def refusals(context):
 def needs(context, others):
     """What a snapshot needs free, in bytes by directory: two copies of the database,
     and a margin, unless the directory ``others``, which has one, is on the same
-    filesystem."""
-    if context.record is not None:
+    filesystem. What a failed change's snapshot has is free by then: ``prune`` leaves
+    it, but the new one is made in its place."""
+    if not _makes(context):
         return {}
     size = preflight.database_size(context.store) or 0
     here, there = (
         preflight.filesystem(context.store, at)[0] for at in (paths.STATE_DIR, others)
     )
-    return {paths.STATE_DIR: 2 * size + (0 if here == there else preflight.MARGIN)}
+    need = 2 * size + (0 if here == there else preflight.MARGIN)
+    if again(context):
+        with contextlib.suppress(FileNotFoundError):
+            need -= context.store.lstat(paths.SNAPSHOT).st_size
+    return {paths.STATE_DIR: max(0, need)}
 
 
 def _within(size, longest):

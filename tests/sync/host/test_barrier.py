@@ -9,6 +9,7 @@ Sync, Podman or service.
 """
 
 import errno
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -16,9 +17,10 @@ from pathlib import Path
 import pytest
 from hosttools.fakeprogram import ended
 
-from parishkit.hosttools import engine
+from parishkit.hosttools import engine, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT
+from parishkit.hosttools.supervise import Interrupted
 from parishkit.sync.host import (
     barrier,
     before,
@@ -42,6 +44,7 @@ from .test_update_published import THREE, engines, listed, server
 
 PLAN = Path(__file__).resolve().parents[3] / "docs/specs/sync/deployment/tasks.md"
 SERVICE = "parishkit-sync.service"
+CADDY_NAME = "parishkit-sync-caddy"
 OURS = barrier.REASON.format(TWO.version, 60)
 REPAIRS = drain.REASON.format(60)
 TOLD = "turned on by hand"
@@ -212,6 +215,141 @@ def test_an_image_that_is_not_here_is_not_asked_and_that_is_said(host):
     hook = Hook(host)
     assert barrier.preflight(hook, TWO) == []
     assert TWO.tag in hook.notes[0] and "was not asked" in hook.notes[0]
+
+
+# ``quiesce`` in a run that goes on with a failed change.
+
+
+OLDER = b"an older copy"
+
+
+def failed_change(host, migrations, kept=True):
+    """A change from ONE to TWO that failed, and its snapshot if it has one."""
+    store = host.durable()
+    record = statefiles.changing_record("run-0", ONE, TWO, "2026-12-30T09:00:00Z")
+    record |= {"failed": True, "migrations": migrations, "stage": "change"}
+    host.podman.flag = OURS  # As a change that fails leaves it.
+    statefiles.write_changing(store, paths.FILES, record)
+    if kept:
+        host.plant(paths.SNAPSHOT, OLDER)
+        snapshot._named(store, ONE, len(OLDER), hashlib.sha256(OLDER).hexdigest())
+    return record
+
+
+def copy_of(host):
+    """The snapshot that counts, held to its name and to ONE, or None."""
+    if host.stat(paths.SNAPSHOT_FOR) is None:
+        return None
+    named, data = json.loads(host.read(paths.SNAPSHOT_FOR)), host.read(paths.SNAPSHOT)
+    assert (named["release"], named["sync_image"]) == (ONE.tag, ONE.image)
+    assert (named["size"], named["sha256"]) == (
+        len(data),
+        hashlib.sha256(data).hexdigest(),
+    )
+    return data
+
+
+@pytest.mark.parametrize("up", [True, False])
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_change_that_failed_before_any_migration_gets_a_new_snapshot(host, kept, up):
+    """Also over a whole one: the old Sync may have run for days since."""
+    if not up:
+        state.place_hold(host.durable())
+        down(host)
+    barrier.quiesce(Hook(host, failed_change(host, "none", kept)))
+    assert copy_of(host) == test_backup.DB
+    (made,) = [each for each in host.podman.started if each[3][0] == "backup"]
+    assert made[1] == ONE.image  # Not the new release's, which may change it.
+    assert state.held(host.durable()) and running(host) == set()
+
+
+@pytest.mark.parametrize("migrations", ["partial", "finished"])
+@pytest.mark.parametrize("kept", [True, False])
+def test_one_that_may_have_migrated_keeps_what_it_has(host, migrations, kept):
+    """Its database may be half migrated, and a copy of that is no way back."""
+    barrier.quiesce(Hook(host, failed_change(host, migrations, kept)))
+    assert copy_of(host) == (OLDER if kept else None)
+    assert not [each for each in host.podman.started if each[3][0] == "backup"]
+
+
+def test_an_updates_own_quiesce_leaves_the_snapshot_to_the_engine(host):
+    record = failed_change(host, "none", False) | {"failed": False}
+    barrier.quiesce(Hook(host, record))
+    assert copy_of(host) is None
+
+
+# The flag of a Sync that is down.
+
+
+def held(host):
+    state.place_hold(host.durable())
+    down(host)
+    return Hook(host)
+
+
+def flag_up(hook):
+    barrier.flag_up(hook, calls.OneOffs(hook.run_id))
+
+
+def starts(host):
+    """The calls that start a service."""
+    return [each for each in host.calls if "start" in each.argv]
+
+
+def test_a_sync_that_was_down_starts_in_maintenance_mode(host):
+    hook, seen = held(host), []
+    flag_up(hook)
+    made = host.podman.started[-1]
+    assert made[1] == TWO.image and host.podman.flag == "Updating to 2.0.0."
+    assert barrier.ours(host.podman.flag)  # So it is lowered at the end.
+    assert not starts(host) and host.podman.containers.keys() <= {CADDY_NAME}
+    real = host.podman.run_unit
+
+    def noted(name, lines):
+        seen.append(host.podman.flag)
+        return real(name, lines)
+
+    host.podman.run_unit = noted
+    units.start(hook)
+    assert seen and set(seen) == {"Updating to 2.0.0."}
+
+
+@pytest.mark.parametrize("reason", [TOLD, OURS, ""])
+def test_a_flag_that_is_up_keeps_its_reason(host, reason):
+    hook = held(host)
+    host.podman.flag = reason
+    flag_up(hook)
+    assert host.podman.flag == reason
+
+
+def test_a_sync_that_is_not_held_could_start_first_so_it_is_refused(host):
+    down(host)
+    with pytest.raises(HookFailed, match="is not held"):
+        flag_up(Hook(host))
+    assert host.calls == [] and host.podman.flag is None
+
+
+@pytest.mark.parametrize(
+    "ends",
+    [
+        {"status": 1, "output": b"maintenance on failed: No space left\n"},
+        {"status": 2, "output": b"usage\n"},
+        {"status": 137, "leaves": True},
+        {"raises": Interrupted(15), "leaves": True},
+    ],
+)
+def test_sync_does_not_start_unless_the_flag_is_up(host, ends):
+    """However the one-off ends. If it may still run, as after a signal, the next run
+    finds it and refuses before it starts anything."""
+    hook = held(host)
+    host.podman.answers["maintenance"] = lambda *_: Outcome(**ends)
+    with pytest.raises((HookFailed, Interrupted)):
+        flag_up(hook)
+    assert state.held(host.durable()) and not starts(host)
+    left = oneoff.name(1, RUN_ID) in host.podman.containers
+    assert left is ("raises" in ends)
+    failed = Hook(host, {"failed": True, "migrations": "none"})
+    assert bool(barrier.preflight(failed, TWO)) is left
 
 
 # ``busy`` and ``barrier_on``.
@@ -581,6 +719,20 @@ def longest(made):
     return sum(call.limit + call.grace for call in made)
 
 
+def longest_copy(host):
+    """What a snapshot of the largest database may take, its one-off left behind."""
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setitem(
+            host.podman.answers, "backup", lambda *_: Outcome(1, leaves=True)
+        )
+        host.calls.clear()
+        with pytest.raises(HookFailed):
+            snapshot.backup(Hook(host))
+    removed = host.calls[-1]
+    assert oneoff.PREFIX in removed.argv[-1] and "rm" in removed.argv
+    return longest(host.calls) + snapshot.COPY_LIMIT + snapshot.READ_LIMIT
+
+
 def test_each_hook_has_time_for_every_call_in_it(host):
     plan, hook = PLAN.read_text(), Hook(host)
     # Silent before, somebody's flag to read, and its own to raise.
@@ -596,7 +748,8 @@ def test_each_hook_has_time_for_every_call_in_it(host):
     flag = [each for each in host.calls if str(paths.IMAGE_FLAG) in each.argv]
     assert len(waits) == len(flag) == 1
     rest = longest(host.calls) - longest([*waits, *flag])  # Those are in the wait.
-    sums["quiesce"] = drain.MOST + drain.SLACK + last + rest
+    # And in a run that goes on with a change that failed early, the snapshot.
+    sums["quiesce"] = drain.MOST + drain.SLACK + last + rest + longest_copy(host)
     state.record_pending(hook.store, ["daemon-reload"])
     # A unit that is not Sync's is looked at too.
     host.plant(
@@ -638,22 +791,17 @@ def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):
 
 
 class Source(published.Releases):
-    """The releases, with what a later task writes: the images are fetched, and no
-    database is compared."""
-
-    def fetch(self, target, references, updater=None):
-        self.run.host.podman.images |= {*references}
-        return None
+    """The releases, with what a later task writes: no database is compared."""
 
     def check_schema(self, release_of, live):
         return "not compared"
 
 
-def run(host):
-    """One run with ``--now`` of an updater that installs TWO itself: its status and
-    what it said."""
+def run(host, kind=None):
+    """One run with ``--now`` of an updater that installs TWO itself, or with
+    ``--resume``: its status and what it said."""
     made = engines(host, Source())
-    made.updater["release"], made.run_id = THREE.tag, RUN_ID
+    made.updater["release"], made.run_id, made.kind = THREE.tag, RUN_ID, kind
     status = made.perform(engine.Wanted(None), None)
     return status, " ".join(made.terminal.getvalue().split())
 
@@ -786,3 +934,77 @@ def test_a_run_cut_at_any_call_is_undone_by_the_next(host, how, tmp_path):
     if how in ("before", "after"):
         assert flags == {None, OURS} and held == {True, False}
     assert marked < 10 < len(whole.calls)
+
+
+def resumed(host):
+    """A ``--resume``, which ends at the change, as that is not written yet."""
+    return run(host, engine.RESUME)
+
+
+def begun_again(host, tmp_path):
+    """``begun``, with no job."""
+    made = begun(host)
+    made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
+    return made
+
+
+def way_back(host):
+    """**What always holds:** if a migration may have begun, the database that the old
+    release had is there, whole."""
+    record = json.loads(host.read(paths.CHANGING))
+    assert record["failed"] is True
+    if record["migrations"] != "none":
+        assert copy_of(host) == test_backup.DB
+    return record["migrations"]
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_a_resume_has_a_new_snapshot_before_its_change(host, kept):
+    failed_change(host, "none", kept)
+    status, said = resumed(host)
+    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert "Kept Sync's database as it is before the update" in said
+    assert way_back(host) == "partial" and copy_of(host) == test_backup.DB
+    assert state.held(host.durable())
+    # And the next one keeps that, whatever the database has become.
+    host.podman.answers["backup"] = lambda *_: pytest.fail("a second copy")
+    status, said = resumed(host)
+    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert copy_of(host) == test_backup.DB
+
+
+def test_a_resume_that_can_make_none_ends_there_and_the_next_one_tries_again(host):
+    before_it = failed_change(host, "none")
+    answer = host.podman.answers["backup"]
+    host.podman.answers["backup"] = lambda *_: Outcome(1, b"disk I/O error\n")
+    status, said = resumed(host)
+    assert status != 0 and "copying Sync's database failed" in said
+    assert "Go on with --resume" in said
+    record = json.loads(host.read(paths.CHANGING))
+    assert record["failed"] is True and record["migrations"] == "none"
+    assert record["stage"] == before_it["stage"] and copy_of(host) is None
+    assert state.held(host.durable()) and host.podman.flag == OURS
+    host.podman.answers["backup"] = answer
+    resumed(host)
+    assert way_back(host) == "partial"
+
+
+@pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])
+def test_a_resume_cut_at_any_call_never_loses_the_way_back(host, how, tmp_path):
+    failed_change(host, "none")
+    whole = begun_again(host, tmp_path)
+    resumed(whole)
+    seen = set()
+    for at in range(len(whole.calls)):
+        made = begun_again(host, tmp_path)
+        made.at, made.how = at, how
+        try:
+            resumed(made)
+        except Killed:
+            assert how in ("before", "after")
+        seen.add(way_back(made))
+        after = begun_again(made, tmp_path)
+        after.podman.flag = made.podman.flag
+        resumed(after)
+        assert way_back(after) == "partial", at
+    assert "none" in seen
