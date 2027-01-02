@@ -1,6 +1,6 @@
-"""Loading only chosen rosters, and for a given day (#2729, #2219).
+"""Loading only chosen rosters, for a given day, and whose rows go (#2729, #2219).
 
-Both are options of ``load_families_and_members``. A caller that gives neither
+All are options of ``load_families_and_members``. A caller that gives none
 must see no difference at all. ``parishsoft_full_load.json`` holds what the
 code before these options asked for, wrote and returned, for the command-line
 tools and for Stewardship, so a difference fails here.
@@ -37,6 +37,7 @@ from parishkit.parishsoft import (
     RosterChoice,
     load_families_and_members,
 )
+from parishkit.parishsoft_pagination import IncompleteSourceCollection
 from parishkit.parishsoft_source import CoherentParishSoftClient
 
 BASE = "https://example.invalid/api"
@@ -441,9 +442,98 @@ def test_a_year_of_giving_counts_from_the_given_day(tmp_path, monkeypatch):
     assert starts == ["2025-07-01", "2024-05-06"]
 
 
+@pytest.fixture
+def moved(monkeypatch):
+    """Ann's rows name Family 2, which she left and which is inactive. Dan is
+    active, but his Family is that one, though one of his rows names another.
+    Cleo is inactive herself."""
+    changed = {
+        "families/group/lookup/list": [
+            {"famGroupID": 10, "famGroup": "Active"},
+            {"famGroupID": 11, "famGroup": "Inactive"},
+        ],
+        "families/search": [household(1), household(2, famGroupID=11)],
+        "members/workgroup/200/list": page(
+            [
+                {"memberId": 11, "familyId": 2},
+                {"memberId": 13, "familyId": 1},
+                {"memberId": 14, "familyId": 1},
+            ]
+        ),
+        "ministry/300/minister/list": page(
+            [
+                term(11, "2000-01-01") | {"familyId": 2},
+                term(12, "2000-01-01"),
+                term(14, "2000-01-01") | {"familyId": 2},
+            ]
+        ),
+    }
+    for endpoint, rows in changed.items():
+        monkeypatch.setitem(PARISH, endpoint, rows)
+
+
+@pytest.mark.parametrize("make", [tools, stewardship])
+@pytest.mark.parametrize(
+    "rosters",
+    [
+        None,
+        RosterChoice(
+            family_workgroups={100, 101}, member_workgroups={200}, ministries={300}
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "options,workgroup,ministry",
+    [
+        ({}, [14], [12]),
+        ({"rows_follow_member": False}, [14], [12]),
+        ({"rows_follow_member": True}, [11], [11, 12]),
+    ],
+)
+def test_a_row_that_names_a_former_family(
+    tmp_path, moved, make, rosters, options, workgroup, ministry
+):
+    """With the option it stays as long as its Member does, and goes with the
+    Member, whether that one is inactive or dropped with a Family. A Family's
+    own rows go with the Family either way."""
+    data = load_families_and_members(
+        make(tmp_path), parishioners_only=False, rosters=rosters, **options
+    )
+    assert list(data.members) == [11, 12] and list(data.families) == [1]
+
+    def who(roster, field):
+        return [row[field] for row in roster["membership"]]
+
+    council = data.member_workgroup_memberships[200]
+    assert who(council, "py member duid") == workgroup
+    readers = data.ministry_type_memberships[300]
+    assert who(readers, "py member duid") == ministry
+    ushers, choir = (data.family_workgroup_memberships[each] for each in (100, 101))
+    assert who(ushers, "py family duid") == [1]
+    assert who(choir, "py family duid") == []
+
+
+@pytest.mark.parametrize("follow", [False, True])
+def test_a_row_that_names_no_member_goes_with_its_family(
+    tmp_path, moved, monkeypatch, follow
+):
+    """As before. One that names neither stays. The strict client refuses
+    both."""
+    rows = [{"familyId": 1}, {"familyId": 2}, {"note": "neither"}]
+    monkeypatch.setitem(PARISH, "members/workgroup/200/list", page(rows))
+    data = load_families_and_members(
+        tools(tmp_path), parishioners_only=False, rows_follow_member=follow
+    )
+    left = data.member_workgroup_memberships[200]["membership"]
+    assert [row.get("familyId") for row in left] == [1, None]
+    with pytest.raises(IncompleteSourceCollection):
+        load_families_and_members(stewardship(tmp_path / "strict"))
+
+
 @pytest.mark.parametrize(
     "options,words",
     [
+        ({"rows_follow_member": None}, "rows_follow_member"),
         ({"rosters": {300}}, "RosterChoice"),
         ({"today": "2027-01-01"}, "today"),
         ({"today": dt.datetime(2027, 1, 1)}, "today"),

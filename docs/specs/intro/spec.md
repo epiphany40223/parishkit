@@ -444,9 +444,12 @@ contains both the HTTP client and the parish data model.
   empty one has an entry without rows, so that the two can be told apart. Code
   that takes each missing membership for one that has ended needs a full load;
   Stewardship refuses any other. `today` gives the day by which a Ministry
-  membership is current, instead of the computer's own date. No command-line
-  tool uses either option, and nor does Stewardship. Derived fields are
-  namespaced with a `"py "` prefix
+  membership is current, instead of the computer's own date. When a family is
+  dropped, so is every roster row that names it. A row can name a member's
+  former family, and that member's membership then goes too.
+  `rows_follow_member` keeps it: a member's rows go only with the member. No
+  command-line tool uses any of the three options, and nor does Stewardship.
+  Derived fields are namespaced with a `"py "` prefix
   (e.g. `"py members"`, `"py ministries"`, `"py emailAddresses"`) to separate
   them from raw API fields.
 - **Domain helpers** used across tools: email splitting/normalization,

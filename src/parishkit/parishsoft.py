@@ -1549,6 +1549,7 @@ def load_families_and_members(
     progress: ProgressCallback | None = None,
     rosters: RosterChoice | None = None,
     today: dt.date | None = None,
+    rows_follow_member: bool = False,
 ) -> ParishSoftData:
     """Load, cross-link, and filter a full ParishSoft dataset for one org.
 
@@ -1587,6 +1588,13 @@ def load_families_and_members(
         and from which a year of giving counts. None reads the computer's own
         date as each membership is linked. A container's clock is UTC, so a
         caller there gives the parish's day.
+      - ``rows_follow_member``: which rows of member WorkGroups and Ministries go
+        when a family is dropped. By default every row that names the family,
+        so that an active member whose row still names a former, dropped family
+        loses it, without a word. When True, a row goes only with the member it
+        names, whatever family it names. Either way a row that names no member
+        goes with the family it names, and one that names neither stays, and a
+        family WorkGroup's rows go with their family.
 
     This is the central ParishSoft aggregation path, so it keeps the
     individual load and link steps explicit for easier operational
@@ -1598,6 +1606,8 @@ def load_families_and_members(
         raise ConfigError("ParishSoft load_workgroups must be boolean")
     if progress is not None and not callable(progress):
         raise ConfigError("ParishSoft progress must be callable")
+    if type(rows_follow_member) is not bool:
+        raise ConfigError("ParishSoft rows_follow_member must be boolean")
     if rosters is not None and not isinstance(rosters, RosterChoice):
         raise ConfigError("ParishSoft rosters must be a RosterChoice")
     if today is not None and type(today) is not dt.date:
@@ -1695,6 +1705,7 @@ def load_families_and_members(
         parishioners_only=parishioners_only,
         include_deceased=include_deceased,
         retain_empty_families=retain_empty_families,
+        rows_follow_member=rows_follow_member,
     )
     LOGGER.info(
         "Loaded full ParishSoft dataset: %s families, %s members",
@@ -1891,6 +1902,7 @@ def _filter_families_and_members(
     parishioners_only: bool,
     include_deceased: bool,
     retain_empty_families: bool,
+    rows_follow_member: bool = False,
 ) -> None:
     """Prune out-of-scope members and families and their dangling memberships.
 
@@ -1900,8 +1912,9 @@ def _filter_families_and_members(
     rosters, and deleted. Second, families are dropped when they have no
     retained members, or (per the flags) when the family itself is inactive or
     is not a registered parishioner of ``org_id``; their remaining members and
-    membership rows are cleaned up too. Mutates all passed collections in
-    place.
+    membership rows are cleaned up too: every row that names the family or,
+    with ``rows_follow_member``, every row that names one of its members.
+    Mutates all passed collections in place.
 
     The steps are kept explicit so operational behavior remains easy to audit
     and test.
@@ -1938,11 +1951,18 @@ def _filter_families_and_members(
         if remove_family:
             for member in family.get("py members", []):
                 members.pop(int(member["memberDUID"]), None)
+                if rows_follow_member:
+                    _remove_memberships_for_member(
+                        int(member["memberDUID"]),
+                        member_workgroup_memberships,
+                        ministry_type_memberships,
+                    )
             _remove_memberships_for_family(
                 family_id,
                 family_workgroup_memberships,
                 member_workgroup_memberships,
                 ministry_type_memberships,
+                rows_follow_member=rows_follow_member,
             )
             del families[family_id]
 
@@ -1952,12 +1972,15 @@ def _remove_memberships_for_family(
     family_workgroup_memberships: dict[int, dict[str, Any]],
     member_workgroup_memberships: dict[int, dict[str, Any]],
     ministry_type_memberships: dict[int, dict[str, Any]],
+    *,
+    rows_follow_member: bool = False,
 ) -> None:
     """Drop membership rows in every collection that reference the given family.
 
     Filters each group's membership list across the three workgroup/ministry
     collections, removing rows tied to ``family_id`` so excluded families leave
-    no orphaned references behind.
+    no orphaned references behind. With ``rows_follow_member``, a row that
+    names a member stays: it goes only with that member.
     """
     for collection in (
         family_workgroup_memberships,
@@ -1970,7 +1993,8 @@ def _remove_memberships_for_family(
                 for item in group["membership"]
                 # -1 is a sentinel for "no family id on this row"; it can never
                 # equal a real family_id, so such rows are always retained.
-                if int(
+                if (rows_follow_member and item.get("py member duid"))
+                or int(
                     item.get("py family duid")
                     or item.get("familyDUID")
                     or item.get("familyId")
