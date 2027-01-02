@@ -9,6 +9,7 @@ Only the services' readers import this module, as it loads ``requests``.
 """
 
 import contextlib
+import json
 import socket
 import threading
 import time
@@ -44,11 +45,27 @@ def climbs(url: str) -> bool:
 
 
 class Reply(NamedTuple):
-    """An answer, read whole."""
+    """An answer, read whole. A client written for ``requests`` can read it as
+    one of those: its ``text``, its ``json()``, and its ``url``, which holds
+    no address, as clients put it in their errors."""
 
     status_code: int
     headers: dict
     content: bytes
+
+    @property
+    def text(self) -> str:
+        """What it holds, as text. JSON is always UTF-8."""
+        return self.content.decode("utf-8", "replace")
+
+    @property
+    def url(self) -> str:
+        """Nothing."""
+        return ""
+
+    def json(self):
+        """What it holds, as JSON; raises ``ValueError`` if it is none."""
+        return json.loads(self.content)
 
 
 class Watched:
@@ -115,8 +132,8 @@ class Session(requests.Session):
 
     - Its headers, such as a key, go to every one of the addresses. So one
       session serves one service.
-    - Only ``request`` and what calls it are limited. A call of ``send``
-      isn't.
+    - Only ``request`` and what calls it (``get``, ``post``) are limited. A
+      call of ``send`` isn't.
     - ``service`` is a fixed word of Sync's, never text from outside, as the
       errors say it.
     - What the libraries log is kept out by ``lookups.quiet`` alone, which
@@ -168,9 +185,13 @@ class Session(requests.Session):
                 connection.close()
             self.connections.clear()
 
-    def request(self, method, url, *, timeout=None, **kwargs) -> Reply:
+    def request(
+        self, method, url, *, timeout=None, allow_redirects=None, **kwargs
+    ) -> Reply:
         """One request, its errors told apart without their words, which
-        hold the address and so what was asked for."""
+        hold the address and so what was asked for. Whatever ``timeout`` and
+        ``allow_redirects`` say, the time left counts, and no redirect is
+        followed: ``get`` asks for that by itself."""
         known = url in self.addresses or url.startswith(self.under)
         if not known or climbs(url):
             raise Failed(unclear(self.service))

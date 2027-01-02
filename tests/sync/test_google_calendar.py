@@ -362,6 +362,24 @@ def test_a_bounded_session_asks_its_own_service_alone(google, monkeypatch):
     assert google.names() == [under + "list", alone, under + "list"]
 
 
+def test_an_answer_never_says_where_it_came_from(google, monkeypatch):
+    """Clients put an answer's address in their errors, and it may hold a
+    calendar's ID, which may be a person's address."""
+    address = "https://one.example.org/v2/jane.doe@example.org"
+    monkeypatch.setitem(google.answers, address, (200, {}))
+    with bounded.Session(time.monotonic() + 30, "Some Service", [address]) as session:
+        reply = session.request("GET", address)
+    assert reply.url == "" and "jane.doe" not in repr(reply)
+
+
+def test_an_answer_that_is_no_text_can_be_read():
+    """As text, with a mark for what is no UTF-8. As JSON, it is none."""
+    reply = bounded.Reply(200, {}, b'{"a": "caf\xe9"}')
+    assert reply.text == '{"a": "caf\ufffd"}'
+    with pytest.raises(ValueError):
+        reply.json()
+
+
 @pytest.mark.parametrize("part", ["..", ".", "%2e%2E", ".%2e", "a/../.."])
 def test_no_address_leads_out_of_an_allowed_one(google, part):
     """The libraries resolve such a part, and would ask another address."""
