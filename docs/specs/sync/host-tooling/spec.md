@@ -2377,7 +2377,9 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
   Else the whole update would be made, and fail at its end, where nothing tells whether
   the flag is its own. If it can no longer be read later, `barrier_off` fails rather than
   leave a flag that nobody lowers. The reason is the answer's last line, as Podman may
-  warn of something before it.
+  warn of something before it. **A known limit:** if `busy` had no time to ask, or if such
+  a flag comes up between it and `barrier_on`, an update by hand ends with status 2 and a
+  record that waits for a person, though nothing was stopped.
 - **Ctrl-C** during the wait lowers the flag at once, by the waiting call, as in a
   repair. What else there is to undo, the next run does.
 - **After a kill or a power cut** the `changing` record is there, so the timer's next
