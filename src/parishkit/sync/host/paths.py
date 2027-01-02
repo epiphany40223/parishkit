@@ -220,6 +220,20 @@ SERVER_DIRS = (FSTAB.parent, SWAPFILE.parent)
 # Those that the installer's ``setup`` makes if they are missing, a parent first. The
 # shared tools make the others.
 MADE_DIRS = (CONFIG_DIR, QUADLET_DIR.parent, QUADLET_DIR, HOST_COMMAND.parent)
+# What only a Stewardship site has on a server, one that somebody set up by hand long
+# ago too: what its provisioning leaves, its containers' file, its database, and its
+# settings. ``/opt/parishkit`` itself is no sign, nor is a directory that it shares
+# with the older command-line tools (``config``, ``credentials``, ``run`` and so on).
+STEWARDSHIP = tuple(
+    PurePosixPath("/opt/parishkit", each)
+    for each in (
+        ".stewardship-provisioning.json",
+        ".stewardship-provisioned.json",
+        "config/services/compose.json",
+        "run/persistent/postgresql",
+    )
+)
+STEWARDSHIP += (PurePosixPath("/etc/parishkit/stewardship-deployment.yaml"),)
 IMAGE_SHARE = PurePosixPath("/usr/local/share/parishkit-sync")
 IMAGE_HOST_FILES = IMAGE_SHARE / "host"
 # What is in it, and not the directory itself, as ``podman cp`` is told.

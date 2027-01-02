@@ -518,7 +518,7 @@ def test_what_is_not_handed_over_changes_nothing(host, what):
     assert host.stat(paths.UPDATE_WORK_DIR) is None and not host._handles
     assert not [call for call in host.podman.calls if call[0] in ("run", "exec")]
     # And its units, if it came to have something to install.
-    assert set(host.names(UNIT_DIR)) in (set(), set(update.UNITS))
+    assert set(host.names(UNIT_DIR)) in (set(), set(needs.UNITS))
 
 
 @pytest.mark.parametrize(
@@ -691,11 +691,11 @@ def test_systemd_waits_longer_than_a_stopped_run_needs(host):
     # A held call ends within its grace, and then once more that after the KILL.
     longest = max(call.grace for call in host.calls)
     assert longest >= oneoff.GRACE
-    service = update.UNITS["parishkit-sync-update.service"].splitlines()
+    service = needs.UNITS["parishkit-sync-update.service"].splitlines()
     (stop,) = [line for line in service if line.startswith("TimeoutStopSec=")]
     assert int(stop.partition("=")[2]) > 10 * longest + selfupdate.READ_LIMIT
     assert "ExecStart=/usr/local/sbin/parishkit-sync-update --timer" in service
-    for name, text in update.UNITS.items():
+    for name, text in needs.UNITS.items():
         assert host.read(UNIT_DIR / name) == text.encode()
 
 

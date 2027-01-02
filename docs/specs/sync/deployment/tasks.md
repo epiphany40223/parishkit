@@ -1237,9 +1237,9 @@ compares before it writes:
   hold is placed, the pair stopped, the files put in place, `migrate` (which
   has nothing to do in the same release) and `collectstatic` run, the hold
   lifted and the pair started. The summary before the confirmation says that
-  Sync may stop. Once the job runner exists, the repair first raises the
-  maintenance flag and drains as an update does, and with a stuck step it
-  refuses before it stops anything.
+  Sync may stop, and that a job which runs then is cut off. With 13.2, which
+  has the drain, the repair first raises the maintenance flag and drains as an
+  update does, and with a stuck step it refuses before it stops anything.
 - **It fails or is cut short before the hold:** Sync runs as it did.
 - **After the hold:** Sync stays stopped, also over a reboot, and the message
   says to run the installer again, which finishes. Nothing is rolled back:
@@ -1442,9 +1442,9 @@ also use; it merges outside the nightly release cutoff.
   the built-image tests. What later tasks need to know:
   - **The image has it beside `host/`**, as
     `/usr/local/share/parishkit-sync/parishkit-sync-update`: the record of 15.2 names
-    that path. 14.3b installs it, with `update.UNITS`.
+    that path. The installer (14.3b) installs it, with `needs.UNITS`.
   - **Its units give a stopped run 900 s.** 13.4, whose rollback takes longer, raises
-    `update.STOP_LIMIT` (a test holds it above the longest grace alone).
+    `needs.STOP_LIMIT` (a test holds it above the longest grace alone).
   - **The policy's file** may be the portal's account's too, as Sync's Settings will
     write it.
   - **`--check` is a small one of Sync's own**, since Stewardship's is not shared. One
@@ -1470,7 +1470,6 @@ also use; it merges outside the nightly release cutoff.
     host command said to remove any at once; both tools now say the same, from
     `oneoff.left`. A command added later that changes the whole database in one go
     belongs in `oneoff.WHOLE`.
-  - **No tool carries the hooks yet**: `INSTALL` is 14.3's.
 - [x] 14.2a **The server itself** (about 1,100; needs 12.2, 12.3, 14.1;
   `Refs #2225`). `install_server` (new): what `setup` changes beside Sync's own
   files, each part safe to repeat. The sweep; **Podman asked for the data volume
@@ -1537,13 +1536,35 @@ also use; it merges outside the nightly release cutoff.
     it off.
   - The end of a repair says what to do "if Sync was never set up", since `/health`
     does not say whether setup is finished.
-- [ ] 14.3b **The installer itself** (about 900; needs 13.1, 14.3a; `Refs #2225`).
-  `INSTALL`, the check of every call, the new entry point and its place in
-  `tools.TOOLS`. A whole first install, and each case of [a
-  repair](#a-repair-of-a-running-sync), swept with failures, interrupts and power
-  cuts: after each, Sync runs as before or is held, and the next run finishes.
-  `INSTALL` takes `first_start`, its `LIMITS`, `LOOKS` (what the check lets run
-  unheld) and `PAGE_ADVICE` from `install_start`. R-OTH-19. Tiers L, S.
+- [x] 14.3b **The installer itself** (about 900; needs 13.1, 14.3a; `Refs #2225`).
+  `installer` (new): `INSTALL`, the check of every call, and the entry point of the
+  zipapp `parishkit-sync-install` in `tools.TOOLS`. A whole first install, and each
+  case of [a repair](#a-repair-of-a-running-sync), swept with failures, interrupts,
+  kills and power cuts: after each, Sync runs as before or is held, and the next run
+  finishes. The host-tooling spec's [The
+  installer](../host-tooling/spec.md#the-installer) has the check's rules and the
+  packages. R-OTH-19. Tiers L, S, P. Decided:
+  - **`iptables` is one of the packages.** Ubuntu's `netavark` needs it for the
+    published ports, and no dependency brings it to a minimal server.
+  - **The timer's units moved to `needs`**, so that the installer carries nothing of
+    the updater's engine.
+  - **A repair cuts steps off** if it has to stop Sync, as its summary says, until
+    13.2 gives it the drain. The job runner marks such a step as interrupted. So
+    13.2 comes before the first module is installed in production.
+  - **A repair's summary names what it changes on the server:** the packages it
+    installs, the firewall it opens, and the update timer if it turns that on.
+  - **A server with a Stewardship site is refused**, also while that is stopped. One
+    with only the older command-line tools in `/opt/parishkit` is not.
+  - **Left to the shared tools,** after 2027-01-12, both in `parishkit.hosttools`:
+    - the words after a download that failed;
+    - a directory or file of a run that was killed before it flushed the parent. The
+      next run finds it there and does not flush it, so a later power cut can lose it
+      (the answers' directory in `questions`, `cosign`, `selfupdate.install_units`).
+
+  What later tasks need to know:
+  - **15.2** builds the installer as a release asset: the image does not have it.
+  - **15.6** tries on a real server what the fakes only say: the packages by apt, the
+    ports, the real times, and a whole first install.
 - [ ] 15.1 **The release record for two products** (about 700; needs 13.1;
   shared paths: Stewardship's nightly release, though not
   `parishkit.hosttools`; `Refs #2225`). `tools/ci/release_record.py` takes
@@ -1645,7 +1666,9 @@ also use; it merges outside the nightly release cutoff.
 
   A fault found here means a new release and a fresh server, since nothing
   updates a host yet. Ubuntu 26.04 gets the same run before Sync names it as
-  supported.
+  supported. Its `netavark` recommends `nftables`, where 24.04's runs `iptables`. The
+  installer installs no recommended package, so see there which of the two
+  `installer.BESIDE` must name.
 
 #### Before any host is updated (the second release)
 
@@ -1665,7 +1688,10 @@ updater still refuses, so a host that took it over stays as it was.
   bytes; a fresh database and one migrated step by step are equal; each kind of
   change alters one digest.
 - [ ] 13.2 **Barrier, drain and snapshot** (about 1,450; needs 12.3, 13.1,
-  11.2; `Refs #2226`). `preflight` now refuses only for a reason (a one-off
+  11.2; `Refs #2226`). **It comes before the first module is installed in
+  production**, since until then [a repair](#a-repair-of-a-running-sync) that stops
+  Sync cuts off a step that runs: the repair gets the drain here too.
+  `preflight` now refuses only for a reason (a one-off
   exists, Sync held); `schema_read`; `busy`, from `/health` inside the
   container (a unit that systemd says is stopped is idle; any other failure is
   no answer); `barrier_on` and `barrier_off` (the flag; `barrier_off` also

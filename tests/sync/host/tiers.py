@@ -37,7 +37,7 @@ LOGIC = frozenset(
         "test_hostfiles.py test_install_command.py test_install_config.py "
         "test_install_host.py test_install_questions.py "
         "test_install_server.py test_install_setup.py "
-        "test_install_start.py test_needs.py test_oneoff.py "
+        "test_install_start.py test_installer.py test_needs.py test_oneoff.py "
         "test_preflight.py test_preflight_disk.py test_release.py "
         "test_setup_codes.py test_state.py test_synchost.py test_tools.py "
         "test_units.py test_update.py test_update_before.py "

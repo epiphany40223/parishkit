@@ -439,6 +439,46 @@ def test_units_that_cannot_be_listed_or_are_too_many_are_refused():
         install_host.jobs(Hook(host))
 
 
+SITE = pytest.mark.parametrize("sign", paths.STEWARDSHIP, ids=lambda path: path.name)
+
+
+@SITE
+@pytest.mark.parametrize("kind", [NEW, UNFINISHED])
+def test_a_stewardship_site_that_is_stopped_is_told_alone(kind, sign):
+    # Nothing of it runs or listens, and it has none of the newer tools. What the
+    # other checks advise could harm it.
+    host = server(kind)
+    if sign.name == "postgresql":
+        host.plant_dir(sign, mode=0o711)
+    else:
+        host.plant(sign, b"not to be read")
+    (said,) = found(host, kind)
+    assert said.startswith(
+        f"This server has a Stewardship site, running or stopped: {sign}. Both need "
+        "ports 80 and 443, and they never share a server. Nothing was changed. "
+        "Install Sync on another server, and remove nothing here"
+    )
+    assert "first delete what it left, as Stewardship's take-down guide says" in said
+    breakage(host)
+    assert found(host, kind) == [said]
+    # A Sync that is there already is repaired all the same.
+    repaired = server(REPAIR)
+    repaired.plant(sign, b"")
+    assert found(repaired, REPAIR) == []
+
+
+@KINDS
+def test_the_older_command_line_tools_are_no_stewardship_site(kind):
+    # The whole tree that install.py makes, in use (README.md, What gets installed).
+    host = server(kind)
+    root = paths.STEWARDSHIP[0].parent
+    for name in ("config", "credentials", "cache", "logs", "reports", "run", "bin"):
+        host.plant_dir(root / name, mode=0o750)
+    for name in ("config/runner.yaml", "run/cron-runner.lock", "bin/pk-cron-runner"):
+        host.plant(root / name, b"")
+    assert found(host, kind) == []
+
+
 # What is said together.
 
 
@@ -487,6 +527,22 @@ def test_a_stranger_on_one_port_is_found_while_caddy_holds_the_other(
     ]
     (said,) = found(host, kind)
     assert f"listens on port {theirs} (nginx), and" in said
+
+
+@KINDS
+def test_an_fstab_that_is_a_link_is_refused_if_the_swapfile_needs_a_line(kind):
+    host = server(kind)
+    host.plant_link(paths.FSTAB, "/elsewhere")
+    (said,) = found(host, kind)
+    assert said.startswith("/etc/fstab, which says what this server mounts as it ")
+    assert "/etc/fstab is a link, which is never followed" in said
+    # With Sync's swapfile on, its line may still be missing.
+    line = b"%s file 1048572 0 -2\n"
+    host.plant("/proc/swaps", HEADING + line % b"/swapfile.parishkit-sync", mode=0o444)
+    assert found(host, kind) == [said]
+    # With somebody else's swap, Sync needs none of its own.
+    host.plant("/proc/swaps", HEADING + line % b"/swap.img", mode=0o444)
+    assert found(host, kind) == []
 
 
 def test_little_memory_is_a_warning_and_no_reason():

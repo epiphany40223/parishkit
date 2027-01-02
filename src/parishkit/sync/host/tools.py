@@ -15,8 +15,9 @@ SHARED = "parishkit.hosttools"
 # The shared package's modules Sync's tools carry; every other name in a
 # tool's list is this package's.
 FROM_SHARED = frozenset(
-    {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
-    | {"hooks", "host", "https", "jsondata", "layout", "locks", "names", "output"}
+    {"cosign", "distro", "download", "durable", "engine", "entry", "flow", "handoff"}
+    | {"hooks", "host", "https", "install", "install_steps", "jsondata", "layout"}
+    | {"locks", "names", "output"}
     | {"platforms", "policy", "questions", "records", "releases", "resolve"}
     | {"selfupdate", "statefiles", "supervise", "syscalls", "timer", "updater"}
     | {"workdir"}
@@ -34,9 +35,10 @@ def named(*names):
     return tuple(f"{SHARED if name in FROM_SHARED else HOST}.{name}" for name in names)
 
 
-# Each tool's pull request adds it here (the installer in 14.3). The host
-# command and the updater are built into Sync's image
-# (deploy/sync/Dockerfile) and installed from it.
+# The host command and the updater are built into Sync's image
+# (deploy/sync/Dockerfile) and installed from it. The installer is no part of an
+# image: it is to be an asset of each release (15.2). Its module is ``installer``,
+# since ``install`` is the shared one's name.
 TOOLS: dict[str, build.Tool] = {
     "parishkit-sync": build.Tool(
         "parishkit-sync",
@@ -60,6 +62,21 @@ TOOLS: dict[str, build.Tool] = {
             *("timer", "update", "updater", "workdir"),
         ),
         f"{HOST}.update",
+        platform=PLATFORM,
+    ),
+    "parishkit-sync-install": build.Tool(
+        "parishkit-sync-install",
+        named(
+            *("calls", "cosign", "distro", "download", "durable", "entry", "failed"),
+            *("flow", "hooks", "host", "hostfiles", "https", "install"),
+            *("install_config", "install_host", "install_questions"),
+            *("install_server", "install_setup", "install_start", "install_steps"),
+            *("installer", "jsondata", "layout", "locks", "names", "needs", "oneoff"),
+            *("output", "paths", "platforms", "policy", "preflight", "questions"),
+            *("records", "release", "releases", "resolve", "selfupdate", "state"),
+            *("statefiles", "supervise", "syscalls", "timer", "units", "workdir"),
+        ),
+        f"{HOST}.installer",
         platform=PLATFORM,
     ),
 }
