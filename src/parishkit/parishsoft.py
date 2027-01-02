@@ -18,8 +18,8 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, fields
 from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any
@@ -1475,6 +1475,31 @@ def _copy_first_duid(
             return
 
 
+@dataclass(frozen=True, kw_only=True)
+class RosterChoice:
+    """Which rosters a load asks ParishSoft for, by ID, of each kind (#2729).
+
+    Each roster is at least one request, so a caller that uses a few of them
+    saves the rest. Of a kind without an ID, neither the list of names nor a
+    roster is read.
+    """
+
+    family_workgroups: frozenset[int] = frozenset()
+    member_workgroups: frozenset[int] = frozenset()
+    ministries: frozenset[int] = frozenset()
+
+    def __post_init__(self) -> None:
+        """Take any collection of whole numbers, and nothing else: a name or a
+        number as text would match no roster, and so look like a missing one."""
+        for field in fields(self):
+            given = getattr(self, field.name)
+            if isinstance(given, str | bytes) or not isinstance(given, Collection):
+                raise ConfigError(f"ParishSoft {field.name} must be a set of IDs")
+            if any(type(each) is not int for each in given):
+                raise ConfigError(f"ParishSoft {field.name} must be whole numbers")
+            object.__setattr__(self, field.name, frozenset(given))
+
+
 @dataclass(frozen=True)
 class ParishSoftData:
     """A fully loaded, cross-linked snapshot of one organization's ParishSoft data.
@@ -1483,6 +1508,16 @@ class ParishSoftData:
     and (optionally) giving records (funds, pledges, contributions). The
     records carry the derived ``"py ..."`` link fields populated during
     loading, so callers can traverse relationships without re-querying.
+
+    ``rosters`` is the choice that the load was given, or None for a load
+    without one: a full load, but also one with ``load_workgroups=False``, whose
+    WorkGroup collections are all empty. With a choice, a roster that wasn't
+    asked for has no entry in its ``*_memberships`` collection, while an empty
+    one has an entry without rows. The links on the records
+    (``"py ministries"`` and the workgroups') come from the loaded rosters
+    alone: that one is missing there doesn't mean that the membership has
+    ended. So code that takes each missing membership for one that has ended
+    must be given a full load.
     """
 
     organization_id: int
@@ -1499,6 +1534,7 @@ class ParishSoftData:
     funds: dict[int, dict[str, Any]]
     pledges: dict[int, dict[str, Any]]
     contributions: dict[int, dict[str, Any]]
+    rosters: RosterChoice | None = None
 
 
 def load_families_and_members(
@@ -1511,6 +1547,8 @@ def load_families_and_members(
     retain_empty_families: bool = False,
     load_workgroups: bool = True,
     progress: ProgressCallback | None = None,
+    rosters: RosterChoice | None = None,
+    today: dt.date | None = None,
 ) -> ParishSoftData:
     """Load, cross-link, and filter a full ParishSoft dataset for one org.
 
@@ -1540,6 +1578,15 @@ def load_families_and_members(
         ``family_workgroup_memberships``, ``member_contactinfos``,
         ``member_workgroups``, ``member_workgroup_memberships``,
         ``ministry_types`` and ``ministry_roster``, reported in load order.
+      - ``rosters``: which WorkGroup and Ministry rosters to load; None loads
+        every one. Families, members and contacts are always loaded whole. An
+        ID that isn't on ParishSoft's list is not asked for, and is then on no
+        list of names here either. See ``ParishSoftData`` for how a roster that
+        wasn't loaded differs from an empty one.
+      - ``today``: the day that decides which Ministry memberships are current,
+        and from which a year of giving counts. None reads the computer's own
+        date as each membership is linked. A container's clock is UTC, so a
+        caller there gives the parish's day.
 
     This is the central ParishSoft aggregation path, so it keeps the
     individual load and link steps explicit for easier operational
@@ -1551,6 +1598,18 @@ def load_families_and_members(
         raise ConfigError("ParishSoft load_workgroups must be boolean")
     if progress is not None and not callable(progress):
         raise ConfigError("ParishSoft progress must be callable")
+    if rosters is not None and not isinstance(rosters, RosterChoice):
+        raise ConfigError("ParishSoft rosters must be a RosterChoice")
+    if today is not None and type(today) is not dt.date:
+        raise ConfigError("ParishSoft today must be a date")
+    with_family_workgroups = with_member_workgroups = load_workgroups
+    with_ministries = True
+    if rosters is not None:
+        with_family_workgroups = bool(rosters.family_workgroups)
+        with_member_workgroups = bool(rosters.member_workgroups)
+        with_ministries = bool(rosters.ministries)
+        if not load_workgroups and (with_family_workgroups or with_member_workgroups):
+            raise ConfigError("ParishSoft rosters name workgroups that are not loaded")
     LOGGER.info("Loading full ParishSoft family/member dataset")
     org_id = client.validate_organization()
     funds: dict[int, dict[str, Any]] = {}
@@ -1560,7 +1619,7 @@ def load_families_and_members(
         start_date = (
             load_contributions
             if isinstance(load_contributions, str)
-            else one_year_ago().isoformat()
+            else one_year_ago(today).isoformat()
         )
         funds = load_funds(client, org_id)
         _report(progress, "funds", len(funds))
@@ -1581,11 +1640,11 @@ def load_families_and_members(
     _report(progress, "members", len(members))
     family_workgroups: dict[int, dict[str, Any]] = {}
     family_workgroup_memberships: dict[int, dict[str, Any]] = {}
-    if load_workgroups:
+    if with_family_workgroups:
         family_workgroups = load_family_workgroups(client)
         _report(progress, "family_workgroups", len(family_workgroups))
         family_workgroup_memberships = load_family_workgroup_memberships(
-            client, family_workgroups
+            client, _chosen(family_workgroups, rosters and rosters.family_workgroups)
         )
         _report(
             progress,
@@ -1596,22 +1655,25 @@ def load_families_and_members(
     _report(progress, "member_contactinfos", len(member_contactinfos))
     member_workgroups: dict[int, dict[str, Any]] = {}
     member_workgroup_memberships: dict[int, dict[str, Any]] = {}
-    if load_workgroups:
+    if with_member_workgroups:
         member_workgroups = load_member_workgroups(client)
         _report(progress, "member_workgroups", len(member_workgroups))
         member_workgroup_memberships = load_member_workgroup_memberships(
-            client, member_workgroups
+            client, _chosen(member_workgroups, rosters and rosters.member_workgroups)
         )
         _report(
             progress,
             "member_workgroup_memberships",
             len(member_workgroup_memberships),
         )
-    ministry_types = load_ministry_types(client)
-    _report(progress, "ministry_types", len(ministry_types))
-    ministry_type_memberships = load_ministry_type_memberships(
-        client, ministry_types, progress
-    )
+    ministry_types: dict[int, dict[str, Any]] = {}
+    ministry_type_memberships: dict[int, dict[str, Any]] = {}
+    if with_ministries:
+        ministry_types = load_ministry_types(client)
+        _report(progress, "ministry_types", len(ministry_types))
+        ministry_type_memberships = load_ministry_type_memberships(
+            client, _chosen(ministry_types, rosters and rosters.ministries), progress
+        )
     LOGGER.info("Cross-linking ParishSoft family/member dataset")
     link_families_and_members(families, members)
     link_family_groups(families, family_groups)
@@ -1620,7 +1682,7 @@ def load_families_and_members(
     link_family_contributions(families, contributions)
     link_member_contactinfos(members, member_contactinfos)
     link_member_workgroups(members, member_workgroup_memberships)
-    link_member_ministries(members, ministry_type_memberships)
+    link_member_ministries(members, ministry_type_memberships, today=today)
     make_member_friendly_names(members)
     _filter_families_and_members(
         families,
@@ -1654,7 +1716,18 @@ def load_families_and_members(
         funds=funds,
         pledges=pledges,
         contributions=contributions,
+        rosters=rosters,
     )
+
+
+def _chosen(
+    names: dict[int, dict[str, Any]], wanted: frozenset[int] | None
+) -> dict[int, dict[str, Any]]:
+    """The entries whose rosters are ``wanted``, in ParishSoft's order; all of
+    them without a choice."""
+    if wanted is None:
+        return names
+    return {duid: entry for duid, entry in names.items() if duid in wanted}
 
 
 def link_family_groups(
@@ -1757,21 +1830,25 @@ def link_member_workgroups(
 def link_member_ministries(
     members: dict[int, dict[str, Any]],
     memberships: dict[int, dict[str, Any]],
+    *,
+    today: dt.date | None = None,
 ) -> None:
     """Attach each member's current ministry roles under ``"py ministries"``.
 
     Resets every member's ministry map first, then adds an entry per ministry
-    that the member currently belongs to (per ``ministry_membership_is_current``;
-    expired or future memberships are skipped). Each entry records the role,
-    start/end dates, member/family DUIDs, and the raw source row. Keyed by
-    ministry name, so a member can hold at most one entry per ministry.
+    that the member currently belongs to (per ``ministry_membership_is_current``
+    as of ``today``; expired or future memberships are skipped). Each entry records
+    the role, start/end dates, member/family DUIDs, and the raw source row.
+    Keyed by ministry name, so a member can hold at most one entry per ministry.
     """
     for member in members.values():
         member["py ministries"] = {}
     for ministry in memberships.values():
         for element in ministry["membership"]:
             member_duid = element.get("py member duid")
-            if member_duid in members and ministry_membership_is_current(element):
+            if member_duid in members and ministry_membership_is_current(
+                element, today=today
+            ):
                 member = members[member_duid]
                 family = member.get("py family") or {}
                 member["py ministries"][ministry["name"]] = {
