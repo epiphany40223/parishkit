@@ -423,6 +423,14 @@ def restore_call(what, one_off, image, limit=LIMIT):
     )
 
 
+def is_users(found):
+    """Whether ``found`` is a plain file with one name, Sync's own user's: root must
+    not read, through a link that user left, a file that the user could not read
+    itself (R-OTH-11)."""
+    plain = stat.S_ISREG(found.st_mode) and found.st_nlink == 1
+    return plain and found.st_uid == IMAGE_USER
+
+
 class Backup:
     """One ``backup DIR``: DIR's descriptor from the walk, the working
     directory's (with its device and inode as made), and whether the
@@ -583,17 +591,12 @@ class Backup:
 
     def _checked(self, source, where):
         """The size of the copy open at ``source``, refused unless it is a
-        regular file with one name, the image's user's (R-OTH-11): root
-        must not read, through a link the image's user left, a file that
-        user could not read itself. It must also be no larger than
+        regular file with one name, the image's user's (``is_users``).
+        It must also be no larger than
         ``LARGEST``: root copies that many bytes into DIR's filesystem, so
         a larger database cannot be backed up (a known bound)."""
         found = self.store.fstat(source)
-        if (
-            not stat.S_ISREG(found.st_mode)
-            or found.st_nlink != 1
-            or found.st_uid != IMAGE_USER
-        ):
+        if not is_users(found):
             raise BackupError(
                 f"The backup {where} is not a plain file with one name that "
                 "Sync's own user wrote; nothing was backed up."

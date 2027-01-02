@@ -4,8 +4,8 @@ First each hook, then whole runs of the shared engine over the fake host, where 
 is Sync's job runner (``test_drain.py``, which also has each row of the spec's tables).
 No released updater gets that far before task 15.7, so these tests lift the one refusal
 for themselves. What is not written yet is the tests' own: the database is not read, and
-``backup`` still refuses, so each run is given up there, once Sync is stopped. No test
-reaches a real Sync, Podman or service.
+each run is given up right after the snapshot (``snapshot``). No test reaches a real
+Sync, Podman or service.
 """
 
 import errno
@@ -27,11 +27,12 @@ from parishkit.sync.host import (
     oneoff,
     paths,
     published,
+    snapshot,
     state,
     units,
 )
 
-from . import test_update_before
+from . import test_backup, test_update_before
 from .fakepodman import Container, Outcome
 from .test_drain import Jobs
 from .test_hostfiles import ONE, TWO
@@ -68,10 +69,24 @@ def host(tmp_path, monkeypatch):
     made = server(tmp_path, monkeypatch, Steps)
     monkeypatch.setattr(before, "INSTALLS", True)
     monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
+    monkeypatch.setitem(before.HOOKS, "backup", given_up)
     made.podman.images.add(TWO.image)
     made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
+    copies(made)
     made.calls.clear()
     return made
+
+
+def given_up(context):
+    """The snapshot, and then the end of the run: the change is not written yet."""
+    snapshot.backup(context)
+    before.refuses(context)
+
+
+def copies(host):
+    """Have Sync's ``backup`` write its copy of the database on this ``host``."""
+    copied = test_backup.writes(host)
+    host.podman.answers["backup"] = lambda *_: Outcome(acts=copied)
 
 
 def stops(host):
@@ -710,6 +725,7 @@ def begun(host):
     made.programs |= {k: v for k, v in host.programs.items() if k == str(paths.PYTHON)}
     made.systemctl.boot()
     made.podman.answers = dict(host.podman.answers)
+    copies(made)
     return made
 
 

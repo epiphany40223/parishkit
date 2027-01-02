@@ -37,6 +37,12 @@ FILES = layout.StateFiles(STATE_DIR)
 STATE = FILES.state
 CHANGING = FILES.changing
 SNAPSHOT = STATE_DIR / "snapshot.sqlite3"
+# What makes it count: whose database it is, its size and its sha256. And what
+# there is only while it is made (``snapshot``): root's copy where a file needs a
+# name from the start, and the directory that Sync's own copy is written in.
+SNAPSHOT_FOR = STATE_DIR / "snapshot.for"
+SNAPSHOT_NEW = STATE_DIR / "snapshot.sqlite3.new"
+SNAPSHOT_WORK = STATE_DIR / "snapshotting"
 # The start hold (Sync's unit does not start while it exists) and the
 # restarts and reload an unfinished change still needs.
 HOLD = STATE_DIR / "hold"
@@ -256,12 +262,11 @@ SETUP_PAGE = "/setup/"
 # its leftovers for ever. ``FILES.written`` are the shared tools' files. A
 # structural test holds every such write to a name in this table, and every
 # directory in it to ``OWN_DIRS`` and ``SERVER_DIRS``; each later task that writes
-# another file atomically adds it here (``snapshot.for`` and the swap marker, 13.2; the
-# rollback copy's ``.for``, 14.5, at a fixed name, since this table holds
-# fixed names only).
+# another file atomically adds it here (the rollback
+# copy's ``.for``, 14.5, at a fixed name, since this table holds fixed names only).
 WRITTEN_ATOMICALLY = frozenset(
     {*FILES.written, HOLD, PENDING, EVENT, HOST_FILES, HOST_COMMAND, COSIGN}
-    | {*UNITS, CADDYFILE, SYNC_YAML, FSTAB, SWAPFILE}
+    | {*UNITS, CADDYFILE, SYNC_YAML, FSTAB, SWAPFILE, SNAPSHOT_FOR}
 )
 
 # Sync's secrets, which every message its tools write is scrubbed of

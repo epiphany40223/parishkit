@@ -164,6 +164,7 @@ def test_each_calls_limit_is_its_own():
         calls.result(run, name, name, **{field: GIVEN[field] for field in fields})
     assert {name: limit for name, limit in seen.items() if limit != 60} == {
         "pull": 3600,
+        "backup": 1800,
         "migrate": 1800,
         "collectstatic": 1800,
         "wait down": 90,
@@ -227,6 +228,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "health": f"{health} --json",
         "idle": f"{health} --idle",
         "flag": "head -c 4096 /parishkit/sync/maintenance",
+        "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
         "collectstatic": "parishkit-sync collectstatic --noinput",
         "bootstrap": "parishkit-sync bootstrap",
@@ -257,6 +259,12 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     assert "table = {**calls.CALLS, **install_config.CALLS}" in SMOKE
     assert not set(calls.CALLS) & set(install_config.CALLS)
     # The mount is at the word that the first key's call gives for the keyring.
+    (kept,) = [
+        word for word in calls.CALLS["backup"] if word.startswith(str(paths.STATE_DIR))
+    ]
+    assert kept == f"{paths.SNAPSHOT_WORK}:{paths.IMAGE_BACKUP}"
+    backup = f'one_off backup -v "$WORK/first/backup:{paths.IMAGE_BACKUP}" >/dev/null'
+    assert f"\n{backup}\n" in SMOKE
     words = calls.inside("create key", table=install_config.CALLS)
     assert words == ("--keyring-dir", str(paths.KEYRING), "create-key")
     assert '-v "$WORK/first/new:${WORDS[1]}:rw"' in SMOKE

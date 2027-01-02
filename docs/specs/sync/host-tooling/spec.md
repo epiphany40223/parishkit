@@ -239,7 +239,7 @@ structural tests enforce.
 | `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start, with the shared updater's and installer's check of the deployment and server-wide locks |
 | `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode |
 | `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
-| `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
+| `snapshot` | the updater's copy of the database right before a change, and `snapshot.for`, which says whose it is ([The snapshot](#the-snapshot)) |
 | `release` | what the shared tools are given of Sync's releases: its `Product`, each tool's `Source`, the cosign pin and the release signer; and the comparison of a release published again (14.2) |
 | `needs` | what an update needs of its host, as data for the shared checks: Ubuntu 24.04, Podman 4.9.3 or newer ([Host files](#host-files) has what a newer one could change), curl, and every host it reaches; and the units of its timer, which the installer places |
 | `calls` | the one table of the calls that Sync's installer and updater hooks hold, what their holder accepts, and the hooks' one-offs ([The hooks' calls](#the-hooks-calls)) |
@@ -896,7 +896,7 @@ It provides:
   losing an empty directory root put there. A
   signal stops it between names (in cleanup, never). The installer's
   working directory, in `/run`, is its one tree so far.
-- **Transactions:** the snapshot swap and the rollback copy's staging are
+- **Transactions:** the snapshot's making and the rollback copy's staging are
   written as explicit sequences of the steps above (R-DUR-7, R-DUR-8), so
   the order is in one place and its tests read like the requirement.
 
@@ -1751,9 +1751,9 @@ any change, as it would later.
 
   An installation and a repair replace no release, so they make no snapshot and
   restore nothing. What those need is for the tasks that make them:
-  - **The snapshot** (13.2; the first updater makes none), twice the database's size, in
+  - **The snapshot** ([below](#the-snapshot)), twice the database's size, in
     `/var/lib/parishkit-sync`. Twice, because
-    while the snapshot is made (13.2) two copies are there: a
+    while the snapshot is made two copies are there: a
     one-off writes one as the image's user, and root makes its own
     copy of that beside it, as a backup does
     ([Backup and restore](#backup-and-restore)). The size is the database's and its `-wal`
@@ -1799,15 +1799,14 @@ any change, as it would later.
   "present", so Caddy's (about 50 MB) may be pulled uncounted. Podman's
   storage moved by `storage.conf` is still counted at the stock paths,
   and a database kept elsewhere reads as not found. Free space is a reading,
-  not a reservation, and the database may grow before its snapshot is made: tasks
-  13.2 and 14.5 check again at their point. The image's user owns `_data`, and the
-  portal still runs as it until it is stopped, so that account can make
-  the database look larger, or absent: 13.2's check, made after the portal
-  is stopped, is the one that holds. `_data` is taken to be on the
-  volume directory's filesystem. Podman's pull first writes an image's
-  blobs to `/var/tmp`: where that is a filesystem of its own it is not
-  counted, and a pull failing there refuses. What `migrate`
-  and apt write is not counted beyond the margin.
+  not a reservation, and the database may grow before its snapshot is made: the
+  snapshot and task 14.5 check again at their point. The image's user owns `_data`,
+  and the portal still runs as it until it is stopped, so that account can make the
+  database look larger, or absent: the snapshot's check, made after the portal is
+  stopped, is the one that holds. `_data` is taken to be on the volume directory's
+  filesystem. Podman's pull first writes an image's blobs to `/var/tmp`: where that
+  is a filesystem of its own it is not counted, and a pull failing there refuses.
+  What `migrate` and apt write is not counted beyond the margin.
 - **The portal's DNS name** (B-12, B-20; `preflight.resolves`), the one question
   (`install_questions`), which a repair may answer anew. Its form is
   held to the shared rule, `parishkit.hosttools.names`. It must then
@@ -2316,7 +2315,8 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `images` | Sync's image and the Caddy image that the release's record names |
 | `preflight` | **the one refusal:** it always refuses, by one constant (`before.INSTALLS`) that it asks before anything else, and that only task 15.7 of the deployment changes. This updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run. What it asks after that is [below](#how-an-update-waits-for-a-job) |
 | `barrier_on`, `quiesce`, `barrier_off` | [as below](#how-an-update-waits-for-a-job). No run gets there yet |
-| `schema_read`, `backup`, `change`, `health`, `page`, `notify` | not written yet: they refuse, and make no call |
+| `backup` | copies the database, once Sync is stopped ([The snapshot](#the-snapshot)) |
+| `schema_read`, `change`, `health`, `page`, `notify` | not written yet: they refuse, and make no call |
 
 ### How an update waits for a job
 
@@ -2362,11 +2362,62 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 - **An image that is not on the server** is not asked, and the log says so. After a
   hand-over the new one is always there, as the updater was taken out of it.
 
+### The snapshot
+
+Right before an update changes anything, `snapshot` copies the database, so that a
+release that fails can be undone (13.4). Sync is stopped and held then, and nothing of
+the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
+
+1. What is left of an earlier snapshot goes, `snapshot.for` first. `prune` removed it
+   before the download, but what `prune` cannot do is only said.
+2. The database's size is read again, now that nothing can change it. Twice that and the
+   margin must be free.
+3. A one-off of the release that ran, with no network and no key, runs Sync's own
+   `backup` into `snapshotting/`, a directory of Sync's user made for it.
+4. Root copies that file, flushes its copy, and only then gives it the name
+   `snapshot.sqlite3`. As for [`backup DIR`](#backup-and-restore), Sync's user could
+   still write to the first copy, so root never uses that one. It must be a plain file
+   of that user's with one name.
+5. Root reads its copy again: it must be an SQLite database of the size that its own
+   header gives, and its sha256 is taken. Sync's copy must still have that size too.
+6. **`snapshot.for` is written last**, with the release, its image, and the copy's size
+   and sha256. Only this makes the snapshot count.
+7. `snapshotting/` is removed.
+
+- **Without `snapshot.for` there is no snapshot**, whatever else is there. So a cut at
+  any moment leaves a whole one or none, and there is no half-made one to settle. Who
+  restores it checks the release, the size and the sha256.
+- **After a cut** in this hook the next run starts the old Sync again, as for every cut
+  before the change. Sync's own copy may still be running then. That is no harm: it only
+  reads, as `backup DIR` does beside a running Sync. The next update removes what the cut
+  left. That is so after a signal too: until then the parts of the copies take room.
+- **A failure** ends the update, and the old Sync starts. What was copied is removed at
+  once, since Sync needs the room.
+- **There is never more than one.** The last update's goes before anything is downloaded:
+  nobody needs it then, as the release that runs has its own database. **A failed
+  change's is never removed or replaced:** it is the only way back, so a run that goes on
+  with such a change removes none, and the engine asks for none.
+- **A failed change may have none.** If the copy fails in an update by hand, and then the
+  old Sync does not start either, the change is marked failed before there is a snapshot.
+  A `--resume` of it must make one before it changes anything, which is task 13.3's.
+- **A database over 2 GiB is not updated**, as `backup DIR` copies no more either
+  (`backup.LARGEST`). That stops security fixes too. So `preflight` refuses it while
+  Sync still runs, `--check` shows it, and both say what to do: set the size cap in
+  Settings, under Logs, to 1,024 MB or less. The cap is for the whole database, and Sync
+  then deletes its oldest logs. An updater that only hands over doesn't ask: the new one
+  may allow more.
+- **Sync is down meanwhile.** The limits grow with the database, from 5 minutes for each
+  of the two copies and for the second reading to 30, 30 and 15 for one of 2 GiB, as long
+  as they are not measured (15.4). The old Sync's start comes on top. So for 2 GiB Sync
+  is down for about 1 hour 50 minutes at the most after a failure, and for 2 hours after a
+  kill.
+
 ### Cleaning up, room and releases
 
-**`prune`** has three parts: the sweep, the container that files are copied out of,
-and old images. A part that fails is only said, and the others are done all the same:
-if it matters, the check of the disk that follows refuses. Of the images:
+**`prune`** has four parts: the sweep, [the last update's snapshot](#the-snapshot), the
+container that files are copied out of, and old images. A part that fails is only
+said, and the others are done all the same: if it matters, the check of the disk
+that follows refuses. Of the images:
 
 - An image of Sync's is known by its name. Those of the running release, of the one
   that comes, of `state.json` and of the installed units stay: Podman never pulls a
@@ -2404,7 +2455,8 @@ own, so neither can make a call that only an update may:
   record and the image verified, or why to none. It goes by the release that
   `state.json` names, and says so when the updater is another release's, as after a
   hand-over whose update was then refused. Without a usable `state.json` it refuses,
-  as an update does. It runs only curl and cosign, and changes only the updater's copy
+  as an update does, and also for [a database that is too large](#the-snapshot). It
+  runs only curl and cosign, and changes only the updater's copy
   of cosign and its log. It says what it does not look at: whether Sync runs or is
   held, an unfinished change, the update policy, and a release that failed here
   before. A run of the timer that meets a `--check` ends as refused, as with
@@ -2965,9 +3017,9 @@ makes unnecessary, kept so its number is not reused.
 ### Durability and power cuts
 
 - **R-DUR-1** Every file that says which release the database is, or is
-  the one copy of a database (`state.json`, `changing`, the
-  swap marker, `snapshot.for`, the new snapshot, a rollback copy and its
-  `.for`), is written by atomic write.
+  the one copy of a database (`state.json`, `changing`,
+  `snapshot.for`, the snapshot, a rollback copy and its `.for`), is written
+  by atomic write, or gets its name only once it is whole and flushed.
 - **R-DUR-2** Every write under the host's state goes through `durable`
   (the structural tests), so none can bypass R-DUR-1.
 - **R-DUR-3** An empty or cut-short file is damaged, never "none": an
@@ -2988,23 +3040,23 @@ makes unnecessary, kept so its number is not reused.
 - **R-DUR-7** *(New)* A rollback copy and its `.for` are flushed before
   their renames, and `rollback/` (and its parent when just made) after
   them, before anything touches the database or replaces the snapshot.
-- **R-DUR-8** *(New)* The snapshot swap is one transaction: the new copy is
-  flushed, renamed to `.new`, and the directory flushed; then the marker,
-  naming the change and the new copy's size and sha256, is written and the
-  directory flushed; then the copy is renamed over the snapshot,
-  `snapshot.for` written and the directory flushed; only then is the
-  marker removed and the directory flushed.
-- **R-DUR-9** Every run that reads the snapshot first settles a swap: with
-  a whole marker, a `.new` or snapshot matching the marker's size and
-  sha256 is finished; a missing marker means any `.new` is removed; a
-  damaged marker with `.new` is undone; anything else is refused before
-  any change.
+- **R-DUR-8** *(New)* The snapshot is made in one order: `snapshot.for`
+  removed and the directory flushed; the old snapshot removed; root's new
+  copy flushed, then given its name, and the directory flushed; and only
+  then `snapshot.for` written, which names the release, its image and the
+  copy's size and sha256, and flushed.
+- **R-DUR-9** A snapshot without `snapshot.for` counts as none, and the next
+  one removes it. Whoever reads a snapshot first compares its size and
+  sha256 with `snapshot.for`, and refuses before any change if they differ.
+  (The bash's swap marker, which finished a cut swap later, is gone: no run
+  has an old snapshot to protect while it makes a new one.)
 - **R-DUR-10** `snapshot.for` always names the release whose database the
   snapshot holds; a `--rollback` given the snapshot restores it only if
   `snapshot.for` names the image being installed.
-- **R-DUR-11** One snapshot is kept, free space checked first, replaced
-  only once the new one is complete; an unfinished change's snapshot is
-  never replaced.
+- **R-DUR-11** One snapshot is kept, and free space is checked first. An
+  update removes the last one before it downloads anything, while the
+  release that runs has its own database. An unfinished change's snapshot
+  is never removed or replaced.
 - **R-DUR-12** A `--rollback`'s backup is copied (in chunks, against a
   deadline, space checked) into `/var/lib/parishkit-sync/rollback/`,
   root's 0600, before Sync is stopped; only that copy is restored; it

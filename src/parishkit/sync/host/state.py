@@ -97,9 +97,9 @@ COLLECT = (
 BEGAN = "install"
 # What shows a host holds an installation when state.json is missing
 # (R-REF-2). Always: what a first install never makes, beside anything in
-# the rollback directory (``_never_first``). Task 13.2, which adds the paths
-# of the snapshot's other files, adds them here too.
-NEVER_FIRST = (paths.SNAPSHOT, paths.CHANGING, paths.FILES.handoff)
+# the rollback directory (``_never_first``).
+NEVER_FIRST = (paths.SNAPSHOT, paths.SNAPSHOT_FOR, paths.SNAPSHOT_NEW)
+NEVER_FIRST += (paths.SNAPSHOT_WORK, paths.CHANGING, paths.FILES.handoff)
 # And only without the mark of a first install that began, which makes
 # them too: the hold, the pending list, the record of the host files and the
 # shared tools' other files.

@@ -103,6 +103,10 @@ TABLE = {
     "drain": set(),
     # The updater's hooks up to Sync's stop: only what the modules above it do.
     "barrier": set(),
+    # Its copy of the database: pure logic over durable and the run.
+    "snapshot": set(
+        words("contextlib.contextmanager contextlib.suppress import:contextlib")
+    ),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
     # The updater's hooks, and its releases: only what the modules above them and the

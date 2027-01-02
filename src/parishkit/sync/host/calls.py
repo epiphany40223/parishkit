@@ -150,6 +150,15 @@ CALLS = {
     "bootstrap": one_off_call(
         "bootstrap", mounts=("--volume", f"<yaml>:{paths.IMAGE_SYNC_YAML}:ro")
     ),
+    # Into the directory that ``snapshot`` makes for it, and no other.
+    "backup": one_off_call(
+        *("backup", str(paths.IMAGE_BACKUP / paths.DATABASE)),
+        mounts=(
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+            *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+            *("--volume", f"{paths.SNAPSHOT_WORK}:{paths.IMAGE_BACKUP}"),
+        ),
+    ),
     "migrate": one_off_call("migrate"),
     # Without --noinput Django asks before it writes into a directory that is
     # not empty, as it is at every update, and a held call has no input.
@@ -193,7 +202,7 @@ CALLS = {
 # "The time limits of the hooks that wait" adds them up.
 LIMITS = {
     "pull": oneoff.PULL_LIMIT,
-    **dict.fromkeys(("migrate", "collectstatic"), 1800.0),
+    **dict.fromkeys(("backup", "migrate", "collectstatic"), 1800.0),
     # Each of the pair's units has 45 s to stop (``TimeoutStopSec``), and Sync's
     # stops after Caddy's.
     "wait down": 90.0,

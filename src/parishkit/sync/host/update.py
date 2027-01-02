@@ -32,7 +32,18 @@ from parishkit.hosttools import (
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import error_words, shown
 
-from . import before, calls, needs, oneoff, paths, published, release, state
+from . import (
+    before,
+    calls,
+    needs,
+    oneoff,
+    paths,
+    preflight,
+    published,
+    release,
+    snapshot,
+    state,
+)
 
 CHECK_HELP = (
     "say which release's updater an update would hand over to, verified, or why "
@@ -172,6 +183,7 @@ class Check(flow.Run):
         if running.tag != self.own:
             said += f" This updater is the one of another release, {self.own}."
         self.say(said)
+        self.fits()
         self.releases.begin(self)
         target = self.releases.resolve(None, running)
         if target is running:
@@ -194,6 +206,16 @@ class Check(flow.Run):
             "release failed here before."
         )
         return 0
+
+    def fits(self):
+        """Refuse a database that an update could not copy, before anything else: no
+        release helps until it is smaller."""
+        try:
+            found = snapshot.too_large(preflight.database_size(self.store))
+        except preflight.Refused as refused:
+            found = (refused.reason, f"Ask for help: {state.HELP}")
+        if found:
+            raise release.Refused(f"An update would be refused: {'. '.join(found)}")
 
     def recorded(self):
         """The release that ``state.json`` names. An update is refused without it."""

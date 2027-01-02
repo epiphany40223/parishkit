@@ -61,7 +61,8 @@ from .test_command import (
 DIR = PurePosixPath("/srv/backups")
 STAMP = output.stamp(EPOCH)
 PUBLISHED = DIR / f"sync-{STAMP}.sqlite3"
-DB = backup.HEADER + b"Sync's pages"
+# A database of one page of 512 bytes, as its header says.
+DB = backup.HEADER + b"\2\0" + bytes(10) + b"\0\0\0\1" + b"Sync's pages".ljust(480)
 USER = backup.IMAGE_USER
 COPY = backup.COPY
 

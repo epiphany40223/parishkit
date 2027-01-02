@@ -27,7 +27,7 @@ so all of it is tested against the fake host's programs.
   have room for what it writes there and a margin: the images
   (``images_needed``), the swapfile (``swap_needed``, by the swap in
   use, ``swaps``, and what is at the swapfile's name) and cosign's
-  download. ``database_size`` is for the updater's snapshot (13.2).
+  download. ``database_size`` is for the updater's ``snapshot``.
 - **The portal's name** (``resolves``, B-12, B-20): it must resolve
   from this host, by ``getent ahosts``. That catches a typo and a
   name with no record; it does not prove the name reaches this host.
