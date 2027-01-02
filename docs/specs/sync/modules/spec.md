@@ -793,6 +793,16 @@ The UI flags broken references and offers a picker to fix them.
   found in ParishSoft, or no longer shared with Sync's account. It is used by
   rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
   number of the others.
+- **One rule that can't be used leaves its whole target alone.** The target is
+  what it fills: the group, the list or the sheet. This holds for every module,
+  whether something is missing, can't be used or wasn't loaded
+  ([ParishSoft data](../parishsoft-download/spec.md#the-data)). Several
+  sources or rules may fill one target, and comparing it with the others'
+  people alone would remove everyone whom only this one brings. So a job looks
+  up all that a target needs before its first change to it.
+- **Each module that writes has a limit on removals of its own** (#2220, #2221),
+  as today's tools have. The ParishSoft data can't tell everything: rosters that
+  all come without a row look like rosters that nobody is in.
 - **One message when an entity is missing and in use** (decided by the
   Administrator, 2027-01-01), which means that the newest config of a module, on
   or off, refers to it. It names the entity and the rules. What one answer
@@ -815,7 +825,13 @@ The UI flags broken references and offers a picker to fix them.
   it takes away what each of its reference fields refers to, one at a time, and
   checks for each of its jobs that the rule changes nothing, that the others
   run and that the step fails with that reason. Then it makes the service
-  refuse, and fail: nothing may be stored as missing, and no message sent. A
+  refuse, and fail: nothing may be stored as missing, and no message sent. For a
+  module that reads the ParishSoft data it also has the download leave out one
+  roster at a time: nothing may change for that rule or for another that fills
+  the same target, and the summary says so. And it has one roster at a time name
+  only strangers: again nothing may change, and the step fails for it. Each module's case has two records
+  that fill one target, or says why there can't be. Every reference of both is
+  taken away in turn, and neither may change then. A
   module without such a case fails the test, and so does a reference field that
   its case doesn't fill. A reference in the module's own settings, outside a
   collection, can never pass, even when filled, as there is no second record
