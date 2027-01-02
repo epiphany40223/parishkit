@@ -1173,7 +1173,9 @@ pages read and send is in the logging spec's
 - **Exports:** the button works ("Preparing export…") while the export's
   check answers, and the other export waits. Then the browser downloads
   the file itself, and the line reads "Export ready: (the file name), N
-  records. Recorded in Audit." A refusal
+  records. Recorded in Audit.", and if the server doesn't know the saved
+  time zone, that the file's date is in UTC and to choose the zone again in
+  Settings. A refusal
   reads "Export failed:" and its reason; no answer reads "Export failed:
   Sync stopped responding while preparing the file. Try again." (the
   [exports](../logging/spec.md#exports)).
@@ -1277,7 +1279,9 @@ what each section holds and how it saves is in the
   - **Administrators:** the allowlist table, then Add an administrator.
     First because staff use it most.
   - **Sign-in:** the sign-in provider, which IT sets once.
-  - **Parish:** the time zone. The parish name and logo join it with
+  - **Parish:** the time zone. If the saved one isn't in the list (an
+    update's zone data can drop a name), the list starts at "Choose the
+    time zone", which can't be saved. The parish name and logo join it with
     [#2437](https://github.com/epiphany40223/parishkit/issues/2437).
   - **Logs:** how long logs are kept, the size cap and how long audit
     records are kept, each with help saying what happens at its limit.

@@ -31,7 +31,7 @@ everything, and an export that fails part-way is still on record. An
 Logging spec, Search and export.
 """
 
-from zoneinfo import ZoneInfo
+from datetime import UTC
 
 from django.http import JsonResponse, StreamingHttpResponse
 from django.shortcuts import render
@@ -43,9 +43,15 @@ from parishkit.sync import audit, inplace
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.core.settings_page import me
 from parishkit.sync.core.shell import previous_page
+from parishkit.sync.jobs import schedule
 
 from . import export as exports
 from . import query
+
+UNKNOWN_ZONE = (
+    "The file's date is in UTC, as Sync doesn't know the saved time zone. "
+    "Choose the time zone again in Settings."
+)
 
 
 def refuse(request, errors: dict[str, str], *, script: bool = False):
@@ -86,6 +92,8 @@ def export(request, kind: str, fmt: str):
     the parish's date, such as ``sync-logs-2026-11-30.csv``. With
     ``check=1`` it is the pages' preflight: the filename and the count as
     JSON (or the refusal as JSON), nothing streamed and nothing audited.
+    If this server doesn't know the saved time zone, which an update can
+    bring about, the date is UTC's, and the preflight has a ``note`` of it.
     """
     checking = request.GET.get("check") == "1"
     filters = query.Filters.from_query(request.GET, kind=kind)
@@ -95,12 +103,16 @@ def export(request, kind: str, fmt: str):
         count, chunks = query.export(filters)
     except query.SearchFailed as error:
         return refuse(request, {"q": str(error)}, script=checking)
-    day = timezone.localdate(timezone=ZoneInfo(CoreSettings.load().zone))
-    name = exports.filename(kind, fmt, day)
+    zone, note = UTC, {}
+    try:
+        zone = schedule.zone(CoreSettings.load().zone)
+    except schedule.UnknownZone:
+        note = {"note": UNKNOWN_ZONE}
+    name = exports.filename(kind, fmt, timezone.localdate(timezone=zone))
     if checking:
         # The preflight: nothing is read beyond the count (``chunks`` is a
         # generator that has not started), and nothing is audited.
-        return JsonResponse({"filename": name, "records": count})
+        return JsonResponse({"filename": name, "records": count} | note)
     mine = me(request)
     audit.record(
         f"{kind}.exported",

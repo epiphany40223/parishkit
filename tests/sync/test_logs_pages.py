@@ -16,6 +16,7 @@ from datetime import timedelta
 from html import unescape
 from pathlib import Path
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connection, transaction
@@ -27,7 +28,7 @@ from parishkit.sync import audit, logbook
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import MIB, CoreSettings
-from parishkit.sync.logbook import pages, query, search
+from parishkit.sync.logbook import pages, query, search, views
 from parishkit.sync.logbook.models import LogRecord
 
 from .leaks import leaked
@@ -552,6 +553,44 @@ def test_the_export_check_answers_the_filename_and_count_unaudited(signed_in, he
     assert answer["records"] == 2
     assert re.fullmatch(r"sync-logs-\d{4}-\d\d-\d\d\.csv", answer["filename"])
     assert not AuditRecord.objects.filter(action__endswith=".exported").exists()
+
+
+@pytest.mark.parametrize("kind", ["logs", "audit"])
+def test_an_exports_date_is_the_parishs(signed_in, kind):
+    """Not UTC's, in a zone where it is another day now: one of these two is,
+    at any hour."""
+    utc = timezone.now().date()
+    zone, day = next(
+        (name, day)
+        for name in ("Pacific/Kiritimati", "Pacific/Niue")
+        if (day := timezone.localdate(timezone=ZoneInfo(name))) != utc
+    )
+    CoreSettings.load()
+    CoreSettings.objects.update(timezone=zone)
+    answer = signed_in.get(f"/{kind}/export.csv?check=1").json()
+    assert answer["filename"] == f"sync-{kind}-{day}.csv"
+    assert "note" not in answer
+    response = signed_in.get(f"/{kind}/export.csv")
+    assert answer["filename"] in response["Content-Disposition"]
+
+
+@pytest.mark.parametrize("kind", ["logs", "audit"])
+@pytest.mark.parametrize("fmt", ["csv", "jsonl"])
+def test_an_export_in_an_unknown_time_zone_has_utcs_date(signed_in, kind, fmt):
+    """An update's zone data can drop the saved zone: the export still comes,
+    dated in UTC, and its check says so (#4512)."""
+    url = f"/{kind}/export.{fmt}"
+    assert "note" not in signed_in.get(f"{url}?check=1").json()
+    CoreSettings.objects.update(timezone="America/Nowhere")
+    before = timezone.now().date()
+    answer = signed_in.get(f"{url}?check=1").json()
+    response = signed_in.get(url)
+    assert response.status_code == 200
+    days = {before, timezone.now().date()}  # midnight may pass meanwhile
+    names = [f"sync-{kind}-{day}.{fmt}" for day in days]
+    assert answer["filename"] in names
+    assert any(name in response["Content-Disposition"] for name in names)
+    assert answer["note"] == views.UNKNOWN_ZONE
 
 
 @pytest.mark.parametrize("headers", [SCRIPT, {}])

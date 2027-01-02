@@ -14,10 +14,15 @@ def version() -> str:
 
 
 def context(request, form: dict) -> dict:
-    """The zones offered, and the one typed after a refusal, else saved."""
+    """The zones offered, and the one typed after a refusal, else saved. If
+    that isn't offered (an update dropped the saved one), the page asks for
+    one: the browser would show the first as if it were saved."""
+    groups = changes.zone_groups()
+    zone = (form["posted"] or {}).get("timezone", CoreSettings.load().zone)
     return {
-        "zone_groups": changes.zone_groups(),
-        "timezone": (form["posted"] or {}).get("timezone", CoreSettings.load().zone),
+        "zone_groups": groups,
+        "timezone": zone,
+        "unknown_zone": all(zone != value for _, zones in groups for value, _ in zones),
     }
 
 
