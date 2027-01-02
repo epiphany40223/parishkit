@@ -92,6 +92,9 @@ def parts(version):
             programs=calls.PROGRAMS,
             holds=calls.holds,
             units=needs.UNITS,
+            # What the tables are after a change is only reported: the change has
+            # passed its own checks by then, and nothing would go back for it.
+            schema_only_reported=True,
         ),
         releases=source,
         updater={"release": f"{state.TAG}{version}"},

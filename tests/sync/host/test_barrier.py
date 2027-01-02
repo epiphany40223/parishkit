@@ -3,9 +3,9 @@
 First each hook, then whole runs of the shared engine over the fake host, where ``Jobs``
 is Sync's job runner (``test_drain.py``, which also has each row of the spec's tables).
 No released updater gets that far before task 15.7, so these tests lift the one refusal
-for themselves. What is not written yet is the tests' own: the database is not read, and
-each run is given up right after the snapshot (``snapshot``). No test reaches a real
-Sync, Podman or service.
+for themselves. The database is not read, which is not written yet, and each run is
+given up right after the snapshot (``snapshot``) or, in a resume, at the change
+(``test_change.py`` has whole updates). No test reaches a real Sync, Podman or service.
 """
 
 import errno
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from hosttools.fakeprogram import ended
 
-from parishkit.hosttools import engine, statefiles
+from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT
 from parishkit.hosttools.supervise import Interrupted
@@ -73,6 +73,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr(before, "INSTALLS", True)
     monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
     monkeypatch.setitem(before.HOOKS, "backup", given_up)
+    monkeypatch.setitem(before.HOOKS, "change", before.refuses)
     made.podman.images.add(TWO.image)
     made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
     copies(made)
@@ -81,7 +82,7 @@ def host(tmp_path, monkeypatch):
 
 
 def given_up(context):
-    """The snapshot, and then the end of the run: the change is not written yet."""
+    """The snapshot, and then the end of the run."""
     snapshot.backup(context)
     before.refuses(context)
 
@@ -748,8 +749,9 @@ def test_each_hook_has_time_for_every_call_in_it(host):
     flag = [each for each in host.calls if str(paths.IMAGE_FLAG) in each.argv]
     assert len(waits) == len(flag) == 1
     rest = longest(host.calls) - longest([*waits, *flag])  # Those are in the wait.
-    # And in a run that goes on with a change that failed early, the snapshot.
-    sums["quiesce"] = drain.MOST + drain.SLACK + last + rest + longest_copy(host)
+    # And in a run that goes on with a change that failed early, the snapshot, and the
+    # start if that fails.
+    made = drain.MOST + drain.SLACK + last + rest + longest_copy(host)
     state.record_pending(hook.store, ["daemon-reload"])
     # A unit that is not Sync's is looked at too.
     host.plant(
@@ -760,6 +762,7 @@ def test_each_hook_has_time_for_every_call_in_it(host):
     silent(host, 1)
     barrier.barrier_off(hook)
     sums["barrier_off"] = longest(host.calls)
+    sums["quiesce"] = made + sums["barrier_off"]
     for name, total in sums.items():
         limit = before.LIMITS[name]
         assert total < limit, (name, total)
@@ -771,7 +774,7 @@ def test_each_hook_has_time_for_every_call_in_it(host):
 def test_busy_fits_in_the_shared_limit(host):
     silent(host, 1)
     assert barrier.busy(Hook(host)) == []
-    assert longest(host.calls) < before.hooks.SHORT
+    assert longest(host.calls) < hooks.SHORT
 
 
 def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):
@@ -780,8 +783,8 @@ def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):
     files = mine(host)
     assert barrier.preflight(Hook(host), TWO) == []
     total = longest(host.calls)
-    assert total > before.hooks.SHORT
-    row = rf"\| `preflight` \| [^|]+ \| {total:,.0f} \| {before.hooks.SHORT:,.0f}, "
+    assert total > hooks.SHORT
+    row = rf"\| `preflight` \| [^|]+ \| {total:,.0f} \| {hooks.SHORT:,.0f}, "
     assert re.search(row, PLAN.read_text()), total
     assert "preflight" not in before.LIMITS
     assert mine(host) == files and not stops(host) and host.podman.flag is None
@@ -829,7 +832,7 @@ def test_a_run_waits_for_the_job_then_stops_sync_and_none_in_line_starts(host):
     ((ran, events, waiting, flag),) = seen
     assert ran == set() and [what for what, _ in events] == ["started", "ended"]
     assert waiting == 2 and flag == OURS
-    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert status != 0 and "cannot do that yet" in said
     assert "Still waiting: 1 job runs" in said
     # Given up: Sync runs again, and the jobs in line start.
     jobs.tick(1)
@@ -937,7 +940,7 @@ def test_a_run_cut_at_any_call_is_undone_by_the_next(host, how, tmp_path):
 
 
 def resumed(host):
-    """A ``--resume``, which ends at the change, as that is not written yet."""
+    """A ``--resume``, which ends at the change here."""
     return run(host, engine.RESUME)
 
 
@@ -962,14 +965,14 @@ def way_back(host):
 def test_a_resume_has_a_new_snapshot_before_its_change(host, kept):
     failed_change(host, "none", kept)
     status, said = resumed(host)
-    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert status != 0 and "cannot do that yet" in said
     assert "Kept Sync's database as it is before the update" in said
     assert way_back(host) == "partial" and copy_of(host) == test_backup.DB
     assert state.held(host.durable())
     # And the next one keeps that, whatever the database has become.
     host.podman.answers["backup"] = lambda *_: pytest.fail("a second copy")
     status, said = resumed(host)
-    assert status != 0 and "changes nothing of Sync's itself" in said
+    assert status != 0 and "cannot do that yet" in said
     assert copy_of(host) == test_backup.DB
 
 
@@ -983,10 +986,80 @@ def test_a_resume_that_can_make_none_ends_there_and_the_next_one_tries_again(hos
     record = json.loads(host.read(paths.CHANGING))
     assert record["failed"] is True and record["migrations"] == "none"
     assert record["stage"] == before_it["stage"] and copy_of(host) is None
-    assert state.held(host.durable()) and host.podman.flag == OURS
+    # And the old Sync runs again: nothing else of a resume's would start it.
+    assert running(host) == BOTH and not state.held(host.durable())
+    assert host.podman.flag is None and "Sync 1.0.0 runs again" in said
     host.podman.answers["backup"] = answer
     resumed(host)
     assert way_back(host) == "partial"
+
+
+def no_copy(host, migrations="none"):
+    """A resume whose copy fails: its hook, and what ``quiesce`` raised."""
+    hook = Hook(host, failed_change(host, migrations))
+    host.podman.answers["backup"] = lambda *_: Outcome(1, b"disk I/O error\n")
+    with pytest.raises(HookFailed, match="copying Sync's database failed"):
+        barrier.quiesce(hook)
+    return " ".join(hook.notes)
+
+
+@pytest.mark.parametrize("before_it", ["held", "down"])
+def test_a_sync_that_did_not_run_is_not_started_after_a_failed_copy(host, before_it):
+    down(host)
+    if before_it == "held":
+        state.place_hold(host.durable())
+    said = no_copy(host)
+    assert "it did not run before this. Do not start it" in said and state.HELP in said
+    assert state.held(host.durable()) and not starts(host)
+
+
+def test_a_sync_that_ran_behind_the_hold_stays_held_after_a_failed_copy(host):
+    """A run was cut between the hold and the stop."""
+    state.place_hold(host.durable())
+    assert "it did not run before this" in no_copy(host)
+    assert running(host) == set() and state.held(host.durable())
+
+
+@pytest.mark.parametrize("unit", [TWO.image, None])
+def test_a_sync_whose_files_may_be_mixed_is_not_started(host, unit):
+    """The change before failed while it put the new release's files in."""
+    at = paths.QUADLET_DIR / "parishkit-sync.container"
+    text = host.read(at)
+    host.plant(at, text.replace(ONE.image.encode(), unit.encode()) if unit else b"")
+    said = no_copy(host)
+    assert ("partly the new release's" if unit else "does not name one image") in said
+    assert running(host) == set() and state.held(host.durable())
+
+
+def test_a_start_that_fails_too_leaves_the_copys_own_reason(host, monkeypatch):
+    def fails(context):
+        raise HookFailed("Sync did not get healthy")
+
+    monkeypatch.setattr(units, "start", fails)
+    said = no_copy(host)
+    assert "could not be brought back: Sync did not get healthy" in said
+    assert "--resume" in said and "lift its hold by hand" in said
+
+
+def test_a_sync_whose_flag_stays_up_then_is_not_called_stopped(host):
+    real = host.podman._maintenance
+    host.podman._maintenance = lambda action, *reason: (
+        Outcome(1, b"no\n") if action == "off" else real(action, *reason)
+    )
+    said = no_copy(host)
+    assert running(host) == BOTH and host.podman.flag == OURS
+    assert "stays stopped" not in said and "maintenance off" in said
+
+
+def test_a_signal_during_the_copy_starts_nothing(host):
+    def signalled(*_):
+        return Outcome(raises=Interrupted(15))
+
+    hook = Hook(host, failed_change(host, "none"))
+    host.podman.answers["backup"] = signalled
+    with pytest.raises(Interrupted):
+        barrier.quiesce(hook)
+    assert state.held(host.durable()) and not starts(host)
 
 
 @pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])

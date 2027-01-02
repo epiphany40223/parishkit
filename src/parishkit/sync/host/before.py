@@ -7,9 +7,9 @@ asks this one's hooks only for what comes before that: which release runs, old i
 removed, and room for the new ones. Sync goes on meanwhile.
 
 **The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
-handed over. Behind it are the hooks up to Sync's stop (``barrier``) and the copy of its
-database (``snapshot``). Those after that are not written yet: they refuse too, and
-make no call.
+handed over. Behind it are the hooks up to Sync's stop (``barrier``), the copy of its
+database (``snapshot``), and the change with what follows it (``change``). What reads
+the database's tables, and what goes back, are not written yet.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -19,7 +19,6 @@ that is unhealthy or that keeps crashing, and what ``prune`` cannot do is only s
 import re
 from pathlib import PurePosixPath
 
-from parishkit.hosttools import hooks
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT, reason, shown
 from parishkit.hosttools.records import present
@@ -28,6 +27,7 @@ from parishkit.hosttools.supervise import said, status
 from . import (
     barrier,
     calls,
+    change,
     hostfiles,
     oneoff,
     paths,
@@ -42,7 +42,7 @@ from . import (
 # every hook is written and tried.
 INSTALLS = False
 # The hooks that are not written yet.
-REFUSES = ("schema_read", "change", "health", "page")
+REFUSES = ("schema_read",)
 # Podman's words for a container that has a process. In any other state its service
 # tells.
 HAS_PROCESS = ("running", "paused", "stopping")
@@ -50,9 +50,6 @@ HAS_PROCESS = ("running", "paused", "stopping")
 # Between two restarts it is "deactivating" too, for a moment, as is one that a
 # person stops. That one passes as well: the newer updater asks again.
 KEPT_UP = ("active", "activating", "deactivating", "reloading")
-# Sync's unit, as it is installed, and the line of a unit that names its image.
-UNIT = paths.QUADLET_DIR / hostfiles.CONTAINERS[0]
-IMAGE_LINE = re.compile(rb"^Image=(.*)$", re.MULTILINE)
 # The most releases whose images one run removes (there is one, unless runs were
 # cut), and the most that it tries, since one may not go.
 MOST_REMOVED, MOST_TRIED = 4, 8
@@ -60,13 +57,13 @@ MOST_REMOVED, MOST_TRIED = 4, 8
 # at a time, compressed, of the two that ``preflight.IMAGES`` counts.
 STAGED = preflight.IMAGES // 2
 # The limits of the hooks that change the host, in seconds. Each is added up from its
-# calls by a test; ``change`` makes none yet.
+# calls by a test.
 LIMITS = {
     "prune": 2900.0,
     **barrier.LIMITS,
     "barrier_off": units.LIMITS["barrier_off"],
     **snapshot.LIMITS,
-    "change": hooks.SHORT,
+    **change.LIMITS,
 }
 
 
@@ -88,7 +85,7 @@ def running_release(context):
                 "Sync does not run, so there is nothing to update. To start it: sudo "
                 f"systemctl start {calls.CONTAINER}.service"
             )
-    image = image or _unit_image(store)
+    image = image or hostfiles.unit_image(store)
     if not release.is_image(image):
         raise HookFailed(f"Sync runs no released image of Sync's: {shown(image, 120)}")
     return image
@@ -116,23 +113,6 @@ def _asked(context, name, what, **fields):
     """What the call ``name`` wrote, as text."""
     data = hostfiles.answer(context.run, name, what, **fields)
     return data.decode("utf-8", "replace")
-
-
-def _unit_images(store, unit):
-    """The images that an installed unit of Sync's names."""
-    try:
-        found = IMAGE_LINE.findall(store.read(unit, hostfiles.TEXT_LIMIT))
-    except OSError as error:
-        raise HookFailed(f"{unit} cannot be read ({reason(error)})") from None
-    return [image.decode("utf-8", "replace").strip() for image in found]
-
-
-def _unit_image(store):
-    """The one image that Sync's own unit names."""
-    found = _unit_images(store, UNIT)
-    if len(found) != 1:
-        raise HookFailed(f"{UNIT} does not name one image")
-    return found[0]
 
 
 def busy(context):
@@ -185,7 +165,7 @@ def _kept(context, running, target):
     kept = [image for each in (running, target) for image in images(context, each)]
     kept += [context.state.get(field) for field in ("sync_image", hostfiles.CADDY)]
     for unit in state.installed_units(context.store):
-        kept += _unit_images(context.store, unit)
+        kept += hostfiles.unit_images(context.store, unit)
     kept = [image for image in kept if image is not None]
     if not all(isinstance(image, str) for image in kept):
         raise HookFailed(f"{paths.STATE} names an image that is no text")
@@ -328,8 +308,8 @@ def may_install(context, target):
 
 
 def refuses(context, *inputs):
-    """What every hook of a change does here."""
-    raise HookFailed("This updater changes nothing of Sync's itself")
+    """What a hook that is not written yet does."""
+    raise HookFailed("This updater cannot do that yet")
 
 
 def notify(context, notice):
@@ -347,6 +327,12 @@ HOOKS = {
     "barrier_on": barrier.barrier_on,
     "quiesce": barrier.quiesce,
     "backup": snapshot.backup,
+    "change": change.change,
+    "start": change.start,
+    "page": change.page,
+    "health": change.well,
+    "resume": change.resume,
+    "serving": change.serving,
     "barrier_off": barrier.barrier_off,
     "notify": notify,
     **dict.fromkeys(REFUSES, refuses),

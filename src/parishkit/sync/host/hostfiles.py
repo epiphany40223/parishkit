@@ -61,6 +61,9 @@ CADDY_LABEL = "io.parishkit.sync.caddy-image"
 CADDY = "caddy_image"
 # The units no release can do without, and what else an image must ship.
 CONTAINERS = ("parishkit-sync.container", "parishkit-sync-caddy.container")
+# Sync's own unit, as it is installed, and the line of a unit that names its image.
+UNIT = paths.QUADLET_DIR / CONTAINERS[0]
+IMAGE_LINE = re.compile(rb"^Image=(.*)$", re.MULTILINE)
 REQUIRED = (*CONTAINERS, paths.CADDYFILE.name, paths.HOST_COMMAND.name)
 # The most of what an image ships that is read: its files, the bytes of one, of
 # the host command, of all of them, and of the updater (which the shared
@@ -289,6 +292,11 @@ def check_image(run, target, architecture, reference, references):
 # What an image ships.
 
 
+def is_host(name):
+    """Whether ``name`` can be the portal's public name."""
+    return isinstance(name, str) and HOST.fullmatch(name) is not None
+
+
 def take(run, store, work, target, host=None, updater=None):
     """Take what ``target``'s image, which ``pull`` checked, ships for the
     host; return it (``Taken``).
@@ -301,7 +309,7 @@ def take(run, store, work, target, host=None, updater=None):
     clear(store, place)
     what, files = f"the image of {target.tag}", None
     if host is not None:
-        if not HOST.fullmatch(host):
+        if not is_host(host):
             raise HookFailed(f"{shown(host)} is not a public name for the portal")
         clear(store, copied, make=True)
     if updater is not None and not re.fullmatch(
@@ -730,6 +738,23 @@ def install(store, run, files, stop, note):
         state.clear_pending(store, "daemon-reload")
     write_record(store, files=found.after)
     return found
+
+
+def unit_images(store, unit):
+    """The images that an installed unit of Sync's names."""
+    try:
+        found = IMAGE_LINE.findall(store.read(unit, TEXT_LIMIT))
+    except OSError as error:
+        raise HookFailed(f"{unit} cannot be read ({reason(error)})") from None
+    return [image.decode("utf-8", "replace").strip() for image in found]
+
+
+def unit_image(store):
+    """The one image that Sync's own unit, as it is installed, names."""
+    found = unit_images(store, UNIT)
+    if len(found) != 1:
+        raise HookFailed(f"{UNIT} does not name one image")
+    return found[0]
 
 
 # The one value of sync.yaml that is not the administrator's.

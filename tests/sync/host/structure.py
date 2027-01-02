@@ -109,6 +109,8 @@ TABLE = {
     "snapshot": set(
         words("contextlib.contextmanager contextlib.suppress import:contextlib")
     ),
+    # The change, and what comes after it: only what the modules above it do.
+    "change": set(),
     # Sync held, stopped and started: pure logic over durable and the run.
     "units": set(),
     # The updater's hooks, and its releases: only what the modules above them and the

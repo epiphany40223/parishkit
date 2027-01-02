@@ -10,22 +10,24 @@ from . import hostfiles
 WHAT = "asking Sync whether it is well"
 
 
-def problem(context, runs, ask, behind):
-    """Why Sync is not well, or None. What does not keep it from working is only said.
+def problem(context, target, runs, ask, behind):
+    """Why Sync is not well as the release ``target``, or None. What does not keep it
+    from working is only said.
 
     ``runs`` is the image of the Sync that runs, if any. ``ask(what)`` asks it for
-    ``/health`` and returns the ended call: how often to ask one that is silent is the
-    caller's. ``behind()`` is called if maintenance mode is on, in which Sync is well
-    too: an update's own is to be on, and a repair's is not."""
+    ``/health`` and returns the ended call, whose last line is the answer: how often to
+    ask one that is silent is the caller's. ``behind()`` is called if maintenance mode
+    is on, in which Sync is well too: an update's own is to be on, and a repair's is
+    not."""
     if runs is None:
         return "Sync does not run"
-    target = context.target
     if runs != target.image:
         return f"Sync runs the image {shown(runs)}, which is not that of {target.tag}"
     ended = ask(WHAT)
     if status(ended) != 0:
         return f"{WHAT} failed: {said(ended, 'it')}"
-    found = hostfiles.parsed(ended.output or b"", WHAT)
+    last = (ended.output or b"").strip().rpartition(b"\n")[2]
+    found = hostfiles.parsed(last, WHAT)
     if not isinstance(found, dict):
         found = {}
     if found.get("maintenance") is True:

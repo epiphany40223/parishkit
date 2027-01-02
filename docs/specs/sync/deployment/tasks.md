@@ -1155,15 +1155,16 @@ goes through its rows. In the engine:
 
   That makes 4,215 s with the default, and 7,815 with the longest setting. A
   `--resume` may also make [the snapshot](../host-tooling/spec.md#the-snapshot) here,
-  4,580 more. A hook's limit is a constant, which can follow neither a setting nor
-  the record. So **it is 12,500 s**, for the longest of both, with a margin of 105;
+  4,580 more, and start the old Sync again if that fails, 1,635. A hook's limit is a
+  constant, which can follow neither a setting nor the record. So **it is 14,200 s**,
+  for the longest of all, with a margin of 170;
   what ends the wait for a shorter setting is the wait's own limit. Podman's 30 s in
   the pair's stop, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
   job runner that also gives gunicorn its `graceful_timeout = 20`. Tests compute the
   limit from the jobs' constants.
 - **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
-  the longest setting 5,195 of the 12,500 s remain for the rest, which takes at most
-  5,090 with the snapshot.
+  the longest setting 6,895 of the 14,200 s remain for the rest, which takes at most
+  6,725 with the snapshot and a start.
 - **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
   update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
@@ -1204,20 +1205,21 @@ today's values, in seconds:
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
-| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup` | 12,395 | 12,500 |
+| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 14,030 | 14,200 |
 | `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
 | `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
-| `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
-| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
-| `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
+| `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then the start as in `barrier_off` | 1,880 | 2,100 |
+| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start`, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
+| `change` | the portal's name read by a one-off, host files with a unit that goes, the flag raised by a one-off, `migrate` and `collectstatic`, and one removal | 4,420 | 4,600 |
+| `resume` | the flag's reason read, the flag lowered, and `/health` asked for up to a minute | 275 | 400 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first ten sums are six
+Each call counts at its limit and its 10 s grace. All but the last two sums are
 tests', which make the calls and add them up (`test_install_setup.py`,
 `test_install_start.py`, `test_units.py`, `test_update_before.py`,
-`test_barrier.py` and `test_snapshot.py`); the others are
-estimates until 13.3b and 13.4 write those hooks, and their tests correct them.
+`test_barrier.py`, `test_snapshot.py` and `test_change.py`); those two are
+estimates until 13.4 writes those hooks, and its tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
 run (`TimeoutStartSec=infinity`), and neither the engine nor the installer has
@@ -1775,20 +1777,36 @@ updater still refuses, so a host that took it over stays as it was.
   - **13.3b:** by the time `change` is called the record says `partial`, and in a
     `--resume` the engine ignores a report of `none`. Nothing in `change` can tell how
     the failed change ended.
-- [ ] 13.3b **The change** (about 1,000; needs 13.3a; `Refs #2226`). `change`
-  reports `migrations` as `none` at once (the engine has written `partial`
-  before it calls), puts the new host files in place, flushed, has the
-  maintenance flag up, and reports `partial`, flushed too, right before `migrate`;
-  then `collectstatic`, and `finished`. `start`: the network, then `hostfiles.trusted_proxies` with the
-  target's image, then the hold lifted and the pair started, waiting until it is
-  healthy. `page`: `https://NAME/health`. `health`: its body, where
-  `config_upgrades` must be `ok`. `resume`: an update's own flag removed. The
-  update goes back only if Sync says that it is still on. If Sync gives no answer
-  for a minute, its jobs may run already, so the update is done, and the log has the
-  command. There is no `recheck`: a `--resume` does the whole change again.
-  `serving`, for a person's `--record-running`, refuses while the flag is up, or Sync
-  would be recorded as healthy but stay in maintenance mode. A schema that differs after the change is only reported
-  (`schema_only_reported`). R-DUR-5, 6, 16, 17, R-OTH-16, 19. Tier L.
+- [x] 13.3b **The change** (about 1,000; needs 13.3a; `Refs #2226`). `change` (new):
+  the updater's `change`, `start`, `page`, `health`, `resume` and `serving`, and
+  `published.named` for `--record-running`. [The host-tooling
+  spec](../host-tooling/spec.md#the-change) has what each does. Still no updater gets
+  there by itself (15.7). R-DUR-5, 6, 16, 17, R-OTH-16, 19. Tier L. Decided:
+  - **The update goes back in `resume` only if Sync says that its maintenance mode is
+    still on.** If Sync gives no answer for a minute, its jobs may run already, so the
+    update is done, and the log has the command.
+  - **There is no `recheck`:** a `--resume` does the whole change again.
+  - **`serving` refuses while an update's flag is up**, or Sync would be recorded as
+    healthy but start no job.
+  - **A schema that differs after the change is only reported**
+    (`schema_only_reported`).
+  - **`migrate` and `collectstatic` are `units.prepare`**, for the installer too.
+  - **A copy that fails in a `--resume` no longer leaves a Sync stopped that ran:**
+    `quiesce` starts it again, unless the new release's files may be in place. The
+    host-tooling spec has [the conditions](../host-tooling/spec.md#the-snapshot).
+
+  What the next task needs to know:
+  - **13.4:** until `rollback` exists, a change that fails stays held for a person, and
+    one that fails after its start stays up in maintenance mode.
+  - **13.4:** `change` writes `none` before its first call and `partial` after the
+    snapshot and the files are flushed. So with `none` only host files can differ, and
+    a one-off of the run may be there: `bootstrap`'s or the flag's.
+  - **13.4:** `rollback` can use `units.prepare` with the old image, `portal_name` for
+    `take`, and `change.start`'s two steps before `units.start`, with its own image.
+  - **13.4:** `tests/sync/host/test_change.py` has the whole runs, `together` (what must
+    hold after any cut) and `finished` (what the next runs make of it). Its cuts are at
+    every call, and at each write of the record and the hold. Every other operation is
+    still to be swept.
 - [ ] 13.4 **Going back by itself** (about 1,450; needs 13.3b; `Refs #2226`).
   `rollback`, when the change or the new release fails: the hold and the stop
   (`units.hold_and_stop` with `going_back`, never without it), the

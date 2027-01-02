@@ -19,7 +19,6 @@ from parishkit.hosttools.supervise import status
 from . import (
     calls,
     drain,
-    failed,
     hostfiles,
     install_host,
     install_setup,
@@ -36,12 +35,6 @@ LIMITS = {"first_start": 6000.0}
 # The calls of ``calls.CALLS`` that ``health`` makes, unheld. The last is for a flag of
 # a repair's that ``first_start`` could not see or lower: it does no harm twice.
 LOOKS = ("running", "health", "flag", "maintenance off")
-# The commands of the release's image that come before its start, in this order, and
-# what each does, in words.
-PREPARE = (
-    ("migrate", "prepare its database"),
-    ("collectstatic", "put the files of its pages in place"),
-)
 # Sync's own log, whatever log driver Podman gives its units' containers.
 LOG = f"sudo journalctl --no-pager -u {state.service(hostfiles.CONTAINERS[0])} -n 50"
 AGAIN = "Then run the installer again."
@@ -87,31 +80,11 @@ def first_start(context, answers):
             _trusted(context, one_offs)
         drain.finish(context)  # A repair that waited and was killed left it up.
         return
-    if not held:
-        reason = "Sync is not held, so its database is left as it is"
-        raise units.failure(store, reason)
-    context.note("Preparing Sync's database and pages. This can take some minutes.")
-    for name, does in PREPARE:
-        what = f"having Sync {does}"
-        ended = one_offs.result(context.run, name, what, image=context.target.image)
-        if status(ended) != 0:
-            _wrote(context, ended)
-            reason = f"Sync could not {does}: {failed.words(ended, 'it')}"
-            refusal = units.failure(store, reason)
-            advice = f"{refusal.advice} {SAME}".strip()
-            raise HookFailed(reason, advice=advice)
+    units.prepare(context, one_offs, context.target.image, more=SAME)
     units.network(context)
     _trusted(context, one_offs)
     units.start(context)
     drain.finish(context)
-
-
-def _wrote(context, ended):
-    """Have all that a command wrote when it failed in the log (``failed.whole``). A
-    hook has no way to the log alone, so the terminal shows it too."""
-    if lines := failed.whole(ended):
-        begins = "What Sync wrote, for whoever helps you (the reason is at the end):"
-        context.note("\n".join([begins, *lines]))
 
 
 def _trusted(context, one_offs):
@@ -143,7 +116,7 @@ def health(context, answers):
         return ended
 
     why = health_of.problem(
-        *(context, install_host.running_release(context), ask),
+        *(context, context.target, install_host.running_release(context), ask),
         lambda: _maintenance(context),
     )
     return [] if why is None else [_not_well(why)]

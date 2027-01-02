@@ -263,6 +263,7 @@ structural tests enforce.
 | `preflight` | the checks of the host itself that those make: its own directories, `/dev/null`, the account, ports 80 and 443, Podman, the server, the disk with its strict reading of the swap in use, and the portal's name |
 | `before` | the updater's hooks, up to the hand-over ([The updater](#the-updater)) |
 | `barrier` | the updater's hooks from there up to Sync's stop ([How an update waits for a job](#how-an-update-waits-for-a-job)) |
+| `change` | the updater's hooks from the change itself to its end ([The change](#the-change)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
 | `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
@@ -2317,7 +2318,9 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `preflight` | **the one refusal:** it always refuses, by one constant (`before.INSTALLS`) that it asks before anything else, and that only task 15.7 of the deployment changes. This updater only hands over, nothing was changed, and where to ask for help. The engine asks it only when no newer updater takes the run. What it asks after that is [below](#how-an-update-waits-for-a-job) |
 | `barrier_on`, `quiesce`, `barrier_off` | [as below](#how-an-update-waits-for-a-job). No run gets there yet |
 | `backup` | copies the database, once Sync is stopped ([The snapshot](#the-snapshot)) |
-| `schema_read`, `change`, `health`, `page`, `notify` | not written yet: they refuse, and make no call |
+| `change`, `start`, `page`, `health`, `resume`, `serving` | the change, and what follows it ([The change](#the-change)). No run gets there yet |
+| `schema_read` | not written yet: it refuses, and makes no call |
+| `rollback`, `undo`, `notify` | not written yet. Without the first two the engine leaves a failed change for a person |
 
 ### How an update waits for a job
 
@@ -2331,7 +2334,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 | `preflight` | looks for what would fail the update, while Sync still runs: a one-off container that is there, a Sync that is held, a `trusted_proxies` in `sync.yaml` that could not get the network's subnet, and a `sync.yaml` that the running or the new release cannot read | refused |
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
 | `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
-| `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot) | given up: nothing was stopped, and the next try is in the next window |
+| `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot), and starts Sync again if it can't | given up: nothing was stopped, and the next try is in the next window |
 | `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log has the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
 - **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
@@ -2413,9 +2416,18 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
     them. There may also be none, if the copy failed and then the old Sync did not start
     either. The engine asks for no `backup` in a `--resume`, and writes `partial` before
     it calls `change`. So `quiesce` makes this one, as soon as Sync is down. If it can't,
-    the run ends there, with Sync held and the record as it was, and the next `--resume`
-    tries again. `preflight` and `disk_needs` ask for its size and room beforehand, while
+    the run ends there, with the record as it was, and the next `--resume` tries again.
+    `preflight` and `disk_needs` ask for its size and room beforehand, while
     Sync may still run.
+- **If that copy fails, `quiesce` starts the old Sync again itself**, with its
+  maintenance mode off: the engine undoes nothing of a `--resume`, and no other command
+  would. It does so only if Sync ran when the hook began and its installed unit still
+  names the old release's image. Else new files may be in place, and Sync stays held.
+  It stays held after a signal, and after a call that could not be stopped, too. The
+  log says which, and the run ends with the copy's own reason.
+- **Nobody is to lift the hold by hand**: what it holds may not belong together. A
+  `--resume` that failed at `partial` has made its snapshot, and the next one keeps
+  that older copy, so what Sync did after it would be lost in going back.
 - **So once `migrations` is not `none`, there is a whole snapshot** of the old release's
   database, whatever way the change came there.
 - **A database over 2 GiB is not updated**, as `backup DIR` copies no more either
@@ -2429,6 +2441,38 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
   as they are not measured (15.4). The old Sync's start comes on top. So for 2 GiB Sync
   is down for about 1 hour 50 minutes at the most after a failure, and for 2 hours after a
   kill.
+
+### The change
+
+`change` has these hooks. When the first begins, Sync is held and down, and its snapshot
+is whole.
+
+| Hook | What it does | If it can't |
+|---|---|---|
+| `change` | has the new image read the portal's name in `sync.yaml`; takes the host files out of the image, tries the units and installs them; raises the flag; then `migrate` and `collectstatic`, each in a one-off of the new image | failed, with Sync held |
+| `start` | the network, its subnet trusted in `sync.yaml`, then the hold lifted and the pair started, until it is healthy | failed |
+| `page` | the portal's own `/health`, by the name that the running release reads | failed |
+| `health` | whether Sync is well as the new release. Its maintenance mode is to be on | failed |
+| `resume` | lowers an update's own flag, so Sync's jobs go on. Anybody else's stays, and the log says so | as below |
+| `serving` | for `--record-running`: the same check of what runs | not recorded |
+
+- **The hold stays until the files, the database and the pages are all the new
+  release's.** So whatever cuts a run, Sync is held, or runs on what belongs together.
+- **What goes back is what the record says** (`migrations`). The engine writes `partial`
+  before it calls `change`. The hook says at once that it is still `none`: only the host
+  files change then. It says `partial` once all that going back needs is on the disk (the
+  record, the snapshot and its name), and only then does `migrate` begin. In a
+  `--resume` the engine does not take it back to `none`.
+- **Until `resume` nothing runs in Sync**, as the flag is up. So a new release that does
+  not start, or is not well, can go back and loses nothing.
+- **`resume` ends that.** It fails, so that the update goes back, only if Sync says that
+  the flag is still up. If Sync gives no answer for a minute, its jobs may run already,
+  and going back would lose what they did. Then the update is done, and the log has the
+  command that turns maintenance mode off.
+- **`serving` refuses while an update's flag is up**, and the log has that command. Else
+  Sync would be recorded as healthy and start no job. Somebody else's flag is only said.
+- **A `--resume` does all of it again.** Each step looks at what is there, so what is done
+  already takes no harm.
 
 ### Cleaning up, room and releases
 
@@ -2459,8 +2503,12 @@ finds, or the deepest directory of it that there is.
 **`published`** finds and verifies releases as the shared `resolve` does. What runs is
 the release of `state.json`, if its verified record names the running image; any other
 image is refused, naming it. To hand over, it verifies and pulls Sync's image alone,
-and takes only the updater out of it, by the sha256 of the record. `--record-running`
-refuses until an updater can check that Sync serves.
+and takes only the updater out of it, by the sha256 of the record. An updater that
+installs the release itself pulls both of its images, Sync's and Caddy's, and takes no
+updater out. For
+`--record-running` the running image names its version in its label, and that release's
+own verified record must name this very image. An updater that only hands over refuses
+that mode.
 
 Nobody is told yet when a run is refused or fails: that is in the updater's log and its
 status file alone.

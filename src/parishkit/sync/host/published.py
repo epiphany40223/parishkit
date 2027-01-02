@@ -8,7 +8,7 @@ Sync runs, and a failure refuses the run.
 from parishkit.hosttools import hooks, releases, resolve
 from parishkit.hosttools.output import shown
 
-from . import hostfiles, paths, release, state
+from . import before, hostfiles, paths, release, state
 
 # The engine gives the resolution 300 s in all (``hooks.SHORT``): it stops itself
 # first, so that its own words say why.
@@ -50,12 +50,30 @@ class Releases:
         return hooks.Release(f"another image ({image})", "", image)
 
     def named(self, image):
-        """For ``--record-running``, which needs a check that Sync serves: that comes
-        with the updater that changes Sync, and is refused until then."""
-        raise release.Refused(
-            "This updater cannot record a release by what runs. Nothing was changed. "
-            f"Ask for help: {state.HELP}"
-        )
+        """The release that ``image``, which runs, is, for ``--record-running``: the
+        image names its version, and that release's own verified record must name the
+        image. An updater that installs nothing itself refuses, as nobody then needs
+        it."""
+        if not before.INSTALLS:
+            raise release.Refused(
+                "This updater cannot record a release by what runs. Nothing was "
+                f"changed. Ask for help: {state.HELP}"
+            )
+        what = f"reading what {image} is"
+        call = self.run.held_call
+        data = hostfiles.answer(call, "inspect", what, pinned=image)
+        try:
+            labels = hostfiles.parsed(data, what)[0]["Config"]["Labels"]
+            tag = f"{state.TAG}{labels[hostfiles.VERSION_LABEL]}"
+        except (LookupError, TypeError):
+            raise release.Refused(f"{image} does not say its version") from None
+        found = _found(tag, _version(tag), self.record(tag))
+        if found.image != image:
+            raise release.Refused(
+                f"Sync runs {image}, which says that it is {shown(tag)}, but that "
+                f"release's record names {found.image}"
+            )
+        return found
 
     def resolve(self, tag, running):
         """The release to install over ``running``: ``tag``, or for None the newest
