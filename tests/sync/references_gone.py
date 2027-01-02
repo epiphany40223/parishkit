@@ -8,6 +8,7 @@ for each of its reference fields. So a module that is added to
 it has one.
 """
 
+import dataclasses
 import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -17,16 +18,19 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
+from parishkit.parishsoft import RosterChoice
 from parishkit.sync import notify, worker
-from parishkit.sync.jobs import queue
+from parishkit.sync.jobs import graph, queue
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import State
 from parishkit.sync.jobs.protocol import Event, Reader, Result
 from parishkit.sync.modules import names, references, registry, schema
 from parishkit.sync.modules.models import ConfigRevision, EntityName, ModuleState
 from parishkit.sync.modules.references import Use
+from parishkit.sync.parishsoft import data
 
 from .fake_module import missing as fake
+from .fake_module import parish
 from .planned_jobs import NOW
 from .revisions import plant_revision
 
@@ -46,6 +50,12 @@ class World:
     ``fail`` makes it break down then; neither is asked about ParishSoft, which
     jobs read from a dataset. ``changed`` says for which records anything was
     changed.
+
+    ``leave_out`` has the ParishSoft download not ask for one roster, as if the
+    rule had been saved while it ran: a module that reads that data needs it.
+    ``together`` names the records that fill the same target as the first one
+    of a document, itself included, if there can be several: none of them may
+    change anything once one can't be used.
     """
 
     documents: tuple[dict, ...]
@@ -54,6 +64,8 @@ class World:
     refuse: Callable[[Use], None]
     fail: Callable[[Use], None]
     changed: Callable[[], set[str]]
+    leave_out: Callable[[Use], None] | None = None
+    together: Callable[[str], set[str]] = lambda record: {record}
 
 
 def paths(node: schema.Node, path: tuple = ()) -> Iterator[tuple]:
@@ -102,6 +114,7 @@ class Outcome(NamedTuple):
     stored as missing and how many messages the administrators got."""
 
     state: State
+    summary: str
     reason: str
     crashed: bool
     changed: set[str]
@@ -141,6 +154,7 @@ def run(module: str, job: str, world: World, document: dict, spoil=None) -> Outc
     checked = references.broken(uses)
     return Outcome(
         State(said.status),  # the job's own, which runs last
+        said.summary,
         said.reason,
         said.crashed,
         world.changed(),
@@ -158,9 +172,9 @@ def perform(step) -> tuple[int, list[Event], Result]:
     finally:
         os.close(into)
         with os.fdopen(out, "rb") as pipe:
-            data = pipe.read()
+            said = pipe.read()
     reader = Reader(lambda problem: None)
-    events = reader.feed(data)
+    events = reader.feed(said)
     reader.close()
     return status, events, reader.result
 
@@ -169,10 +183,16 @@ def check(module: str, world: World) -> None:
     """Take away each thing that ``module`` refers to, one at a time, and
     check for each of its jobs that the rule changes nothing, the others run
     and the step fails. A service that only refuses or breaks down about it
-    makes nothing missing."""
+    makes nothing missing. A roster that the ParishSoft download wasn't asked
+    for changes nothing either, and fails nothing."""
     tree = registry.tree(module)
-    ModuleState.objects.update_or_create(module=module, defaults={"enabled": True})
     jobs = [job.name for job in registry.get(module).jobs]
+    for needed in graph.plan([JobKey(module, job) for job in jobs]):
+        ModuleState.objects.update_or_create(
+            module=needed.module, defaults={"enabled": True}
+        )
+    reads = data.DATASET in registry.get(module).consumes
+    assert not reads or world.leave_out, "it reads ParishSoft data: needs leave_out"
     seen = set()
     for document in world.documents:
         everything = {
@@ -195,6 +215,8 @@ def check(module: str, world: World) -> None:
             for job in jobs:
                 every = usual[job].changed
                 take_away(module, job, world, document, record, use, every, at)
+                if reads and references.KINDS[use.kind].where == "ParishSoft":
+                    leave_out(module, job, world, document, record, use, every, at)
                 if references.KINDS[use.kind].where != "ParishSoft":
                     for trouble in (world.refuse, world.fail):
                         spoil = partial(trouble, use)
@@ -212,8 +234,7 @@ def take_away(module, job, world, document, record, use, every, at) -> None:
     found = run(module, job, world, document, lambda: world.take_away(use))
     at = f"{job}: {at} missing"
     assert not found.crashed, f"{at}: {found.reason}"
-    assert record not in found.changed, f"{at}: its rule changed something"
-    assert found.changed == every - {record}, f"{at}: the others stopped"
+    assert_left_alone(found, world.together(record), every, at)
     if record not in every:
         return  # nothing to do with the record, as far as anyone can see
     assert found.state == State.FAILED, f"{at}: the step didn't fail"
@@ -222,6 +243,24 @@ def take_away(module, job, world, document, record, use, every, at) -> None:
     if references.KINDS[use.kind].where != "ParishSoft":
         assert found.missing == {use}, f"{at}: it isn't stored"
         assert found.messages == 1, f"{at}: no message, or more than one"
+
+
+def assert_left_alone(found: Outcome, records: set[str], every, at) -> None:
+    """Nothing was changed for these records, and all was for the others."""
+    assert not records & found.changed, f"{at}: its rule changed something"
+    assert found.changed == every - records, f"{at}: the others stopped"
+
+
+def leave_out(module, job, world, document, record, use, every, at) -> None:
+    """Run a job whose download wasn't asked for ``use``, and so can't tell
+    what is in it. The administrator reads that in the summary."""
+    found = run(module, job, world, document, lambda: world.leave_out(use))
+    at = f"{job}: {at} not loaded"
+    assert found.state == State.SUCCEEDED, f"{at}: {found.reason}"
+    assert_left_alone(found, world.together(record), every, at)
+    if record in every:
+        (words,) = data.left_alone(1)
+        assert words in found.summary, f"{at}: the summary doesn't say so"
 
 
 # ---- The modules' worlds -----------------------------------------------------
@@ -289,5 +328,66 @@ GROUPS = World(
     changed=lambda: set(fake.WRITTEN),
 )
 
+
+def prepare_choirs() -> None:
+    """A parish in which each rule brings somebody, and a download that asks
+    for what the rules name."""
+    parish.ANSWERS.clear()
+    parish.ANSWERS.update(parish.answers())
+    parish.CHOICE = RosterChoice(ministries={300, 302}, member_workgroups={200, 201})
+    parish.FILLED.clear()
+    parish.WRITTEN.clear()
+
+
+LISTS = {
+    "ps_ministry": ("ministry/type/list", "ministries"),
+    "ps_member_workgroup": ("members/workgroup/lookup/list", "member_workgroups"),
+}
+
+
+def take_from_parish(use: Use) -> None:
+    """ParishSoft's list doesn't have it any more."""
+    held = parish.ANSWERS[LISTS[use.kind][0]]
+    held[:] = [each for each in held if each["id"] != use.id]
+
+
+def leave_out_of_parish(use: Use) -> None:
+    """The download isn't asked for it."""
+    name = LISTS[use.kind][1]
+    left = getattr(parish.CHOICE, name) - {use.id}
+    parish.CHOICE = dataclasses.replace(parish.CHOICE, **{name: left})
+
+
+CHOIRS = World(
+    documents=(
+        {
+            "rules": [
+                {
+                    "id": "r1",
+                    "choir": "morning",
+                    "ministries": [300],
+                    "workgroups": [200],
+                },
+                # It adds to the same choir, and must wait for the first.
+                {
+                    "id": "r2",
+                    "choir": "morning",
+                    "ministries": [],
+                    "workgroups": [201],
+                },
+                # Nobody is in that ministry, which is no fault.
+                {"id": "r3", "choir": "evening", "ministries": [302], "workgroups": []},
+            ]
+        },
+    ),
+    prepare=prepare_choirs,
+    take_away=take_from_parish,
+    refuse=take_from_parish,  # never asked about ParishSoft
+    fail=take_from_parish,
+    changed=lambda: set(parish.WRITTEN),
+    leave_out=leave_out_of_parish,
+    together=lambda record: {"r1", "r2"},
+)
+
 # By the module's path in ``SYNC_MODULES``. Each module adds its own.
-WORLDS = {f"{fake.HERE}.GROUPS": GROUPS}
+WORLDS = {f"{fake.HERE}.GROUPS": GROUPS, f"{parish.HERE}.CHOIRS": CHOIRS}

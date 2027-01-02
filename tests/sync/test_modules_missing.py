@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from parishkit.sync import notify
-from parishkit.sync.jobs import context, queue
+from parishkit.sync.jobs import context, datasets, queue
 from parishkit.sync.jobs.context import (
     MissingReference,
     Outbox,
@@ -38,11 +38,13 @@ from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
 from parishkit.sync.settings.base import SYNC_MODULES
 
+from . import references_gone
 from .fake_module import missing as fake
+from .fake_module import parish
 from .fake_module.planned import PATHS, GroupsConfig
 from .planned_jobs import GROUPS as SYNC
 from .planned_jobs import NOW
-from .references_gone import GROUPS, WORLDS, check, perform
+from .references_gone import CHOIRS, GROUPS, WORLDS, check, perform
 from .revisions import plant_revision
 from .test_jobs_scheduler import file_database  # noqa: F401
 
@@ -79,11 +81,20 @@ def saved(document=None, module="google-groups", number=1):
 # ---- Every module ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", [*SYNC_MODULES, f"{fake.HERE}.GROUPS"])
+@pytest.fixture(autouse=True)
+def own_directory(monkeypatch, tmp_path):
+    """Where a run's data goes, for the modules that read ParishSoft's."""
+    monkeypatch.setattr(datasets, "ROOT", tmp_path / "parishkit-sync")
+
+
+@pytest.mark.parametrize(
+    "path", [*SYNC_MODULES, f"{fake.HERE}.GROUPS", f"{parish.HERE}.CHOIRS"]
+)
 def test_a_module_never_takes_what_is_missing_for_empty(settings, path):
     """Each installed module that refers to anything, for each thing it can
     refer to. One without a ``World`` fails here: see ``references_gone.py``."""
-    settings.SYNC_MODULES = list(dict.fromkeys([*SYNC_MODULES, path]))
+    needed = parish.PATHS[:1] if path.startswith(parish.HERE) else []
+    settings.SYNC_MODULES = list(dict.fromkeys([*SYNC_MODULES, *needed, path]))
     module = import_string(path).name
     if schema.reference_kinds(registry.tree(module)):
         check(module, WORLDS[path])
@@ -106,6 +117,26 @@ def test_that_check_finds_a_module_that_does_it_wrong(settings, path, why):
     settings.SYNC_MODULES = [f"{fake.HERE}.{path}"]
     with pytest.raises(AssertionError, match=why):
         check("google-groups", GROUPS)
+
+
+@pytest.mark.parametrize("way", ["take_away", "leave_out"])
+def test_that_check_finds_a_target_that_is_filled_from_half_its_rules(
+    settings, monkeypatch, way
+):
+    """Whom only the other rule brings would be removed. That is so for a
+    roster that is gone, and for one that wasn't loaded."""
+    settings.SYNC_MODULES = parish.WRONG
+    other = {"take_away": "leave_out", "leave_out": "take_away"}[way]
+    monkeypatch.setattr(references_gone, other, lambda *args: None)
+    with pytest.raises(AssertionError, match="its rule changed something"):
+        check("choirs", CHOIRS)
+
+
+def test_that_check_wants_a_roster_left_out(settings):
+    """From every module that reads the ParishSoft data."""
+    settings.SYNC_MODULES = parish.PATHS
+    with pytest.raises(AssertionError, match="needs leave_out"):
+        check("choirs", dataclasses.replace(CHOIRS, leave_out=None))
 
 
 def test_that_check_wants_two_records(settings):

@@ -16,7 +16,8 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
   Google Groups, Constant Contact and ministry rosters all use this load.
 - Produces the dataset `parishsoft.core` (families, members, contact info,
   family and member workgroups with memberships, ministry types with
-  rosters), written in a streaming format to the run's temporary directory.
+  rosters), written in a streaming format to the run's temporary directory
+  (see [The data](#the-data)).
 - Updates the [current-names table](../modules/spec.md#current-names-table)
   for configured ParishSoft references and logs renames, but not in a
   [Preview](../jobs/spec.md#what-a-preview-may-not-do), which writes nothing.
@@ -24,6 +25,63 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
 Measured: about 77 seconds (network-bound) and a 106 MB child peak for a
 parish of about 1,300 families; the serialized dataset was 7.4 MB (see
 [Footprint](../spec.md#footprint)).
+
+## The data
+
+One shared function rebuilds the data for every module that reads it
+(`src/parishkit/sync/parishsoft/data.py`).
+
+- **Only what Sync uses is kept.** Everything else that ParishSoft sends is
+  dropped, and so is every inactive or deceased person.
+
+  | Of | Kept |
+  |---|---|
+  | A member | IDs of the member and the family, first and last name, nickname, email addresses, mobile and home phone, the two "may be published" marks, birthday, status |
+  | A family | ID and postal address |
+  | A roster's row | Who it is and the role |
+
+- **A module that asks for anything else gets an error**, never an empty
+  value. One that needs more adds it to the list in `data.py`.
+- **People are as the shared ParishSoft code has them**, so that its helpers
+  for addresses, phones and names give the same as in today's tools.
+- **Rosters go by ID, with every row.** Two ministries may have one name, and
+  a member two roles in one ministry.
+  - Of a ministry, only the terms that count on the parish's day are there.
+  - A roster that exists and has nobody active in it is empty. One that is gone
+    raises `MissingReference`
+    ([Module API](../jobs/spec.md#something-that-is-missing)).
+  - **One that this download wasn't asked for raises `NotLoaded`**, whether it
+    exists or not. Nothing lists the rosters there are, as such a list would
+    silently leave out those that weren't loaded.
+- **A rule that was saved while the download ran** may name such a roster.
+  *Proposed:* the job leaves [the whole target of that
+  rule](../modules/spec.md#missing-references) alone in this run and goes on
+  with the others. Its summary says: "1 rule was changed while the ParishSoft
+  data was loaded. It is used from the next run on, and until then what it
+  fills stays as it is." It is no failure.
+  - The dataset says which version of each module's settings the download
+    used. If the job's own version is no newer and still names a roster that
+    wasn't loaded, that is a mistake in Sync, and the step fails. Otherwise the
+    rule would be left alone in every run. (This comes with the download
+    itself.)
+- **The member alone decides about a member's rows.** A roster's row can name a
+  family that the member has left. Today's tools for Google Groups and for
+  rosters keep such a person. The one for Constant Contact loses them if that
+  family is inactive; Sync keeps them there too.
+- **An answer that would make people disappear fails the download:**
+  - no active family, no active member, or no email address for any member;
+  - a field of the table that no record has, or a start date, an end date or a
+    role that no row of any ministry has: ParishSoft may have renamed it;
+  - a roster's row without the number of a member or family. *Proposed:* one
+    such row is enough, until a real answer has shown what is usual;
+  - rows that name people who aren't among ParishSoft's active members or
+    families. *Proposed:* all rows, or at least 10 and more than 10% of them.
+    This is judged over the whole download, so a small old roster stops
+    nothing. Fewer are left out, as in today's tools, and counted.
+- **An inactive or deceased person on a roster stops nothing** and is left out
+  without being counted: that is how old rosters look.
+- The log has the number of rows, of those that name somebody unknown or a
+  former family, and of ministry terms without any date, which never count.
 
 ## What changes from the CLI tools
 

@@ -35,4 +35,9 @@ reference.
   the core send-email service (`ctx.mail`; see
   [providers](../providers/spec.md#mail)).
 - **IDs, not names:** workgroups by ParishSoft ID and lists by `list_id`.
+- **A member's former family no longer matters:** if a workgroup's row still
+  names an inactive family that an active member has left, the CLI tool leaves
+  that member out. Sync keeps them
+  ([ParishSoft download](../parishsoft-download/spec.md#the-data)), so a
+  comparison of the two can differ there.
 - **Dry run** becomes Preview.

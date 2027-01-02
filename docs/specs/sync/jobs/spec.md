@@ -565,7 +565,9 @@ and that isn't there must never pass for an empty source.
   workgroups from that alone. For an ID that isn't in the data, `[]` and
   `.get()` alike raise `MissingReference`, also when `.get()` was given a
   default. A ministry or workgroup that exists and has nobody in it gives an
-  empty list. `in` says whether there is one, without raising.
+  empty list. `in` says whether there is one, without raising. One that the
+  download [wasn't asked for](../parishsoft-download/spec.md#the-data) raises
+  `NotLoaded` in all three.
 - **The ParishSoft download must not make things missing by mistake** (#2219).
   It checks that the answer is about the right organization before it calls
   `ctx.saw`, as another's whole list has none of this parish's ministries. If
