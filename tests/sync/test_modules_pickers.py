@@ -188,6 +188,39 @@ def test_a_held_list_is_shown_at_once_until_the_credential_changes(
     assert slots.version(MODULE, "google") == ""
 
 
+def test_a_list_of_another_account_is_not_shown(signed_in, asked, buildings):  # noqa: F811
+    """One that was done, or still out, when the credential was changed."""
+    first = ask(signed_in)
+    answer(asked[0], {CHAPEL.id: Found("Chapel")})
+    connect(MODULE, buildings)
+    words = lookups.CHANGED.format(where="Google Calendar")
+    assert state(reads(signed_in, poll(first))) == ("failed", words)
+    second = ask(signed_in)
+    marks = [
+        re.search(r'picker-mark="(\w+)"', body(each))[1] for each in (first, second)
+    ]
+    assert marks[0] != marks[1]
+
+
+def test_a_check_with_a_former_account_makes_nothing_missing(asked, buildings):  # noqa: F811
+    """Nor is it joined: what that one couldn't see, this one may."""
+    building()
+    seen = {HALL.id: Found("Hall")}
+    names.saw("calendar", seen, asked=timezone.now(), complete=False)
+    former = lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
+    connect(MODULE, buildings)
+    now = lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
+    assert now is not former and lookups.out(MODULE, "calendar") is now
+    with pytest.MonkeyPatch.context() as patched:
+        gone = Answer({}, gone=[HALL.id])
+        patched.setattr(lookups, "import_string", lambda path: lambda *args: gone)
+        lookups.attempt(former, frozenset([HALL.id]), "x")
+        assert former.words == lookups.CHANGED.format(where="Google Calendar")
+        assert not references.broken({HALL}).missing
+        lookups.attempt(now, frozenset([HALL.id]), "x")
+    assert references.broken({HALL}).missing == {HALL}
+
+
 def test_a_pickers_lookups_are_let_go_after_a_while(signed_in, asked, clock):  # noqa: F811
     """Each in its time, with what it found and the ID that was typed, as
     both may name people who are in no config. Check now's stays."""
@@ -221,8 +254,8 @@ def test_a_thread_lets_them_go(monkeypatch, asked):  # noqa: F811
     monkeypatch.setattr(lookups, "HELD", 0.05)
     monkeypatch.setattr(lookups, "THREADS", 4)
     for _ in range(2):
-        pickers.of_list(MODULE, "calendar", "1", lambda: "x")
-        pickers.of_one(MODULE, "calendar", "1", lambda: "x", CHAPEL.id)
+        pickers.of_list(MODULE, "calendar", lambda: "x")
+        pickers.of_one(MODULE, "calendar", lambda: "x", CHAPEL.id)
         sweepers = [
             each for each in threading.enumerate() if each.name == "sync-lookup-sweep"
         ]
@@ -241,10 +274,10 @@ def test_a_thread_that_died_is_replaced(asked, monkeypatch):  # noqa: F811
     dead.join()
     monkeypatch.setattr(lookups, "_watch", threading.Event())
     monkeypatch.setattr(lookups, "_sweeper", dead)
-    pickers.of_list(MODULE, "calendar", "1", lambda: "x")
+    pickers.of_list(MODULE, "calendar", lambda: "x")
     living = lookups._sweeper
     assert living.is_alive()
-    pickers.of_one(MODULE, "calendar", "1", lambda: "x", CHAPEL.id)
+    pickers.of_one(MODULE, "calendar", lambda: "x", CHAPEL.id)
     assert lookups._sweeper is living
     lookups.reset()
     living.join(5)
@@ -278,7 +311,7 @@ def test_many_typed_ids_push_out_no_check_now(asked, monkeypatch):  # noqa: F811
     answer((check,), words="No.")
     for number in range(lookups.KEPT + 1):
         entity_id = f"{number}@example.org"
-        pickers.of_one(MODULE, "calendar", "1", lambda: "x", entity_id)
+        pickers.of_one(MODULE, "calendar", lambda: "x", entity_id)
     assert len(lookups._lookups) == lookups.KEPT + 1
     assert lookups.find(MODULE, check.id) is check
     with pytest.raises(lookups.Refused, match="asked a moment ago"):
@@ -310,11 +343,11 @@ def test_a_fault_of_syncs_is_told_in_the_panels_words(signed_in, asked):  # noqa
 def test_a_picker_and_check_now_dont_stand_in_each_others_way(asked):  # noqa: F811
     """Each has its own lookup of a kind, and its own wait."""
     check = lookups.start(MODULE, "calendar", [HALL.id], lambda: "x")
-    opened = pickers.of_list(MODULE, "calendar", "1", lambda: "x")
+    opened = pickers.of_list(MODULE, "calendar", lambda: "x")
     assert check is not opened
     assert lookups.out(MODULE, "calendar") is check
-    one = pickers.of_one(MODULE, "calendar", "1", lambda: "x", "Hall@example.org")
-    assert pickers.of_one(MODULE, "calendar", "1", lambda: "x", HALL.id) is one
+    one = pickers.of_one(MODULE, "calendar", lambda: "x", "Hall@example.org")
+    assert pickers.of_one(MODULE, "calendar", lambda: "x", HALL.id) is one
     assert len(asked) == 3
 
 
@@ -346,13 +379,14 @@ def test_the_real_thread_holds_what_the_lister_read(monkeypatch):
 
     monkeypatch.setattr(lookups, "import_string", lambda path: every)
     monkeypatch.setattr(names, "saw", lambda *args, **how: saw.append(how))
-    lookup = lookups.Lookup(MODULE, "calendar", "list:1")
+    source = lookups.source_of(MODULE, "calendar")
+    lookup = lookups.Lookup(MODULE, "calendar", source, "list")
     lookups.attempt(lookup, None, "credential")
     assert calls == [("credential", lookup.ends)]
     assert lookup.answer.found == {CHAPEL.id: Found("Chapel")}
     assert lookup.asked == saw[0]["asked"]
     assert saw[0]["complete"] is False
-    check = lookups.Lookup(MODULE, "calendar")
+    check = lookups.Lookup(MODULE, "calendar", source)
     monkeypatch.setattr(
         lookups, "import_string", lambda path: lambda c, ids, e: every(c, e)
     )
@@ -696,10 +730,11 @@ def test_an_id_of_another_type_is_left_alone():
     node = tree.child("home")
     assert forms.misfit(node, 7) and not forms.misfit(node, "7")
     (home,) = forms.fields(tree, {"home": 7})
-    pickers.dress([home], registry.get(MODULE), {})
+    none = pickers.Picks()
+    pickers.dress([home], registry.get(MODULE), none)
     assert home.note and not home.slot
-    assert pickers.unknown(tree, {"home": 7}, {}, {}) == {}
-    assert pickers.unknown(tree, {"home": "7"}, {}, {}) == {"home": pickers.AGAIN}
+    assert pickers.unknown(tree, {"home": 7}, {}, none) == {}
+    assert pickers.unknown(tree, {"home": "7"}, {}, none) == {"home": pickers.AGAIN}
 
 
 def test_one_is_chosen_in_a_union_and_a_list(signed_in):
@@ -784,8 +819,9 @@ def test_a_kind_without_a_list_has_no_picker_and_no_proof(
     assert asked == []
     html = body(signed_in.get(address(record)))
     assert "data-picker-panel" not in html
+    none = pickers.Picks()
     with django_assert_num_queries(0):
-        found = pickers.unknown(registry.tree(MODULE), {"home": "x"}, {}, {})
+        found = pickers.unknown(registry.tree(MODULE), {"home": "x"}, {}, none)
     assert found == {}
 
 

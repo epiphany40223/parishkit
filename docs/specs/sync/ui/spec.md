@@ -970,6 +970,12 @@ its module's schema. The example's fields are illustrative; the
     comes, the last one stays with its ticks, which Done takes: the line says
     "The list couldn't be loaded again. This is the one from before.", and at
     the list's lower edge, always in view, stand why and Try again.
+  - **If the organization or the credential was changed meanwhile,** the list of
+    the last opening goes at the first answer, with all that was ticked since
+    the panel opened. The line then says "This is another list now: choose
+    again." until something is chosen, and the filter has focus if a row had it.
+    What the field took from the old list before is refused at Save
+    ([Pickers](../modules/spec.md#pickers)).
   - **Done** with an ID that wasn't looked up, or whose answer is still to
     come, says so and stays open, so the ID is never dropped without a word.
     Otherwise it writes the ticked entry to the field, the same one too, and

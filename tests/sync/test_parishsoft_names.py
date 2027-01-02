@@ -384,7 +384,8 @@ def ask(db, monkeypatch):
 
     def run(ids):
         """Ask, and return the lookup."""
-        lookup = lookups.Lookup("fake", "ps_ministry")
+        source = lookups.source_of("fake", "ps_ministry")
+        lookup = lookups.Lookup("fake", "ps_ministry", source)
         lookups.run(lookup, ids, KEY)
         return lookup
 
@@ -409,7 +410,9 @@ def test_each_kind_can_be_looked_up(ask, service, kind):
     """A picker's list, and Check now, as ``lookups`` names their readers."""
     service.holds(kind, [row(kind, 1)])
     for ids in (None, frozenset({1})):
-        lookup = lookups.Lookup("fake", kind, about="list" if ids is None else "")
+        source = lookups.source_of("fake", kind)
+        about = "list" if ids is None else ""
+        lookup = lookups.Lookup("fake", kind, source, about)
         lookups.run(lookup, ids, KEY)
         assert lookup.state == lookups.DONE, lookup.words
 

@@ -21,12 +21,14 @@ from parishkit.sync.secrets import credentials, slots
 
 from .test_modules_hooks import add
 from .test_modules_lookups import asked, connect  # noqa: F401
+from .test_modules_pickers import answer, poll, reads, state
 from .test_modules_table import SCRIPT, body
 from .test_modules_unions import post, sent
 
 MODULE = "teams"
 ADMIN = "admin@example.org"
 PAGE = f"/modules/{MODULE}/"
+READS = "f-ministries-list-reads"
 GONE = "No longer found in ParishSoft, or no longer shared with Sync's account"
 
 pytestmark = pytest.mark.django_db
@@ -84,11 +86,16 @@ def stored(address, field="ministries"):
     return storage.find(storage.newest(MODULE).document, "teams", record)[1][field]
 
 
-def proof(number, name, when=None):
+def proof(number, name, when=None, organization=7):
     """A ministry's proof as the picker's list carries it."""
     use = Use("ps_ministry", number)
-    pick = pickers.Pick(use, Found(name), when or timezone.now())
+    pick = pickers.Pick(use, Found(name), when or timezone.now(), organization)
     return pickers.proof(MODULE, pick)
+
+
+def move(organization):
+    """Confirm another organization, as Settings does."""
+    CoreSettings.objects.update(parishsoft_organization_id=organization)
 
 
 def choose(client, address, *ids, proofs=(), **changes):
@@ -181,13 +188,92 @@ def test_ministries_have_no_search_by_id(signed_in, asked):  # noqa: F811
 
 
 def test_a_list_is_the_organizations(signed_in, asked):  # noqa: F811
-    """What was listed for another one isn't offered again."""
-    assert ask(signed_in).status_code == 200
+    """What was listed for another one isn't offered again, nor shown by a
+    read; once the first one is back, its list is right again."""
+    first = ask(signed_in)
     ask(signed_in)
     assert len(asked) == 1  # the same one
-    CoreSettings.objects.update(parishsoft_organization_id=8)
-    ask(signed_in)
+    answer(asked[0], {10: Found("Ushers")})
+    move(8)
+    words = lookups.CHANGED.format(where="ParishSoft")
+    assert state(reads(signed_in, poll(first), READS)) == ("failed", words)
+    assert state(ask(signed_in))[0] == "running"
     assert len(asked) == 2
+    move(7)
+    again = ask(signed_in)
+    assert state(again)[0] == "done" and len(asked) == 2
+    shown = re.search(r'data-proof="([^"]+)"', body(again))[1]
+    assert pickers.read_proof(MODULE, shown).organization == 7
+
+
+def test_what_another_organization_showed_isnt_saved(signed_in):
+    """The organization was changed between the list and the save. A second
+    Save is refused too, until it is chosen again."""
+    address = team(10)
+    saw({10: "Ushers"})
+    move(8)
+    chosen = proof(20, "Lectors")
+    for _ in range(2):
+        refused = choose(signed_in, address, 10, 20, proofs=[chosen])
+        assert refused.status_code == 400
+        html = markup.unescape(body(refused))
+        assert "Choose Ministry 20 again: Sync can't tell that it exists." in html
+        assert f'data-proof="{chosen}"' in html
+    assert stored(address) == [10]
+    move(7)  # back again: it is this one's after all
+    assert choose(signed_in, address, 10, 20, proofs=[chosen]).status_code == 200
+    assert stored(address) == [10, 20]
+
+
+def test_an_older_configs_number_is_no_excuse(signed_in):
+    """Ministry 20 was in the config once. Chosen from another organization's
+    list it may be any other here. What is as it was stays."""
+    address = team(10)
+    team(20)
+    move(8)
+    refused = choose(signed_in, address, 10, 20, proofs=[proof(20, "Lectors")])
+    assert refused.status_code == 400 and stored(address) == [10]
+    ours = proof(20, "Bell Choir", organization=8)
+    both = [ours, proof(20, "Lectors")]
+    assert choose(signed_in, address, 10, 20, proofs=both).status_code == 200
+    assert references.name(Use("ps_ministry", 20)) == "Bell Choir"
+
+
+def check(*numbers):
+    """Start a check of these ministries."""
+    return lookups.start(MODULE, "ps_ministry", numbers, lambda: "x")
+
+
+@pytest.mark.parametrize("back", [False, True])
+def test_a_check_of_another_organization_makes_nothing_missing(
+    asked,  # noqa: F811
+    monkeypatch,
+    back,
+):
+    """The organization was changed between the question and the answer. It is
+    asked about the one it began with, so if that is back, it counts."""
+    team(10)
+    saw({10: "Lectors"})
+    numbers = []
+
+    def read(kind, credential, organization, ids, ends):
+        """A whole list without that ministry; changed while it came."""
+        numbers.append(organization)
+        move(7 if back else 8)
+        return lookups.Answer({11: Found("Ushers")}, whole=True)
+
+    monkeypatch.setattr(lookups, "import_string", lambda path: read)
+    former = check(10)
+    move(8)
+    assert check(10) is not former  # nobody joins it
+    lookups.attempt(former, frozenset([10]), "x")
+    assert numbers == [7]
+    missing = references.broken({Use("ps_ministry", 10)}).missing
+    if back:
+        assert former.state == lookups.DONE and missing
+    else:
+        assert former.words == lookups.CHANGED.format(where="ParishSoft")
+        assert former.state == lookups.FAILED and not missing
 
 
 def test_ministries_wait_for_the_organization(signed_in):

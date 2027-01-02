@@ -135,8 +135,11 @@ def test_two_answers_at_once_log_a_rename_once(file_database, monkeypatch, caplo
     assert names.rows_of({lectors})[lectors].previous_name == "Lectors"
 
 
-def test_two_people_checking_at_once_share_one_lookup(file_database, monkeypatch):
+def test_two_people_checking_at_once_share_one_lookup(
+    file_database, monkeypatch, settings
+):
     """Its own thread stores the answer, which both pages then show."""
+    settings.SYNC_MODULES = ["sync.fake_module.planned.CALENDARS"]
     hall = references.Use("calendar", "hall@example.org")
     names.register({hall})
     asked, answer = [], threading.Event()

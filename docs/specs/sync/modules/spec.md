@@ -600,6 +600,13 @@ Single-reference fields use the same picker with single selection.
   and one for several names those that it means ("Choose Ministry 4417 again").
   So no service is asked at the save, and a page that stayed open for an hour,
   or over a restart, still saves.
+- **What another organization showed can't be saved.** The proof of a ministry or
+  a workgroup also names the organization it was asked for. If that isn't the
+  parish's any more, the save is refused with "Choose it again", however often
+  it is sent. That holds for an ID of the history too, as the same number may be
+  another ministry's now, and for one that the record had before, if Done took it
+  from that list. A calendar's ID is the same for every account, so its
+  proof holds on after the account was changed.
 - **The name is stored with the save,** in the
   [current-names table](#current-names-table), as of the time at which the
   service was asked. So an old proof never hides a newer name. The time counts
@@ -621,9 +628,16 @@ then its table has no Check now and its fields no picker.
 
 ParishSoft's need the parish's organization, which the Administrator confirms in
 [Settings](../core/spec.md#the-parishsoft-connection). Until then Change and Check
-now are unavailable, with the reason and a link there. A list is held for the key
-and the organization that it was asked for with.
+now are unavailable, with the reason and a link there.
 
+- **A lookup belongs to what it asked with:** the credential in the slot, its
+  present value, and for ParishSoft the organization. The thread asks about the
+  organization that the request had. After a change of any of them nobody joins
+  that lookup, and its answer is neither shown nor stored. Sync looks at them
+  once more in the transaction that stores the names, so they can't change in
+  between. Otherwise a ministry or a calendar that another account can't see
+  would be called missing. The page says that the connection was changed. If the
+  same organization is back by then, the answer counts.
 - **A lookup runs in a thread of the portal, not in a process of its own:**
   the smallest server has no memory for one more. This is the one exception
   to two rules: that module work never runs in the web process, and that the
@@ -694,8 +708,8 @@ and the organization that it was asked for with.
   starts. Until then the panel opens at once, for another administrator too.
   One that found nothing is never used again: what was missing may have been
   shared since. An answer is held for
-  the module and its credential's present value, so another credential, or a
-  new key, asks anew.
+  the module and what it asked with, so another credential, a new key or
+  another organization asks anew.
 - **Nothing else is kept.** For Check now the rest of a list is dropped as it
   is read. No list, credential or word of a service's answer
   reaches the disk, a log or an error: a failure is told in Sync's own words,

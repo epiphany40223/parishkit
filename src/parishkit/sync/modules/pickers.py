@@ -9,7 +9,8 @@ Each entry on the page carries a ``proof``: its ID, its name and when the
 service was asked, signed by Sync. The form sends the chosen one's back, so a
 save knows that the service really showed the entity, and what it is called,
 however long the person took and even after a restart. An ID that no proof
-comes with, and that no config ever held, isn't saved (``unknown``).
+comes with, and that no config ever held, isn't saved (``unknown``). Nor is one
+of ParishSoft's that was shown for another organization than the parish's now.
 """
 
 import logging
@@ -17,11 +18,13 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
+from types import MappingProxyType
 from typing import NamedTuple
 
 from django.core import signing
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from pydantic import TypeAdapter, ValidationError
 
 from parishkit.sync.secrets import slots
@@ -63,17 +66,29 @@ IDS = {
 
 
 class Pick(NamedTuple):
-    """An entity that a service showed when it was ``asked``."""
+    """An entity that a service showed when it was ``asked``, and for
+    ParishSoft's the number of the organization it was asked for."""
 
     use: references.Use
     found: names.Found
     asked: datetime
+    organization: int | None = None
+
+
+class Picks(dict):
+    """What a form's proofs stand for: by entity, its ``Pick`` and the proof.
+    ``refused`` has the proofs of those shown for another organization."""
+
+    refused: Mapping[references.Use, str] = MappingProxyType({})
 
 
 def proof(module: str, pick: Pick) -> str:
     """What the page carries of an entry, signed. It holds for ``module``
-    alone, as another one's credential may not show the entity."""
+    alone, as another one's credential may not show the entity, and for its
+    organization, as another one's ministry may have the same number."""
     said = [module, *pick.use, *pick.found, pick.asked.isoformat()]
+    if pick.organization is not None:
+        said.append(pick.organization)
     return signing.dumps(said, salt=SALT)
 
 
@@ -81,36 +96,50 @@ def read_proof(module: str, text: str) -> Pick | None:
     """The entry that ``proof`` made ``text`` of, or ``None``. However old it
     is: its name then never hides a newer one (``names.saw``)."""
     try:
-        owner, kind, entity_id, *found, asked = signing.loads(text, salt=SALT)
+        said = signing.loads(text, salt=SALT)
     except signing.BadSignature:
         return None
+    owner, kind, entity_id, name, detail, asked, *number = said
     if owner != module:
         return None
-    use = references.Use(kind, entity_id)
-    return Pick(use, names.Found(*found), datetime.fromisoformat(asked))
+    use, found = references.Use(kind, entity_id), names.Found(name, detail)
+    return Pick(use, found, datetime.fromisoformat(asked), *number)
 
 
-def sent(module: str, post) -> dict[references.Use, tuple[Pick, str]]:
+def sent(module: str, post) -> Picks:
     """The entries whose proof a form of ``module`` sent, with the proof
     itself. One that stands for another entity than its field's is no proof
     of that one: they are found by kind and ID."""
     fields = [post.get(name) for name in post if name.startswith(PROOF_PREFIX)]
     texts = [text for each in fields for text in each.split()]  # one per line
-    picks = [(read_proof(module, text), text) for text in texts]
-    return {pick.use: (pick, text) for pick, text in picks if pick}
+    read = [(read_proof(module, text), text) for text in texts]
+    read = [(pick, text) for pick, text in read if pick]
+    ours = None
+    if any(pick.use.kind in lookups.PARISHSOFT for pick, _ in read):
+        ours = lookups.organization()
+    picks, refused = Picks(), {}
+    for pick, text in read:
+        if pick.use.kind in lookups.PARISHSOFT and pick.organization != ours:
+            refused[pick.use] = text
+        else:
+            picks[pick.use] = pick, text
+    picks.refused = {use: refused[use] for use in refused.keys() - picks.keys()}
+    return picks
 
 
-def unknown(node: schema.Node, part: dict, keys: dict, picks: Mapping) -> dict:
-    """The fields of a submitted ``part`` whose ID nobody ever looked up, by
-    their place in it, with the words for each: one chosen neither on the
-    page nor in any config before (``names.rows_of``, which has a row for
-    each of those)."""
+def unknown(node: schema.Node, part: dict, keys: dict, picks: Picks) -> dict:
+    """The fields of a submitted ``part`` whose ID must be chosen again, by
+    their place in it, with the words for each. It is one that nobody ever
+    looked up, chosen neither on the page nor in any config before
+    (``names.rows_of``, which has a row for each of those). Or it was chosen
+    from another organization's list, and then its number may be any other
+    entity's here, in an older config too."""
     uses = {
         use
         for use in schema.references_in(part, node)
         if use.kind in lookups.LISTERS and use not in picks
     }
-    new = uses - names.rows_of(uses).keys()
+    new = uses - (names.rows_of(uses).keys() - picks.refused.keys())
     if not new:
         return {}
     wrong = {}
@@ -181,27 +210,24 @@ def no_id(kind: str) -> str:
     return SHAPES[kind][1] if kind in SHAPES else NO_ID
 
 
-def of_list(name: str, kind: str, mark: str, credential: Callable[[], str]):
+def of_list(name: str, kind: str, credential: Callable[[], str]):
     """The lookup of all there is of ``kind``: the one that is out, the one
-    whose answer is still held, or a new one. ``mark`` is ``mark_of``'s."""
-    return lookups.start(
-        name, kind, None, credential, about=f"list:{mark}", again=lookups.SOON
-    )
+    whose answer is still held, or a new one."""
+    return lookups.start(name, kind, None, credential, about="list", again=lookups.SOON)
 
 
-def of_one(name: str, kind: str, mark: str, credential, entity_id):
+def of_one(name: str, kind: str, credential, entity_id):
     """The lookup of one entity, by the ID that a person typed."""
-    about = f"one:{mark}:{names.key_of(kind, entity_id)}"
+    about = f"one:{names.key_of(kind, entity_id)}"
     return lookups.start(
         name, kind, [entity_id], credential, about=about, again=lookups.SOON
     )
 
 
-def mark_of(owner: str, name: str) -> str:
-    """A mark of what a list is asked for with: the credential in a slot and,
-    for ParishSoft's, the organization. What another showed isn't this list."""
-    mark = slots.version(owner, name)
-    return f"{mark}-{lookups.organization()}" if owner == slots.CORE else mark
+def mark_of(source: lookups.Source) -> str:
+    """A mark of what a list is asked for with, for the page: picker.js drops
+    the rows that came with another one."""
+    return salted_hmac(SALT, repr(tuple(source))).hexdigest()[:16]
 
 
 def called(owner: str, name: str) -> str:
@@ -256,20 +282,29 @@ def entries(answer: lookups.Answer, lookup: lookups.Lookup) -> list[dict]:
             {
                 "id": entity_id,
                 **lines(use, found.name, found.detail),
-                "proof": proof(lookup.module, Pick(use, found, lookup.asked)),
+                "proof": proof(
+                    lookup.module,
+                    Pick(use, found, lookup.asked, lookup.source.organization),
+                ),
             }
         )
     return sorted(shown, key=lambda each: (each["name"].casefold(), str(each["id"])))
 
 
-def state(kind: str, lookup: lookups.Lookup | None, *, one: bool) -> dict:
+def state(
+    kind: str, lookup: lookups.Lookup | None, source: lookups.Source, *, one: bool
+) -> dict:
     """How a picker's lookup stands: its ``state``, the ``words`` for the
     panel's line, and once it is done the ``entries`` it found. One that this
-    process doesn't know, or no longer holds, failed: ``one`` says whether
-    it was for one entity."""
+    process doesn't know, or no longer holds, failed, and so did one that
+    asked with something else than the kind's ``source`` now: ``one`` says
+    whether it was for one entity."""
     where = references.KINDS[kind].where
     title = references.KINDS[kind].title.lower()
     failed = "The ID couldn't be looked up" if one else "The list couldn't be loaded"
+    if lookup is not None and lookup.source != source:
+        words = lookups.CHANGED.format(where=where)
+        return {"state": lookups.FAILED, "words": words, "entries": []}
     if lookup is not None and not lookup.over:
         several = references.KINDS[kind].several
         words = f"Asking {where}…" if one else f"Loading {several} from {where}…"
@@ -301,12 +336,13 @@ def state(kind: str, lookup: lookups.Lookup | None, *, one: bool) -> dict:
     }
 
 
-def chip(use: references.Use, row, picks: Mapping) -> dict:
+def chip(use: references.Use, row, picks: Picks) -> dict:
     """One of several references as its field shows it, from its ``row`` of
     the current names, if it has one, or from what was just chosen: its name
     and its second line, that Sync can no longer find it (``missing``), the
-    name it had until lately (``was``), and the ``proof`` that came with it."""
-    pick, text = picks.get(use, (None, ""))
+    name it had until lately (``was``), and the ``proof`` that came with it. A
+    refused one stays with it, so that a second Save is refused too."""
+    pick, text = picks.get(use, (None, picks.refused.get(use, "")))
     known = pick.found if pick else row or names.Found("")
     return {
         "id": use.id,
@@ -326,7 +362,7 @@ def formerly(row, name: str) -> str:
     return row.previous_name if lately else ""
 
 
-def chips(mine: Iterable[references.Use], rows: Mapping, picks: Mapping) -> list:
+def chips(mine: Iterable[references.Use], rows: Mapping, picks: Picks) -> list:
     """The references of a list (``chip``), by name, each entity once
     (``forms.distinct``). Those of one name show their second lines
     (``twin``)."""
@@ -340,7 +376,7 @@ def chips(mine: Iterable[references.Use], rows: Mapping, picks: Mapping) -> list
     return sorted(found, key=lambda each: (each["name"].casefold(), str(each["id"])))
 
 
-def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Mapping) -> None:
+def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Picks) -> None:
     """Give a form's reference fields, in variants that aren't chosen too,
     what only the page knows: the credential a picker needs, what a refused
     form had chosen, and what Sync can no longer find."""
