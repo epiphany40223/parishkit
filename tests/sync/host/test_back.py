@@ -1,8 +1,9 @@
-"""Going back by itself, as long as the database was not touched (tier L).
+"""Going back by itself, with the files alone, and what both ways share (tier L).
 
 Whole runs as in ``test_change.py``, with the same rule after every cut: Sync is held,
-or has files, a database and pages of one release (``together``). No test reaches a real
-Sync, Podman or service.
+or has files, a database and pages of one release (``together``). Going back with the
+database is in ``test_back_database.py``. No test reaches a real Sync,
+Podman or service.
 """
 
 import contextlib
@@ -25,13 +26,22 @@ from parishkit.sync.host import (
     needs,
     oneoff,
     paths,
+    snapshot,
     state,
     units,
     update,
 )
 
 from .fakepodman import Container, Outcome
-from .test_barrier import OURS, PLAN, SHORT, TOLD, Hook, Source, longest, silent
+from .test_barrier import (
+    OURS,
+    PLAN,
+    SHORT,
+    TOLD,
+    Hook,
+    Source,
+    longest,
+)
 from .test_change import (
     NEW_FILES,
     SHIPPED,
@@ -67,6 +77,26 @@ def was_put_back(host):
     return True
 
 
+def new_fails(host, name):
+    """Have a command fail in the new release alone, once it has done its work."""
+    real = host.podman.answers[name]
+
+    def answer(options, words):
+        found = real(options, words)
+        if host.podman.started[-1][1] != TWO.image:
+            return found
+        return Outcome(1, b"CommandError: it is broken\n", acts=found.acts)
+
+    host.podman.answers[name] = answer
+    return host
+
+
+def not_well(host):
+    """Have the change fail once the new release runs, and its database is changed."""
+    host.podman.healthy["config_upgrades"] = "failed"
+    return host
+
+
 def breaks(host):
     """Have the change fail once all its files are in, before ``migrate``."""
     fails(host, "maintenance", output=b"CommandError: it is broken\n")
@@ -86,6 +116,7 @@ def test_an_update_that_fails_before_its_migration_goes_back(host):
     told = said[first:]
     assert "What failed: " in told and "it is broken" in told
     assert f"Rolled back to {ONE.tag}." in told
+    assert "is gone" not in told  # Its database was left as it is.
     # The timer doesn't try that release again.
     assert json.loads(host.read(paths.STATE))["failed"]["release"] == TWO.tag
     its = [each[3][0] for each in host.podman.started if each[1] == TWO.image]
@@ -218,15 +249,14 @@ def test_sync_is_down_before_any_file_changes(host, monkeypatch, name):
 
 
 @pytest.mark.parametrize("migrations", ["partial", "finished"])
-def test_a_database_that_may_be_migrated_is_left_to_a_person(host, migrations):
+def test_undo_leaves_a_database_that_may_be_migrated_to_a_person(host, migrations):
     hook = changing(host, migrations)
-    for name in ASKS:
-        host.calls.clear()
-        with pytest.raises(HookFailed) as no:
-            ASKS[name](hook)
-        assert host.calls == [] and state.held(host.durable())
-        # Only then does the next run mark it, the timer's too.
-        assert no.value.outcome == (FAILED if name == "undo" else None)
+    with pytest.raises(HookFailed) as no:
+        back.undo(hook)
+    assert host.calls == [] and state.held(host.durable())
+    assert no.value.outcome == FAILED  # Only then the timer's run marks it too.
+    assert "Sync stays stopped. Do not start it" in hook.notes[-1]
+    assert "--resume" in hook.notes[-1]
 
 
 def test_an_old_image_that_names_no_caddy_is_refused(host):
@@ -238,62 +268,6 @@ def test_an_old_image_that_names_no_caddy_is_refused(host):
     with pytest.raises(HookFailed, match="names no Caddy image"):
         back.undo(hook)
     assert state.held(host.durable())
-
-
-def test_a_failure_from_the_migration_on_is_said_as_it_is(host):
-    """Sync is held, or the new one is up in its maintenance mode: the log tells which,
-    and what to do."""
-    fails(host, "collectstatic")
-    _, said = run(host)
-    assert together(host) == "held" and "Sync stays stopped. Do not start it" in said
-    assert "sudo parishkit-sync-update --resume" in said
-
-
-def test_a_new_release_that_is_not_well_is_said_to_run(host):
-    host.podman.healthy["status"] = "unavailable"
-    _, said = run(host)
-    assert together(host) == "new" and host.podman.flag == OURS
-    assert "Sync 2.0.0 was started, in maintenance mode" in said
-    assert "stays stopped" not in said and "update --resume" in said
-
-
-@pytest.mark.parametrize("answers", [True, False])
-def test_a_maintenance_mode_that_somebody_turned_off_is_the_reason_then(
-    host, monkeypatch, answers
-):
-    """Its jobs may run already, also if Sync gives no answer just now."""
-    real = before.HOOKS["rollback"]
-
-    def turned_off(*given):
-        host.podman.flag = None
-        if not answers:
-            silent(host)
-        host.calls.clear()
-        real(*given)
-
-    monkeypatch.setitem(before.HOOKS, "rollback", turned_off)
-    host.podman.healthy["status"] = "unavailable"
-    _, said = run(host)
-    assert together(host) == "new" and running(host) >= BOTH
-    assert "Sync 2.0.0 runs, and its maintenance mode is off" in said
-    assert "would lose what they did" in said and "no job of its starts" not in said
-    assert "--record-running" in said and "--resume" in said
-    # And the record can then be made, once Sync is well.
-    host.podman.healthy["status"] = "ok"
-    host.podman._exec = type(host.podman)._exec.__get__(host.podman)
-    assert run(host, engine.RECORD)[0] == 0 and updated(host)
-
-
-def test_a_new_release_that_keeps_crashing_is_not_said_to_run_jobs(host):
-    """It has no container just now, so nothing tells of its flag."""
-    hook = Hook(host, {"migrations": "finished", "failed": False})
-    host.podman.containers.pop("parishkit-sync")
-    with pytest.raises(HookFailed, match="cannot put the old one back"):
-        back.rollback(hook, FAILURE, None)
-    assert "was started, in maintenance mode" in hook.notes[-1]
-    host.systemctl.active.clear()
-    with pytest.raises(HookFailed, match="cannot put the old one back"):
-        back.rollback(hook, FAILURE, None)
 
 
 def test_an_old_sync_that_does_not_start_again_is_not_said_to_be_held(
@@ -541,7 +515,25 @@ def test_going_back_cut_at_any_call_ends_well_or_held_and_said(host, tmp_path, h
 LOOKS = ("fs_read", "fs_close", "fs_lstat", "fs_fstat", "fs_stat", "fs_open", "fs_list")
 
 
-@pytest.mark.parametrize("how", ["power cut", "kill", "full disk"])
+def left_by(made, seen, how):
+    """The servers that the next run may find: after a ``cut`` what a kill there leaves,
+    and what each power cut there may, but none that is like one in ``seen``."""
+    if how != "cut":
+        return [made.killed()]
+    killed = made.killed()
+    for names in (killed.root.entries["var"].entries, killed.root.entries["var"].disk):
+        names.pop(
+            "log", None
+        )  # As ``distinct`` does: each line of it is another state.
+    servers = list(distinct(made, seen))
+    if (found := ("kill", killed.snapshot())) not in seen:
+        seen.add(found)
+        killed.plant_dir("/var/log")
+        servers.append(killed)
+    return servers
+
+
+@pytest.mark.parametrize("how", ["cut", "full disk"])
 def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
     """At each that changes something: a cut at one that only looks leaves the same."""
     whole = breaks(again(host, tmp_path))
@@ -568,7 +560,7 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
         said = ""
         with contextlib.suppress(PowerCut):
             _, said = run(made)
-        for found in distinct(made, seen) if how == "power cut" else [made.killed()]:
+        for found in left_by(made, seen, how):
             after = like(found, made, tmp_path)
             ends.add(together(after))
             record = json.loads(after.read(paths.CHANGING) or b"{}")
@@ -585,7 +577,7 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
             listed(after, ONE)
             assert run(after)[0] == 0 and was_put_back(after), at
             listed(after, TWO, ONE)
-    assert ends == {"old", "held"} and (len(seen) > 20) is (how == "power cut")
+    assert ends == {"old", "held"} and (len(seen) > 20) is (how == "cut")
 
 
 # The time.
@@ -593,35 +585,40 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
 
 def test_going_back_has_time_for_every_call_in_it(host, tmp_path, monkeypatch):
     """Each after all the new files are in, with what it may find owed: a unit that is
-    not Sync's, a reload, and a network with another subnet."""
-    sums, plan = {}, PLAN.read_text()
+    not Sync's, a reload, and a network with another subnet. ``rollback`` with the
+    largest database too."""
+    spent, plan = {}, PLAN.read_text()
     real = {name: before.HOOKS[name] for name in ASKS}
 
     def measured(name):
-        made = breaks(again(host, tmp_path))
+        made = again(host, tmp_path)
+        made = breaks(made) if name == "undo" else not_well(made)
         made.plant(MINE, b"[Container]\nImage=example.org/mine\n")
-        made.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]
 
         def hook(context, *given):
+            made.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]
             state.record_pending(made.durable(), ["daemon-reload"])
             begun = len(made.calls)
-            if name == "undo":  # From the record, which has no Caddy image.
-                bare = engine.Release(ONE.tag, ONE.version, ONE.image)
-                context = dataclasses.replace(context, running=bare)
-                given = ()
-            real[name](context, *given)
-            its = made.calls[begun:]
-            # Each that reads sync.yaml is removed too, if its command is cut; and
-            # before them the one that the change left.
-            readers = [each for each in its if "bootstrap" in each.argv]
-            assert len(readers) == 3
-            sums[name] = longest(its) + (3 + (name == "rollback")) * SHORT
+            # From the record, which has no Caddy image.
+            bare = engine.Release(ONE.tag, ONE.version, ONE.image)
+            context = dataclasses.replace(context, running=bare)
+            real[name](context, *(given if name == "rollback" else ()))
+            spent[name] = made.calls[begun:]
 
-        monkeypatch.setitem(before.HOOKS, "rollback", hook)
-        run(made)
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setitem(before.HOOKS, "rollback", hook)
+            run(made)
 
+    sums = {}
     for name in ASKS:
         measured(name)
+        # Each one-off is removed too, if its command is cut; and before them the one
+        # that the change left.
+        made = [each for each in spent[name] if "--rm" in each.argv]
+        assert len(made) == {"undo": 3, "rollback": 6}[name]
+        sums[name] = longest(spent[name]) + len(made) * SHORT
+    # Its own one-off, and the copy read and made once more.
+    sums["rollback"] += SHORT + snapshot.READ_LIMIT + snapshot.COPY_LIMIT
     for name, total in sums.items():
         limit = before.LIMITS[name]
         row = rf"\| `{name}` \| [^|]+ \| {total:,.0f} \| {limit:,.0f} \|"

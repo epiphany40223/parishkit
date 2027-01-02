@@ -296,7 +296,9 @@ def test_the_limit_is_two_gib_and_the_log_counts_too(host):
     assert "has 2,048 MiB, and an update copies at most 2,048 MiB" in why
     assert todo == snapshot.SMALLER
     database(host, 5, wal=7)
-    assert snapshot.needs(Hook(host), paths.STATE_DIR) == {paths.STATE_DIR: 24}
+    # And as much again where it is, for going back.
+    need = {paths.STATE_DIR: 24, preflight.VOLUME: 12}
+    assert snapshot.needs(Hook(host), paths.STATE_DIR) == need
 
 
 def test_a_database_that_grew_after_that_is_refused_too(host, monkeypatch):
@@ -341,7 +343,7 @@ def test_a_database_that_podman_keeps_elsewhere_is_copied_without_that_check(hos
     assert "goes on without that check" in hook.notes[0]
 
 
-@pytest.mark.parametrize("other", [False, True])
+@pytest.mark.parametrize("other", [None, paths.STATE_DIR, preflight.VOLUME])
 def test_the_update_counts_it_before_anything_is_downloaded(host, other):
     """With a margin of its own only on a disk of its own."""
     images = {TWO.image, *TWO.paired.values()}
@@ -349,10 +351,11 @@ def test_the_update_counts_it_before_anything_is_downloaded(host, other):
     host.plant_dir(paths.STORAGE_DIR)
     margin = preflight.MARGIN
     if other:
-        host.mount(paths.STATE_DIR, 100 * MIB)
+        host.mount(other, 100 * MIB)
     assert before.disk_needs(Hook(host), TWO) == {
         paths.STORAGE_DIR: margin,
-        paths.STATE_DIR: 2 * len(DB) + margin * other,
+        paths.STATE_DIR: 2 * len(DB) + margin * (other == paths.STATE_DIR),
+        preflight.VOLUME: len(DB) + margin * (other == preflight.VOLUME),
     }
 
 

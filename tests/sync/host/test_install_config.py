@@ -104,7 +104,7 @@ def bootstrap(host, tmp_path=None):
         place = tmp_path / "sync.yaml"
         place.write_bytes(host.read(source))
         try:
-            found = vars(runtime.load(place))
+            found = vars(runtime.load(place, environ={"PARISHKIT_ROOT": "/parishkit"}))
         except runtime.ConfigError as error:
             return Outcome(1, str(error).encode())
         values = {

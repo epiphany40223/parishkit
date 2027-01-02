@@ -1766,6 +1766,9 @@ any change, as it would later.
     0; anything there but not as expected (an untrusted directory on
     the way, a link at `_data`, a file that is not regular, any other
     error) refuses.
+  - **Going back from an update that fails**, the database's size once more, where the
+    database is: the restore may write that much beside it. Its staged copy has the room
+    of the snapshot's second copy, which is gone by then.
   - **A rollback's copies** (14.5), the backup's size twice, in
     `/var/lib/parishkit-sync/rollback` and `…/restoring`: the kept copy
     and the copy staged for the restore. The database's own size is
@@ -2321,7 +2324,7 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `backup` | copies the database, once Sync is stopped ([The snapshot](#the-snapshot)) |
 | `change`, `start`, `page`, `health`, `resume`, `serving` | the change, and what follows it ([The change](#the-change)). No run gets there yet |
 | `schema_read` | not written yet: it refuses, and makes no call |
-| `rollback`, `undo` | bring the old release back, as long as the database was not touched ([Going back](#going-back)) |
+| `rollback`, `undo` | bring the old release back; only `rollback` also once the database was touched ([Going back](#going-back)) |
 | `notify` | not written yet |
 
 ### How an update waits for a job
@@ -2398,6 +2401,9 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
    and sha256. Only this makes the snapshot count.
 7. `snapshotting/` is removed.
 
+`change` later adds to `snapshot.for` which maintenance flag is up, for
+[going back](#going-back).
+
 - **Without `snapshot.for` there is no snapshot**, whatever else is there. So a cut at
   any moment leaves a whole one or none, and there is no half-made one to settle. Who
   restores it checks the release, the size and the sha256.
@@ -2452,7 +2458,7 @@ is whole.
 
 | Hook | What it does | If it can't |
 |---|---|---|
-| `change` | has the new image read the portal's name in `sync.yaml`; takes the host files out of the image, tries the units and installs them; raises the flag; then `migrate` and `collectstatic`, each in a one-off of the new image | failed, with Sync held |
+| `change` | has the new image read the portal's name in `sync.yaml`; takes the host files out of the image, tries the units and installs them; raises the flag, and writes down which one is up; then `migrate` and `collectstatic`, each in a one-off of the new image | failed, with Sync held |
 | `start` | the network, its subnet trusted in `sync.yaml`, then the hold lifted and the pair started, until it is healthy | failed |
 | `page` | the portal's own `/health`, by the name that the running release reads | failed |
 | `health` | whether Sync is well as the new release. Its maintenance mode is to be on; if it is not, the log says so | failed |
@@ -2487,13 +2493,12 @@ is whole.
 
 ### Going back
 
-If the change or the new release fails, `back` has the old Sync running again. It does so
-only while the record's `migrations` is `none`: the database was not touched then, and
-only the host files go back. From `migrate` on it changes nothing yet, and the failed
-change is left for a person (13.4b restores the snapshot). The log then says whether Sync
-is stopped or the new one was started in maintenance mode, and names `--resume`. It asks
-Sync first. If somebody turned that mode off, its jobs may have begun: the log gives that
-as the reason why nothing goes back, and names `--record-running` too.
+If the change or the new release fails, `back` has the old Sync running again. The
+record's `migrations` says what goes back:
+
+- **`none`:** the database was not touched, so only the host files go back.
+- **Anything else:** `rollback` also puts [the snapshot](#the-snapshot) back. `undo` does
+  not: a cut from `migrate` on is left for a person, whom the log tells what to do.
 
 | Hook | When | What it does |
 |---|---|---|
@@ -2509,19 +2514,54 @@ failed, so the timer does not try it again.
 2. **The old image reads the portal's name in `sync.yaml`**, and gives its host files,
    which Podman's generator has to take. A record names only Sync's image, so the old
    Caddy image is the one that Sync's image names in its label.
-3. Sync is held and stopped, without a wait for a job: none can have begun.
-4. **The old release's host files are installed.** That removes the units that only the
+3. *With the database:* the snapshot is read. `snapshot.for` must name the old release
+   and its image, and fit the file's size and sha256. Then the flag is looked at.
+4. Sync is held and stopped, without a wait for a job. *With the database:* the flag is
+   looked at once more.
+5. *With the database:* the record and the snapshot are flushed. Root copies the snapshot
+   into `restoring/`, and the old image's `restore` puts that copy in the database's
+   place. Then `restoring/` is removed.
+6. **The old release's host files are installed.** That removes the units that only the
    new release has, and writes those again that it dropped.
-5. The network is up, and its subnet trusted in `sync.yaml`, by the old image.
+7. *With the database:* the old image's `migrate` and `collectstatic` run.
+8. The network is up, and its subnet trusted in `sync.yaml`, by the old image.
 
-- **Until step 3 nothing is changed.** From there Sync is held until all the files are
-  the old release's.
+- **Until step 4 nothing is changed.** From there Sync is held until its files, its
+  database and its pages are all the old release's.
+- **The database goes back only if no job of the new release can have run.** Going back
+  would lose what it did. No job starts while the maintenance flag is up, so the flag
+  must have been up since the new release first started.
+  - `change` raises the flag while Sync is held. Before `migrate` it writes the flag's
+    path, its inode number and the time that this last changed in `snapshot.for`.
+  - Going back looks for the very same flag. One that was lowered and raised again is
+    another file, even with the same words. So is one that only got another reason: that
+    counts as lowered too.
+  - Root looks where Podman keeps the data volume. So it can also tell of a Sync that is
+    stopped or keeps crashing. Anything at the flag's name is a flag, as for Sync: a
+    directory or a broken link too.
+  - The path is `maintenance_file` in `sync.yaml`. It has to name a file right in
+    `/parishkit/sync`, and may not have changed meanwhile.
+  - **If the flag is gone, is another one, or can't be looked at, nothing goes back.**
+    The new release stays up. One that was stopped by then is started again, and the log
+    says that a job that had begun may have been cut off. One that had not started yet is
+    never started: its database may be half migrated. The log says why, and names
+    `--resume`, and `--record-running` for one that runs.
+- **What going back loses** is what Sync wrote after the snapshot without a job: its log
+  and its audit records, who signed in, and a light or dark look that somebody chose. The
+  log says so. Also lost are a person's wish to cancel a run, and the note that the new
+  release's start made on a run that had been interrupted: the old release makes that note
+  again.
 - **`sync.yaml` is never put back**, as somebody may have written in it since. If the old
   release does not know a key in it, going back stops at step 2 and names the key.
+- **A failure from step 5 on** leaves Sync held. Its database may be half put back, and
+  `--resume` is the way out: the new release's `migrate` works on the old release's
+  database, or on its own. If the file of the database is damaged or missing, `restore`
+  fails, and `--resume` may too. So the log then names the snapshot, which is whole, for
+  whoever helps.
 - **The updater stays the newer one**, and so does every other tool: it may be the one
   that can install the next release.
-- **A Sync that has all of the old release's files and is not held** is left alone. Then
-  only the end of going back was cut. Its restart may still be owed, which `barrier_off`
+- **A Sync that has all of the old release's files and is not held** is left alone by
+  `undo`. Then only the end of going back was cut. Its restart may still be owed, which `barrier_off`
   ends without a stop. Somebody may have turned maintenance mode off since, so a stop
   here could cut off a job.
 - **Whatever makes either hook fail**, a disk that can't be written too, the log says what
@@ -2834,8 +2874,8 @@ command lists the key IDs from the keyring's file names (`ID.key`) on
 the host side, never a key's contents; an empty or unreadable keyring is
 a warning and status 1, since the backup's credentials could not be read.
 
-**The restore's one-off** (`backup.restore_call`, for the recovery tool
-of task 14.5; no tool runs it yet). The tool stages its copy at
+**The restore's one-off** (an update that [goes back](#going-back) runs it, by
+`calls`; `backup.restore_call` is for the recovery tool of task 14.5). The tool stages its copy at
 `/var/lib/parishkit-sync/restoring/sync.sqlite3` (`backup.stage_restore`:
 SQLite's header checked first; the directory `root:10001` 0750, the copy
 `root:10001` 0440, made so and flushed with its directory, the copy

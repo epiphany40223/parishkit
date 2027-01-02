@@ -28,7 +28,7 @@ from parishkit.hosttools.durable import NotFlushed
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.records import present
 
-from . import barrier, calls, drain, health, hostfiles, paths, state, units
+from . import barrier, calls, drain, health, hostfiles, paths, snapshot, state, units
 
 # The limits of these hooks, in seconds, which tests add up. ``units`` has ``start``'s.
 LIMITS = {"change": 4600.0, "start": units.LIMITS["start"], "resume": 700.0}
@@ -41,21 +41,46 @@ def change(context, target, saved):
     store, run = context.store, context.run
     context.report(migrations="none")
     made = calls.OneOffs(context.run_id)
-    name = portal_name(context, made, target.image)
+    name, flag = portal(context, made, target.image)
     files = hostfiles.take(run, store, paths.UPDATE_WORK_DIR, target, name).files
     hostfiles.install(
         *(store, run, files),
         *(lambda services: units.stop(context, services), context.note),
     )
     barrier.flag_up(context, made)
-    _way_back(context)
+    _marked(context, flag)
+    way_back(context)
     context.report(migrations="partial")
     units.prepare(context, made, target.image)
     context.report(migrations="finished")
 
 
-def _way_back(context):
-    """Have all that going back needs on the disk before the database changes (R-DUR-5).
+def _marked(context, flag):
+    """Write down which maintenance flag is up, at ``flag``, while Sync is held and down
+    and the database is the old release's: going back puts that back only if the same
+    one is still up. A change that goes on never goes back."""
+    if context.record["failed"]:
+        return
+    try:
+        mark = barrier.mark(context.store, flag)
+    except HookFailed as error:
+        context.note(
+            "If this update fails from here on, a person has to decide what comes "
+            "next, as nothing would tell whether a job of the new release has run: "
+            f"{error}."
+        )
+        return
+    if mark is None:
+        raise HookFailed(
+            "Sync's maintenance mode went off again while Sync was down, so its "
+            "database is left as it is"
+        )
+    snapshot.keep_mark(context.store, flag, mark)
+
+
+def way_back(context):
+    """Have all that going back needs on the disk before the database changes (R-DUR-5),
+    also by the going back itself.
     A change that goes on may have lost its snapshot to somebody, and goes forward all
     the same, as nothing of it is undone."""
     store = context.store
@@ -70,16 +95,21 @@ def _way_back(context):
         raise HookFailed(str(error)) from None
 
 
-def portal_name(context, made, image):
-    """The portal's public name, as ``image`` reads ``sync.yaml``: the first of its
-    ``allowed_hosts``."""
+def portal(context, made, image):
+    """What ``image`` reads in ``sync.yaml``: the portal's public name, the first of its
+    ``allowed_hosts``; and where its maintenance flag is, in the image."""
     what = f"reading the portal's name in {paths.SYNC_YAML}"
     found = hostfiles.read_bootstrap(context.run, made, image, paths.SYNC_YAML, what)
     hosts = found.get("allowed_hosts")
     name = hosts[0] if isinstance(hosts, list) and hosts else None
     if not hostfiles.is_host(name):
         raise HookFailed(f"{paths.SYNC_YAML} has no public name of the portal first")
-    return name
+    return name, found.get("maintenance_file")
+
+
+def portal_name(context, made, image):
+    """The portal's public name, as ``image`` reads ``sync.yaml``."""
+    return portal(context, made, image)[0]
 
 
 def start(context):

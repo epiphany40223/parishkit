@@ -529,6 +529,7 @@ later release may add any of them.
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
 | `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
+| `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
 
@@ -568,12 +569,14 @@ the host stops what passes it:
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
 | `backup` | A one-off, whether Sync runs or not | 1,800 s |
+| `restore` | A one-off, while Sync is stopped | 1,800 s |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
-mounts and no other (`bootstrap` needs the last alone, and `backup` has a
-directory of the image's user at `/parishkit/backup` in place of the second):
+mounts and no other (`bootstrap` needs the last alone; in place of the second,
+`backup` has a directory of the image's user at `/parishkit/backup`, and `restore`
+has root's, which the image's user can read, at `/parishkit/restore`, read-only):
 
 - the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
 - the static files' volume, `parishkit-sync-static`, at

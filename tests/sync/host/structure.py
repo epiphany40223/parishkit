@@ -104,7 +104,7 @@ TABLE = {
     # The running job waited for: pure logic over the run it is given.
     "drain": set(),
     # The updater's hooks up to Sync's stop: only what the modules above it do.
-    "barrier": set(),
+    "barrier": set(words("pathlib.PurePosixPath")),
     # Its copy of the database: pure logic over durable and the run.
     "snapshot": set(
         words("contextlib.contextmanager contextlib.suppress import:contextlib")

@@ -23,12 +23,24 @@ waits until the longest that a job can take, and gives up.
 """
 
 import re
+from pathlib import PurePosixPath
 
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.output import SHOWN_LIMIT, shown
+from parishkit.hosttools.output import SHOWN_LIMIT, reason, shown
 from parishkit.hosttools.supervise import Interrupted, Unfinished, said, status
 
-from . import calls, drain, failed, hostfiles, oneoff, paths, snapshot, state, units
+from . import (
+    calls,
+    drain,
+    failed,
+    hostfiles,
+    oneoff,
+    paths,
+    snapshot,
+    state,
+    units,
+)
+from .preflight import VOLUME  # The module's name is a hook's here.
 
 REASON = (
     "Updating to {} once the running job has ended, for which it waits {} minutes at "
@@ -49,15 +61,16 @@ BY_HAND = (
     + " ".join(calls.argv("maintenance off")[1:])
 )
 RECORD_IT = (
-    "If a later run then says that the change is marked failed, record the release "
-    "that runs, once Sync is well: sudo parishkit-sync-update --record-running"
+    "If this run or a later one says that the change is marked failed, record the "
+    "release that runs, once Sync is well: sudo parishkit-sync-update --record-running"
 )
 # What a person must not do with a Sync that is held, and what to do with one that is
 # stopped after all.
 HANDS_OFF = "Do not start it or lift its hold by hand."
 GO_ON = (
-    "The timer's next run tries again. If a run says that the change is marked failed, "
-    "go on to the new release: sudo parishkit-sync-update --resume"
+    "If this run or a later one says that the change is marked failed, go on to the "
+    "new release: sudo parishkit-sync-update --resume. Until one does, the timer's "
+    "next run tries again."
 )
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
@@ -274,6 +287,38 @@ def flag_up(context, made):
     )
     if status(ended) != 0:
         raise HookFailed(f"{what} failed: {failed.words(ended, 'it')}")
+
+
+def mark(store, flag):
+    """What tells the maintenance flag that is up from any that is raised later: its
+    inode number, and when that last changed. None if there is none. ``flag`` is its
+    path in Sync's image, ``maintenance_file`` in ``sync.yaml``.
+
+    Root looks at it where Podman keeps the data volume, so this needs no Sync that
+    runs. Anything at that name is a flag, as it is for Sync: a directory or a broken
+    link too. Whoever lowers the flag removes it, by Sync's command or by hand, so one
+    that is raised again is another file. ``HookFailed`` if nothing tells."""
+    path = PurePosixPath(str(flag))
+    if path.parent != paths.IMAGE_DATA or path.name == "..":
+        raise HookFailed(
+            f"maintenance_file in {paths.SYNC_YAML} names no file right in "
+            f"{paths.IMAGE_DATA}"
+        )
+    opened = []
+    try:
+        opened.append(store.open_trusted(VOLUME))
+        opened.append(store.open_dir_at(opened[0], paths.VOLUME_DATA))
+        try:
+            found = store.stat_at(opened[1], path.name)
+        except FileNotFoundError:
+            return None
+    except snapshot.ERRORS as error:
+        why = reason(error) if isinstance(error, OSError) else str(error)
+        raise HookFailed(f"{VOLUME} could not be looked at: {why}") from None
+    finally:
+        for fd in reversed(opened):
+            store.close(fd)
+    return [found.st_ino, found.st_ctime_ns]
 
 
 def _wait(update):
