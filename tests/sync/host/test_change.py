@@ -707,6 +707,31 @@ def test_a_flag_whose_reason_cannot_be_read_is_not_recorded(host):
     )
     status, said = recorded(host)
     assert status != 0 and "maintenance off" in said
+    assert "cannot be read" in said and "update's maintenance mode" not in said
+    assert "because of this update" not in said
+
+
+def test_a_flag_whose_reason_cannot_be_read_puts_a_whole_update_off(host):
+    """With Sync running on, and nothing left for a person."""
+    test_barrier.unread(host)
+    status, said = run(host)
+    assert status != 0 and "why Sync is in maintenance mode cannot be read" in said
+    assert together(host) == "old" and running(host) >= BOTH
+    assert host.stat(paths.CHANGING) is None and host.podman.flag == TOLD
+    assert json.loads(host.read(paths.STATE)).get("failed") is None
+
+
+def test_an_updates_own_flag_goes_though_podman_warns_before_its_reason(host):
+    real = host.podman._exec
+
+    def answer(name, words):
+        found = real(name, words)
+        if words[-1] == "reason":
+            return Outcome(found.status, b"WARN[0000] a thing\n" + found.output)
+        return found
+
+    host.podman._exec = answer
+    assert run(host)[0] == 0 and updated(host) and host.podman.flag is None
 
 
 def test_somebody_elses_maintenance_mode_keeps_nothing_from_being_recorded(host):

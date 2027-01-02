@@ -2369,8 +2369,15 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 - **Whose the flag is:** an update's own has one of two forms of reason
   (`barrier.MINE`), which the next run knows. One that a killed repair left is taken
   over, and lowered at the end: no repair can be at work while an update has the locks. Anybody else's stays up
-  with its reason, the update goes on behind it, and the log says so. If the reason
-  cannot be read, `barrier_off` fails rather than leave a flag that nobody lowers.
+  with its reason, the update goes on behind it, and the log says so.
+- **A flag whose reason cannot be read,** as one that somebody made by hand without the
+  right to read it, or a link or a directory at its name, puts the update off while Sync
+  still runs. `busy` asks it, before there is anything to undo (unless Sync was so slow to
+  answer that its time is short), and `barrier_on` again.
+  Else the whole update would be made, and fail at its end, where nothing tells whether
+  the flag is its own. If it can no longer be read later, `barrier_off` fails rather than
+  leave a flag that nobody lowers. The reason is the answer's last line, as Podman may
+  warn of something before it.
 - **Ctrl-C** during the wait lowers the flag at once, by the waiting call, as in a
   repair. What else there is to undo, the next run does.
 - **After a kill or a power cut** the `changing` record is there, so the timer's next

@@ -215,7 +215,11 @@ def serving(context, release):
             )
             return
         context.note(barrier.BY_HAND)
-        found.append("Sync is still in an update's maintenance mode: see the log")
+        found.append(
+            f"{barrier.UNREADABLE}: see the log"
+            if reason is None
+            else "Sync is still in an update's maintenance mode: see the log"
+        )
 
     why = _not_well(context, release, behind)
     if why is not None or found:

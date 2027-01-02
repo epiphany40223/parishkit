@@ -361,7 +361,7 @@ def test_a_job_that_runs_puts_no_update_off(host, behind):
     host.podman.healthy |= {"steps_running": 2}
     host.podman.flag = OURS if behind else None
     assert before.HOOKS["busy"](Hook(host)) == []
-    assert len(host.calls) == 1
+    assert len(host.calls) == 1 + behind  # Whose a flag is that is up, is asked too.
 
 
 def test_a_job_that_cannot_be_stopped_is_busy(host):
@@ -407,6 +407,50 @@ def test_each_tool_knows_its_own_reason_alone():
     assert barrier.ours(OURS) and barrier.ours(REPAIRS)
     for other in (TOLD, "", f"{OURS} ", "Updating to 1.0.0", OURS.replace("0", "x")):
         assert not barrier.ours(other)
+    # One that could not be read is nobody's for sure, so nobody lowers it.
+    assert barrier.ours(None) is False and drain.repairs(None) is False
+
+
+def unread(host, output=b"parishkit-sync: maintenance reason failed: no right\n"):
+    """Have a flag up whose reason Sync cannot read."""
+    host.podman.flag, real = TOLD, host.podman._exec
+
+    def answer(name, words):
+        return Outcome(1, output) if words[-1] == "reason" else real(name, words)
+
+    host.podman._exec = answer
+    return host
+
+
+@pytest.mark.parametrize("name", ["busy", "barrier_on"])
+def test_a_flag_that_cannot_be_read_puts_the_update_off_with_sync_running(host, name):
+    """Nobody could tell at the end whose it is, and the update would fail then."""
+    said = refused(Hook(unread(host)), "cannot be read, so nothing of Sync's", name)
+    assert "no right" in said and "maintenance_file in /etc/parishkit" in said
+    assert said.endswith(barrier.OFF) and not stops(host)
+    assert host.podman.flag == TOLD
+    assert all(oneoff.LOWER not in each.argv for each in host.calls)
+
+
+WARNING = 'time="2027-01-02T09:10:00Z" level=warning msg="a thing of Podman\'s"\n'
+
+
+@pytest.mark.parametrize("before_it", ["", WARNING, WARNING * 2])
+@pytest.mark.parametrize("reason", [OURS, REPAIRS, TOLD, ""])
+def test_the_reason_is_the_last_line_after_what_podman_warns_of(
+    host, before_it, reason
+):
+    host.podman.flag, real = reason, host.podman._exec
+
+    def answer(name, words):
+        if words[-1] == "reason":
+            return Outcome(0, f"{before_it}{host.podman.flag}\n".encode())
+        return real(name, words)
+
+    host.podman._exec = answer
+    assert drain.flag(Hook(host)) == reason
+    barrier.barrier_off(Hook(host))  # Its own goes, and anybody else's stays.
+    assert host.podman.flag == (None if reason in (OURS, REPAIRS) else reason)
 
 
 @pytest.mark.parametrize("left", [OURS, REPAIRS])
@@ -780,8 +824,19 @@ def test_each_hook_has_time_for_every_call_in_it(host):
 
 def test_busy_fits_in_the_shared_limit(host):
     silent(host, 1)
+    host.podman.flag = TOLD
     assert barrier.busy(Hook(host)) == []
-    assert longest(host.calls) < hooks.SHORT
+    *others, flag = host.calls
+    assert flag.argv == calls.argv("flag") and longest(others) < hooks.SHORT
+    # That one is made only if the others were quick.
+    assert barrier.ENOUGH + longest([flag]) < hooks.SHORT
+
+
+def test_busy_asks_no_more_after_a_sync_that_was_slow(host, monkeypatch):
+    unread(host)
+    monkeypatch.setattr(barrier, "ENOUGH", 0.0)
+    assert barrier.busy(Hook(host)) == []
+    refused(Hook(host), "cannot be read", "barrier_on")
 
 
 def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):

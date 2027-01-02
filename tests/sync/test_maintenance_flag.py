@@ -102,6 +102,18 @@ def test_the_reason_is_read_where_the_configuration_has_the_flag(
     assert (tmp_path / "another").read_text() == text
 
 
+@pytest.mark.parametrize(
+    ("before_it", "said"), [(4093, "why"), (4094, "wh"), (4096, "")]
+)
+def test_no_more_than_the_first_4096_bytes_of_a_flag_are_read(
+    flag, capsys, before_it, said
+):
+    """However long a file somebody has put there."""
+    flag.write_text(" " * before_it + "why" + " more" * 100_000)
+    assert run(flag, "reason") == 0
+    assert capsys.readouterr().out == f"{said}\n"
+
+
 @pytest.mark.parametrize("how", ["down", "a link", "a directory", "a pipe"])
 def test_a_reason_that_cannot_be_read_is_a_failure(flag, tmp_path, capsys, how):
     """Never an empty reason, which is an answer. No link is followed."""
