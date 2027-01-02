@@ -21,7 +21,7 @@ from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State
 from parishkit.sync.jobs.protocol import Change, Counts, Log
-from parishkit.sync.modules import names, references, storage
+from parishkit.sync.modules import google_calendar, names, references, storage
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
@@ -469,6 +469,19 @@ def test_an_event_without_the_calendars_own_entry_is_named(rooms):
         )
 
 
+def test_a_booking_that_such_an_event_is_in_the_way_of_is_left(rooms):
+    """Nobody is declined for what the room may have declined."""
+    rooms.book(HALL, "a")["attendees"].pop()
+    rooms.book(HALL, "b")
+    result, events = step(settings_of())
+    assert rooms.answers == [] and result.status == "succeeded"
+    (said,) = logged(events)
+    assert said.startswith(
+        f"Left for a person. Parish Hall, {WHEN}. Sync can't tell whether the "
+        "calendar already has something then. Booked by "
+    )
+
+
 def test_a_reason_names_a_few_and_counts_the_rest(rooms):
     """A reason has a limit."""
     many = [f"room{number}@example.org" for number in range(7)]
@@ -553,19 +566,66 @@ def test_a_failure_while_answering_ends_the_run(rooms):
     assert doubt.startswith("Not known whether Google took this answer: accepted. Par")
 
 
-def test_a_stop_while_answering_says_what_isnt_known(rooms, monkeypatch, caplog):
-    """The answer may be on its way as the job is stopped."""
+@pytest.mark.parametrize("told", [(500, ""), (503, PRIVATE), (302, ""), (200, "{}")])
+def test_an_answer_that_may_have_been_taken_is_in_doubt(rooms, told):
+    """Google's own trouble, or another's page, says nothing of the answer."""
     rooms.book(HALL, "choir")
+    rooms.server.first[f"calendars/{HALL}/events/choir"] = [told]
+    result, events = step(settings_of())
+    assert "0 of 1 invitation was answered." in result.reason
+    (said,) = logged(events)
+    assert said.startswith("Not known whether Google took this answer: accepted. Par")
+
+
+@pytest.mark.parametrize(
+    "moment, known",
+    [
+        ("the answer leaves", False),
+        ("Google's word comes", False),
+        ("the wait after too many", True),
+        ("the event is read again", True),
+        ("the answer is counted", True),
+    ],
+)
+def test_a_stop_while_answering_says_what_isnt_known(
+    rooms, monkeypatch, caplog, moment, known
+):
+    """The answer may be on its way as the job is stopped, or may not."""
+    rooms.book(HALL, "choir", recurringEventId="s")
+    rooms.book(HALL, "other", "10:00-11:00", recurringEventId="s")
+    hold = f"calendars/{HALL}/events/other"
 
     def stopped(*_, **__):
         """As TERM does it."""
         raise Stopped
 
-    monkeypatch.setattr(Google, "answer", stopped)
+    if moment == "the answer leaves":
+        real = google_calendar.Session.request
+
+        def request(session, method, *args, **more):
+            """The request is under way then."""
+            return (stopped if method == "PATCH" else real)(
+                session, method, *args, **more
+            )
+
+        monkeypatch.setattr(google_calendar.Session, "request", request)
+    elif moment == "Google's word comes":
+        monkeypatch.setattr(
+            Context, "heartbeat", lambda ctx: rooms.server.changes and stopped()
+        )
+    elif moment == "the wait after too many":
+        rooms.server.first[hold] = [(429, "")]
+        monkeypatch.setattr(Google, "wait", stopped)
+    elif moment == "the event is read again":
+        rooms.server.first[hold] = [error(412, "conditionNotMet")]
+        monkeypatch.setattr(Google, "again", stopped)
+    else:
+        monkeypatch.setattr(Context, "count", stopped)
     ctx = context_for(started(settings_of()), Outbox(lambda data: None))
     with caplog.at_level(logging.INFO), pytest.raises(Stopped):
         job.run(ctx)
-    assert caplog.messages[-1].startswith("Not known whether Google took this answer")
+    last = caplog.messages[-1]
+    assert last.startswith("Accepted." if known else "Not known whether Google took")
 
 
 def test_an_answer_that_google_refuses_fails_the_run_at_its_end(rooms):
@@ -659,6 +719,7 @@ def test_what_is_left_for_a_person_is_logged_once(rooms):
     assert logged(step(settings_of())[1]) == []
     for change in (
         {"start": {"dateTime": "2027-03-04T18:00:00-05:00"}},
+        {"start": {"dateTime": "2027-03-04T18:00:30-05:00"}},  # in the same words
         {"end": {"dateTime": "2027-03-04T21:00:00-05:00"}},
         {"end": {"dateTime": "soon"}, "creator": {"email": "pat@example.org"}},
         {"creator": {"email": "sam@example.org"}},

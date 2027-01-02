@@ -25,7 +25,7 @@ from parishkit.sync.modules.table import plural
 
 from .decide import Answer, Decision, Plan, decide, declined
 from .events import WAITING, Event, shown
-from .google import Gone, Google, InDoubt, Sent, Unusable
+from .google import Gone, Google, Sent, Unusable
 
 READING = 5 * 60  # seconds for reading all calendars
 RUN = 10 * 60  # seconds for the whole run, below the job's own limit
@@ -276,12 +276,10 @@ def send(
 ) -> Sent:
     """Send one answer, log it and count it. Everything that Google may say to
     an answer comes together here."""
-    accept, doubt = one.answer is Answer.ACCEPT, True
+    accept = one.answer is Answer.ACCEPT
     try:
         sent = google.answer(room.calendar, one.event, accept, zone=ctx.zone, ends=ends)
-        doubt = False
     except Failed as error:
-        doubt = isinstance(error, InDoubt)
         done = tally.accepted + tally.declined
         told = (
             f"{error.words} {done} of {plural(total, 'invitation')} "
@@ -290,7 +288,7 @@ def send(
         )
         raise StepFailed(" ".join([told, *some(tally.faults)])) from None
     finally:
-        if doubt:  # also as the job is stopped
+        if google.in_doubt:  # also as the job is stopped
             ctx.log.warning(
                 "%s",
                 line(
@@ -304,8 +302,9 @@ def send(
             tally.accepted += 1
         else:
             tally.declined += 1
-        ctx.count(updated=1)
+        # The line first, as the job may be stopped at the next use of ``ctx``.
         ctx.log.info("%s", line(one.answer.value.capitalize(), room, one))
+        ctx.count(updated=1)
     elif sent is Sent.REFUSED:
         refused(ctx, room, one, tally)
     return sent
