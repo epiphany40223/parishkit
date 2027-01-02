@@ -1886,7 +1886,8 @@ updater still refuses, so a host that took it over stays as it was.
   - red, while a person is needed: an update of Sync did not finish;
   - yellow, while the release that failed is newer than the one that runs: it could not be
     installed. The text has the date, and says whether Sync works meanwhile. It stays until
-    that release or a newer one is installed.
+    that release or a newer one is installed. A release that a person went back from though
+    it ran has none.
 
   A file that is missing, damaged or of a newer form gives no alert. Tier L;
   `tests/sync/test_host_files.py`.

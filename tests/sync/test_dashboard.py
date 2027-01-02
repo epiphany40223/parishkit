@@ -1,6 +1,7 @@
 """The Dashboard's view and its alerts (#2214 task 10.2)."""
 
 import json
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -727,6 +728,7 @@ def test_a_year_of_runs_costs_no_more(dashboard):
 def updater(settings, tmp_path, monkeypatch):
     """Have the server's updater say this of updates, with 1.0.0 running."""
     monkeypatch.setattr(updates, "VERSION", "1.0.0")
+    monkeypatch.setattr(updates, "_logged", "")
     settings.SYNC_UPDATE_STATUS = tmp_path / "update-status.json"
 
     def says(**fields):
@@ -737,14 +739,14 @@ def updater(settings, tmp_path, monkeypatch):
     return says
 
 
-def mark(release):
+def mark(release, **fields):
     """The updater's note that a release failed."""
     return {
         "release": f"sync-v{release}",
         "time": "2027-01-02T09:10:00Z",
         "step": "migrate",
         "outcome": "rolled back",
-    }
+    } | fields
 
 
 def test_an_update_that_a_person_has_to_finish(dashboard, updater, settings):
@@ -753,11 +755,16 @@ def test_an_update_that_a_person_has_to_finish(dashboard, updater, settings):
     updater(held_for_person=True, failed=mark("2.0.0"))
     (alert,) = alerts.standing(catalog.entries())
     assert alert.title == "An update of Sync did not finish"
-    assert alert.level == "danger" and "Sync goes on working" in alert.text
+    assert alert.level == "danger"
+    assert alert.text.startswith("Sync goes on working meanwhile. Ask ")
     assert "/var/log/parishkit/sync-update.log" in alert.text
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating")
     assert "No job starts until" in standing()[0][1]
     assert "An update of Sync did not finish" in dashboard.shown()
+    # No page of Sync says more of it, so it leads to none.
+    html = dashboard.read("dash-alerts", address="/")
+    assert "dash-notice-update" in html and "dash-alert-update" not in html
+    assert 'href=""' not in html
     updater(held_for_person=False, failed=None)
     assert titles() == []
 
@@ -771,8 +778,51 @@ def test_a_release_that_could_not_be_installed(dashboard, updater):
     assert alert.level == "warning" and alert.at == datetime(
         2027, 1, 2, 9, 10, tzinfo=UTC
     )
-    assert "Sync 1.0.0 goes on working as before." in alert.text
+    assert alert.text == (
+        "Sync 1.0.0 goes on working as before. Ask your IT administrator to look: "
+        "what went wrong is in the log on the server, "
+        "/var/log/parishkit/sync-update.log. This message stays until an update "
+        "succeeds."
+    )
+    html = dashboard.read("dash-alerts", address="/")
+    assert 'id="dash-alert-release"' in html
     assert "2.0.0 could not be installed on Jan 2" in dashboard.shown()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "told"),
+    [
+        ("rolled back from", []),
+        ("failed, then rolled back from", ["Sync 2.0.0 could not be installed"]),
+        ("left for a person", ["Sync 2.0.0 could not be installed"]),
+        ("a word of a later updater", ["Sync 2.0.0 could not be installed"]),
+        (None, ["Sync 2.0.0 could not be installed"]),
+    ],
+)
+def test_a_release_that_a_person_went_back_from_did_not_fail(
+    dashboard, updater, outcome, told
+):
+    """It ran. An outcome that is not known stays a failure."""
+    updater(held_for_person=False, failed=mark("2.0.0", outcome=outcome))
+    assert titles() == told
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        1,
+        mark("2.0.0", time="yesterday"),
+        mark("2.0"),
+        mark("1.0.0"),
+        mark("0.9.0"),
+        mark("2.0.0", outcome="rolled back from"),
+    ],
+)
+def test_a_mark_that_says_nothing_hides_no_change_that_waits(
+    dashboard, updater, failed
+):
+    updater(held_for_person=True, failed=failed)
+    assert titles() == ["An update of Sync did not finish"]
 
 
 @pytest.mark.parametrize("running", ["2.0.0", "2.0.1", "10.0.0"])
@@ -807,3 +857,47 @@ def test_what_the_updater_does_not_say_plainly_is_no_alert(
     assert titles() == []
     settings.SYNC_UPDATE_STATUS.write_bytes(data)
     assert titles() == []
+
+
+def test_a_status_file_that_cannot_be_used_is_logged_once(
+    dashboard, updater, settings, caplog
+):
+    """Not at every look, but again once it was well, or is bad in another way."""
+
+    def logged():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, "parishkit.sync.updates"):
+            assert titles() == titles() == []
+        return [each.getMessage() for each in caplog.records]
+
+    path = settings.SYNC_UPDATE_STATUS
+    assert logged() == []  # None is there before the first run.
+    path.write_bytes(b"{")
+    (said,) = logged()
+    assert "can't be read: it is damaged" in said and logged() == []
+    path.unlink()
+    path.mkdir()
+    (said,) = logged()
+    assert "Is a directory" in said and logged() == []
+    path.rmdir()
+    updater(held_for_person=False, failed=None)
+    assert logged() == []
+    for _ in range(2):
+        updater(held_for_person=False, failed=mark("2.0"))
+        assert len(logged()) == 1 and logged() == []
+        # A mark that is settled is a good one.
+        updater(held_for_person=False, failed=mark("1.0.0"))
+        assert logged() == []
+
+
+def test_a_file_nested_too_deep_for_python_is_damaged(
+    dashboard, updater, settings, monkeypatch
+):
+    """How deep that is differs between versions of Python, so it is a stub's."""
+
+    def loads(_):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    updater(held_for_person=True, failed=None)
+    monkeypatch.setattr(updates.json, "loads", loads)
+    assert updates.status() == updates.Status()

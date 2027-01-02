@@ -261,20 +261,26 @@ def prepare(context, one_offs, image, more=""):
         raise HookFailed(reason, advice=f"{refusal.advice} {more}".strip())
 
 
-def _status_dir(store):
+def _status_dir(context):
     """Have the directory of the updater's status file, which Sync's unit mounts: its
-    container does not start without it. One that is there stays as it is, unless a
-    power cut left it half made: at 0700, where Sync cannot read. What is in it then
-    goes too, as each run of the updater writes its file anew."""
-    path = paths.FILES.status_dir
+    container does not start without it. One without the image's group and 0750 is made
+    anew, as Sync might not read in it: a power cut may have left it half made, or
+    somebody changed it. What is in it goes too, as each run of the updater writes its
+    file anew."""
+    store, path = context.store, paths.FILES.status_dir
     try:
-        half_made = stat.S_IMODE(store.lstat(path).st_mode) == 0o700
+        found = store.lstat(path)
     except FileNotFoundError:
         pass
     else:
-        if not half_made:
+        made = (stat.S_IFDIR | 0o750, 0, paths.ACCOUNT_ID)
+        if (found.st_mode, found.st_uid, found.st_gid) == made:
             store.flush("the status file's directory", [path, path.parent])
             return
+        context.note(
+            f"{path} did not have the owner, group and mode that it needs, so it is "
+            "made anew. The next run of the updater writes what was in it again."
+        )
         at = store.open_trusted(path.parent)
         try:
             store.remove_tree_at(at, path.name)
@@ -298,7 +304,7 @@ def start(context):
     there = [path for path in RECORDS if present(store, path)]
     places = [*there, *units, *NEEDED]
     try:
-        _status_dir(store)
+        _status_dir(context)
         store.flush(
             "lifting the hold", [*places, *dict.fromkeys(p.parent for p in places)]
         )

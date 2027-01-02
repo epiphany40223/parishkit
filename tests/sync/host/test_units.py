@@ -60,8 +60,9 @@ def put(host, target):
 def installed(target=ONE, kind=SyncHost, recorded=True):
     """A host with ``target`` installed and running."""
     host = kind()
-    for where in paths.OWN_DIRS:
+    for where in paths.OWN_DIRS[:-1]:
         host.plant_dir(where)
+    host.plant_dir(paths.FILES.status_dir, 0o750, gid=paths.ACCOUNT_ID)
     put(host, target)
     host.plant(paths.SYNC_YAML, YAML)
     fields = {"release": ONE.tag, "version": ONE.version, "sync_image": ONE.image}
@@ -311,20 +312,30 @@ def test_sync_starts_once_healthy_with_nothing_left_owed(host):
 
 
 def test_the_directory_that_sync_mounts_is_there_before_it_starts(host):
-    """Without it the container does not start. One that is there stays as it is, but
-    for one that a power cut left half made, in which Sync could not read."""
+    """Without it the container does not start. One that is there stays as it is,
+    unless Sync might not read in it, as after a power cut that left it half made.
+    """
     there = paths.FILES.status_dir
     del host._lookup(there.parent).entries[there.name]
     units.hold_and_stop(Hook(host))
     started(host)
     assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
-    for mode, then in ((0o755, 0o755), (0o700, 0o750)):
-        host._lookup(there).mode = mode
+    for mode, uid, gid in (
+        (0o750, 0, paths.ACCOUNT_ID),
+        (0o700, 0, paths.ACCOUNT_ID),
+        (0o755, 0, paths.ACCOUNT_ID),
+        (0o750, 0, 0),
+        (0o750, paths.ACCOUNT_ID, paths.ACCOUNT_ID),
+    ):
+        node = host._lookup(there)
+        node.mode, node.uid, node.gid = mode, uid, gid
         host.plant(paths.FILES.status, b"{}")
         units.hold_and_stop(Hook(host))
-        started(host)
-        assert host.stat(there) == ("dir", then, 0, paths.ACCOUNT_ID)
-        assert bool(host.stat(paths.FILES.status)) is (mode == then)
+        notes = started(host)
+        assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+        as_made = (mode, uid, gid) == (0o750, 0, paths.ACCOUNT_ID)
+        assert bool(host.stat(paths.FILES.status)) is as_made
+        assert any("made anew" in note for note in notes) is not as_made
 
 
 def test_that_directory_outlives_a_power_cut_though_a_killed_run_made_it(host):
@@ -336,6 +347,23 @@ def test_that_directory_outlives_a_power_cut_though_a_killed_run_made_it(host):
     started(host)
     for found in host.reboots():
         assert found.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+
+
+def test_that_directory_is_made_before_the_hold_is_lifted(host, monkeypatch):
+    """A container that is started between the two would not come up."""
+    there, held = paths.FILES.status_dir, []
+    real = type(host).fs_mkdir
+
+    def mkdir(self, path, *given):
+        if path == there:
+            held.append(state.held(host.durable()))
+        return real(self, path, *given)
+
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    monkeypatch.setattr(type(host), "fs_mkdir", mkdir)
+    started(host)
+    assert held == [True] and not state.held(host.durable())
 
 
 def test_sync_stays_held_if_that_directory_cannot_be_made(host, monkeypatch):

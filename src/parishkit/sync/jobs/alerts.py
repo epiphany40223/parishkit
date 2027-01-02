@@ -53,9 +53,9 @@ STARTED = timezone.now()
 
 @dataclass(frozen=True)
 class Alert:
-    """One thing that is wrong: what, why, and where it is put right. ``id``
-    is the same for as long as it stands. ``at`` is when it came to be, if
-    that matters."""
+    """One thing that is wrong: what, why, and where it is put right, if a page
+    of Sync helps with it (else ``url`` is empty). ``id`` is the same for as
+    long as it stands. ``at`` is when it came to be, if that matters."""
 
     id: str
     title: str
@@ -95,17 +95,17 @@ def of_updates() -> list[Alert]:
         jobs = (
             "No job starts until it is finished."
             if maintenance.active()
-            else "Sync goes on working meanwhile, and its jobs run."
+            else "Sync goes on working meanwhile."
         )
         words = f"{jobs} Ask your IT administrator to finish it. What to do {log}"
         title = "An update of Sync did not finish"
-        return [Alert("update", title, words, reverse("sync:runs"), "Open Runs")]
+        # No link: while it waits for a person, no page of Sync says more.
+        return [Alert("update", title, words, "", "")]
     if not found.failed:
         return []
     words = (
-        f"Sync {updates.VERSION} goes on working as before. It doesn't try "
-        f"{found.failed} again by itself, so this stays until that release or a newer "
-        f"one is installed. Ask your IT administrator to look. What went wrong {log}"
+        f"Sync {updates.VERSION} goes on working as before. Ask your IT administrator "
+        f"to look: what went wrong {log} This message stays until an update succeeds."
     )
     title = f"Sync {found.failed} could not be installed"
     audit = reverse("sync:audit")

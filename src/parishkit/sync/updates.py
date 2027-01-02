@@ -4,10 +4,12 @@ The updater runs on the server, outside the image. At the end of each run it wri
 ``update-status.json`` whole, and Sync's unit mounts its directory read-only
 (``SYNC_UPDATE_STATUS``). It may be newer than this release, so what this reads is
 little: a file that is missing, damaged or of another ``format`` says nothing, and
-neither does a field that is not in its form.
+neither does a field that is not in its form. One that is there and can't be used is
+logged, once for as long as that stays so.
 """
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,10 +18,17 @@ from django.conf import settings
 
 from parishkit.sync.version import VERSION
 
+LOGGER = logging.getLogger(__name__)
 FORMAT = 1
 # As much as is read: what is cut off there is damaged too.
 LARGEST = 64 * 1024
-RELEASE = re.compile(r"sync-v((?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2})")
+RELEASE = re.compile(r"sync-v((?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2})", re.ASCII)
+# The outcome of a release that ran, and that a person went back from: no failure
+# (HT-R-032). Any other one is a failure, a word that is not known here too.
+WENT_BACK = "rolled back from"
+
+# What was logged last of this file, as every look at the Dashboard reads it.
+_logged = ""
 
 
 @dataclass(frozen=True)
@@ -39,29 +48,48 @@ def numbers(version: str) -> list[int]:
 
 def status() -> Status:
     """What the file says now."""
-    found = _read()
-    held = found.get("held_for_person") is True
-    mark = found.get("failed")
-    mark = mark if isinstance(mark, dict) else {}
-    named = RELEASE.fullmatch(str(mark.get("release")))
+    global _logged
+    held, failed, why = False, ("", None), ""
     try:
-        at = datetime.strptime(str(mark.get("time")), "%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
-        return Status(held)
-    if not named or numbers(named[1]) <= numbers(VERSION):
-        return Status(held)
-    return Status(held, named[1], at.replace(tzinfo=UTC))
+        found = _read()
+        held = found.get("held_for_person") is True
+        failed = _failed(found.get("failed"))
+    except OSError as error:
+        why = error.strerror or type(error).__name__
+    except (ValueError, RecursionError):
+        why = "it is damaged, or of a form that this release doesn't know"
+    if why and why != _logged:
+        LOGGER.warning("What the server says of updates can't be read: %s", why)
+    _logged = why
+    return Status(held, *failed)
+
+
+def _failed(mark) -> tuple[str, datetime | None]:
+    """The release that the updater marked as failed, with when, if that is newer than
+    this one. ``ValueError`` if the mark can't be read."""
+    if mark is None:
+        return "", None
+    if not isinstance(mark, dict):
+        raise ValueError("no mark")
+    named = RELEASE.fullmatch(str(mark.get("release")))
+    at = datetime.strptime(str(mark.get("time")), "%Y-%m-%dT%H:%M:%SZ")
+    if not named:
+        raise ValueError("no release")
+    if mark.get("outcome") == WENT_BACK or numbers(named[1]) <= numbers(VERSION):
+        return "", None
+    return named[1], at.replace(tzinfo=UTC)
 
 
 def _read() -> dict:
-    """The file's fields, or none."""
+    """The file's fields, or none if it is not there."""
     path = settings.SYNC_UPDATE_STATUS
     if path is None:
         return {}
     try:
         with path.open("rb") as file:
             found = json.loads(file.read(LARGEST))
-    except (OSError, ValueError, RecursionError):
+    except FileNotFoundError:
         return {}
-    known = isinstance(found, dict) and found.get("format") == FORMAT
-    return found if known else {}
+    if not isinstance(found, dict) or found.get("format") != FORMAT:
+        raise ValueError("another form")
+    return found

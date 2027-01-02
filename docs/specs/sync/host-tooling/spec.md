@@ -2641,13 +2641,18 @@ own failure for a cut.
 writes `update-status.json` whole at the end of each run, and Sync's unit mounts its
 directory read-only, at `/parishkit/updates`. The portal (`parishkit.sync.updates`) reads
 three things: whether a change waits for a person, and the release that failed, with when.
-A file that is missing, damaged or of another `format` says nothing.
+A file that is missing, damaged or of another `format` says nothing. One that is there and
+cannot be used is logged, once for as long as that stays so. A release that ran, and that a
+person went back from (the outcome `rolled back from`), did not fail, so it has no alert.
+Any other outcome is a failure, one that the portal does not know too. The alert of a change
+that waits for a person has no link: until it ends, no page of Sync says more of it.
 
 The container does not start without that directory. So `units.start`, by which every tool
-starts Sync, makes it if it is missing, root's with the image's group and 0750. One that is
-there stays as it is, unless a power cut left it half made, at 0700, where Sync could
-not read: then it is made again, before Sync runs. If it cannot be looked at or made, Sync
-stays held. No one-off mounts it.
+starts Sync, makes it before it lifts the hold, root's with the image's group and 0750. One
+that is there with another owner, group or mode, where Sync might not read, is made anew,
+and the log says so: a power cut may have left it half made. Its file comes back with the
+next run of the updater. If the directory cannot be looked at or made, Sync stays held. No
+one-off mounts it.
 
 ### Cleaning up, room and releases
 

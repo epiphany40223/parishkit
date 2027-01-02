@@ -25,6 +25,7 @@ from parishkit.sync.host import (
     oneoff,
     paths,
     preflight,
+    release,
     state,
 )
 
@@ -782,4 +783,18 @@ def test_the_portal_reads_that_a_person_has_to_finish(
     host.calls.clear()
     assert run(host, engine.RESUME)[0] == 0
     now = dashboard_reads(host, settings, tmp_path, monkeypatch, TWO)
+    assert now == updates.Status()
+
+
+def test_a_release_that_a_person_went_back_from_is_no_failure_to_tell_of(
+    host, settings, tmp_path, monkeypatch
+):
+    """ONE is in again, put back by hand, and ``state.json`` still names TWO."""
+    was = json.loads(host.read(paths.STATE))
+    names = {"release": TWO.tag, release.PRODUCT.image_field: TWO.image}
+    host.plant(paths.STATE, json.dumps(was | names).encode() + b"\n")
+    assert run(host, engine.RECORD)[0] == 0
+    mark = json.loads(host.read(paths.FILES.status))["failed"]
+    assert (mark["release"], mark["outcome"]) == (TWO.tag, engine.WENT_BACK)
+    now = dashboard_reads(host, settings, tmp_path, monkeypatch, ONE)
     assert now == updates.Status()
