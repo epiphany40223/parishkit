@@ -44,6 +44,7 @@ REGIONS = {
     "runs-waiting": "sync/jobs/waiting.html",
 }
 LOG = "runs-log"
+PREVIEW = "cf-preview-region"  # on a module's pages (panel.py)
 # The most log lines in one answer, and on the page while it follows them.
 LOG_LINES = 200
 # The most of one message. The Logs page has the whole.
@@ -85,6 +86,7 @@ def runs_page(request):
     return answer(request)
 
 
+@never_cache
 @require_POST
 def run_now(request, module, job):
     """Queue a run of one job for a person."""
@@ -100,6 +102,7 @@ def run_now(request, module, job):
     return answer(request, f"Run {run.pk} was put in line.")
 
 
+@never_cache
 @require_POST
 def turn_on(request, module, job):
     """Turn a job back on that was paused after three crashes."""
@@ -116,6 +119,7 @@ def turn_on(request, module, job):
 
 
 @maintenance_exempt
+@never_cache
 @require_POST
 def cancel(request, number):
     """Cancel a run for a person. During an update a run that has started can
@@ -145,6 +149,11 @@ def cancel(request, number):
     return answer(request, STARTED, run=run, status=409)
 
 
+def of_preview(run, request) -> bool:
+    """Whether a Preview's own panel asked, on its module's pages."""
+    return inplace.region(request) == PREVIEW and hasattr(run, "preview_result")
+
+
 def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
     """The page, or the one region a request of the page names.
 
@@ -153,6 +162,12 @@ def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
     it has no Cancel for ``run`` any more. Refused with ``status``, the region
     asks about ``run`` again."""
     wanted = inplace.region(request)
+    if of_preview(run, request):
+        from . import panel
+
+        which = run.preview_result.module, run.preview_result.record
+        said = {"status": status, "status_text": status_text}
+        return panel.answer(request, *which, run=run, **said)
     context = {
         "title": "Runs",
         "current": "runs",

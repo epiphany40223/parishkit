@@ -10,6 +10,7 @@ doesn't rely on ``forget_old``, which deletes: a database that was restored
 from a backup can hold old ones.
 """
 
+import json
 from datetime import datetime
 
 from django.db import transaction
@@ -20,20 +21,23 @@ from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.storage import Draft, Refused
 from parishkit.sync.secrets import slots
 
-from . import PREVIEW_RESULTS_KEPT, graph, queue
+from . import PREVIEW_DOCUMENT_BYTES, PREVIEW_RESULTS_KEPT, graph, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, PreviewDocument, PreviewResult, Run, Step
 from .protocol import Change
 
 # The states of a slot whose credential a job is given (``slots.status``).
 USABLE = (slots.VALID, slots.EXPIRING_SOON, slots.REFRESH_FAILED)
+TOO_LARGE = "This module's settings are too large for a Preview."
 
 
 def ask(draft: Draft, actor: str, now: datetime) -> Run:
     """Queue a Preview for a person, and let go of the last one of the same
     record. Refused, in words for them, when it can't run."""
+    if len(json.dumps(draft.document).encode()) > PREVIEW_DOCUMENT_BYTES:
+        raise Refused("too_large", TOO_LARGE)
     with transaction.atomic():
-        if refused := refusal(draft.name, actor):
+        if refused := refusal(draft.name, draft.record, actor):
             raise refused
         key = first_job(draft.name)
         run = queue.add(Kind.PREVIEW, [key], graph.plan([key]), now, actor=actor)
@@ -68,24 +72,51 @@ def first_job(module: str) -> JobKey:
     return JobKey(module, registry.get(module).jobs[0].name)
 
 
-def refusal(module: str, actor: str = "") -> Refused | None:
+def refusal(module: str, record: str = "", actor: str = "") -> Refused | None:
     """Why no Preview of this module can be asked for now, if so. The edits
     themselves are ``storage.draft``'s to refuse, and an update is too."""
-    if run := under_way(module):
-        whose = "Your" if run.actor == actor else f"{run.actor}'s"
-        return Refused(
-            "blocked",
-            f"{whose} Preview of this module is still under way (run {run.pk}). Wait "
-            "for it, or cancel it.",
-        )
-    for key in graph.plan([first_job(module)]):
-        if missing := missing_credential(key.module):
-            return Refused("credential", missing)
+    if words := busy(under_way(module), record, actor):
+        return Refused("blocked", words)
+    if words := lacking(module, can_be_used):
+        return Refused("credential", words)
     return None
 
 
-def missing_credential(module: str) -> str:
-    """Which credential a module's job can't do without and doesn't have, or
+def busy(run: Run | None, record: str, actor: str) -> str:
+    """Whose Preview of a module is under way (``run``), or nothing, and where
+    it can be cancelled, as a page of ``record`` or of the module says it."""
+    if run is None:
+        return ""
+    whose = "Your" if run.actor == actor else f"{run.actor}'s"
+    where = " on the Runs page" if is_elsewhere(run, record) else ""
+    return (
+        f"{whose} Preview of this module is under way (run {run.pk}). Wait "
+        f"for it, or cancel it{where}."
+    )
+
+
+def is_elsewhere(run: Run | None, record: str) -> bool:
+    """Whether the Preview under way is of something else than this page's
+    ``record``, whose panel then doesn't show it."""
+    return run is not None and run.preview_result.record != record
+
+
+def can_be_used(owner: str, name: str) -> bool:
+    """Whether a job would be given this slot's credential. It opens it."""
+    return slots.status(owner, name).state in USABLE
+
+
+def lacking(module: str, there=slots.filled) -> str:
+    """Which credential a Preview of this module lacks, or nothing. A page asks
+    only whether one is chosen, as to open it is for the press."""
+    for key in graph.plan([first_job(module)]):
+        if missing := missing_credential(key.module, there):
+            return missing
+    return ""
+
+
+def missing_credential(module: str, there=can_be_used) -> str:
+    """Which credential a module's job can't do without and isn't ``there``, or
     nothing. Whether the service takes it is seen as the job runs."""
     manifest = registry.get(module)
     needed = [(slots.CORE, name) for name in manifest.core_credentials]
@@ -93,7 +124,7 @@ def missing_credential(module: str) -> str:
         (module, name) for name, slot in manifest.credentials.items() if slot.required
     ]
     for owner, name in needed:
-        if slots.status(owner, name).state not in USABLE:
+        if not there(owner, name):
             return (
                 f"{manifest.title} has no credential that it can use for "
                 f"{slots.declared(owner, name).label}. Choose one on the Credentials "

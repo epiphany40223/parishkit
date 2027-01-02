@@ -20,3 +20,5 @@ from datetime import timedelta
 
 # How long a Preview's results are kept, as they name people (Q3).
 PREVIEW_RESULTS_KEPT = timedelta(hours=24)
+# The largest document that a Preview takes: a module's whole settings, as JSON.
+PREVIEW_DOCUMENT_BYTES = 2 * 1024 * 1024

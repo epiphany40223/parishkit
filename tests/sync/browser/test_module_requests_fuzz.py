@@ -29,7 +29,12 @@ settles:
 3. no answer to a read the page called off is ever shown (each answer
    carries a marker naming its request; the page records the requests it
    aborted and every marker it shows), and no read sent before History
-   was asked for replaces History;
+   was asked for replaces History. The Preview panel's own reads, which
+   sync.js sends by itself, are followed too, and more strictly: their
+   aborts are kept from the browser, so the answer to one called off
+   always still arrives, and only the page can keep it from being shown.
+   (sync.js also aborts such a read once it has used its answer, which
+   calls off nothing);
 4. at the end the table and History show the answer to the latest values
    the person chose, and their visible controls show the same;
 5. nothing is left held, inert, busy or waiting;
@@ -75,7 +80,8 @@ settles:
    focused last (by its stable key: its id or data-focus-key) is no longer
    on the page to take it;
 14. while a modal dialog is open no read is sent (the page records every
-   read sent with one open);
+   read sent with one open), except the Preview panel's own, which go on
+   behind it as any self-updating region's do;
 15. once the page settles no call-off is outstanding (every change's and
    dialog's handle released) and no read is left called off.
 16. while a read of the table's Show filter waits, the filter is the
@@ -128,8 +134,8 @@ REVERTED = r"(Reverted to revision|Nothing changed)"
 NONCE = re.compile(r'name="fuzz"\r\n\r\n(\d+)')
 
 # Before any script of the page: every fetch carries its number (the
-# marker its answer will carry), the page records each fetch it aborts,
-# and every marked answer it shows.
+# marker its answer will carry), the page records each fetch it aborts
+# before its answer is shown, and every marked answer it shows.
 WATCH = """
 (() => {
   const fuzz = (window.__fuzz = { aborted: [], applied: [], seq: 0, edits: 0 });
@@ -181,14 +187,21 @@ WATCH = """
   window.fetch = function (input, options) {
     options = options || {};
     const n = ++fuzz.seq;
-    if ((options.method || "GET").toUpperCase() === "GET" && modal()) {
+    // A read of the Preview panel's own, sent by sync.js.
+    const passive = (options.headers || {})["X-ParishKit-Read"] === "passive";
+    if ((options.method || "GET").toUpperCase() === "GET" && !passive && modal()) {
       fuzz.modalReads.push(n);  // invariant 14
     }
     if (options.headers && !(options.headers instanceof Headers)) {
       options.headers["X-Fuzz-Seq"] = String(n);
     }
     if (options.signal) {
-      options.signal.addEventListener("abort", () => fuzz.aborted.push(n));
+      options.signal.addEventListener("abort", () => {
+        if (!document.querySelector(`[data-fuzz="${n}"]`)) fuzz.aborted.push(n);
+      });
+      if (passive) {  // its answer arrives even so (invariant 3)
+        options = Object.assign({}, options, { signal: undefined });
+      }
     }
     return fetch.call(this, input, options);
   };
@@ -582,10 +595,13 @@ class Fuzz:
 
     def answer(self, index):
         """Answer one held request, its answer marked with its number; one
-        the page aborted is dropped."""
+        the page aborted is dropped, unless it is the Preview panel's own:
+        that one is answered too late (invariant 3)."""
         seq, route = self.held.pop(index)
-        self.log.append(f"  answer {seq}")
-        if seq in self.page.evaluate("window.__fuzz.aborted"):
+        passive = route.request.headers.get("x-parishkit-read") == "passive"
+        late = seq in self.page.evaluate("window.__fuzz.aborted")
+        self.log.append(f"  answer {seq}{' too late' if late else ''}")
+        if late and not passive:
             with suppress(Error):
                 route.abort()
             return
@@ -593,8 +609,10 @@ class Fuzz:
         # was asked for (and not called off) would replace what that newer
         # read asks.
         request = route.request
-        if request.method == "GET" and request.headers["x-parishkit-region"] != (
-            "history-region"
+        if (
+            request.method == "GET"
+            and not passive
+            and request.headers["x-parishkit-region"] != "history-region"
         ):
             assert seq > self.asked, (
                 f"3: read {seq}'s answer would replace History asked for since"

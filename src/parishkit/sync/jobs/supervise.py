@@ -465,9 +465,16 @@ class StepThread:
             stuck=stuck,
             crashed=crashed,
             started=self._pid is not None,
-            changes=tuple(self._changes),
+            changes=self._listed(),
             changes_dropped=self._reader.dropped[Change],
         )
+
+    def _listed(self) -> tuple[Change, ...]:
+        """A Preview's changes in the order that they are kept and shown in:
+        those that lose something first, and otherwise as they came. The last
+        ones go that made room for such a one (``protocol.Reader``)."""
+        found = sorted(self._changes, key=lambda change: not change.loses)
+        return tuple(found[: len(found) - self._reader.displaced])
 
     def _log(self, result: JobResult) -> None:
         """Log what the runner reported and the end of what the step printed.

@@ -784,6 +784,16 @@ def test_state_refuses_what_it_cant_keep(preview, key, value):
     assert not StateEntry.objects.exists()
 
 
+@pytest.mark.parametrize("preview", [True, False])
+def test_a_job_must_say_whether_a_change_loses_something(preview):
+    """In a real run as well, which lists nothing."""
+    ctx, events = ctx_of(previewed() if preview else started())
+    with pytest.raises(TypeError, match="loses"):
+        ctx.change("Remove", ZOE, "Left")
+    ctx.change("Remove", ZOE, "Left", loses=True)
+    assert events == ([Change("Remove", ZOE, "Left", True)] if preview else [])
+
+
 def test_mail():
     """A Preview lists it; a real run can't send until #2468."""
     message = {"to": [ZOE], "cc": [YAN], "subject": "Hi", "text": "Hello"}
@@ -1075,7 +1085,7 @@ def test_only_the_main_thread_uses_ctx(monkeypatch):
             lambda: ctx.zone,
             lambda: ctx.phase("Reading"),
             lambda: ctx.count(added=1),
-            lambda: ctx.change("Add", ZOE, ""),
+            lambda: ctx.change("Add", ZOE, "", loses=False),
             lambda: ctx.heartbeat(),
             phase.advance if (phase := ctx.phase("Here")) else None,
         ]

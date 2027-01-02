@@ -1844,16 +1844,23 @@ def test_focus_the_person_moved_away_stays_away(page, app, elsewhere):
 
 
 def record_reads(page):
-    """Records each in-place read the page sends (a GET for a region)."""
+    """Records each in-place read that the person's choices make the page
+    send (a GET for a region). The Preview panel's own are left out: it
+    reads every few seconds, and at once after each change, as anyone may
+    have asked for a Preview meanwhile."""
     sent = []
-    page.on(
-        "request",
-        lambda request: (
+
+    def note(request):
+        """Keep the address of a read that the panel didn't send."""
+        headers = request.headers
+        if (
+            request.method == "GET"
+            and headers.get("x-parishkit-region")
+            and headers.get("x-parishkit-read") != "passive"
+        ):
             sent.append(request.url)
-            if request.method == "GET" and request.headers.get("x-parishkit-region")
-            else None
-        ),
-    )
+
+    page.on("request", note)
     return sent
 
 

@@ -88,9 +88,9 @@ def check(name: str, value: Any) -> Any:
         if value not in (SUCCEEDED, FAILED):
             raise Malformed("status must be succeeded or failed")
         return value
-    if name == "crashed":
+    if name in ("crashed", "loses"):
         if type(value) is not bool:
-            raise Malformed("crashed must be true or false")
+            raise Malformed(f"{name} must be true or false")
         return value
     if name == "fields":
         if not isinstance(value, dict) or too_deep(value):
@@ -177,11 +177,13 @@ class Heartbeat(Event):
 @dataclass(frozen=True)
 class Change(Event):
     """One thing a Preview would do: what, to whom, and why. The only event
-    that may name a person."""
+    that may name a person. ``loses`` is whether it removes or overwrites
+    something."""
 
     what: str
     whom: str
     why: str
+    loses: bool = False
 
 
 @dataclass(frozen=True)
@@ -269,7 +271,8 @@ class Reader:
 
     ``feed`` takes the bytes that are there, and ``close`` is called when no
     more will come. Memory stays bounded: one line at most is kept, and logs
-    and changes past their limits are dropped.
+    and changes past their limits are dropped. A change that loses something is
+    still taken in place of one that doesn't (``displaced``).
 
     ``problem`` is told of each bad line in words that never quote it, up to
     ``MOST_PROBLEMS``; ``close`` tells of the rest as one number.
@@ -289,6 +292,9 @@ class Reader:
         self._log_bytes = MOST_LOG_BYTES
         # How many of each were dropped, as a dropped one shows life too.
         self.dropped = {Log: 0, Change: 0}
+        # The changes given out that lose nothing, and how many of those have
+        # since made room for one that does: they count as dropped.
+        self._harmless = self.displaced = 0
 
     def feed(self, data: bytes) -> list[Event]:
         """The events that ``data`` completes, in order."""
@@ -342,11 +348,17 @@ class Reader:
             self.result = event
         elif kind in self._left:
             size = len(line) if kind is Log else 0
+            loses = kind is Change and event.loses
             if not self._left[kind] or size > self._log_bytes:
                 self.dropped[kind] += 1
-                return None
+                if not (loses and self._harmless):
+                    return None
+                self._harmless -= 1
+                self.displaced += 1
+                return event
             self._left[kind] -= 1
             self._log_bytes -= size
+            self._harmless += kind is Change and not loses
         return event
 
     def _problem(self, why: str) -> None:

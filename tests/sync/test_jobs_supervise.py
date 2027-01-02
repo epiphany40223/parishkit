@@ -489,6 +489,16 @@ def test_changes_past_the_limit_are_signs_too(stage):
     assert (len(outcome.changes), outcome.changes_dropped) == (1, 1)
 
 
+def test_what_is_lost_comes_first_and_is_not_cut(stage):
+    """Whatever the order that the job names it in."""
+    adds = [Change("Add", name, "") for name in ("Ann", "Bea", "Cas")]
+    losses = [Change("Remove", name, "", True) for name in ("Yan", "Zoe")]
+    play = stage(sends(*adds), sends(*losses), sends(DONE), preview=True)
+    play.thread._reader._left[Change] = 3
+    outcome = play.outcome()
+    assert outcome.changes == (*losses, adds[0]) and outcome.changes_dropped == 2
+
+
 def test_a_step_that_hangs_after_its_result(stage):
     """It isn't over until its process is."""
     outcome = stage(sends(DONE), waits(120), returncode=-9).outcome()

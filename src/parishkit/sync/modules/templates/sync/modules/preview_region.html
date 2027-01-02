@@ -1,0 +1,6 @@
+{% comment %}
+The Preview panel, which reads itself again (data-poll), and the line that says
+what came of its Cancel and its paging, or that its reads fail. config-form.js
+keeps data-poll at the page of the list that is shown.
+{% endcomment %}<div id="cf-preview-region" data-poll="{{ preview_url }}" data-poll-status="cf-preview-line" data-poll-focus="cf-preview-region-h">{% include "sync/jobs/preview.html" %}</div>
+<p class="status-line" id="cf-preview-line" data-line-parts><span class="status-words"><span id="cf-preview-line-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-line-reason" data-line-part="reason"></span></span></p>

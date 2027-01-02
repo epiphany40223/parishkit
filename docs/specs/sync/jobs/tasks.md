@@ -290,7 +290,7 @@ Only a Linux test can show these:
 - [ ] **9** Preview (`pr/sync-jobs-preview`, then `pr/sync-jobs-preview-page`, Refs #2214)
 
   The first pull request (9a) has all but the pages: merging and checking the edits (`storage.draft`), asking (`previews.ask`), the results and their deletion, the credentials, the audit record, and the tests of these. The second (9b) has the URLs, the views, the form's reading and the panel, with its browser and axe tests.
-  - [ ] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:
+  - [x] **9.1** Starting a Preview. The modules work leaves only the unavailable button (`modules/preview.html`), so this task adds all of it:
     - the URLs and views to start one from a module's settings, a record's page and the Add page, and to read its state;
     - reading the form, with `forms.parse` against the revision the page showed, as Save does;
     - merging the edits into the newest document and checking the result, without saving. Today only `storage`'s save functions do that, inside a write, so the merge has to come out of them;
@@ -302,7 +302,7 @@ Only a Linux test can show these:
 
     The document is deleted when the run ends and at start-up.
     _Spec: spec.md#preview-runs_
-  - [ ] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. A list that was cut says so: "N more changes not shown". `protocol.Reader` drops a step's changes past 5,000 and tells only the log how many, so the number has to be kept with the Preview's results too. Results are kept as [Q3](#decided-questions) decides. When they go, the `progress`, `reason` and `summary` of that Preview's steps are cleared in the same transaction, in case a module put a person's name there after all.
+  - [x] **9.2** The Preview panel replaces `modules/preview.html`: queued (with its place), running, finished, out of date and failed, with the list of people and why each changes. A list that was cut says so: "N more changes not shown". `protocol.Reader` drops a step's changes past 5,000 and tells only the log how many, so the number has to be kept with the Preview's results too. Results are kept as [Q3](#decided-questions) decides. When they go, the `progress`, `reason` and `summary` of that Preview's steps are cleared in the same transaction, in case a module put a person's name there after all.
     _Spec: ../ui/spec.md#configuration-form_
   - [ ] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
 

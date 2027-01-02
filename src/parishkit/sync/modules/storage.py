@@ -1010,16 +1010,18 @@ def add_record(
     *,
     actor: str,
     source: tuple[str, int] | None = None,
+    record_id: str = "",
 ):
     """Add a record with a new id (Add, and Duplicate with a copy of another
-    record's fields); return the revision and the new id.
+    record's fields); return the revision and the new id. ``record_id`` is the
+    id that an Add page made for it, which its Previews have.
 
     Duplicate passes ``source``, the copied record's id and the base its
     page showed: the copy is refused as out of date when that record has
     changed since (UI-R-004), or as gone when it was deleted, rather than
     silently copying what the page never showed, such as a field the form
     can't edit yet."""
-    record_id = schema.new_id()
+    record_id = record_id or schema.new_id()
     edit = edit_new(name, collection, data, record_id=record_id, source=source)
     return write(name, edit.apply, actor=actor, kind=edit.kind), record_id
 

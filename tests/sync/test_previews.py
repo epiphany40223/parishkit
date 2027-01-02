@@ -3,6 +3,7 @@ Preview runs; #2214 task 9), against the planned modules. Nothing here starts
 a process."""
 
 import ast
+import dataclasses
 import json
 import logging
 from datetime import timedelta
@@ -49,7 +50,7 @@ MISSING = previews.missing_credential
 @pytest.fixture(autouse=True)
 def filled(monkeypatch):
     """Every slot has its credential, but where a test says otherwise."""
-    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
 
 
 @pytest.fixture
@@ -214,7 +215,7 @@ def test_it_is_queued_with_its_data_and_audited(rule):
 def test_one_at_a_time_in_each_module(rule):
     """Whoever asked, and whichever record it is of."""
     first = ask(rule)
-    with pytest.raises(storage.Refused, match="Your Preview of this module is still"):
+    with pytest.raises(storage.Refused, match="Your Preview of this module is under"):
         ask(rule)
     with pytest.raises(storage.Refused, match=f"{PAT}'s Preview .*run {first.pk}"):
         ask(rule, SAM)
@@ -244,6 +245,27 @@ def test_a_credential_that_is_missing_refuses_it(rule, monkeypatch):
     with pytest.raises(storage.Refused, match="Google Groups has .* Google Workspace"):
         ask(rule)
     assert not Run.objects.exists()
+
+
+def test_a_page_sees_only_that_a_credential_is_chosen(monkeypatch):
+    """To open it, and so to find that it can't be read, is for the press."""
+    monkeypatch.setattr(previews, "missing_credential", MISSING)
+    module = DOWNLOAD.module
+    assert "has no credential" in previews.lacking(module)
+    value = {"key": "ps-api-key-0123456789abcdef"}
+    key, _ = credentials.save("api_key", value, label="PS", actor=PAT)
+    slots.bind(slots.CORE, "parishsoft", key, actor=PAT)
+    opened, unreadable = [], slots.SlotStatus(slots.UNREADABLE)
+    monkeypatch.setattr(slots, "status", lambda *a: opened.append(a) or unreadable)
+    assert previews.lacking(module) == "" and opened == []
+    assert "has no credential that it can use" in previews.refusal(module).message
+    assert opened == [(slots.CORE, "parishsoft")]
+    # Chosen when the slot took its kind, which it no longer does.
+    slot = dataclasses.replace(
+        slots.declared(slots.CORE, "parishsoft"), kinds=("slack_token",)
+    )
+    monkeypatch.setattr(slots, "declared", lambda *_: slot)
+    assert "has no credential" in previews.lacking(module)
 
 
 def test_only_a_previews_context_gets_credentials_of_a_module_that_is_off():

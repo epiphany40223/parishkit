@@ -159,6 +159,15 @@ def test_nothing_counts_after_the_result(reader, told):
     assert len(told) == 2 and all("after the result" in text for text in told)
 
 
+def test_a_change_that_loses_something_takes_the_place_of_another(reader):
+    """As long as there is one, and each that isn't listed is counted."""
+    add, remove = (encode(Change("x", "y", "", loses)) for loses in (False, True))
+    reader._left[Change] = 3
+    got = reader.feed(remove + add * 4 + remove * 4)
+    assert [event.loses for event in got] == [True, False, False, True, True]
+    assert (reader.displaced, reader.dropped[Change]) == (2, 6)
+
+
 def test_a_flood_is_bounded(reader, told, monkeypatch):
     """Logs and changes past their limits are dropped and counted, as are
     the reports of bad lines. The rest, and the result, still arrive."""

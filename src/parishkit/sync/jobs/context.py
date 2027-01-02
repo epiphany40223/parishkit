@@ -8,7 +8,7 @@
         phase = ctx.phase("Updating groups", total=len(ctx.config.rules))
         for rule in ctx.config.rules:
             for address in missing_members(rule, key):
-                ctx.change("Add to choir@example.org", address, "Joined Choir")
+                ctx.change("Add to choir", address, "Joined it", loses=False)
                 if not ctx.preview:
                     add_member(rule, address, key)
                 ctx.count(added=1)
@@ -37,8 +37,12 @@ It runs in a process of its own, which ends with it. What it must keep to:
   exception's text can hold one, or a name: don't log it. Log the exception
   itself with ``exc_info``, of which only the type and the place are sent.
 * **Logs and changes have limits.** Past 10,000 log events or 4 MiB of them,
-  and past 5,000 changes, the rest is dropped and only counted. Fields that
+  and past 5,000 changes, the rest is dropped and only counted, those that
+  lose nothing first. Fields that
   make a log event longer than 64 KiB are left out.
+* **Say of each change whether it loses something**: ``loses=True`` if it
+  removes or overwrites what somebody may want back. Those come first in a
+  Preview's list, in whatever order the job names them.
 * **To fail, raise ``StepFailed``** with a plain reason for the administrator.
   It is no ``Exception``, so an ``except Exception`` around one record doesn't
   swallow it. Any other exception fails the job too, but only its type and
@@ -683,12 +687,13 @@ class Context:
             self.heartbeat()  # it may have waited, and a job says nothing of this
             raise missing from None
 
-    def change(self, what: str, whom: str, why: str) -> None:
-        """List one thing a Preview would do: what, to whom, and why. Outside
-        a Preview it does nothing, so a job can call it either way."""
+    def change(self, what: str, whom: str, why: str, *, loses: bool) -> None:
+        """List one thing a Preview would do: what, to whom, and why, and
+        whether it removes or overwrites something. Outside a Preview it does
+        nothing, so a job can call it either way."""
         self._outbox.check()
         if self.preview:
-            self._outbox.send(Change, what=what, whom=whom, why=why)
+            self._outbox.send(Change, what=what, whom=whom, why=why, loses=loses)
 
     def heartbeat(self) -> None:
         """Say that something was done, such as a page fetched."""

@@ -335,21 +335,21 @@ def test_the_sidebar_lists_the_module(page, app):
 
 def test_save_is_unavailable_until_something_changes(page, app):
     """Save says "No changes to save" until the form changes, and again
-    once it is changed back; Preview is unavailable with its reason."""
+    once it is changed back. Preview is available all the while: it also
+    shows what a run would do with what is saved."""
     visit(page, app.url(MODULE))
-    save_button = page.locator("#cf-save")
+    save_button, preview = page.locator("#cf-save"), page.locator("#cf-preview")
     expect(save_button).to_have_attribute("aria-disabled", "true")
     expect(page.locator("#cf-status")).to_have_text("No changes to save.")
+    expect(preview).not_to_have_attribute("aria-disabled", "true")
     field = page.locator("#f-display_name")
     field.fill("Another Parish")
     expect(save_button).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator("#cf-status")).to_have_text("")
     field.fill("Example Parish")
     expect(save_button).to_have_attribute("aria-disabled", "true")
-    expect(page.locator("#cf-preview")).to_have_attribute("aria-disabled", "true")
-    expect(page.locator("#cf-preview-reason")).to_have_text(
-        "Previews arrive in a later version of Sync."
-    )
+    expect(preview).not_to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#cf-preview-reason")).to_have_text("")
 
 
 def test_the_form_saves_in_place(page, app):

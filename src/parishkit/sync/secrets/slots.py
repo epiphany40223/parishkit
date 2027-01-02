@@ -213,6 +213,13 @@ def _binding(module: str, slot: str):
     )
 
 
+def filled(module: str, slot: str) -> bool:
+    """Whether a credential of a kind that it takes is chosen for ``module``'s
+    ``slot``. It opens none, so that one may still be unusable (``status``)."""
+    wanted, binding = declared(module, slot), _binding(module, slot)
+    return binding is not None and binding.credential.kind in wanted.kinds
+
+
 def status(module: str, slot: str) -> SlotStatus:
     """The state of ``module``'s ``slot`` (see ``SlotStatus``)."""
     wanted = declared(module, slot)

@@ -42,6 +42,11 @@
  *   (Escape and Cancel wait; a browser that closes one anyway sees it
  *   reopen), show a refusal on their own line, and give focus back to
  *   the button that opened them;
+ * - Preview, the form's second button, whose answer shows the form as it
+ *   was sent and the panel (sync/jobs/preview.html). As the panel reads
+ *   itself, the button is unavailable while a Preview of the module is under
+ *   way, its line says how this page's ended, and the panel says whether the
+ *   form was changed since (``followPreview``);
  * - leaving with unsaved changes: a dialog for links inside Sync, the
  *   browser's own prompt otherwise; the dialog is closed before leaving
  *   and on coming back from the back/forward cache, and Stay gives focus
@@ -60,6 +65,7 @@
   var sync = null;
   var SUFFIX = " · ParishKit Sync";
   var leaving = false; // True once the person chose to discard and leave.
+  var previewing = ""; // The run whose Preview the panel showed under way.
 
   /** Wires the page, when it is a module page and sync.js is there. */
   function init() {
@@ -98,6 +104,7 @@
         restore();
       }
     });
+    window.addEventListener("pagehide", forgetPreview);
     window.addEventListener("beforeunload", function (event) {
       if (!leaving && dirty()) {
         event.preventDefault();
@@ -112,6 +119,7 @@
       form.querySelectorAll("[data-cf-type]").forEach(showVariant);
       gate(form);
     });
+    followPreview();
   }
 
   /* ---- Changes and Save (UI-R-013) ------------------------------------- */
@@ -148,11 +156,17 @@
 
   /**
    * Whether a form holds unsaved edits: a refused form shows what was
-   * submitted, not what is saved; otherwise any field that differs from
-   * what the server rendered, or a list with an item added or removed.
+   * submitted, not what is saved, as does one whose Preview tries edits;
+   * otherwise any edit since.
    */
   function changed(form) {
-    return form.hasAttribute("data-refused") || serialize(form, false) !== serialize(form, true) ||
+    return form.hasAttribute("data-refused") || edited(form);
+  }
+
+  /** Whether any field differs from what the server rendered, or a list has
+      an item added or removed. */
+  function edited(form) {
+    return serialize(form, false) !== serialize(form, true) ||
       Array.prototype.some.call(form.querySelectorAll("[data-cf-items]"), function (list) {
         return !list.matches(":disabled") && keysOf(list).join(",") !== list.getAttribute("data-cf-keys");
       });
@@ -171,6 +185,7 @@
    * available (adding is the change).
    */
   function gate(form) {
+    noteSince(form);
     var save = form.querySelector("button[type=submit][data-reason-prerequisite]");
     if (!save || form.hasAttribute("data-stale") || form.hasAttribute("data-locked") || form.hasAttribute("data-new")) {
       return;
@@ -345,8 +360,11 @@
     return text.replace(/\r\n?/g, "\n").trim();
   }
 
+  // A form that an answer drew again from what was sent.
+  var SENT = "form[data-refused], form[data-tried]";
+
   /**
-   * After a save was refused: the answer drew the form again from what was
+   * After a save was refused, or a Preview: the answer drew the form again from what was
    * sent, which leaves out the other types' fields. Theirs on the old form
    * take the place of the new ones, so what was typed there is still kept
    * until a save. A stored type that is none of the choices isn't drawn
@@ -360,7 +378,7 @@
       if (!drawn) {
         return putBackUnknown(old);
       }
-      if (drawn === old || !drawn.hidden || !drawn.closest("form[data-refused]")) {
+      if (drawn === old || !drawn.hidden || !drawn.closest(SENT)) {
         return false;
       }
       drawn.replaceWith(old);
@@ -378,7 +396,7 @@
   function putBackUnknown(variant) {
     var before = variant.parentNode.querySelector("[data-cf-type]");
     var select = before && document.getElementById(before.id);
-    if (!select || select === before || !select.closest("form[data-refused]")) {
+    if (!select || select === before || !select.closest(SENT)) {
       return false;
     }
     var choice = Array.prototype.filter.call(before.options, function (option) {
@@ -591,6 +609,9 @@
       // Only a region the helper swaps (data-cf-region), never a status
       // line written inside one (switch-status-…), which is no swap and
       // must not move focus.
+      if (region.id === "cf-preview-region") {
+        followPreview();
+      }
       if (!region.hasAttribute || !region.hasAttribute("data-cf-region")) {
         return;
       }
@@ -635,6 +656,86 @@
       url.searchParams.delete("tab");
     } else {
       url.searchParams.set("tab", name);
+    }
+  }
+
+  /* ---- Preview ------------------------------------------------------------- */
+
+  /** What the panel's answer says of itself (its first element), or null. */
+  function previewState() {
+    return document.querySelector("#cf-preview-region [data-cf-preview-state]");
+  }
+
+  /**
+   * After the panel was drawn, by its own read, a page of its list, Cancel or
+   * with the form: it reads itself again from the page shown; the button
+   * is unavailable while a Preview of the module is under way, or as long
+   * as a credential is missing (a form that is out of date or locked keeps
+   * its own reason), with a link to one that this page doesn't show; and
+   * when the Preview that the panel showed has ended, the button's line says
+   * how, unless it was cancelled here, which the panel's line says.
+   */
+  function followPreview() {
+    var state = previewState();
+    if (!state) {
+      return;
+    }
+    document.getElementById("cf-preview-region").setAttribute("data-poll", state.getAttribute("data-address"));
+    var button = document.getElementById("cf-preview");
+    var form = button && button.form;
+    var runs = document.getElementById("cf-preview-runs");
+    if (button && !form.hasAttribute("data-stale") && !form.hasAttribute("data-locked")) {
+      var words = state.getAttribute("data-busy") || button.getAttribute("data-lacking");
+      button.setAttribute("data-reason-prerequisite", words);
+      if (words) {
+        sync.addReason(button, "prerequisite");
+      } else {
+        sync.removeReason(button, "prerequisite");
+      }
+      runs.hidden = !state.hasAttribute("data-elsewhere");
+    }
+    var run = state.getAttribute("data-run") || "";
+    var said = state.getAttribute("data-said") || "";
+    if (button && said && run === previewing && !state.hasAttribute("data-answered")) {
+      sync.say(sync.statusLine(button), said, state.getAttribute("data-kind"));
+    }
+    previewing = said ? "" : run;
+    document.querySelectorAll("form[data-cf-form]").forEach(noteSince);
+  }
+
+  /**
+   * Shows in the panel that the form holds something else than what the
+   * Preview tries: that it was changed since, if it was drawn with just that,
+   * by the answer to Preview, or as saved when that is what it tries; or
+   * else that it was never the same. The server says the same of a page as
+   * it is opened (modules/views.py, ``shows_what_it_tries``).
+   */
+  function noteSince(form) {
+    var note = document.querySelector("[data-cf-preview-since]");
+    var state = note && previewState();
+    if (!state) {
+      return;
+    }
+    var base = form.querySelector('input[name="base"]');
+    var tried = form.getAttribute("data-tried") === state.getAttribute("data-run") ||
+      (!!base && base.value === state.getAttribute("data-saved") && !form.hasAttribute("data-refused"));
+    note.hidden = !tried || !edited(form);
+    document.querySelector("[data-cf-preview-other]").hidden = tried;
+  }
+
+  /**
+   * On leaving the page: the browser may keep it as it is, and Back would
+   * show the people in the panel to whoever is there then. The panel reads
+   * itself again when the page comes back, which needs a session. Its box
+   * stays as it is, so that the browser finds the place on the page again.
+   */
+  function forgetPreview() {
+    var region = document.getElementById("cf-preview-region");
+    var panel = region && region.querySelector(".cf-preview");
+    if (panel) {
+      panel.style.height = panel.getBoundingClientRect().height + "px";
+      panel.replaceChildren();
+      region.pkShown = null; // so that sync.js draws the same answer again
     }
   }
 

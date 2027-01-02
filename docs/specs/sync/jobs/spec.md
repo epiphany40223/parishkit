@@ -391,7 +391,8 @@ counted, and it missed nothing. It runs at its next time.
   when its settings or another part of the module's had a problem before that
   a save would leave, when the
   module or one of its producers has no credential that it can use, and during
-  an update.
+  an update. So it is when the module's whole settings are larger than 2 MiB
+  (*Proposed*).
 - **One that waits goes on after an update or a restart.** If the update
   changed the module's `config_version`, its document is of the old one, so it
   is skipped and asks to be previewed again.
@@ -468,8 +469,10 @@ reference for a module's author; this is what it holds:
 - `ctx.phase(name, total=..., unit=...)` — a progress phase with
   `advance(n)`.
 - `ctx.count(added=..., removed=..., …)` — adds to the step's counts.
-- `ctx.change(what, whom, why)` — one line of a Preview's list. It does
-  nothing outside a Preview, so a job can call it either way.
+- `ctx.change(what, whom, why, loses=…)` — one line of a Preview's list. It
+  does nothing outside a Preview, so a job can call it either way. `loses`
+  must be given: whether it removes or overwrites something. Those lines come
+  first in the list, in whatever order the job names them.
 - `ctx.looking_up(kind, id, gone=…)` — a `with` block that asks a service about
   one entity. `gone` says of an exception whether it is the service's own word
   that there is no such entity. Then the entity is stored as missing and
@@ -604,7 +607,7 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 | `log` | `level`, `msg`, `fields` |
 | `counts` | `added`, `removed`, `updated`, `unchanged`, `errors` |
 | `heartbeat` | — |
-| `change` | `what`, `whom`, `why`, for a Preview's list |
+| `change` | `what`, `whom`, `why`, `loses`, for a Preview's list |
 | `result` | `status`, `summary`, `reason`, `where` (the place in Sync's code of an unexpected exception), `crashed` (whether there was one; without it, no) |
 
 A heartbeat is sent by working code (a page fetched, a request answered),
@@ -641,7 +644,8 @@ anything, and must cost no more than its own run:
   logged without its contents, the first 20 one by one and the rest as a
   number.
 - A step's log events past 10,000, or past 4 MiB in all, and its changes past
-  5,000 are dropped, and their number is logged. The place of a crash can't be
+  5,000 are dropped, and their number is logged. Of the changes, those that
+  lose nothing are dropped first. The place of a crash can't be
   among them, as it comes with the `result`.
 - The first `result` stands. Whatever follows it is skipped, another `result`
   too.

@@ -20,7 +20,7 @@ one is rendered, so it never focuses an empty one.
 <div class="notice notice-danger error-summary" tabindex="-1">
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
   <div class="notice-body">
-    <p class="notice-title">{% if form.problems > 1 %}Fix {{ form.problems }} problems to save{% else %}Fix this problem to save{% endif %}</p>
+    <p class="notice-title">Fix {% if form.problems > 1 %}{{ form.problems }} problems{% else %}this problem{% endif %} to {% if form.previewing %}preview{% else %}save{% endif %}</p>
     <ul>{% for entry in form.summary %}<li><a href="{{ entry.href }}" data-error-for="{{ entry.id }}">{% include "sync/modules/entry.html" %}</a></li>{% endfor %}{% for entry in form.general %}<li{% if entry.inside %} data-error-inside="{{ entry.inside }}"{% endif %}>{% include "sync/modules/entry.html" %}</li>{% endfor %}</ul>
   </div>
 </div>

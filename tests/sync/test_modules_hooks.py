@@ -144,13 +144,12 @@ def test_a_reference_has_its_template_whatever_the_reason(monkeypatch):
     assert drawn["notify"] == "sync/modules/field_text.html"
 
 
-def test_placeholder_previews_start_nothing(signed_in):
-    """#2214 replaces ``preview.html``, and adds what a Preview needs (jobs
-    spec, Preview runs): until then the button says why it can't."""
+def test_a_preview_says_which_credential_it_lacks(signed_in):
+    """Beside its button, which is unavailable for that."""
     for page in (PAGE, address(rule())):
         html = body(signed_in.get(page))
-        assert re.search(r'id="cf-preview" aria-disabled="true"', html)
-        assert f">{runs.PREVIEWS}</span>" in html
+        assert re.search(r'id="cf-preview"[^>]* aria-disabled="true"', html)
+        assert "ParishSoft download has no credential that it can use" in html
 
 
 def test_placeholder_the_schedule_tab_runs_nothing(signed_in):
@@ -674,5 +673,7 @@ def test_only_what_shows_the_slots_reads_their_states(
     monkeypatch.setattr(slots, "status", status)
     headers = {**SCRIPT, "X-ParishKit-Region": region} if region else {}
     html = body(signed_in.get(PAGE, headers=headers))
-    assert asked == [(GROUPS, "google")] * asks
+    # Each once, for its section. The Preview button opens none.
+    assert (asked.count((GROUPS, "google")), bool(asked)) == (asks, bool(asks))
+    assert len(asked) == len(set(asked))
     assert ("cf-credentials" in html) is bool(asks)
