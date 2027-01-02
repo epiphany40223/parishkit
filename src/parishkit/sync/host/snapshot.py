@@ -11,13 +11,16 @@ cut at any moment leaves either a whole snapshot with its name, or none.
 ``prune`` removes the last update's, before anything is downloaded, so there is never
 more than one. Nobody needs it then: the release that runs has its own database. **A
 change that failed keeps its snapshot**, which is its only way back: in a run that goes
-on with one, nothing here removes or makes any.
+on with such a change, nothing here removes or makes any. But one that failed before its
+snapshot was whole has none to keep, as when the old Sync did not start again after a
+failed copy. Task 13.3 sees to that.
 
 Until the change begins, whatever fails here ends with the old Sync started again.
 """
 
 import contextlib
 import hashlib
+from dataclasses import replace
 
 from parishkit.hosttools import statefiles
 from parishkit.hosttools.durable import (
@@ -39,8 +42,9 @@ from . import calls, failed, paths, preflight, state
 # What ``durable`` raises: each is told as a failure of the hook.
 ERRORS = (OSError, Mislinked, NotFlushed, NotRemoved, TimedOut, TooLarge, Untrusted)
 WHAT = "copying Sync's database"
-# How long root's copy may take, and reading it again for its sha256, in seconds.
-COPY_LIMIT, READ_LIMIT = copies.LIMIT, 900.0
+# How long each of the two copies, and reading root's again for its sha256, may take for
+# the largest database, in seconds; and for an empty one (``_within``).
+COPY_LIMIT, READ_LIMIT, LEAST = calls.limit("backup"), 900.0, 300.0
 # The hook's limit, which a test adds up from its parts.
 LIMITS = {"backup": 4700.0}
 MIB = preflight.MIB
@@ -98,6 +102,14 @@ def needs(context, others):
     return {paths.STATE_DIR: 2 * size + (0 if here == there else preflight.MARGIN)}
 
 
+def _within(size, longest):
+    """The limit of what takes ``longest`` at most for the largest database, for one of
+    ``size`` bytes, in seconds: Sync is down meanwhile, mostly for a small one."""
+    if size is None:
+        return longest
+    return LEAST + (longest - LEAST) * min(1.0, size / copies.LARGEST)
+
+
 @contextlib.contextmanager
 def _place(store, what):
     """Sync's state directory, open, once it is proved to be root's alone. What fails
@@ -143,9 +155,9 @@ def backup(context):
     store = context.store
     with _place(store, WHAT) as at:
         _removed(store, at)  # What ``prune`` could not.
-        _room(context, at)
+        live = _room(context, at)
         try:
-            size, sha256 = _made(context, at)
+            size, sha256 = _made(context, at, live)
             _named(store, context.running, size, sha256)
         except (HookFailed, *ERRORS):
             # Sync starts again next, and needs the room.
@@ -163,15 +175,16 @@ def backup(context):
 
 
 def _room(context, at):
-    """``HookFailed`` unless there is room for two copies of the database, and the
-    margin. It may have grown since the update began to look, but not any more."""
+    """The database's size, if it is known. ``HookFailed`` unless there is room for two
+    copies, and the margin. It may have grown since the update began to look, but it
+    cannot any more."""
     size = preflight.database_size(context.store)
     if size is None:
         context.note(
             f"Sync's database is not at {preflight.DATABASE}, so nothing says whether "
             "its copy has room. The update goes on without that check."
         )
-        return
+        return None
     if found := too_large(size):
         context.note(". ".join(found))
         raise HookFailed(found[0])
@@ -182,15 +195,20 @@ def _room(context, at):
             f"{paths.STATE_DIR} has {has} free, and {WHAT} needs "
             f"{-(-need // MIB):,} MiB there"
         )
+    return size
 
 
-def _made(context, at):
-    """Have Sync copy its database, and root copy that; root's size and sha256."""
+def _made(context, at, live):
+    """Have Sync copy its database, of ``live`` bytes, and root copy that; root's size
+    and sha256."""
     store, user = context.store, copies.IMAGE_USER
     work = store.make_dir_at(at, paths.SNAPSHOT_WORK.name, 0o700, user, user)
     try:
+        limit = _within(live, COPY_LIMIT)
         ended = calls.OneOffs(context.run_id).result(
-            context.run, "backup", WHAT, image=context.running.image
+            lambda call: context.run(replace(call, limit=min(call.limit, limit))),
+            *("backup", WHAT),
+            image=context.running.image,
         )
         if status(ended) != 0:
             for line in failed.whole(ended):
@@ -217,8 +235,12 @@ def _roots(store, at, source):
         raise HookFailed(larger[0])
     copy, temporary = store.make_private_at(at, paths.SNAPSHOT_NEW.name)
     try:
-        if store.copy_open(source, copy, size, COPY_LIMIT, WHAT) != size:
-            raise HookFailed(f"{WHAT} failed: Sync's own copy got smaller meanwhile")
+        limit = _within(size, COPY_LIMIT)
+        copied = store.copy_open(source, copy, size, limit, WHAT)
+        if (copied, store.fstat(source).st_size) != (size, size):
+            raise HookFailed(
+                f"{WHAT} failed: Sync's own copy changed its size meanwhile"
+            )
         store.flush_open(WHAT, str(paths.SNAPSHOT), copy)
         store.link_new(copy, at, [paths.SNAPSHOT.name])
         if temporary is not None:
@@ -236,15 +258,24 @@ def _sha256(store, at, size):
     what = "reading the snapshot again"
     fd = store.open_read_at(at, paths.SNAPSHOT.name)
     try:
-        header = store.pread(fd, len(copies.HEADER), 0)
-        for part in store.chunks_of(fd, size, READ_LIMIT, what):
+        header = store.pread(fd, 32, 0)
+        for part in store.chunks_of(fd, size, _within(size, READ_LIMIT), what):
             found.update(part)
             read += len(part)
     finally:
         store.close(fd)
-    if header != copies.HEADER or read != size:
+    if read != size or _size_in(header) != size:
         raise HookFailed(f"{WHAT} failed: the copy is no whole SQLite database")
     return found.hexdigest()
+
+
+def _size_in(header):
+    """The size in bytes that an SQLite database's first 32 bytes give it, or None: its
+    page size, in which 1 stands for 65,536, times its number of pages."""
+    if len(header) < 32 or not header.startswith(copies.HEADER):
+        return None
+    page = int.from_bytes(header[16:18], "big")
+    return (65536 if page == 1 else page) * int.from_bytes(header[28:32], "big")
 
 
 def problem(fields):

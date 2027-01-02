@@ -2378,7 +2378,8 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
    `snapshot.sqlite3`. As for [`backup DIR`](#backup-and-restore), Sync's user could
    still write to the first copy, so root never uses that one. It must be a plain file
    of that user's with one name.
-5. Root reads its copy again: it must be a whole SQLite database, and its sha256 is taken.
+5. Root reads its copy again: it must be an SQLite database of the size that its own
+   header gives, and its sha256 is taken. Sync's copy must still have that size too.
 6. **`snapshot.for` is written last**, with the release, its image, and the copy's size
    and sha256. Only this makes the snapshot count.
 7. `snapshotting/` is removed.
@@ -2389,21 +2390,27 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
 - **After a cut** in this hook the next run starts the old Sync again, as for every cut
   before the change. Sync's own copy may still be running then. That is no harm: it only
   reads, as `backup DIR` does beside a running Sync. The next update removes what the cut
-  left.
+  left. That is so after a signal too: until then the parts of the copies take room.
 - **A failure** ends the update, and the old Sync starts. What was copied is removed at
   once, since Sync needs the room.
 - **There is never more than one.** The last update's goes before anything is downloaded:
   nobody needs it then, as the release that runs has its own database. **A failed
   change's is never removed or replaced:** it is the only way back, so a run that goes on
-  with such a change makes none and keeps that one.
+  with such a change removes none, and the engine asks for none.
+- **A failed change may have none.** If the copy fails in an update by hand, and then the
+  old Sync does not start either, the change is marked failed before there is a snapshot.
+  A `--resume` of it must make one before it changes anything, which is task 13.3's.
 - **A database over 2 GiB is not updated**, as `backup DIR` copies no more either
   (`backup.LARGEST`). That stops security fixes too. So `preflight` refuses it while
   Sync still runs, `--check` shows it, and both say what to do: set the size cap in
   Settings, under Logs, to 1,024 MB or less. The cap is for the whole database, and Sync
   then deletes its oldest logs. An updater that only hands over doesn't ask: the new one
   may allow more.
-- **Sync is down meanwhile.** Each of the two copies may take 30 minutes and the second
-  reading 15, as long as those limits are not measured (15.4).
+- **Sync is down meanwhile.** The limits grow with the database, from 5 minutes for each
+  of the two copies and for the second reading to 30, 30 and 15 for one of 2 GiB, as long
+  as they are not measured (15.4). The old Sync's start comes on top. So for 2 GiB Sync
+  is down for about 1 hour 50 minutes at the most after a failure, and for 2 hours after a
+  kill.
 
 ### Cleaning up, room and releases
 

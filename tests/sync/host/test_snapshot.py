@@ -12,6 +12,7 @@ import errno
 import hashlib
 import json
 import re
+import sqlite3
 
 import pytest
 from hosttools.fakefs import PowerCut
@@ -21,6 +22,7 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT
 from parishkit.hosttools.records import dumped
 from parishkit.hosttools.supervise import Interrupted
+from parishkit.sync import dbcopy
 from parishkit.sync.host import backup as copies
 from parishkit.sync.host import before, calls, oneoff, paths, preflight, snapshot, state
 
@@ -185,6 +187,11 @@ def second_name(host, place):
         lambda host, place: host.plant(place, DB),  # Root's.
         lambda host, place: host.plant(place, DB[1:] + b"x", uid=USER, gid=USER),
         lambda host, place: host.plant(place, b"", uid=USER, gid=USER),
+        lambda host, place: host.plant(place, b"x" + DB[1:], uid=USER, gid=USER),
+        # Cut short, with only the header, and with something behind its last page.
+        lambda host, place: host.plant(place, DB[:-1], uid=USER, gid=USER),
+        lambda host, place: host.plant(place, DB[:20], uid=USER, gid=USER),
+        lambda host, place: host.plant(place, DB * 2, uid=USER, gid=USER),
     ],
 )
 def test_what_is_no_database_of_syncs_user_is_never_a_snapshot(host, put):
@@ -198,7 +205,48 @@ def test_a_copy_that_gets_smaller_is_refused(host, monkeypatch):
     real = durable.Durable.copy_open
     short = lambda self, *given: real(self, *given) - 1  # noqa: E731
     monkeypatch.setattr(durable.Durable, "copy_open", short)
-    refused(host, "got smaller meanwhile")
+    refused(host, "changed its size meanwhile")
+
+
+def test_a_copy_that_sync_still_writes_is_refused(host, monkeypatch):
+    """What root has then is cut, though it has the size that it began with."""
+    real = durable.Durable.copy_open
+
+    def grows(self, source, *given):
+        copied = real(self, source, *given)
+        host._lookup(paths.SNAPSHOT_WORK / copies.COPY).content += b"more"
+        return copied
+
+    monkeypatch.setattr(durable.Durable, "copy_open", grows)
+    refused(host, "changed its size meanwhile")
+
+
+def test_a_snapshot_that_reads_shorter_than_it_was_is_refused(host, monkeypatch):
+    real = durable.Durable.chunks_of
+
+    def short(self, *given):
+        for part in real(self, *given):
+            yield part[:-1]
+
+    monkeypatch.setattr(durable.Durable, "chunks_of", short)
+    refused(host, "no whole SQLite database")
+
+
+@pytest.mark.parametrize("page", [512, 4096, 65536])
+def test_what_syncs_own_backup_writes_has_the_size_in_its_header(host, tmp_path, page):
+    """SQLite's own file, from a database in WAL mode as Sync's is."""
+    with contextlib.closing(sqlite3.connect(tmp_path / "live")) as live:
+        live.execute(f"PRAGMA page_size = {page}")
+        live.execute("PRAGMA journal_mode = WAL")
+        live.execute("CREATE TABLE things (words)")
+        live.executemany("INSERT INTO things VALUES (?)", [("x" * 999,)] * 300)
+        live.commit()
+        dbcopy.backup(tmp_path / "live", tmp_path / "copy")
+    data = (tmp_path / "copy").read_bytes()
+    assert len(data) > 300_000
+    host.podman.answers["backup"] = lambda *_: Outcome(acts=writes(host, data))
+    snapshot.backup(Hook(host))
+    assert host.read(paths.SNAPSHOT) == data
 
 
 def test_a_backup_that_fails_says_why_and_its_container_goes(host):
@@ -513,6 +561,8 @@ def test_the_name_has_each_field_in_its_form(field, value):
 
 
 def test_the_hook_has_time_for_all_of_it(host):
+    database(host, 1)
+    host.fs_unlink(preflight.DATABASE)  # So it has the longest limit.
     host.podman.answers["backup"] = lambda *_: Outcome(1, leaves=True)
     with pytest.raises(HookFailed):
         snapshot.backup(Hook(host))
@@ -525,6 +575,27 @@ def test_the_hook_has_time_for_all_of_it(host):
     assert re.search(row, PLAN.read_text()), total
 
 
+def test_a_smaller_database_has_less_time(host, monkeypatch):
+    """Sync is down meanwhile. One of unknown size has the longest."""
+    monkeypatch.setattr(copies, "LARGEST", 4 * len(DB))
+    given = []
+    for name in ("copy_open", "chunks_of"):
+        real = getattr(durable.Durable, name)
+
+        def noted(self, *args, _real=real):
+            given.append(args[-2])
+            return _real(self, *args)
+
+        monkeypatch.setattr(durable.Durable, name, noted)
+    snapshot.backup(Hook(host))
+    assert [host.calls[-1].limit, *given] == [675.0, 675.0, 450.0]
+    host.fs_unlink(preflight.DATABASE)
+    snapshot.backup(Hook(host))
+    assert host.calls[-1].limit == snapshot.COPY_LIMIT
+    assert snapshot._within(copies.LARGEST + 1, 900.0) == 900.0
+
+
 def test_a_copy_that_takes_too_long_is_given_up(host, monkeypatch):
-    monkeypatch.setattr(snapshot, "COPY_LIMIT", -1.0)
+    limits = iter([60.0, -1.0])  # Sync's own copy, and root's.
+    monkeypatch.setattr(snapshot, "_within", lambda *_: next(limits))
     refused(host, "did not finish within its limit")

@@ -1748,6 +1748,10 @@ updater still refuses, so a host that took it over stays as it was.
   - **`schema_read` moved to 11.2,** which adds the command that it runs.
 
   What the next tasks need to know:
+  - **13.3:** a change that failed before its snapshot was whole has none, and the
+    engine asks for no `backup` in a `--resume`. While `migrations` is `none`, such a
+    run must make one before it changes anything, or refuse; once migrations may have
+    begun, never. With a test.
   - **13.4:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
     release, and the file's size and sha256, before anything is changed.
   - **14.5:** `backup` removes the last snapshot before it makes its own. The run's
