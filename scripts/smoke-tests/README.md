@@ -45,6 +45,39 @@ that organization (counts only, no record values). That confirms which field
 ParishKit should keep Members on
 ([#1554](https://github.com/epiphany40223/parishkit/issues/1554)).
 
+### What Sync's download will find (read-only)
+
+`parishsoft-download.py` loads once what Sync will load, all rosters included,
+and says whether the answers are as Sync expects
+([#2219](https://github.com/epiphany40223/parishkit/issues/2219)):
+
+```sh
+scripts/smoke-tests/parishsoft-download.py \
+  --api-key-file /opt/parishkit/credentials/parishsoft-api-key.txt \
+  --organization-id 12345 --send
+```
+
+Without the number it asks only which organizations the key opens, and shows
+their names and numbers: another parish's data is never loaded by mistake.
+
+It takes a minute or two and about as many requests as the parish has
+ministries and workgroups. It can send nothing but the reads that it lists
+without `--send`, and it writes no file. It prints counts, sizes, seconds,
+ParishSoft's names of fields, and the parish's name in its first line: no
+person, ministry or workgroup, and no traceback. The last lines say what
+differs, and it exits 1 if anything does. It needs Sync's packages
+(`pip install '.[sync]'`).
+
+What it can't tell:
+
+- It loads every roster. Sync will load only those that its rules use, so a
+  fault in another roster wouldn't stop Sync's download.
+- Families, family groups and the rosters name no organization. Only the
+  request says whose they should be.
+- If the key opens several organizations, the lists of members, ministries and
+  workgroups can bring another parish's rows. They are counted and dropped, and
+  nothing of them is shown.
+
 ## Google (read-only)
 
 Use `google-api.py` for a read-only service-account or user-OAuth check, and
