@@ -89,7 +89,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import datetime
-from functools import cached_property, partial
+from functools import cached_property
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -650,16 +650,23 @@ class Context:
         asked: datetime,
         complete: bool,
         gone: Iterable[int | str] = (),
+        check: Callable[[], None] = lambda: None,
     ) -> None:
         """Store what a service calls the entities of ``kind``, and which of
         them are missing (``names.saw``, which says what each argument is).
         ``asked`` is taken before the request is sent, and ``complete`` is
-        only for a service's whole list. In a Preview it does nothing."""
+        only for a service's whole list. ``check`` raises if the answer may not
+        be used any more, such as after a change of the credential. It is called
+        in the transaction that stores, so nothing can change in between. In a
+        Preview it does nothing."""
         self._outbox.check()
         if not self.preview:
-            store = partial(
-                names.saw, kind, found, asked=asked, complete=complete, gone=gone
-            )
+
+            def store():
+                """Called within one transaction."""
+                check()
+                names.saw(kind, found, asked=asked, complete=complete, gone=gone)
+
             self.state._when_unlocked(store)
 
     @contextmanager

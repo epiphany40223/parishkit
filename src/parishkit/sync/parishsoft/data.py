@@ -47,7 +47,10 @@ import datetime as dt
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, NamedTuple, Self
+
+from django.db import DatabaseError
+from django.utils import timezone
 
 from parishkit.parishsoft import (
     ParishSoftClient,
@@ -63,15 +66,27 @@ from parishkit.parishsoft import (
     normalize_dates,
     normalize_member_email,
 )
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs.context import Context, StepFailed
 from parishkit.sync.jobs.datasets import Writer
 from parishkit.sync.jobs.missing import MissingReference
 from parishkit.sync.jobs.wanted import Wanted
+from parishkit.sync.modules import lookups
+from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use, numbered
+from parishkit.sync.secrets import slots
 
 LOGGER = logging.getLogger(__name__)
 DATASET = "parishsoft.core"
-COLLECTIONS = ("asked", "families", "members", "rosters", "rows", "settings")
+COLLECTIONS = (
+    "asked",
+    "families",
+    "members",
+    "organization",
+    "rosters",
+    "rows",
+    "settings",
+)
 # What ParishSoft must give of a ministry's rows. Without the dates no term
 # counts, and without the role nobody leads anything.
 TERM = frozenset({"startDate", "endDate", "ministryRoleName"})
@@ -79,7 +94,7 @@ TERM = frozenset({"startDate", "endDate", "ministryRoleName"})
 # ParishSoft doesn't list. Nor may so many people, if the rows name nobody else:
 # those of one roster make it ``Unusable``, and those of a whole kind or of all
 # rosters end the download.
-# Proposed, until a real answer has shown what is usual.
+# A real parish had 2 such rows in 17,400, each alone in its roster.
 UNKNOWN_ROWS, UNKNOWN_SHARE = 10, 0.10
 UNKNOWN_PEOPLE = 3
 # A roster is ``MostlyUnusable`` with ``UNKNOWN_ROWS``, if they are more than this
@@ -354,10 +369,11 @@ class Parish:
 
 @dataclass
 class Counts:
-    """What the download says in the log of the rosters' rows, apart from who
-    they are. ``rows`` is all of them. ``unknown`` name somebody who isn't among
-    ParishSoft's active people, ``former`` a member with another family than the
-    member's own, and ``undated`` a ministry's member without any date.
+    """What the download says in the log: how many active ``families``,
+    ``members`` and ``rosters`` it kept, and of the rosters' rows, apart from who
+    they are, the following. ``rows`` is all of them. ``unknown`` name somebody who
+    isn't among ParishSoft's active people, ``former`` a member with another family
+    than the member's own, and ``undated`` a ministry's member without any date.
     ``unusable`` are rosters, not rows (``Unusable``)."""
 
     rows: int = 0
@@ -365,6 +381,9 @@ class Counts:
     former: int = 0
     undated: int = 0
     unusable: int = 0
+    families: int = 0
+    members: int = 0
+    rosters: int = 0
 
 
 @dataclass
@@ -400,27 +419,119 @@ class Strangers:
             )
 
 
+class LoadFailed(Exception):
+    """The load ended with ``error``, whose own words may hold anybody's data."""
+
+    def __init__(self, error: Exception):
+        super().__init__(type(error).__name__)
+        self.error = error
+
+
+def organization() -> int:
+    """The number of the organization that is the parish's, as Settings has it. The
+    step fails if nobody has confirmed one: the key may open another parish."""
+    number = (
+        CoreSettings.objects.filter(pk=1)
+        .values_list("parishsoft_organization_id", flat=True)
+        .first()
+    )
+    if number is None:
+        raise StepFailed(
+            "No ParishSoft organization is confirmed. Confirm it under Settings > "
+            "ParishSoft."
+        )
+    return number
+
+
+class Source(NamedTuple):
+    """Whose data a download loads, and with what: the organization's number, and
+    the mark of the key (``slots.version``)."""
+
+    organization: int
+    key: str
+
+
+def source() -> Source:
+    """What a download goes by now. Whoever loads asks before it reads the key: if
+    that is changed in between, the mark is the older one, and the data isn't
+    used."""
+    return Source(organization(), slots.version(slots.CORE, "parishsoft"))
+
+
 def make(
     ctx: Context,
     client: ParishSoftClient,
     *,
+    source: Source,
     today: dt.date,
     progress: Callable[[str, int], None] | None = None,
 ) -> Counts:
     """Load from ParishSoft what the readers want (``ctx.wanted``), and write the
     dataset. This is the only way to make it, so that what is loaded and what
     ``store`` takes it for can't differ. ``today`` is the parish's day, by which
-    the terms of a ministry count: the container's own clock may be a day ahead."""
-    loaded = load_families_and_members(
-        client,
-        active_only=True,
-        parishioners_only=False,
-        rosters=choice(ctx.wanted),
-        today=today,
-        rows_follow_member=True,
-        progress=progress,
-    )
-    return store(ctx, loaded, today=today)
+    the terms of a ministry count: the container's own clock may be a day ahead.
+
+    Nothing is asked unless ``client`` loads the organization of the settings, and
+    nothing is kept if that or the key was changed meanwhile. What ends the load is
+    raised as ``LoadFailed``, but for a stop. What the shared code logs meanwhile is
+    left out, as it quotes ParishSoft's answers.
+
+    The names of what the settings refer to are stored too, and what is missing."""
+    if client.config.organization_id != source.organization:
+        raise ValueError("The client doesn't load the parish's own organization.")
+    unchanged(source)
+    rosters, asked = choice(ctx.wanted), timezone.now()
+    try:
+        with lookups.quiet():
+            loaded = load_families_and_members(
+                client,
+                active_only=True,
+                parishioners_only=False,
+                rosters=rosters,
+                today=today,
+                rows_follow_member=True,
+                progress=progress,
+            )
+    except Exception as error:
+        raise LoadFailed(error) from None
+    counts = store(ctx, loaded, today=today)
+    try:
+        store_names(ctx, loaded, source, asked)
+    except DatabaseError:
+        # The next run stores them. The data is what the other jobs wait for.
+        ctx.log.warning("Sync couldn't store ParishSoft's names.", exc_info=True)
+    unchanged(source)  # else the step fails, and nobody sees the dataset
+    return counts
+
+
+def store_names(
+    ctx: Context, loaded: ParishSoftData, source: Source, asked: dt.datetime
+) -> None:
+    """Store what the ministries and workgroups are called now, and which are
+    missing. Of a kind that no setting uses, no list was loaded."""
+    for kind, listed in (
+        (MINISTRY, loaded.ministry_types),
+        (MEMBER_WORKGROUP, loaded.member_workgroups),
+        (FAMILY_WORKGROUP, loaded.family_workgroups),
+    ):
+        if listed:
+            found = {number: Found(each["name"]) for number, each in listed.items()}
+            ctx.saw(
+                kind,
+                found,
+                asked=asked,
+                complete=True,
+                check=lambda: unchanged(source),
+            )
+
+
+def unchanged(before: Source) -> None:
+    """End the step if Settings or Credentials say something else by now."""
+    if source() != before:
+        raise StepFailed(
+            "Sync's connection to ParishSoft was changed while the data was loaded, "
+            "so the data wasn't used. The next run uses the new connection."
+        )
 
 
 def choice(wanted: Wanted) -> RosterChoice:
@@ -459,6 +570,7 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
 
     counts, all_rows = Counts(), Strangers("ministries and workgroups")
     with ctx.datasets.write(DATASET, *COLLECTIONS) as out:
+        out.add("organization", {"number": data.organization_id})
         for module, number in ctx.wanted.settings.items():
             out.add("settings", {"module": module, "number": number})
         # By the loader's own numbers: a record may have its ID as text.
@@ -502,6 +614,7 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
             all_rows.people |= seen.people
         all_rows.check()
     counts.rows, counts.unknown = all_rows.rows, all_rows.unknown
+    counts.families, counts.members = len(data.families), len(data.members)
     return counts
 
 
@@ -573,7 +686,7 @@ def add_roster(
             counts.undated += not (row.get("startDate") or row.get("endDate"))
         if not counted:
             continue
-        role = row.get("ministryRoleName") or ""
+        role = (row.get("ministryRoleName") or "") if kind == MINISTRY else ""
         out.add("rows", {"kind": kind, "id": entity_id, "person": person, "role": role})
     name, unusable = roster["name"] or "", ""
     if own.nobody_known():
@@ -591,6 +704,7 @@ def add_roster(
             own.unknown,
             own.rows,
         )
+    counts.rosters += 1
     record = {"kind": kind, "id": entity_id, "name": name, "unusable": unusable}
     out.add("rosters", record)
 
@@ -620,11 +734,17 @@ def kept(record: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:
 
 def load(ctx: Context) -> Parish:
     """The data that this run's download made. All of it is read, and so known
-    to be whole, before anything is returned."""
+    to be whole, before anything is returned. The step fails if another organization
+    was confirmed since: nobody's groups are filled with another parish's people."""
 
     def read(collection: str) -> Iterable[dict[str, Any]]:
         return ctx.datasets.read(DATASET, collection)
 
+    if [each["number"] for each in read("organization")] != [organization()]:
+        raise StepFailed(
+            "The ParishSoft organization was changed after the data was loaded, so "
+            "the data wasn't used. The next run loads the right one."
+        )
     families = {each["id"]: Family(each["record"]) for each in read("families")}
     members = {}
     for each in read("members"):

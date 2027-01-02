@@ -45,6 +45,14 @@ def climbs(url: str) -> bool:
     return any(unquote(part) in (".", "..") for part in urlsplit(url).path.split("/"))
 
 
+class Unreachable(Failed):
+    """A service that gave no answer, or broke off in one. Its own kind, as a job
+    asks once more where a lookup gives up."""
+
+    def __init__(self, service: str):
+        super().__init__(unreachable(service))
+
+
 class Reply(NamedTuple):
     """An answer, read whole. A client written for ``requests`` can read it as
     one of those: its ``text``, its ``json()``, and its ``url``, which holds
@@ -275,7 +283,7 @@ class Session(requests.Session):
                 return self.last
         except requests.RequestException:
             self.left()
-            raise Failed(unreachable(self.service)) from None
+            raise Unreachable(self.service) from None
 
     def body(self, response) -> bytes:
         """The answer's body, unless it is too large or comes too slowly."""

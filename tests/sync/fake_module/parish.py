@@ -9,10 +9,12 @@ choir. All names and addresses are made up.
 import copy
 import dataclasses
 import datetime as dt
+from types import SimpleNamespace
 
 from pydantic import Field
 
 from parishkit.parishsoft import RosterChoice, load_families_and_members
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs.context import Context, MissingReference
 from parishkit.sync.jobs.wanted import Wanted
 from parishkit.sync.modules.manifest import Job, Manifest
@@ -28,12 +30,14 @@ from .sharing import NoSettings
 
 HERE = "sync.fake_module.parish"
 PATHS = [f"{HERE}.DOWNLOAD", f"{HERE}.CHOIRS"]
+REALLY = [f"{HERE}.REAL", f"{HERE}.CHOIRS"]
 WRONG = [f"{HERE}.DOWNLOAD", f"{HERE}.HASTY"]
 QUIETLY = [f"{HERE}.DOWNLOAD", f"{HERE}.QUIET"]
 CREDULOUSLY = [f"{HERE}.DOWNLOAD", f"{HERE}.CREDULOUS"]
 ANSWERS: dict[str, list[dict]] = {}
 CHOICE = RosterChoice()
 TODAY = dt.date(2031, 5, 4)
+OURS = 5  # the parish's organization
 FILLED: dict[str, list[str]] = {}
 WRITTEN: set[str] = set()
 
@@ -127,12 +131,21 @@ def answers() -> dict[str, list[dict]]:
     }
 
 
+def confirm() -> None:
+    """Have the parish's organization confirmed in Settings."""
+    CoreSettings.objects.update_or_create(
+        pk=1, defaults={"parishsoft_organization_id": OURS}
+    )
+
+
 class Client:
-    """What the shared loader uses of its client, with ``ANSWERS``."""
+    """What the download uses of its client, with ``ANSWERS``."""
+
+    config = SimpleNamespace(organization_id=OURS)
 
     def validate_organization(self) -> int:
         """The organization's number."""
-        return 5
+        return OURS
 
     def get(self, endpoint: str, *args, **options) -> list[dict]:
         """One list, however it is asked for."""
@@ -176,7 +189,7 @@ def download(ctx: Context) -> str:
     """Make the data."""
     if CHOICE is not None:
         ctx.wanted = chosen(ctx.wanted)
-    return str(data.make(ctx, Client(), today=TODAY))
+    return str(data.make(ctx, Client(), source=data.source(), today=TODAY))
 
 
 class ChoirRule(Record):
@@ -279,6 +292,15 @@ DOWNLOAD = Manifest(
     config_model=NoSettings,
     jobs=(Job("sync", "Download", None, 600, 120, f"{HERE}.download"),),
     produces=(data.DATASET,),
+)
+REAL = dataclasses.replace(
+    DOWNLOAD,
+    jobs=(
+        Job(
+            "sync", "Download", None, 900, 240, "parishkit.sync.parishsoft.download.run"
+        ),
+    ),
+    core_credentials=("parishsoft",),
 )
 CHOIRS = Manifest(
     name="choirs",

@@ -569,10 +569,11 @@ reference for a module's author; this is what it holds:
   can't be stored, the error is raised all the same, and the step doesn't try
   again for the next. What may rightly be absent at a service is asked about
   without it.
-- `ctx.saw(kind, found, asked=…, complete=…, gone=…)` — stores what a service
-  calls things, in the
+- `ctx.saw(kind, found, asked=…, complete=…, gone=…, check=…)` — stores what a
+  service calls things, in the
   [current-names table](../modules/spec.md#current-names-table). Nothing else
-  in a job may write there. In a Preview it does nothing. A job that reads its
+  in a job may write there. `check` is called in the same transaction, and
+  raises if the answer may not be used any more. In a Preview it does nothing. A job that reads its
   entities anyway passes their names on, which also ends their being missing.
 - `ctx.heartbeat()` — something was done, and there is nothing else to say. A
   job calls it after each long quiet call, or the
