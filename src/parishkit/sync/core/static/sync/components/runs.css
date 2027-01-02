@@ -142,6 +142,9 @@
 .runs-modules { table-layout: fixed; overflow-wrap: anywhere; }
 .runs-modules th:nth-child(1) { width: 28%; }
 .runs-modules th:nth-child(2) { width: 22%; }
+/* Which job that it needs is off. */
+.runs-lacks { display: inline-flex; align-items: flex-start; gap: var(--s2); color: var(--warning); }
+.runs-lacks .icon { flex: none; margin-top: .2rem; }
 @media (max-width: 47.99rem) {
   .runs-modules, .runs-modules tbody { display: block; }
   .runs-modules thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

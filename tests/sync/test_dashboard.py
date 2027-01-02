@@ -24,6 +24,7 @@ from .planned_jobs import (
     NOW,
     REPORT,
     ROSTERS,
+    install_chain,
     planted,
     setting,
     turn_on,
@@ -178,6 +179,44 @@ def test_when_the_next_run_is_without_a_time(dashboard, monkeypatch):
     CoreSettings.objects.update(timezone="Mars/Olympus")
     assert shown("Google Groups").endswith("Time zone not chosen")
     assert shown("ParishSoft download").endswith("When its data is needed")
+
+
+def test_a_job_that_needs_one_that_is_off(dashboard):
+    """Its module says so at once, in place of a time at which it would be
+    skipped. What needs nothing keeps its time."""
+
+    def shown(title):
+        """A module's row."""
+        return row(dashboard.read("dash-modules", address="/"), title)
+
+    words_ = "ParishSoft download is off"
+    turn_on(DOWNLOAD, GROUPS)
+    assert words_ not in shown("Google Groups")
+    setting(DOWNLOAD, enabled=False)
+    assert shown("Google Groups") == f"Google Groups On No run yet {words_}"
+    assert words_ not in shown("ParishSoft download")
+    assert standing() == []
+    # A job that is off waits for nothing.
+    setting(GROUPS, enabled=False)
+    assert words_ not in shown("Google Groups")
+    setting(GROUPS, enabled=True)
+    ModuleState.objects.filter(module=GROUPS.module).update(enabled=False)
+    assert words_ not in shown("Google Groups")
+
+
+def test_a_job_far_from_one_that_is_off(dashboard, settings):
+    """It needs only the data of a job that needs it. Both pages say so."""
+    download, _, _ = install_chain(settings, "FAR")
+    words_ = "ParishSoft download is off"
+    for address, region, count in (
+        ("/", "dash-modules", 2),
+        ("/runs/", "runs-jobs", 2),
+    ):
+        assert words_ not in dashboard.read(region, address=address)
+        setting(download, enabled=False)
+        shown = dashboard.read(region, address=address)
+        assert shown.count(f"</svg>{words_}</span>") == count
+        setting(download, enabled=True)
 
 
 def test_a_read_makes_only_its_own_region(dashboard, monkeypatch):
@@ -371,6 +410,8 @@ def test_a_paused_download_that_is_off_silences_nothing(loop, monkeypatch, off):
     monkeypatch.setattr(queue, "alert", lambda level, *words: sent.append(words))
     now = NOW
     monkeypatch.setattr(alerts.timezone, "now", lambda: now)
+    monkeypatch.setattr(alerts, "STARTED", now)
+    LogHealth.objects.create(pk=1, findings={}, checked_at=now)
     turn_on(DOWNLOAD, GROUPS)
     queue.tick(now)
     for _ in range(3):
@@ -428,6 +469,7 @@ def late(loop, monkeypatch):  # noqa: F811
     now = datetime(2027, 1, 4, 13, 20, tzinfo=UTC)  # 8:20 in New York
     monkeypatch.setattr(alerts.timezone, "now", lambda: now)
     monkeypatch.setattr(alerts, "STARTED", now - timedelta(days=1))
+    LogHealth.objects.create(pk=1, findings={}, checked_at=now)
     turn_on(DOWNLOAD, GROUPS)
     skips(GROUPS, 0)
 
@@ -587,6 +629,33 @@ def test_storage(loop):  # noqa: F811
     )
     ((title, text),) = standing()
     assert title == "Disk space is low" and "has only 954 MB free" in text
+
+
+def test_log_retention_that_has_stopped(loop, monkeypatch):  # noqa: F811
+    """It makes a pass each hour. A night without one isn't said, nor is the
+    time that Sync was off, until its first pass must have ended."""
+    now, hour = timezone.now(), timedelta(hours=1)
+    monkeypatch.setattr(alerts, "STARTED", now - 30 * 24 * hour)
+    monkeypatch.setattr(alerts.timezone, "now", lambda: now)
+    title = "Old logs are no longer deleted"
+    assert titles() == [title]  # never since
+    assert "for some time" in standing()[0][1]
+    last = LogHealth.objects.create(pk=1, findings={}, checked_at=now - 23 * hour)
+    assert titles() == []
+    LogHealth.objects.filter(pk=last.pk).update(checked_at=now - 25 * hour)
+    assert titles() == [title]
+    monkeypatch.setattr(alerts, "STARTED", now - hour)
+    assert titles() == []
+    monkeypatch.setattr(alerts, "STARTED", now - 3 * hour)
+    assert titles() == [title]
+    # What it found still stands, but for how much of the disk was free then.
+    cap = {"size": 3 * 10**9, "cap": 2 * 10**9, "since": "2027-01-01"}
+    disk = {"free": 10**9, "threshold": 2 * 10**9, "since": "2027-01-01"}
+    found = LogHealth.objects.filter(pk=last.pk)
+    found.update(findings={health.OVER_CAP: cap, health.LOW_DISK: disk})
+    assert titles() == [title, "Log storage needs attention"]
+    found.update(checked_at=now)
+    assert titles() == ["Log storage needs attention", "Disk space is low"]
 
 
 def test_a_year_of_runs_costs_no_more(dashboard):

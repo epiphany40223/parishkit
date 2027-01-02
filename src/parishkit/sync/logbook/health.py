@@ -19,6 +19,7 @@ which must never say which.
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.db import transaction
 from django.utils import timezone
@@ -114,6 +115,14 @@ def alerts(*, using: str = "default") -> list[Alert]:
     return [
         Alert(code, text(code, values)) for code, values in _findings(using).items()
     ]
+
+
+def checked(*, using: str = "default") -> datetime | None:
+    """When a retention pass last measured, if one has."""
+    from .models import LogHealth
+
+    rows = LogHealth.objects.using(using).filter(pk=1)
+    return rows.values_list("checked_at", flat=True).first()
 
 
 def warning(*, using: str = "default") -> bool:

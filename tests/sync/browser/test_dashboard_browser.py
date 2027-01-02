@@ -1,13 +1,16 @@
 """The Dashboard in a browser (#2214 task 10)."""
 
+from datetime import timedelta
+
 import pytest
 from django.utils import timezone
 from playwright.sync_api import expect
 
 from parishkit.sync import scheduler
+from parishkit.sync.jobs import alerts
 from parishkit.sync.jobs.models import Run, Step
 
-from ..planned_jobs import DOWNLOAD, GROUPS, ROSTERS
+from ..planned_jobs import DOWNLOAD, GROUPS, ROSTERS, setting
 from ..runs_states import STATES, FakeLoop, ended
 from .conftest import ENGINES, axe_violations, visit, where
 
@@ -59,8 +62,30 @@ def dashboard(page, app, settings, monkeypatch):
 
 @pytest.mark.parametrize("name", STATES)
 def test_each_state_passes_axe_and_fits(page, dashboard, axe_source, name):
-    """At six widths, and in both schemes at the outer ones."""
+    """Whatever the jobs do."""
     dashboard(name)
+    passes(page, axe_source)
+
+
+def test_what_has_stopped_passes_axe_and_fits(
+    page, app, dashboard, axe_source, monkeypatch
+):
+    """Log retention, and a job that others need and that somebody turned off."""
+    dashboard("well")
+    monkeypatch.setattr(alerts, "STARTED", timezone.now() - timedelta(days=9))
+    setting(DOWNLOAD, enabled=False)
+    page.reload()
+    expect(page.locator("#dash-alerts")).to_contain_text("no longer deleted")
+    expect(page.locator("#dash-modules")).to_contain_text("ParishSoft download is off")
+    passes(page, axe_source)
+    visit(page, app.url("/runs/"))
+    jobs = page.locator("#runs-jobs")
+    expect(jobs).to_contain_text("ParishSoft download is off")
+    passes(page, axe_source)
+
+
+def passes(page, axe_source):
+    """At six widths, and in both schemes at the outer ones."""
     for width in (1440, 1280, 1024, 768, 640, 320):
         page.set_viewport_size({"width": width, "height": 900})
         assert page.evaluate(FITS) and page.evaluate(OVER) == []

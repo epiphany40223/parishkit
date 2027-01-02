@@ -20,7 +20,15 @@ from parishkit.sync.jobs import catalog, queue, views
 from parishkit.sync.jobs.models import JobCrashes, Run, Step
 from parishkit.sync.logbook.models import LogRecord
 
-from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
+from .planned_jobs import (
+    CALENDARS,
+    CONTACTS,
+    DOWNLOAD,
+    GROUPS,
+    ROSTERS,
+    setting,
+    turn_on,
+)
 from .runs_states import (
     COUNTS,
     PAT,
@@ -260,6 +268,20 @@ def test_a_preview_is_no_jobs_last_result(page):
     assert row(page.read("runs-jobs"), "Google Groups").startswith(
         before[0].split(" Run now")[0]
     )
+
+
+def test_a_job_that_needs_one_that_is_off(page):
+    """Its next run says which, as the Dashboard does, and no time at which it
+    would be skipped. A job that is paused or off says that instead."""
+    page.enter("well")
+    words_ = 'runs-lacks"'
+    assert words_ not in page.read("runs-jobs")
+    setting(DOWNLOAD, enabled=False)
+    shown = page.read("runs-jobs")
+    assert shown.count(words_) == shown.count("</svg>ParishSoft download is off<")
+    assert shown.count(words_) == 3
+    setting(GROUPS, enabled=False)
+    assert page.read("runs-jobs").count(words_) == 2
 
 
 def test_a_paused_job(page):

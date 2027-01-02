@@ -42,6 +42,11 @@ LATE = timedelta(minutes=10)
 # It sees none during an update: while that waits for the jobs that run, for
 # as long as the setting says, and then for this long.
 UPDATE = timedelta(hours=1)
+# Log retention makes a pass as Sync starts and then each hour. How long it may
+# have made none before that is said: longer than any night that a server is off
+# or a pass fails for, and never before this long after a start.
+NO_RETENTION = timedelta(days=1)
+FIRST_PASS = timedelta(hours=2)
 # When this process began: a time that passed before it is no delay yet.
 STARTED = timezone.now()
 
@@ -319,9 +324,21 @@ def of_upgrades() -> list[Alert]:
 
 
 def of_storage() -> list[Alert]:
-    """What log retention found (``logbook.health``)."""
+    """That log retention has stopped, and what it found (``logbook.health``).
+    How much of the disk was free then says nothing of now."""
     url = reverse("sync:settings-logs")
-    return [
+    found = []
+    now, last = timezone.now(), health.checked()
+    if now - STARTED > FIRST_PASS and (not last or now - last > NO_RETENTION):
+        words = (
+            "It should finish a pass every hour, and hasn't done so for some time. "
+            "Until it does, old logs stay, and Sync doesn't notice if the disk fills "
+            "up. Ask your IT administrator to restart Sync and to look at its logs."
+        )
+        title = "Old logs are no longer deleted"
+        logs = reverse("sync:logs")
+        found = [Alert("retention", title, words, logs, "Open Logs", level="warning")]
+    return found + [
         Alert(
             each.code,
             HEALTH.get(each.code, "Log storage needs attention"),
@@ -331,4 +348,5 @@ def of_storage() -> list[Alert]:
             level="warning",
         )
         for each in health.alerts()
+        if not (found and each.code == health.LOW_DISK)
     ]
