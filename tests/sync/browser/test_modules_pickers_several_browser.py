@@ -10,11 +10,12 @@ Sync UI spec, "Entity picker"; UI-R-010, UI-R-011, UI-A-002, UI-A-004.
 import pytest
 from playwright.sync_api import expect
 
-from parishkit.sync.modules import lookups
+from parishkit.sync.modules import lookups, pickers
 from parishkit.sync.modules.names import Found
 
 from ..test_modules_pickers_several import (  # noqa: F401
     ministries,
+    move,
     saw,
     stored,
     team,
@@ -99,6 +100,90 @@ def save(page):
     """Save, and wait until it is."""
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
+
+
+def test_a_kind_without_a_search_by_id(
+    page,
+    app,
+    begun,  # noqa: F811
+    monkeypatch,
+    axe_source,
+):
+    """As ministries have none: that part is out of sight, and all else works
+    without it, a list that came empty too."""
+    monkeypatch.delitem(pickers.WHERE_IDS, "ps_ministry")
+    address = known("Lectors")
+    show(page, app.url(address))
+    opened(page, begun, found={})
+    expect(panel(page)).to_contain_text("ParishSoft has no ministries for your parish.")
+    press(page, "Cancel")
+    opened(page, begun)
+    expect(page.locator(f"{F}-id")).to_be_hidden()
+    expect(page.locator(f"{F}-look")).to_be_hidden()
+    expect(panel(page)).not_to_contain_text("by its ID", use_inner_text=True)
+    for width in WIDTHS:
+        page.set_viewport_size({"width": width, "height": 800})
+        assert axe_violations(page, axe_source) == [], width
+    box(page, "Ushers").check()
+    press(page, "Done")
+    save(page)
+    assert names_of(address) == ["Lectors", "Ushers"]
+
+
+def test_another_organizations_rows_go(page, app, begun):  # noqa: F811
+    """With what was ticked among them, which the line says, and the focus
+    that one of them had. A number may be another ministry's there."""
+    address = known("Lectors")
+    show(page, app.url(address))
+    opened(page, begun)
+    press(page, "Cancel")
+    gate = Gate(page)
+    page.locator(f"{F}-change").click()
+    gate.wait()
+    box(page, "Ushers").check()  # of the list from before
+    move(8)
+    gate.open()
+    expect(panel(page).get_by_role("checkbox")).to_have_count(0)
+    expect(panel(page).locator("[data-picker-filter]")).to_be_focused()
+    other = {IDS["Ushers"]: Found("Bell Ringers"), 800: Found("Cantors")}
+    answer_now(page, begun, 1, other)
+    expect(line(page)).to_have_text(
+        "2 ministries. 1 chosen. It isn't on this list. "
+        "This is another list now: choose again."
+    )
+    expect(box(page, "Bell Ringers")).not_to_be_checked()
+    box(page, "Cantors").check()
+    expect(line(page)).not_to_contain_text("choose again")
+    press(page, "Done")
+    save(page)
+    assert stored(address) == [IDS["Lectors"], 800]
+
+
+def test_what_was_taken_from_another_organizations_list_is_refused(
+    page,
+    app,
+    begun,  # noqa: F811
+):
+    """Done took it before the change. Save says to choose it again, and so the
+    one that was there, which Done took from that list too."""
+    address = known("Lectors")
+    show(page, app.url(address))
+    opened(page, begun)
+    box(page, "Ushers").check()
+    press(page, "Done")
+    move(8)
+    page.locator("#cf-save").click()
+    mark = page.locator(f"{F}-error")
+    expect(mark).to_contain_text("Choose Lectors and Ushers again, or remove them")
+    assert chips(page) == ["Lectors", "Ushers"]
+    assert names_of(address) == ["Lectors"]
+    other = {IDS["Ushers"]: Found("Bell Ringers"), IDS["Lectors"]: Found("Lectors")}
+    opened(page, begun, found=other)
+    press(page, "Done")
+    expect(mark).to_have_text("")
+    save(page)
+    assert names_of(address) == ["Lectors", "Ushers"]  # by their numbers
+    assert chips(page) == ["Bell Ringers", "Lectors"]
 
 
 def test_several_are_chosen_from_the_list_and_saved(page, app, begun):  # noqa: F811

@@ -64,7 +64,8 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def planned(settings):
     """Install the planned modules, with no lookup remembered."""
-    settings.SYNC_MODULES = PATHS
+    # With another that has calendars.
+    settings.SYNC_MODULES = [*PATHS, "sync.fake_module.planned.BUILDINGS"]
     lookups.reset()
     yield
     lookups.reset()
@@ -199,7 +200,11 @@ def test_only_kinds_with_a_reader_can_be_checked():
     node = schema.collections(registry.tree(MODULE))["calendars"].item
     assert lookups.kinds_for(CALENDARS, node) == [("calendar", MODULE, "google")]
     node = schema.collections(registry.tree(GROUPS.name))["rules"].item
-    assert lookups.kinds_for(GROUPS, node) == []
+    core = ("core", "parishsoft")  # its Google Groups have no reader yet
+    assert lookups.kinds_for(GROUPS, node) == [
+        ("ps_member_workgroup", *core),
+        ("ps_ministry", *core),
+    ]
     assert schema.collections(registry.tree(DOWNLOAD.name)) == {}
 
 
@@ -277,7 +282,7 @@ def test_a_second_person_joins_the_lookup_that_is_out(asked, clock):
     """One is asked of each module's kind at a time."""
     first = begin()
     assert begin() is first and lookups.out(MODULE, "calendar") is first
-    assert begin(module="rosters") is not first
+    assert begin(module="buildings") is not first
     assert len(asked) == 2
 
 
@@ -420,7 +425,7 @@ def test_the_credential_is_opened_only_if_a_lookup_starts(asked, clock, monkeypa
         ask()
     monkeypatch.setattr(lookups, "THREADS", 1)
     with pytest.raises(Refused):
-        ask("rosters")
+        ask("buildings")
     assert len(opened) == 1
 
     def fail():
@@ -679,7 +684,7 @@ def test_a_poll_starts_nothing(signed_in, asked):
     interrupted."""
     connect()
     add(MODULE, "calendars", calendar=ROOM.id)
-    other = begin(module="rosters")
+    other = begin(module="buildings")
     asked.clear()
     for unknown in ("nothing", other.id):
         answer = signed_in.get(f"{CHECK}?id={unknown}", headers=POLL)

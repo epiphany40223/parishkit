@@ -920,6 +920,7 @@ def test_an_optional_one_can_be_taken_out(page, app, begun):
     unset.check()
     panel(page, "#f-spare").get_by_role("button", name="Done").click()
     expect(page.locator("#f-spare")).to_have_text("None chosen")
+    expect(page.locator("#f-spare-change [data-picker-verb]")).to_have_text("Choose")
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
     assert stored(record)["spare"] is None
@@ -936,6 +937,43 @@ def test_one_panel_is_open_at_a_time(page, app, begun):
     expect(page.locator("#f-spare-count-outcome")).to_have_text("15 calendars.")
     expect(page.locator(MAIN)).to_contain_text(HALL.id)
     assert description(page, "#cf-save") == [CHOOSING]
+
+
+def test_save_and_preview_say_the_same_reason_once(page, app, begun):
+    """On Save's line, which describes Preview too. Preview's stays empty and
+    keeps its room. With another reason, such as no changes or a Preview that
+    can't be, each says its own."""
+    show(page, app.url(address(building())))
+    own, both = page.locator("#cf-preview-reason"), page.get_by_text(CHOOSING)
+    page.locator("#cf-preview").evaluate(
+        """(button) => {
+          button.setAttribute("data-reason-prerequisite", "Not now.");
+          window.ParishKitSync.addReason(button, "prerequisite");
+        }"""
+    )
+    expect(own).to_have_text("Not now.")
+    expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
+    assert description(page, "#cf-preview") == ["Not now."]
+    height = own.bounding_box()["height"]
+    opened(page, begun)
+    expect(own).to_have_text("")
+    expect(both).to_have_count(1)
+    assert own.bounding_box()["height"] == height
+    for button in ("#cf-save", "#cf-preview"):
+        assert description(page, button) == [CHOOSING]
+    page.locator("#cf-save").evaluate(
+        "(save) => window.ParishKitSync.addReason(save, 'maintenance')"
+    )
+    expect(own).to_have_text(CHOOSING)  # Save's line has other words now
+    assert description(page, "#cf-preview") == [CHOOSING]
+    page.locator("#cf-save").evaluate(
+        "(save) => window.ParishKitSync.removeReason(save, 'maintenance')"
+    )
+    expect(own).to_have_text("")
+    panel(page).get_by_role("button", name="Cancel").click()
+    expect(own).to_have_text("Not now.")
+    expect(page.locator("#cf-status-reason")).to_have_text("No changes to save.")
+    assert description(page, "#cf-preview") == ["Not now."]
 
 
 def test_an_added_item_has_a_picker_of_its_own(page, app, begun):

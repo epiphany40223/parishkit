@@ -16,8 +16,8 @@ page showed them (UI-R-012).
     <div>
       <h1>{{ title }}</h1>
       {% if kind == "module" %}<p class="data-line">{{ module.description }}</p>
-      {% elif kind == "record" %}<p class="data-line">{{ collection.item }} of {{ module.title }}</p>
-      {% else %}<p class="data-line">A new {{ collection.item|lower }} of {{ module.title }}. Nothing is added until you select Add.</p>{% endif %}
+      {% elif kind == "record" %}<p class="data-line">In {{ module.title }}</p>
+      {% else %}<p class="data-line">In {{ module.title }}. Nothing is added until you select Add.</p>{% endif %}
     </div>
     {% if kind == "module" %}<div class="cf-switch-region" id="switch-{{ module.name }}" data-cf-region>{% include "sync/modules/switch.html" %}</div>{% endif %}
   </div>

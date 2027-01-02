@@ -306,6 +306,11 @@ no dependencies and no build step
   - A control whose reason another control says (the wizard's ways off a
     step while its primary says "Saving…") is quiet: unavailable with no
     words and no line of its own.
+  - Two controls side by side that wait for the same thing say it once in
+    view. One names the other's line (`data-reason-also`, Preview that of
+    Save): while that shows the very words of its own reason, its own line
+    stays empty and keeps its room, and it is described by the other's. With
+    different reasons each line has its own.
   - A control may declare its line (`data-reason-line`). A page that
     declares its lines (`data-lines-declared`, the module pages) never
     gets a line made up for a control that has none: the helper says so on
@@ -934,7 +939,8 @@ its module's schema. The example's fields are illustrative; the
 - **Both pickers** differ from the prototype in these ways. What is said of
   the ticked entry holds for each one of several:
   - **The field** for one shows the name and, under it, what tells two of a
-    name apart (a calendar's ID), then Change. Without a usable credential Change
+    name apart (a calendar's ID), then Change. The button says Choose while
+    nothing is chosen; this spec calls it Change. Without a usable credential it
     is unavailable, with the reason and a link to where one is chosen. The
     [words for a missing entity](../modules/spec.md#missing-references) stand
     under the name, and it can stay.
@@ -957,7 +963,9 @@ its module's schema. The example's fields are illustrative; the
     it.", with "at the top of the list" if the list didn't scroll to it, or
     "What is selected stays." Its line keeps room for two lines, and for three
     on a phone, so Done doesn't move. On a phone the words for a failure can
-    need more, and then it does. Clearing the ID calls its look-up off.
+    need more, and then it does. Clearing the ID calls its look-up off. A kind
+    whose IDs its service doesn't show, such as a ministry, has no such part, and
+    its filter says "Filter by name".
   - **The list of the last opening** stands there, and can be used, until the
     new one comes. That has the same entry ticked. The row under the pointer
     stays where it is, whatever came or went above it, or else the one in
@@ -968,6 +976,12 @@ its module's schema. The example's fields are illustrative; the
     comes, the last one stays with its ticks, which Done takes: the line says
     "The list couldn't be loaded again. This is the one from before.", and at
     the list's lower edge, always in view, stand why and Try again.
+  - **If the organization or the credential was changed meanwhile,** the list of
+    the last opening goes at the first answer, with all that was ticked since
+    the panel opened. The line then says "This is another list now: choose
+    again." until something is chosen, and the filter has focus if a row had it.
+    What the field took from the old list before is refused at Save
+    ([Pickers](../modules/spec.md#pickers)).
   - **Done** with an ID that wasn't looked up, or whose answer is still to
     come, says so and stays open, so the ID is never dropped without a word.
     Otherwise it writes the ticked entry to the field, the same one too, and

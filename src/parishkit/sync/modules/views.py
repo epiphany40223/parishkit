@@ -452,7 +452,7 @@ def form(
     new: bool = False,
     keys: dict | None = None,
     manifest: Manifest,
-    picks: dict | None = None,
+    picks: pickers.Picks | None = None,
     previewing: bool = False,
     tried: int | None = None,
     unchanged: bool = False,
@@ -468,7 +468,7 @@ def form(
     uses = [*schema.references_in(values, node), *schema.references_in(document, tree)]
     with references.naming(uses):
         found = forms.fields(node, values, keys=keys)
-        pickers.dress(found, manifest, picks or {})
+        pickers.dress(found, manifest, pickers.Picks() if picks is None else picks)
         marks = forms.place(errors or {}, forms.flat(found), prefix, tree, document)
     summary = forms.mark(found, marks)
     return {
@@ -1850,10 +1850,8 @@ def table_check(request, name, collection):
             value = partial(slots.value_for_lookup, request.user, owner, slot)
             out.append(lookups.start(name, kind, ids, value))
         except slots.SlotUnavailable:
-            label = slots.declared(owner, slot).label
-            refused = storage.Refused(
-                "no_credential", f"The {label} credential can't be used now."
-            )
+            words = f"The {pickers.called(owner, slot)} can't be used now."
+            refused = storage.Refused("no_credential", words)
         except lookups.Refused as error:
             refused = storage.Refused("too_soon", str(error))
     if not out:
@@ -1897,6 +1895,8 @@ def reference_choices(request, name):
     used = {each: (owner, slot) for each, owner, slot in kinds}
     if kind not in used or kind not in lookups.LISTERS:
         raise Http404
+    if "id" in asked and kind not in pickers.WHERE_IDS:
+        raise Http404
     if not PICKER.fullmatch(inplace.region(request) or ""):
         return HttpResponseRedirect(reverse("sync:module", args=[name]), status=303)
     if request.method != "POST":
@@ -1904,19 +1904,18 @@ def reference_choices(request, name):
         return picker_answer(request, name, kind, found)
     owner, slot = used[kind]
     value = partial(slots.value_for_lookup, request.user, owner, slot)
-    mark = slots.version(owner, slot)
     try:
         if "id" in asked:
             entity_id = pickers.typed(kind, asked["id"])
             if entity_id is None:
                 raise storage.Refused("invalid", pickers.no_id(kind))
-            out = pickers.of_one(name, kind, mark, value, entity_id)
+            out = pickers.of_one(name, kind, value, entity_id)
         else:
-            out = pickers.of_list(name, kind, mark, value)
+            out = pickers.of_list(name, kind, value)
     except storage.Refused as error:
         return refusal(request, error)
     except slots.SlotUnavailable:
-        words = f"The {slots.declared(owner, slot).label} credential can't be used now."
+        words = f"The {pickers.called(owner, slot)} can't be used now."
         return refusal(request, storage.Refused("no_credential", words))
     except lookups.Refused as error:
         return refusal(request, storage.Refused("too_soon", str(error)))
@@ -1924,9 +1923,14 @@ def reference_choices(request, name):
 
 
 def picker_answer(request, name: str, kind: str, out: lookups.Lookup | None):
-    """How a picker's lookup stands, with what it found once it is over."""
+    """How a picker's lookup stands, with what it found once it is over. With
+    it goes the mark of what the kind is asked with now: a page that shows
+    what was found with something else drops that."""
     region = inplace.region(request)
-    state = pickers.state(kind, out, one=PICKER.fullmatch(region)[1] == "one")
+    source = lookups.source_of(name, kind)
+    one = PICKER.fullmatch(region)[1] == "one"
+    state = pickers.state(kind, out, source, one=one)
+    state["mark"] = pickers.mark_of(source)
     poll = ""
     if state["state"] == lookups.RUNNING and not region.endswith("-reads"):
         query = urlencode({"kind": kind, "lookup": out.id})

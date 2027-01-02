@@ -68,6 +68,21 @@ def test_the_switch_saves_on_change_in_place(page, app):
     assert storage.is_enabled(NAME)
 
 
+def test_the_modules_switch_ends_where_its_page_does(page, app):
+    """Beside the title, before and after it is used: its words don't move it."""
+    page.set_viewport_size({"width": 1440, "height": 900})
+    visit(page, app.url(f"/modules/{NAME}/"))
+    header = page.locator(".page-header").bounding_box()
+    choices = page.locator(".page-header .segmented")
+    before = choices.bounding_box()
+    assert before["x"] + before["width"] == pytest.approx(
+        header["x"] + header["width"], abs=1
+    )
+    choices.get_by_text("On", exact=True).click()
+    expect(page.locator(f"#switch-status-{NAME}")).to_contain_text("Saved")
+    assert choices.bounding_box() == pytest.approx(before, abs=0.5)
+
+
 # Records, for the status line ``id``, the words each new copy of it held
 # when first seen after a swap (window.firstWords): a screen reader may
 # not announce words a live region is born with, so a new line's are

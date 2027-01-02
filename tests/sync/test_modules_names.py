@@ -13,7 +13,14 @@ from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from parishkit.sync.modules import names, references, registry, schema, storage
+from parishkit.sync.modules import (
+    lookups,
+    names,
+    references,
+    registry,
+    schema,
+    storage,
+)
 from parishkit.sync.modules.models import ConfigRevision, EntityName
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
@@ -469,8 +476,11 @@ def test_what_did_not_change_is_written_in_one_query(saw):
 # ---- On the pages ----------------------------------------------------------
 
 
-def test_the_pages_say_nothing_of_broken_rules_until_a_service_answered(signed_in):
-    """Rather than that nothing is broken."""
+def test_the_pages_say_nothing_of_broken_rules_until_a_service_answered(
+    signed_in, monkeypatch
+):
+    """Rather than that nothing is broken, where none can be asked."""
+    monkeypatch.setattr(lookups, "READERS", {})
     assert references.broken({MINISTRY}) is None
     rule(sources=SOURCES)
     html = body(signed_in.get(f"{PAGE}?status=broken"))

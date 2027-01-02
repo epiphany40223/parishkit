@@ -31,7 +31,9 @@
  * pkScrolled (the person selected something, or scrolled the list, since it
  * was asked for), pkTop (where this script last left the list's scroll), and
  * pkDrawn and pkMoved (when a new list last took the old one's place, and the
- * rows that came into view or moved there with it).
+ * rows that came into view or moved there with it), and pkMark and pkAnew (the
+ * mark of the last answer, and that a choice went with the one before:
+ * ``renew``).
  *
  * The list of the last opening stands in <id>-before, where it can be used,
  * until a new one came to <id>-list; if none comes, it stays (``listed``).
@@ -258,6 +260,14 @@
     var gone = chips.length - held.length;
     sync.say(part(root, "number"), (held.length ? held.length + " chosen" : "None chosen") +
       (gone ? ", " + gone + " removed" : ""));
+    told(root);
+  }
+
+  /** What is chosen was written: the button's word fits it, and the form
+      hears of it. */
+  function told(root) {
+    var input = valueOf(root);
+    part(root, "verb").textContent = input.value ? "Change" : "Choose";
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -380,6 +390,7 @@
       root.pkTicks[keyOf(root, entry.value)] = { on: on, row: entry };
     });
     root.pkSince = true;
+    root.pkAnew = false;
     pick(root);
   }
 
@@ -444,7 +455,7 @@
     }
     root.pkOpening = (root.pkOpening || 0) + 1;
     root.pkPicked = root.pkLooked = null;
-    root.pkPending = root.pkSince = false;
+    root.pkPending = root.pkSince = root.pkAnew = false;
     root.pkTicks = Object.create(null);
     if (several(root)) {
       part(root, "kept").replaceChildren();
@@ -522,7 +533,7 @@
       if (part(root, "was") && !same) {
         part(root, "was").remove();
       }
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      told(root);
     }
     goTo(root, "change");
   }
@@ -628,6 +639,56 @@
   }
 
   /**
+   * ``state`` came with another mark than the answer before it: the service
+   * is asked with another credential or for another organization now, where a
+   * number may be another ministry's. So every row from before goes, and what
+   * was chosen among them, which the line then says (``count``). The server
+   * refuses what the field already took from them (pickers.py).
+   */
+  function renew(root, state) {
+    var mark = state.getAttribute("data-picker-mark");
+    var was = root.pkMark;
+    root.pkMark = mark;
+    if (!was || was === mark) {
+      return;
+    }
+    var active = document.activeElement;
+    var inside = root.contains(active) && active.hasAttribute("data-picker-choice");
+    var gone = function (name) {
+      var old = part(root, name).querySelector('[data-picker-state="done"]');
+      if (!old || old.getAttribute("data-picker-mark") === mark) {
+        return false;
+      }
+      old.remove();
+      return true;
+    };
+    gone("before");
+    if (gone("list")) {
+      ask(root, "list");
+    }
+    if (gone("one")) {
+      root.pkLooked = null;
+      sync.say(part(root, "one-status"), "");
+    }
+    if (several(root)) {
+      part(root, "kept").replaceChildren();
+    }
+    root.pkAnew = root.pkPicked !== null || Object.keys(root.pkTicks).length > 0;
+    root.pkPicked = null;
+    root.pkTicks = Object.create(null);
+    root.pkSince = false;
+    // A press on the way was aimed at a row that is gone (``missed``).
+    root.pkDrawn = performance.now();
+    root.pkMoved = Array.from(state.querySelectorAll("[data-picker-choice]")).map(function (entry) {
+      return keyOf(root, entry.value);
+    });
+    filter(root);
+    if (inside && !active.isConnected) {
+      sync.refocus(part(root, "filter"));
+    }
+  }
+
+  /**
    * An answer is in ``region``, or a read of it: says how it stands, and
    * once it is over keeps what it found alone, which ends the reading.
    */
@@ -636,6 +697,7 @@
     if (!state) {
       return;
     }
+    renew(root, state);
     var how = state.getAttribute("data-picker-state");
     var words = state.getAttribute("data-picker-words");
     var one = region === part(root, "one");
@@ -874,7 +936,7 @@
     empty.hidden = !loaded || shown > 0;
     empty.textContent = empty.hidden ? "" : all.length ?
       "No " + nouns(root, 2) + " match “" + typed + "”." :
-      "The account Sync uses has no " + nouns(root, 2) + " on its list.";
+      root.getAttribute("data-picker-none");
     listOf(root).style.removeProperty("--picker-room"); // ``makeUp``'s
     leave(root);
   }
@@ -927,14 +989,15 @@
     }).length;
     var words = part(root, "filter").value.trim() ? shown + " of " + all.length + " shown." :
       all.length + " " + nouns(root, all.length) + ".";
+    var anew = root.pkAnew ? " This is another list now: choose again." : "";
     if (several(root)) {
-      sync.say(part(root, "count"), words + chosenWords(root));
+      sync.say(part(root, "count"), words + chosenWords(root) + anew);
       return;
     }
     var has = !valueOf(root).value || choicesOf(root).some(function (radio) {
       return isNow(root, radio);
     });
-    sync.say(part(root, "count"), words + (has ? "" : " The one chosen now isn't on this list."));
+    sync.say(part(root, "count"), words + (has ? "" : " The one chosen now isn't on this list.") + anew);
   }
 
   /* ---- Events ---------------------------------------------------------------- */
@@ -998,6 +1061,7 @@
     } else if (root && event.target.hasAttribute("data-picker-choice")) {
       root.pkPicked = event.target.value;
       root.pkSince = true;
+      root.pkAnew = false;
     }
   }
 

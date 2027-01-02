@@ -101,8 +101,9 @@
 /* The error summary's list sits close under its title. */
 .cf-main .error-summary { margin-bottom: var(--s4); }
 .cf-main .error-summary ul { margin: var(--s1) 0 0; padding-inline-start: 1.1rem; }
-/* Stacked links: each at least 24px tall (UI-A-004), as on Settings. */
-.cf-main .error-summary li a { display: inline-block; min-height: 1.5rem; padding-block: .125rem; }
+/* Stacked links: each at least 24px tall (UI-A-004), as on Settings. One on
+   several lines has its bullet beside the first. */
+.cf-main .error-summary li a { display: inline-block; vertical-align: top; min-height: 1.5rem; padding-block: .125rem; }
 /* An edited field's entry, and once every listed field is edited the whole
    summary, go away but keep their space, so the fields below don't move
    under the pointer (UI-R-011). */
@@ -127,6 +128,13 @@
 .page-header .cf-switch .status-line .icon, .page-header .cf-switch .status-line .spinner { flex: none; margin-top: .15rem; }
 .cf-switch-problem { display: flex; align-items: flex-start; gap: var(--s1); max-width: 24rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--warning); }
 .cf-switch-problem .icon { flex: none; margin-top: .1rem; }
+/* Beside the title the switch ends where the page's content does. */
+@media (width >= 64rem) {
+  .page-header > .cf-switch-region { margin-inline-start: auto; }
+  .page-header .cf-switch fieldset { text-align: end; }
+  .page-header .cf-switch .status-line, .page-header .cf-switch-problem { justify-content: flex-end; }
+  .page-header .cf-switch-reload { text-align: end; }
+}
 .cf-switch-reload { margin: var(--s1) 0 0; font-size: var(--text-sm); }
 .cf-empty { padding: var(--s6) var(--s4); border: 1px dashed var(--border-control); border-radius: var(--radius-lg); text-align: center; }
 .cf-empty p { margin: 0; }

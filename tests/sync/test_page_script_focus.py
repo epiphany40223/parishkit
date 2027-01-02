@@ -153,6 +153,12 @@ ALLOWED = [
         " list, else the filter, through sync.js",
     ),
     (
+        "picker.js",
+        'sync.refocus(part(root, "filter"));',
+        "the entry that had focus went with a list of another organization or"
+        " credential: it goes to the filter, through sync.js",
+    ),
+    (
         "settings.js",
         'sync.refocus(opener || document.getElementById("admins-table"));',
         "a confirm dialog's answer replaced the administrators table: focus"

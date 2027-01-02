@@ -8,7 +8,7 @@ it only holds what collection-table.js says on the line, and the region
 that reads itself while the check runs (check_state.html).
 {% endcomment %}<div class="ct-check-bar">
   <form method="post" autocomplete="off" action="{{ table.check.action }}" data-inplace data-inplace-region="ct-check-{{ table.key }}" data-inplace-status="ct-check-status-{{ table.key }}" data-inplace-working="Asking…">{% csrf_token %}<button class="btn btn-sm" type="submit" id="ct-check-now-{{ table.key }}" data-reason-line="ct-check-status-{{ table.key }}" data-cf-action="ct-check-status-{{ table.key }}"{% if table.check.reason %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{{ table.check.reason }}" aria-describedby="ct-check-status-{{ table.key }}-reason"{% endif %}>Check now</button></form>
-  {% for slot in table.check.slots %}<a class="btn btn-quiet btn-sm" id="ct-check-slot-{{ table.key }}-{{ forloop.counter }}" href="{{ slot.url }}">{{ slot.label }} credential</a>{% endfor %}
+  {% for slot in table.check.slots %}<a class="btn btn-quiet btn-sm" id="ct-check-slot-{{ table.key }}-{{ forloop.counter }}" href="{{ slot.url }}">{{ slot.link }}</a>{% endfor %}
   <p class="status-line ct-check-status" id="ct-check-status-{{ table.key }}" data-line-parts><span class="status-words"><span id="ct-check-status-{{ table.key }}-outcome" data-line-part="outcome" role="status"></span><span id="ct-check-status-{{ table.key }}-reason" data-line-part="reason">{{ table.check.reason }}</span></span></p>
   <div id="ct-check-{{ table.key }}" data-cf-region hidden>{% with check=table.check %}{% include "sync/modules/check_state.html" %}{% endwith %}</div>
 </div>

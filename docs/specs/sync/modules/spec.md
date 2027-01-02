@@ -558,8 +558,8 @@ most.
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
   reference is shown by its name, or its kind and ID ("Ministry 4417") while
   the name isn't known, and its Change button is unavailable with the reason.
-  Fields for calendars, for one and for several, have a picker. The other kinds
-  don't yet.
+  Fields for calendars and for ParishSoft's three kinds, for one and for several,
+  have a picker. The other kinds don't yet.
 
 ### Pickers
 
@@ -589,6 +589,9 @@ Single-reference fields use the same picker with single selection.
   ID, as a calendar can be shared with the account without being on it. What
   can't be a calendar's ID (`primary`, a name) isn't asked for. The page says
   what an ID looks like and where Google Calendar shows it.
+- **ParishSoft's kinds have no search by ID** (the Administrator, 2027-01-02): its
+  list is all there is, and its pages don't show the numbers. The number beside a
+  name in Sync only tells apart two of the same name.
 - **Only what Sync showed can be saved.** Each entry carries its kind, ID and
   name, the module it was shown for and the time at which the service was
   asked, signed with the server's secret. A save that brings in an ID takes it
@@ -597,6 +600,16 @@ Single-reference fields use the same picker with single selection.
   and one for several names those that it means ("Choose Ministry 4417 again").
   So no service is asked at the save, and a page that stayed open for an hour,
   or over a restart, still saves.
+- **What another organization showed can't be saved.** The proof of a ministry or
+  a workgroup also names the organization it was asked for. If that isn't the
+  parish's any more, the save is refused with "Choose it again", however often
+  it is sent. That holds for an ID of the history too, as the same number may be
+  another ministry's now, and for one that the record had before, if Done took it
+  from that list. The words and the chip have the name by which the person chose
+  it, and say that removing it helps too, as the new list may not have it: "Choose
+  Lectors and Ushers again, or remove them: they came from another organization's
+  list." A calendar's ID is the same for every account, so its
+  proof holds on after the account was changed.
 - **The name is stored with the save,** in the
   [current-names table](#current-names-table), as of the time at which the
   service was asked. So an old proof never hides a newer name. The time counts
@@ -612,10 +625,22 @@ for the answer on a page. **Check now** on a
 [collection table](../ui/spec.md#collection-table) asks about everything that
 the module's config references, of the kinds that the table can hold. A
 [picker](#pickers) asks for all that the service lists, or for the one entity
-whose ID was typed. Calendars can be looked up; each other kind comes with the
-first module that uses it, and until then its table has no Check now and its
-fields no picker.
+whose ID was typed. Calendars can be looked up, and ParishSoft's ministries and
+workgroups; each other kind comes with the first module that uses it, and until
+then its table has no Check now and its fields no picker.
 
+ParishSoft's need the parish's organization, which the Administrator confirms in
+[Settings](../core/spec.md#the-parishsoft-connection). Until then Change and Check
+now are unavailable, with the reason and a link there.
+
+- **A lookup belongs to what it asked with:** the credential in the slot, its
+  present value, and for ParishSoft the organization. The thread asks about the
+  organization that the request had. After a change of any of them nobody joins
+  that lookup, and its answer is neither shown nor stored. Sync looks at them
+  once more in the transaction that stores the names, so they can't change in
+  between. Otherwise a ministry or a calendar that another account can't see
+  would be called missing. The page says that the connection was changed. If the
+  same organization is back by then, the answer counts.
 - **A lookup runs in a thread of the portal, not in a process of its own:**
   the smallest server has no memory for one more. This is the one exception
   to two rules: that module work never runs in the web process, and that the
@@ -686,8 +711,8 @@ fields no picker.
   starts. Until then the panel opens at once, for another administrator too.
   One that found nothing is never used again: what was missing may have been
   shared since. An answer is held for
-  the module and its credential's present value, so another credential, or a
-  new key, asks anew.
+  the module and what it asked with, so another credential, a new key or
+  another organization asks anew.
 - **Nothing else is kept.** For Check now the rest of a list is dropped as it
   is read. No list, credential or word of a service's answer
   reaches the disk, a log or an error: a failure is told in Sync's own words,

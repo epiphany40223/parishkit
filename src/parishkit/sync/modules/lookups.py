@@ -31,14 +31,17 @@ from collections.abc import Callable, Collection, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import NamedTuple
 
-from django.db import connections
+from django.db import connections, transaction
 from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from parishkit.sync import logbook, maintenance
+from parishkit.sync.core.models import CoreSettings
+from parishkit.sync.secrets import slots
 
-from . import names, references, schema
+from . import names, references, registry, schema
 from .manifest import Manifest
 
 LOGGER = logging.getLogger(__name__)
@@ -46,11 +49,20 @@ LOGGER = logging.getLogger(__name__)
 # The function that reads each kind, by its dotted path, which alone loads a
 # client library. It is called with the credential's value, the IDs and the
 # ``time.monotonic`` at which the lookup ends, and returns an ``Answer`` or
-# raises ``Failed``. A kind without one can't be checked yet.
-READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
+# raises ``Failed``. One of ParishSoft's gets the kind before these, and the
+# organization's number after the credential. A kind without one can't be
+# checked yet.
+PARISHSOFT = ("ps_ministry", "ps_member_workgroup", "ps_family_workgroup")
+READERS = {
+    "calendar": "parishkit.sync.modules.google_calendar.read",
+    **dict.fromkeys(PARISHSOFT, "parishkit.sync.modules.parishsoft.read"),
+}
 # The function that reads all there is of a kind, for its picker (``pickers``):
 # called as a reader is, but without IDs. A kind without one has no picker.
-LISTERS = {"calendar": "parishkit.sync.modules.google_calendar.every"}
+LISTERS = {
+    "calendar": "parishkit.sync.modules.google_calendar.every",
+    **dict.fromkeys(PARISHSOFT, "parishkit.sync.modules.parishsoft.every"),
+}
 # The libraries the readers use, whose log records are kept out (``quiet``).
 LIBRARIES = (
     "charset_normalizer",
@@ -74,6 +86,11 @@ CROWDED = "Sync is still waiting for earlier checks. Try again in a minute."
 INTERRUPTED = "The check was interrupted. Try again."
 UPDATING = "An update started before the answer came. Nothing was changed."
 BROKEN = "The check failed because of an error in Sync. Nothing was changed."
+NO_ORGANIZATION = "Confirm your parish's ParishSoft organization in Settings first."
+CHANGED = (
+    "Sync's connection to {where} was changed meanwhile, so this answer wasn't "
+    "used. Try again."
+)
 
 
 class Failed(Exception):
@@ -110,6 +127,27 @@ class Answer:
     whole: bool = False
 
 
+class Source(NamedTuple):
+    """What a kind is asked with: the slot that holds the credential, the
+    mark of what fills it (``slots.version``), and for ParishSoft's kinds the
+    number of the parish's organization. What one source says, another may
+    not: nobody joins a lookup of another, nor is its answer used."""
+
+    owner: str
+    slot: str
+    credential: str
+    organization: int | None
+
+
+def source_of(module: str, kind: str) -> Source:
+    """What ``module``'s kind is asked with now."""
+    core = references.KINDS[kind].core_slot
+    owner = slots.CORE if core else module
+    slot = core or registry.get(module).lookups[kind]
+    number = organization() if kind in PARISHSOFT else None
+    return Source(owner, slot, slots.version(owner, slot), number)
+
+
 @dataclass(eq=False)
 class Lookup:
     """One lookup. Its ``state`` and ``words`` are changed under ``_lock``
@@ -123,6 +161,7 @@ class Lookup:
 
     module: str
     kind: str
+    source: Source
     about: str = ""
     answer: Answer | None = None
     asked: datetime | None = None
@@ -167,6 +206,13 @@ def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str
     return found
 
 
+def organization() -> int | None:
+    """The number of the parish's organization in ParishSoft, once somebody
+    has confirmed it in Settings."""
+    numbers = CoreSettings.objects.values_list("parishsoft_organization_id", flat=True)
+    return numbers.first()
+
+
 def start(
     module: str,
     kind: str,
@@ -179,7 +225,8 @@ def start(
     """Ask the service what ``ids`` are called (``None`` for all it has), and
     return at once.
 
-    One lookup of a module's kind, ``about`` the same, runs at a time: a
+    One lookup of a module's kind and ``Source``, ``about`` the same, runs at
+    a time: a
     second person gets the one that is out, or the one whose answer is still
     held, unless it found nothing: what was missing may be shared by now.
     Raises ``Refused`` when the last one began less than ``again``
@@ -190,8 +237,11 @@ def start(
     is passed on, and whoever joined meanwhile is told that it can't be used.
     """
     global _threads
+    # Before the credential is read: if that is changed in between, the lookup
+    # has the older mark and its answer is dropped.
+    source = source_of(module, kind)
     with _lock:
-        last = latest(module, kind, about)
+        last = latest(module, kind, source, about)
         held = last.answer if last else None  # only one that is done has it
         if last and (not last.over or (held and held.found)):
             return last
@@ -206,7 +256,7 @@ def start(
             raise Refused(CROWDED)
         if about:
             watch()
-        lookup = Lookup(module, kind, about)
+        lookup = Lookup(module, kind, source, about)
         _lookups[lookup.id] = lookup
         # Counted apart: many typed IDs never push out Check now's.
         like = [
@@ -251,20 +301,22 @@ def begin(lookup: Lookup, ids: frozenset | None, credential: str) -> None:
     threading.Thread(target=work, name="sync-lookup", daemon=True).start()
 
 
-def latest(module: str, kind: str, about: str = "") -> Lookup | None:
-    """The newest lookup of a module's kind, ``about`` the same, in its state
-    now. Called with the lock held."""
+def latest(module: str, kind: str, source: Source, about: str = "") -> Lookup | None:
+    """The newest lookup of a module's kind and ``source``, ``about`` the
+    same, in its state now. Called with the lock held."""
+    wanted = (module, kind, source, about)
     for lookup in reversed(_lookups.values()):
-        if (lookup.module, lookup.kind, lookup.about) == (module, kind, about):
+        if (lookup.module, lookup.kind, lookup.source, lookup.about) == wanted:
             expire(lookup)
             return lookup
     return None
 
 
 def out(module: str, kind: str) -> Lookup | None:
-    """The lookup of a module's kind that is out now."""
+    """The lookup of a module's kind that is out now and can be joined."""
+    source = source_of(module, kind)
     with _lock:
-        last = latest(module, kind)
+        last = latest(module, kind, source)
         return last if last and not last.over else None
 
 
@@ -389,9 +441,18 @@ def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
     asked = timezone.now()
     try:
         read = import_string((LISTERS if ids is None else READERS)[lookup.kind])
-        what = () if ids is None else (ids,)
+        given = [credential] if ids is None else [credential, ids]
+        if lookup.kind in PARISHSOFT:
+            if lookup.source.organization is None:
+                raise Failed(NO_ORGANIZATION)
+            given = [
+                lookup.kind,
+                credential,
+                lookup.source.organization,
+                *given[1:],
+            ]
         with quiet():
-            answer = read(credential, *what, lookup.ends)
+            answer = read(*given, lookup.ends)
         with _lock:
             expire(lookup)
             if lookup.over:
@@ -400,14 +461,23 @@ def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
                 settle(lookup, FAILED, UPDATING)
                 return "dropped for an update"
             settle(lookup, STORING)
-        names.saw(
-            lookup.kind,
-            answer.found,
-            asked=asked,
-            complete=answer.whole,
-            gone=answer.gone,
-            unsure=answer.unsure,
-        )
+        # One transaction, which holds the database's write lock from its start:
+        # so the source can't change between the look at it and the storing.
+        with transaction.atomic():
+            same = source_of(lookup.module, lookup.kind) == lookup.source
+            if same:
+                names.saw(
+                    lookup.kind,
+                    answer.found,
+                    asked=asked,
+                    complete=answer.whole,
+                    gone=answer.gone,
+                    unsure=answer.unsure,
+                )
+        if not same:
+            with _lock:
+                settle(lookup, FAILED, CHANGED.format(where=lookup.where))
+            return "dropped, as the connection was changed"
         with _lock:
             lookup.unsure = bool(answer.unsure)
             if lookup.about:

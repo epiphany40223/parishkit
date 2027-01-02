@@ -18,6 +18,7 @@ from django.test.utils import CaptureQueriesContext
 from parishkit.sync.modules import (
     checks,
     forms,
+    lookups,
     references,
     registry,
     schema,
@@ -111,9 +112,10 @@ def chips(html):
     return set(re.findall(r"data-chip-name>([^<]+)<", html))
 
 
-def test_placeholder_a_reference_is_shown_but_not_changed(signed_in):
-    """#2217 replaces ``field_reference.html`` with its pickers: until then
-    each reference shows what is stored, and Change says why it can't."""
+def test_placeholder_a_reference_is_shown_but_not_changed(signed_in, monkeypatch):
+    """Of a kind that Sync can't list yet, each reference shows what is
+    stored, and Change says why it can't."""
+    monkeypatch.setattr(lookups, "LISTERS", {})
     html = body(signed_in.get(address(rule(sources=SOURCES))))
     changes = re.findall(r'<button[^>]* id="([^"]+-change)"([^>]*)>', html)
     # The group's, and each source's (a type not chosen, and the blank item
@@ -633,7 +635,9 @@ def test_a_module_without_slots_has_no_credentials_section(signed_in, settings):
 def test_only_what_shows_the_slots_reads_their_states(
     signed_in, monkeypatch, region, asks
 ):
-    """A table's read or History's paging opens no credential."""
+    """A table's read or History's paging opens no credential. (Check now
+    asks for itself.)"""
+    monkeypatch.setattr(lookups, "READERS", {})
     real, asked = slots.status, []
 
     def status(module, slot):
