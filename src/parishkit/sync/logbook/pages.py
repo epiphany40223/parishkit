@@ -391,9 +391,14 @@ def compact(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
+def level_words(level: int) -> tuple[str, str]:
+    """A stored level's word and icon."""
+    return next((word, icon) for low, word, icon in LEVEL_WORDS if level >= low)
+
+
 def log_row(record, labels: Labels) -> dict:
     """One log record as its table row shows it."""
-    word, icon = next((w, i) for low, w, i in LEVEL_WORDS if record.level >= low)
+    word, icon = level_words(record.level)
     known = [(name, getattr(record, name)) for name in ("run", "step")]
     fields = fields_list(record.fields if isinstance(record.fields, dict) else {})
     return {

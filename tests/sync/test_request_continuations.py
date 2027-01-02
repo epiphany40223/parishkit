@@ -18,7 +18,7 @@ function, the only place either calls ``send``.
 it compares whose answer came with whose page this is (Sync UI spec,
 "Ended session"), so that no caller can forget to.
 
-A self-updating region's read (readPoll) can be dropped too, by a save, the
+A self-updating region's read (readNow) can be dropped too, by a save, the
 session ending or the tab being hidden ("Self-updating regions" there), so
 its callbacks are ``live(…)`` as well. It is a GET of no form, so it has no
 ``request`` to send again.
@@ -45,7 +45,7 @@ SYNC_JS = (
 # The functions whose requests have a life: every continuation is live().
 REQUESTS = ("submitInPlace", "initReveal")
 # A passive read with a life of its own: every continuation is live() too.
-READS = ("readPoll",)
+READS = ("readNow",)
 
 # The other functions with promise chains, none of them an in-place
 # request's continuation.

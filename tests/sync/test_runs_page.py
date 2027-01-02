@@ -1,20 +1,24 @@
 """The Runs page's views (#2214 task 8): what each state shows, and what Run
 now, Turn back on and Cancel run do and refuse. Nothing here starts a step."""
 
+import logging
 import re
+from datetime import timedelta
 from html import unescape
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
+from django.db import connection
 from django.test import Client
 from django.utils import timezone
 
-from parishkit.sync import scheduler
+from parishkit.sync import logbook, scheduler
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import catalog, queue, views
 from parishkit.sync.jobs.models import JobCrashes, Run, Step
+from parishkit.sync.logbook.models import LogRecord
 
 from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
 from .runs_states import (
@@ -25,6 +29,7 @@ from .runs_states import (
     FakeLoop,
     ended,
     failed_download,
+    logged,
     run_of,
 )
 
@@ -49,12 +54,17 @@ def loop(monkeypatch):
 def page(signed_in, loop, settings):
     """The page in one of its states, and its requests."""
 
-    def read(region=""):
-        """The page's text, or a region's as its own read gets it."""
+    def raw(region="", address="/runs/"):
+        """The page's markup, or a region's as its own read gets it."""
         headers = {"X-ParishKit-Read": "passive", "X-ParishKit-Region": region}
-        answer = signed_in.get("/runs/", headers=headers if region else {})
+        answer = signed_in.get(address, headers=headers if region else {})
         assert answer.status_code == 200
-        return unescape(answer.content.decode())
+        assert answer.get("X-ParishKit-Region", "") == region
+        return answer.content.decode()
+
+    def read(region="", address="/runs/"):
+        """Its text."""
+        return unescape(raw(region, address))
 
     def post(path, region="runs-jobs", **form):
         """What a button sends, as sync.js does."""
@@ -65,7 +75,7 @@ def page(signed_in, loop, settings):
         """Make a state of ``STATES``."""
         return STATES[name](loop, settings)
 
-    return SimpleNamespace(read=read, post=post, enter=enter)
+    return SimpleNamespace(raw=raw, read=read, post=post, enter=enter)
 
 
 def words(html):
@@ -193,13 +203,17 @@ def test_which_end_links_to_its_log(page, state, seconds, link):
     assert ("See the log" in row(page.read("runs-jobs"), "Calendars")) == link
 
 
-def test_a_log_of_some_days_ago_is_found(page):
+def test_a_log_of_some_days_ago_is_found(page, signed_in):
     """The Logs page shows the last 24 hours unless the link says otherwise."""
     turn_on(DOWNLOAD, GROUPS, ROSTERS, CONTACTS)
     run = failed_download(ago=3 * 24 * 60)
-    for region in ("runs-jobs", "runs-now"):
-        links = re.findall(rf'href="(/logs/\?run={run.pk}&[^"]*)"', page.read(region))
-        assert links and all(link.endswith("&range=all") for link in links)
+    logged(run, "It went wrong here.", level=40)
+    html = page.read()
+    assert lines(html) == ["ParishSoft download Error: It went wrong here."]
+    first = f"/logs/?run={run.pk}&step={run.steps.get(position=1).pk}&range=all"
+    assert html.count(f'href="{first}"') == 2
+    for link in (first, whole(html)):
+        assert "It went wrong here." in signed_in.get(link).content.decode()
 
 
 def test_a_stuck_job_shows_its_reason(page):
@@ -337,6 +351,182 @@ def test_a_read_costs_the_same_however_long_the_history(
     for region in REGIONS:
         with django_assert_max_num_queries(45):
             page.read(region)
+
+
+# ---- The log -----------------------------------------------------------------
+
+
+def lines(html):
+    """The log's lines, as a person reads them without the times."""
+    found = re.findall(r'<p class="runs-log-line">(.*?)</p>', html, re.DOTALL)
+    return [words(re.sub(r"<time.*?</time>", "", each)) for each in found]
+
+
+def newest(html):
+    """Where the next read of the log starts."""
+    return int(re.search(r'data-runs-after="(\d+)"', html).group(1))
+
+
+def whole(html):
+    """The address of the whole log."""
+    return re.search(r'data-runs-whole="([^"]*)"', html).group(1)
+
+
+def later(page, after):
+    """What a read of the log after an id answers."""
+    return page.read("runs-log", f"/runs/?after={after}")
+
+
+def test_the_log_of_the_run_under_way(page):
+    """From its start, each line with its job, and a level only where
+    something is wrong. What Sync logs of itself is not in it."""
+    run = page.enter("running")
+    LogRecord.objects.create(at=timezone.now(), level=20, message="Signed in.")
+    html = page.read()
+    assert lines(html) == [
+        "ParishSoft download Asking ParishSoft for the families.",
+        "ParishSoft download Downloaded 2,431 families.",
+        "Google Groups sync Asking Google for 102 groups.",
+        "Google Groups sync Warning: lectors@example.org has an owner who is not a "
+        "member.",
+        "Google Groups sync Comparing the members of 102 groups.",
+    ]
+    assert whole(html) == f"/logs/?run={run.pk}&range=all"
+    assert newest(html) == LogRecord.objects.latest("pk").pk
+
+
+def test_a_read_has_only_what_is_new(page):
+    """Also of a run that starts later, and the last line of one that ended."""
+    run = page.enter("running")
+    after = newest(page.read())
+    assert lines(later(page, after)) == []
+    logged(run, "Done.", step=2)
+    other = run_of((CONTACTS, "running", 0, {}), actor=PAT)
+    logged(other, "Asking Constant Contact for its lists.")
+    answer = later(page, after)
+    assert lines(answer) == [
+        "Google Groups sync Done.",
+        "Constant Contact sync Asking Constant Contact for its lists.",
+    ]
+    # Two runs are under way.
+    assert whole(answer) == "/logs/"
+    assert lines(later(page, newest(answer))) == []
+
+
+def test_lines_of_debugging_are_left_out(page):
+    """As on the Logs page, unless a person asks for them there."""
+    run = page.enter("running")
+    after = newest(page.read())
+    logged(run, "Group 12 of 102.", level=10)
+    assert lines(later(page, after)) == []
+
+
+def test_a_long_log_shows_its_newest_lines(page, monkeypatch):
+    """Also when more came since the last read than one answer has."""
+    monkeypatch.setattr(views, "LOG_LINES", 3)
+    run = page.enter("running")
+    html = page.read()
+    assert len(lines(html)) == 3 and "Comparing" in lines(html)[-1]
+    logged(run, *(f"Line {number}" for number in range(5)))
+    answer = later(page, newest(html))
+    assert [line[-1] for line in lines(answer)] == ["2", "3", "4"]
+
+
+@pytest.mark.parametrize("after", ["", "x", "-1", "9" * 30])
+def test_an_address_without_a_usable_id(page, after):
+    """Nothing, and where to go on."""
+    page.enter("running")
+    answer = later(page, after)
+    assert lines(answer) == []
+    assert newest(answer) == LogRecord.objects.latest("pk").pk
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_the_log_after_the_clock_was_put_back(page, over):
+    """A run's start is then later than all that it logged. An earlier run's
+    lines are not taken for its own."""
+    page.enter("running")
+    turn_on(CALENDARS)
+    ended = {"ended_at": timezone.now(), "outcome": "failed"}
+    Run.objects.filter(ended_at=None).update(**ended)
+    run = run_of((CALENDARS, "running", 0, {}))
+    logged(run, "Line 1", "Line 2")
+    later_on = timezone.now() + timedelta(hours=1)
+    Run.objects.filter(pk=run.pk).update(started_at=later_on)
+    if over:
+        Run.objects.filter(pk=run.pk).update(**ended)
+    html = page.read()
+    assert lines(html) == ["Calendars sync Line 1", "Calendars sync Line 2"]
+    logged(run, "Line 3")
+    assert lines(later(page, newest(html))) == ["Calendars sync Line 3"]
+
+
+def test_a_very_long_message_is_cut(page):
+    """The Logs page has the whole."""
+    run = page.enter("running")
+    logged(run, "a" * 500, "b" * 501)
+    exact, cut = lines(page.read())[-2:]
+    assert exact.endswith(" " + "a" * 500)
+    assert cut.endswith(" " + "b" * 500 + "… The rest is in Logs.")
+
+
+def test_the_log_says_whether_a_run_is_under_way(page):
+    """It is then read more often."""
+    run = page.enter("running")
+    assert 'data-runs-busy="yes"' in page.read()
+    Run.objects.filter(pk=run.pk).update(ended_at=timezone.now())
+    assert 'data-runs-busy="no"' in later(page, 0)
+
+
+def test_no_line_yet(page):
+    """Before any run, and when the last run's lines are deleted."""
+    page.enter("nothing")
+    html = page.read()
+    assert lines(html) == [] and "No lines yet." in html
+    assert whole(html) == "/logs/"
+
+
+def test_what_a_job_logs_is_escaped(page):
+    """In the page and in an answer."""
+    run = page.enter("running")
+    logged(run, "<script>alert(1)</script>")
+    for answer in (page.raw(), page.raw("runs-log", "/runs/?after=0")):
+        assert "&lt;script&gt;alert(1)" in answer and "<script>alert" not in answer
+
+
+def test_no_line_holds_a_secret_field(page):
+    """A line is what the log's own handler saved, redacted, and has only the
+    message: a record's fields are on the Logs page."""
+    run = page.enter("running")
+    after = newest(page.read())
+    secret = "zq7hunter2wombatq9"
+    with logbook.context(run=run.pk, module=GROUPS.module, job=GROUPS.job):
+        logging.getLogger("parishkit.sync.tests").warning(
+            "Sending it.", extra={"fields": {"password": secret, "to": "a list"}}
+        )
+    assert logbook.flush()
+    for html in (page.read(), later(page, after)):
+        assert lines(html)[-1] == "Google Groups sync Warning: Sending it."
+        assert secret not in html and "a list" not in html
+
+
+def test_a_read_of_the_log_looks_at_what_is_new_only(
+    page, django_assert_max_num_queries
+):
+    """It comes every 2 s: no query of it goes through the whole log."""
+    run = page.enter("running")
+    logged(run, *(f"Line {number}" for number in range(50)))
+    after = newest(page.read())
+    with django_assert_max_num_queries(12) as seen:
+        later(page, after)
+    asked = [
+        q["sql"] for q in seen.captured_queries if "sync_logs_logrecord" in q["sql"]
+    ]
+    for sql in asked:
+        with connection.cursor() as cursor:
+            cursor.execute(f"EXPLAIN QUERY PLAN {sql.replace('%', '%%')}")
+            plan = " ".join(str(row[-1]) for row in cursor.fetchall())
+        assert "SEARCH" in plan and "SCAN" not in plan, (sql, plan)
 
 
 @pytest.mark.parametrize(

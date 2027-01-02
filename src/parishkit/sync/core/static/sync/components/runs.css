@@ -81,3 +81,31 @@
 .runs-figures div { display: flex; gap: var(--s1); }
 .runs-figures dt { color: var(--text-muted); }
 .runs-figures dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* ---- The log --------------------------------------------------------------- */
+.runs-log-panel { margin-top: var(--s4); }
+/* Large text on a phone: the button's words take two lines. */
+.runs-log-panel .btn { white-space: normal; }
+.runs-log { height: 16rem; overflow-y: auto; padding-block: var(--s2); background: var(--surface-subtle); font-size: var(--text-sm); }
+.runs-log-line { display: grid; grid-template-columns: 10rem 13rem minmax(0, 1fr); gap: 0 var(--s3); max-width: none; margin: 0; padding: .15rem var(--s4); }
+.runs-log-none { margin: 0; padding: .15rem var(--s4); }
+.runs-log-time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.runs-log-job { color: var(--text-muted); overflow-wrap: anywhere; }
+.runs-log-words { overflow-wrap: anywhere; }
+.runs-log-level { font-weight: 600; white-space: nowrap; }
+.runs-log-level .icon { margin-inline-end: var(--s1); vertical-align: -.15em; }
+.runs-log-warning { color: var(--warning); }
+.runs-log-error { color: var(--danger); }
+/* Room for all that it can say, or the runs in line would move. */
+.runs-log-foot { gap: var(--s1) var(--s3); min-height: 2.75rem; }
+.runs-log-foot .status-line { margin: 0; }
+/* A phone: the time and the job on one row, and the words under them. */
+@media (max-width: 47.99rem) {
+  .runs-log { height: 20rem; }
+  .runs-log-line { grid-template-columns: auto minmax(0, 1fr); padding-block: .3rem; }
+  .runs-log-words { grid-column: 1 / -1; }
+  .runs-log-foot { min-height: 4.75rem; align-content: flex-start; }
+}
+@media (max-width: 30rem) {
+  .runs-log-foot { min-height: 6rem; }
+}

@@ -32,7 +32,7 @@ Logging spec, Search and export.
 
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -463,6 +463,44 @@ def tail(
     found = records(filters, using=using, now=now, above=after_id)
     with short_read(using), searching(filters):
         return list(found.filter(id__gt=after_id).order_by("id")[:limit])
+
+
+# How far back a run's records are looked for when its start doesn't say where.
+NEAR = 10_000
+
+
+def of_runs(
+    after_id: int | None,
+    since: datetime | None,
+    limit: int,
+    runs: Collection[int] = (),
+) -> tuple[list, int]:
+    """The newest ``limit`` records of job runs, oldest first, at Info and
+    above: those after ``after_id``, or else from ``since`` on (``None``:
+    none). With them, the id to ask after next time.
+
+    ``runs``, if their start is later than what they logged, as the clock was
+    put back: those of them among the newest ``NEAR`` records, not ``since``.
+
+    That is the log's newest id, whoever's record it is, so what was looked
+    through once is not again: a read every 2 s costs what has been logged
+    since the last. One short read, so nothing is between the two.
+    """
+    table = model(LOGS).objects
+    with short_read():
+        newest = table.aggregate(top=Max("id"))["top"] or 0
+        if after_id is None and runs:
+            after_id = newest - NEAR
+            table = table.filter(run__in=[str(run) for run in runs])
+        elif after_id is None:
+            if since is None:
+                return [], newest
+            # Where its time begins: ids rise with time.
+            first = table.filter(at__gte=since).order_by("at", "id").first()
+            after_id = first.id - 1 if first else newest
+        found = table.filter(id__gt=after_id, level__gte=LEVELS["info"])
+        rows = list(found.exclude(run="").order_by("-id")[:limit])
+    return rows[::-1], newest
 
 
 def export(

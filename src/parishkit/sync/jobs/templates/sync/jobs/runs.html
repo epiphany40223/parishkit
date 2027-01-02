@@ -18,6 +18,7 @@ first: what comes and goes is below them, so no button of theirs moves.
 <section class="section" aria-label="Runs under way" data-lines-declared>
   <div id="runs-now" data-poll data-poll-status="runs-line" data-poll-focus="runs-now-h">{% include "sync/jobs/now.html" %}</div>
   <div id="runs-steps" data-poll data-poll-status="runs-line">{% include "sync/jobs/steps.html" %}</div>
+  {% include "sync/jobs/log.html" %}
 </section>
 <section class="section" aria-label="Runs in line" data-lines-declared>
   <div id="runs-waiting" data-poll data-poll-status="runs-line" data-poll-focus="runs-waiting-h">{% include "sync/jobs/waiting.html" %}</div>
