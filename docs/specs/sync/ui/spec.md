@@ -562,6 +562,10 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     says that it may still be running and that the jobs go on;
   - a module turned off after its configuration upgrade failed;
   - low disk;
+  - log retention has stopped: no [pass](../logging/spec.md#retention) for a
+    day, where one is due each hour. It is what finds low disk. Not in the
+    first two hours after Sync started, whose first pass may still go on.
+    The free space that it measured before is left out then;
   - an update rolled back;
   - automatic updates off;
   - an update installing.
@@ -576,7 +580,9 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
 - **Modules table:** module (linking to its configuration), state (On, Off,
   Broken or Paused), last run and next run. Of a module with several jobs, the
   last run is the worst last result of those that are on, not the latest. A
-  job that waits or runs is judged by its run before.
+  job that waits or runs is judged by its run before. If a job that one of
+  them needs is off, Next run says so at once ("ParishSoft download is
+  off"), in place of a time at which the job would be skipped.
 - **Running now:** one row per step, showing its phase, a progress bar
   with a text value ("31 of 76 sheets"), then how many runs wait. Between two
   steps of a run it is the next one's row. It keeps the height of one row, and
@@ -930,7 +936,8 @@ its module's schema. The example's fields are illustrative; the
 
 [Prototype](prototypes/runs.html).
 
-- **Jobs table:** each job's status, its next run, and Run now.
+- **Jobs table:** each job's status, its next run, and Run now. As on the
+  Dashboard, the next run of a job that needs one that is off says which.
   - The status is the last result with its time, and its reason if it went
     badly. While the job waits or runs, it says that, with the last result
     in small text under it.

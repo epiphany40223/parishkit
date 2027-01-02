@@ -126,6 +126,7 @@ def modules(entries) -> list[dict]:
                 # A job that was turned off doesn't count beside one that is on.
                 "last": last_result([job for job in own if job["entry"].on] or own),
                 "next": min((job["next"] for job in own if job["next"]), default=None),
+                "lacks": next((job["lacks"] for job in own if job["lacks"]), ""),
                 "when": when(own, on),
             }
         )

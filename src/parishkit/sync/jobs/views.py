@@ -32,7 +32,7 @@ from parishkit.sync.maintenance import maintenance_exempt
 from parishkit.sync.modules.storage import Refused
 from parishkit.sync.modules.views import actor
 
-from . import catalog, previews, queue
+from . import catalog, graph, previews, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, Run, State, Step
 
@@ -212,7 +212,9 @@ def jobs(entries, now) -> list[dict]:
         before = None
         if now_active is not None and not now_active.stuck:
             before = of_job.filter(ended_at__isnull=False).order_by("-pk").first()
-        timed = entry.on and not entry.paused and entry.schedule is not None
+        goes = entry.on and not entry.paused
+        lacks = lacking(key, entries) if goes else ""
+        timed = goes and not lacks and entry.schedule is not None
         rows.append(
             {
                 "key": key,
@@ -223,10 +225,21 @@ def jobs(entries, now) -> list[dict]:
                 "before": before and shown(before, entries),
                 "next": entry.schedule.next_due(now, zone) if timed and zone else None,
                 "no_zone": timed and zone is None,
+                "lacks": lacks,
                 "refusal": why_not(key, entries, now_active),
             }
         )
     return rows
+
+
+def lacking(key, entries) -> str:
+    """Which job that this one needs, if only for another that it needs, is
+    off, or nothing. At its time it would be skipped for that. A needed job
+    that is paused has an alert of its own."""
+    for needed in graph.plan([key]):
+        if needed != key and not entries[needed].on:
+            return f"{entries[needed].title} is off"
+    return ""
 
 
 def why_not(key, entries, active) -> str:

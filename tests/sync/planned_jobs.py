@@ -32,12 +32,15 @@ LABELS = dataclasses.replace(
     GROUPS_MODULE, name="labels", consumes=("names", "parishsoft.core")
 )
 
+# One that needs only what the producer in the middle makes.
+FAR = dataclasses.replace(LABELS, name="labels", consumes=("names",))
 
-def install_chain(settings):
+
+def install_chain(settings, last="LABELS"):
     """Install that chain in place of the planned modules, all on and due
     hourly. The last module is listed first."""
     here = f"{__name__}."
-    settings.SYNC_MODULES = [f"{here}LABELS", f"{here}NAMES", PATHS[0]]
+    settings.SYNC_MODULES = [f"{here}{last}", f"{here}NAMES", PATHS[0]]
     for module in ("labels", "names", "parishsoft"):
         ModuleState.objects.create(module=module, enabled=True)
     return [DOWNLOAD, JobKey("names", "sync"), JobKey("labels", "sync")]
