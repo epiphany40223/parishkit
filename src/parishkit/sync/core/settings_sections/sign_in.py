@@ -6,6 +6,7 @@ from parishkit.sync import inplace, secrets
 from parishkit.sync.accounts import changes
 from parishkit.sync.accounts.models import IdentityProvider
 from parishkit.sync.accounts.providers import ENTRA, GOOGLE, KINDS
+from parishkit.sync.accounts.words import WORDS
 
 from .base import Outcome, Section
 
@@ -49,6 +50,12 @@ def context(request, form: dict) -> dict:
         "new_app": provider is not None and shown != app(provider),
         "redirect_uris": redirect_uris,
         "redirect_uri": redirect_uris[kind],
+        # What to do before changing to another kind, shown once it is chosen.
+        "switching": [
+            (name, WORDS[name].switching)
+            for name in KINDS
+            if provider is not None and name != saved_kind
+        ],
         "google": GOOGLE,
         "entra": ENTRA,
     }

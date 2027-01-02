@@ -608,6 +608,31 @@ prototype has them here too.
   - sign-in did not finish;
   - signing in, with the button working.
 
+### The administrator's address
+
+With Google, Sync compares the person's email address; with Microsoft, their user
+principal name ([Sign-in](../core/spec.md#sign-in)). In Microsoft 365 that often is
+not their email address, and whoever enters the wrong one can't sign in. So with
+Microsoft, Sync says **"Microsoft 365 sign-in name"**: in setup's First administrator
+and its review, in Settings' Administrators (its introduction, column, Add form and
+errors), and in what `recover add` and `recover reset-binding` answer. The help says
+where to find it: the User principal name on the person's page under Users, in
+Properties, in the Microsoft Entra admin center. The texts are in one table,
+`accounts/words.py`.
+
+A change from one kind of provider to the other can lock everybody out, so:
+
+- **In setup** the First administrator step counts as not done again, and setup leads
+  back to it, with the same entry in the field. A page of that step which was opened
+  before the change, in another tab, is out of date
+  ([UI-R-004](../../ui-conventions/spec.md#pages-and-navigation)).
+- **In Settings**, Sign-in says before the save to check the names under
+  Administrators and add what is missing, once the other kind is chosen.
+- **The way out** that the warning names is two host commands: `recover setup-token`
+  for an app that doesn't work, and `recover add` for a list with the wrong names.
+  After `recover setup-token` there is no step for the list, so the review says which
+  names must be on it, and names `recover add` too.
+
 ### First-run setup wizard
 
 [Prototype](prototypes/wizard.html). It follows
@@ -616,7 +641,8 @@ no sidebar. Its five steps are:
 
 1. Sign-in provider: client ID and secret, and the redirect address to
    copy.
-2. First administrator.
+2. First administrator: their email address, or with Microsoft their
+   [Microsoft 365 sign-in name](#the-administrators-address).
 3. Save the master key. The page shows the key's file path, ID and
    fingerprint and the host command that prints it, never the key itself.
    The step cannot finish until "I saved the key in our password manager"

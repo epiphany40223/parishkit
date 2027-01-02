@@ -7,6 +7,7 @@ Its changes are row actions and Add, each with an address of its own
 from parishkit.sync import inplace
 from parishkit.sync.accounts import changes
 from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.accounts.words import address_words
 
 from .base import Section, me
 
@@ -27,6 +28,7 @@ def context(request, form: dict) -> dict:
             for entry in entries
         ],
         "last": len(entries) == 1,
+        "words": address_words(),
         "address": (form["posted"] or {}).get("address", form["draft"]),
     }
 

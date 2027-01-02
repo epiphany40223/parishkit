@@ -4,7 +4,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from parishkit.sync import notify
-from parishkit.sync.accounts.models import AllowlistEntry
+from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.setup.models import IDENTITY, SETUP, SetupToken
@@ -114,6 +114,20 @@ def test_refused_recovery_is_audited(sent, args, message):
     record = AuditRecord.objects.get()
     assert record.outcome == "refused"
     assert len(sent) == 1 and "refused" in sent[0]
+
+
+def test_with_microsoft_recovery_names_the_sign_in_name(sent):
+    """An email address would be added, and still not let the person in."""
+    plain = run("recover", "add", "one@example.org")
+    assert plain == "Added one@example.org to the administrator allowlist.\n"
+    IdentityProvider.configure(
+        "entra", "client-id", "0" * 8 + "-1111-2222-3333-" + "4" * 12
+    )
+    said = run("recover", "add", "two@example.org")
+    assert "Microsoft 365 sign-in name (the User principal name" in said
+    for action in ("add", "reset-binding"):
+        with pytest.raises(CommandError, match="Not a Microsoft 365 sign-in name: 'x'"):
+            run("recover", action, "x")
 
 
 def test_recover_add_existing_is_refused(sent):

@@ -55,6 +55,7 @@ from parishkit.sync.accounts.identity import normalize_address
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.accounts.providers import ENTRA, GOOGLE, KINDS, NAMES
 from parishkit.sync.accounts.sessions import session_exempt
+from parishkit.sync.accounts.words import address_words, saved_kind
 from parishkit.sync.core import changes as core_changes
 from parishkit.sync.core.changes import zone_groups, zone_label
 from parishkit.sync.core.models import CoreSettings
@@ -67,10 +68,14 @@ LOGGER = logging.getLogger(__name__)
 ACTOR = "setup wizard"
 # The steps completed in the session that claimed the code.
 DONE = "sync_setup_done"
+# The provider's kind when the first administrator was saved (``steps_done``).
+NAMED_FOR = "sync_setup_named_for"
 # One-shot: the provider kind, set when this browser has just finished.
 FINISHED = "sync_setup_finished"
 # The host command that issues a new code, before or after setup.
 RECOVER = "sudo parishkit-sync recover setup-token"
+# The one that puts a name on the allowlist.
+RECOVER_ADD = "sudo parishkit-sync recover add NAME"
 
 STEPS = {
     SETUP: ("provider", "administrator", "escrow", "timezone", "finish"),
@@ -108,6 +113,16 @@ def step_url(name: str) -> str:
 def first_open(steps, done) -> str:
     """The first step not yet done (the last step when all are)."""
     return next((name for name in steps if name not in done), steps[-1])
+
+
+def steps_done(request) -> list:
+    """The steps done in this session. The first administrator's counts only for the
+    kind of provider it was saved with: another one compares another name
+    (``accounts.words``), so setup asks again, with the same entry in the field."""
+    done = request.session.get(DONE, [])
+    if request.session.get(NAMED_FOR) == saved_kind():
+        return done
+    return [name for name in done if name != "administrator"]
 
 
 def page(request, template: str, context: dict, status: int = 200):
@@ -183,9 +198,7 @@ def enter(request):
     token = tokens.claimed(request)
     if token is not None:
         steps = STEPS[token.scope]
-        return HttpResponseRedirect(
-            step_url(first_open(steps, request.session.get(DONE, [])))
-        )
+        return HttpResponseRedirect(step_url(first_open(steps, steps_done(request))))
     if request.method != "POST":
         if tokens.CLAIM in request.session:
             # The claim this browser held is gone: drop it, so a reload
@@ -243,7 +256,7 @@ def left(request):
     token = tokens.claimed(request)
     resume = None
     if token is not None:
-        resume = TITLES[first_open(STEPS[token.scope], request.session.get(DONE, []))]
+        resume = TITLES[first_open(STEPS[token.scope], steps_done(request))]
     return page(
         request,
         "sync/setup_left.html",
@@ -267,7 +280,7 @@ def step(request, name):
     steps = STEPS[token.scope]
     if name not in steps:
         raise Http404
-    done = request.session.get(DONE, [])
+    done = steps_done(request)
     index = steps.index(name)
     for earlier in steps[:index]:
         if earlier not in done:
@@ -300,7 +313,10 @@ def step(request, name):
             request.session[FINISHED] = provider.kind if provider else GOOGLE
             return HttpResponseRedirect(reverse("sync:setup"))
         elif not errors:
-            request.session[DONE] = done = [*done, name] if name not in done else done
+            if name == "administrator":
+                request.session[NAMED_FOR] = saved_kind()
+            request.session[DONE] = [*done, name] if name not in done else done
+            done = steps_done(request)
             return HttpResponseRedirect(step_url(following_step(steps, done, name)))
     following = following_step(steps, done, name) if name != steps[-1] else None
     rows = progress(steps, done, name)
@@ -393,10 +409,16 @@ def saved_keys() -> list:
     )
 
 
+def saved_administrator() -> list:
+    """The list, and the kind of provider whose names it must have: a page that asked
+    for the other kind's (in another tab, or kept for Back) is out of date."""
+    return [saved_kind(), changes.saved_allowlist()]
+
+
 SAVED = {
     # Settings builds its sections' versions from the same functions.
     "provider": changes.saved_provider,
-    "administrator": changes.saved_allowlist,
+    "administrator": saved_administrator,
     "escrow": saved_keys,
     "timezone": core_changes.saved_timezone,
 }
@@ -522,6 +544,7 @@ def administrator_context(request, steps, done, posted) -> dict:
         "address": posted.get("address", "").strip()
         if posted is not None
         else (mine.address if mine else ""),
+        "words": address_words(),
     }
 
 
@@ -537,12 +560,7 @@ def save_administrator(request, token) -> dict:
         return {}
     address = normalize_address(typed)
     if address is None:
-        return {
-            "address": (
-                "Enter the email address the first administrator signs in "
-                "with, such as name@yourparish.org."
-            )
-        }
+        return {"address": address_words().setup_invalid}
     mine = wizard_entry()
     if mine is not None and mine.address == address:
         return {}
@@ -641,6 +659,8 @@ def finish_context(request, steps, done, posted) -> dict:
         "provider_name": NAMES.get(provider.kind) if provider else None,
         "secret_set": secrets.readable(IdentityProvider.CLIENT_SECRET),
         "entries": AllowlistEntry.objects.order_by("pk"),
+        "words": address_words(),
+        "recover_add": RECOVER_ADD,
         "keys": keys,
         "keyring_problem": problem,
         "timezone_label": zone_label(timezone),

@@ -110,8 +110,8 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         {% elif step == "administrator" %}
         <p class="wizard-intro">This person signs in first. They can add other administrators later in Settings.</p>
         <div class="field">
-          <label class="label" for="w-admin">First administrator's email address</label>
-          <p class="help" id="w-admin-help">{% if entries|length > 1 %}On the list now: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}Their own parish staff account, the one they sign in with. Only exact addresses on Sync's list can sign in.</p>
+          <label class="label" for="w-admin">{{ words.setup_label }}</label>
+          <p class="help" id="w-admin-help">{% if entries|length > 1 %}On the list now: {% for entry in entries %}{{ entry.address }}{% if not forloop.last %}, {% endif %}{% endfor %}. {% endif %}{{ words.setup_help }}</p>
           <input class="input" id="w-admin" name="address" type="text" inputmode="email" autocomplete="off" spellcheck="false" value="{{ address }}" aria-describedby="w-admin-help w-admin-error"{% if errors.address %} aria-invalid="true"{% endif %}>
           <p class="field-error" id="w-admin-error">{% if errors.address %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ errors.address }}{% endif %}</p>
         </div>
@@ -185,7 +185,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
           {% if scope != "identity" %}
           <div class="wizard-review-group">
             <dt>First administrator</dt>
-            <dd>{% for entry in entries %}<p>{{ entry.address }}</p>{% endfor %}</dd>
+            <dd>{% for entry in entries %}<p>{{ entry.address }}</p>{% endfor %}{% if words.review %}<p class="small muted">{{ words.review }}</p>{% endif %}</dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.administrator }}" data-step-link="First administrator">Change<span class="visually-hidden"> first administrator</span></a></dd>
           </div>
           <div class="wizard-review-group">
@@ -197,6 +197,13 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
             <dt>Time zone and ParishSoft</dt>
             <dd><p>{{ timezone_label }}</p><p class="small muted">ParishSoft: not available in this version</p></dd>
             <dd class="wizard-review-change"><a class="small" href="{{ change.timezone }}" data-step-link="Time zone and ParishSoft">Change<span class="visually-hidden"> time zone and ParishSoft</span></a></dd>
+          </div>
+          {% else %}
+          {% comment %}Recovery may have changed the kind of provider, and has no
+          step for the list. It is not shown, as only the code opens this page.{% endcomment %}
+          <div class="wizard-review-group">
+            <dt>Administrators</dt>
+            <dd><p>{{ words.review_list }}</p><p class="small muted">To add one, run this on the server: <code>{{ recover_add }}</code></p></dd>
           </div>
           {% endif %}
         </dl>
