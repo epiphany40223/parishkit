@@ -21,11 +21,13 @@ A job never runs twice at once, Previews aside, and the queue stays bounded:
 * A producer is added to a run for its data. That it waits or runs elsewhere
   is no reason to skip it: each run makes its own data, so there is at most
   one more step of it per run above.
-* A step whose turn comes while its job runs in another run waits for it,
-  and the steps behind may go ahead.
+* A step whose turn comes while a job of its module runs in another run, a
+  Preview's included, waits for it, and the steps behind may go ahead. So
+  does one that makes data while there may be no room for it (``no_room``).
 
-A job is also skipped when a producer it needs is off, ended badly in this
-run, or could not be stopped (stuck), as waiting would have no end.
+A job is also skipped when a producer it needs is off or ended badly in this
+run, or when a job of its module or of such a producer's could not be stopped
+(stuck), as waiting would have no end.
 
 A job that missed a time, or was interrupted, runs once more only if its next
 time is far off (``take_turn``). Then its step is a catch-up, and one that is
@@ -52,7 +54,7 @@ from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.storage import Refused
 
-from . import catalog, graph, schedule
+from . import catalog, datasets, graph, schedule
 from .catalog import Entry
 from .graph import JobKey
 from .models import (
@@ -87,8 +89,6 @@ CLOCK_SLACK = timedelta(hours=1)
 ON_TIME = timedelta(minutes=5)
 # A job that missed a time runs at once only if its next is further off.
 FAR_OFF = timedelta(hours=2)
-# How many steps run at a time, until there is a setting (task 11.2).
-CONCURRENCY = 1
 # What the log has in place of a Preview's own words, which go after a day.
 PRIVATE = "See this Preview's page."
 # Why a step ended that was running as Sync did (``settle``).
@@ -136,10 +136,12 @@ _reported_zone: str | None = None
 
 @dataclass(frozen=True)
 class Hold:
-    """Why a queued step can't start now. ``final`` if it never can."""
+    """Why a queued step can't start now. ``final`` if it never can, and
+    ``by_preview`` if a Preview is in its way."""
 
     reason: str
     final: bool = False
+    by_preview: bool = False
 
 
 @dataclass(frozen=True)
@@ -212,7 +214,7 @@ def synchronous(level: str) -> None:
 # ---- Making a run ------------------------------------------------------------
 
 
-def tick(now: datetime, limit: int = CONCURRENCY) -> Run | None:
+def tick(now: datetime, limit: int = 1) -> Run | None:
     """Queue one run of every job that is due, with the producers they need;
     None when none is. The caller makes sure no update is in progress.
     ``limit`` is how many steps run at a time.
@@ -335,8 +337,8 @@ def due_jobs(
 def keeps_its_place(step: Step, entries: dict[JobKey, Entry], limit: int) -> bool:
     """Whether a job whose step waits keeps its place in line as its next time
     comes, rather than being skipped: a Preview has taken a place that its run
-    could have, or stands before it, or has ended and left it one. Not if
-    something else keeps its run back.
+    could have, or runs a job of the same module, or stands before it, or has
+    ended and left it a place. Not if something else keeps its run back.
 
     Other jobs may stand before it as well. They wait for the Preview too, so
     this rather skips too little."""
@@ -344,8 +346,9 @@ def keeps_its_place(step: Step, entries: dict[JobKey, Entry], limit: int) -> boo
     busy = [other for other in running if not other.stuck]
     queued = list(queued_steps())
     first = next(other for other in queued if other.run_id == step.run_id)
-    if hold_on(first, entries, running) is not None:
-        return False
+    hold = hold_on(first, entries, running)
+    if hold is not None:
+        return hold.by_preview
     if len(busy) >= limit:
         return sum(not other.preview for other in busy) < limit
     before = [other for other in queued if other.run_id < step.run_id]
@@ -442,9 +445,12 @@ def weigh(
     skips: dict[JobKey, str] = {}
     for key in order:
         name, step = entries[key].title, active.get(key)
+        stuck = stuck_in(key.module, active.values())
         if not entries[key].on:
             skips[key] = f"{name} is off."
-        elif step is not None and (key in asked or step.stuck):
+        elif stuck is not None:
+            skips[key] = still_active(title(key_of(stuck), entries), stuck)
+        elif step is not None and key in asked:
             skips[key] = still_active(name, step, "was" if stored else "is")
         elif entries[key].paused and key not in asked:
             # Only a person asks for one that is paused (``due_jobs``).
@@ -478,6 +484,21 @@ def active_steps() -> dict[JobKey, Step]:
         if step.state == State.RUNNING or key_of(step) not in active:
             active[key_of(step)] = step
     return active
+
+
+def stuck_in(module: str, steps: Iterable[Step]) -> Step | None:
+    """The step of a module's job that could not be stopped, if there is one.
+    None of its jobs can start beside it, and it may never end. A Preview's
+    holds nothing up: it writes nothing."""
+    stuck = (each for each in steps if each.stuck and not each.preview)
+    return next((each for each in stuck if each.module == module), None)
+
+
+def held_up_by_stuck(module: str) -> str:
+    """Which jobs can't run beside a stuck one of this module, as the start of a
+    sentence that says until when."""
+    readers = ", and none that needs its data," if datasets_made(module) else ""
+    return f"No job of this module{readers} runs"
 
 
 def still_active(name: str, step: Step, verb: str = "was") -> str:
@@ -631,13 +652,55 @@ def hold_on(
             return Hold(f"Starts when {title(producer, entries)} in this run finishes.")
         if other.state != State.SUCCEEDED:
             return Hold(lacks(producer, other.state, other.reason, entries), final=True)
-    if not step.preview:
-        for other in running:
-            if key_of(other) == key and not other.preview:
-                if other.stuck:
-                    return Hold(still_active(name, other), final=True)
-                return Hold(f"Waits for {name} in run {other.run_id} to finish.")
-    return None
+    if stuck := stuck_in(key.module, running):
+        words = still_active(title(key_of(stuck), entries), stuck)
+        return Hold(words, final=True)
+    for other in running:
+        if other.module == key.module and not other.stuck:
+            where = f"run {other.run_id}{', a Preview,' if other.preview else ''}"
+            return Hold(
+                f"Waits for {title(key_of(other), entries)} in {where} to finish.",
+                by_preview=other.preview,
+            )
+    return no_room(step, running)
+
+
+def no_room(step: Step, running: list[Step]) -> Hold | None:
+    """Why a step that makes data waits until other runs' is gone, or None.
+
+    It starts only if the most that it may write fits beside what there is and
+    the most that the producers now running may write. So no job can fail
+    because others' data takes the room. While nothing runs it starts in any
+    case, as waiting could then have no end.
+    """
+    going = [other for other in running if not other.stuck]
+    most = most_written(step)
+    if not most or not going:
+        return None
+    kept = datasets.kept()
+    taken = sum(kept.values()) + sum(map(most_written, going))
+    # As ``datasets`` counts when it finds that there is no room.
+    if taken + most <= datasets.MAX_IN_ALL - datasets.LOOK_EVERY:
+        return None
+    runs = [int(run) for run in kept if run.isdecimal()]
+    previews = Run.objects.filter(pk__in=runs, kind=Kind.PREVIEW).exists()
+    return Hold(
+        "Waits until other runs have ended: their data takes the room that it needs.",
+        by_preview=previews or any(o.preview for o in going if most_written(o)),
+    )
+
+
+def most_written(step: Step) -> int:
+    """How many bytes of data for others a step may write at most."""
+    return datasets_made(step.module) * datasets.MAX_DATASET
+
+
+def datasets_made(module: str) -> int:
+    """How many datasets a module makes for others."""
+    try:
+        return len(registry.get(module).produces)
+    except registry.UnknownModule:
+        return 0
 
 
 def is_outdated(step: Step) -> bool:
@@ -680,9 +743,9 @@ def no_slot(running: list[Step], limit: int, entries: dict[JobKey, Entry]) -> st
     most = "one job" if limit == 1 else f"{limit} jobs"
     names = [title(key_of(step), entries) for step in running if not step.stuck]
     verb = "is" if len(names) == 1 else "are"
+    several = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
     return (
-        f"Waits for its turn: Sync runs {most} at a time, and {' and '.join(names)} "
-        f"{verb} running."
+        f"Waits for its turn: Sync runs {most} at a time, and {several} {verb} running."
     )
 
 

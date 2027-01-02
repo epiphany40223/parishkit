@@ -18,6 +18,8 @@ MAX_AGE_DAYS = 36500
 # How long an update waits for the jobs that run, in minutes (jobs spec, During
 # an update). The updater knows these bounds too, in seconds (``/health``).
 DEFAULT_DRAIN_MINUTES, DRAIN_FLOOR_MINUTES, MAX_DRAIN_MINUTES = 60, 10, 120
+# The most jobs that can run at the same time (jobs spec, Concurrency).
+MAX_CONCURRENT_RUNS = 3
 
 
 class CoreSettings(models.Model):
@@ -27,9 +29,9 @@ class CoreSettings(models.Model):
     so setup can tell a chosen zone from none; ``zone`` reads it with the
     UTC fallback), whether first-run setup has finished, and two kinds of
     limits, which ``full_clean`` validates: log retention's (#2215) and the
-    update drain's (#2214). The issues that own the other core settings
-    (notifications, mail, updates, concurrency) add their fields here in
-    their own migrations.
+    jobs' (#2214). The issues that own the other core settings
+    (notifications, mail, updates) add their fields here in their own
+    migrations.
     """
 
     timezone = models.CharField(max_length=64, blank=True, default="")
@@ -53,6 +55,10 @@ class CoreSettings(models.Model):
             MaxValueValidator(MAX_DRAIN_MINUTES),
         ],
     )
+    concurrent_runs = models.PositiveIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_CONCURRENT_RUNS)],
+    )
 
     @classmethod
     def load(cls) -> "CoreSettings":
@@ -68,6 +74,14 @@ class CoreSettings(models.Model):
         saved = cls.objects.filter(pk=1).values_list("drain_limit_minutes", flat=True)
         minutes = saved.first() or DEFAULT_DRAIN_MINUTES
         return 60 * min(max(minutes, DRAIN_FLOOR_MINUTES), MAX_DRAIN_MINUTES)
+
+    @classmethod
+    def run_limit(cls) -> int:
+        """How many jobs were chosen to run at the same time, always within the
+        bounds (``jobs.limits.in_force`` has what the server allows). This
+        writes nothing, as the scheduler asks it in every pass."""
+        saved = cls.objects.filter(pk=1).values_list("concurrent_runs", flat=True)
+        return min(max(saved.first() or 1, 1), MAX_CONCURRENT_RUNS)
 
     @property
     def zone(self) -> str:

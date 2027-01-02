@@ -16,7 +16,7 @@ from django.db import connection, transaction
 import parishkit.sync
 from parishkit.sync import notify, scheduler
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.jobs import graph, queue
+from parishkit.sync.jobs import datasets, graph, queue
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import (
     ACTIVE,
@@ -52,6 +52,9 @@ SOURCE = Path(parishkit.sync.__file__).parent
 HOUR = timedelta(hours=1)
 MINUTE = timedelta(minutes=1)
 pytestmark = pytest.mark.usefixtures("planned")
+
+
+PAT = "pat@example.org"
 
 
 def tick_from(start=NOW, *, after=HOUR):
@@ -1316,21 +1319,142 @@ def preview(key):
     return run
 
 
-def test_a_preview_neither_holds_a_job_nor_checks_it():
-    """It runs beside the job's own run, even for a module that is off, with
-    producers of its own. It only takes a slot."""
+def test_a_preview_takes_turns_with_its_module():
+    """It is queued beside the job's own run, and neither runs while the other
+    does, with slots free. It runs for a module that is off too."""
     turn_on(DOWNLOAD, GROUPS)
     first = preview(GROUPS)
-    assert (start(3).run_id, start(3)) == (first.pk, None)
     real = queue.run_now(GROUPS, "pat@example.org", NOW)
-    assert [start(3).run_id, start(3)] == [real.pk, None]
     second = preview(GROUPS)
-    assert start(3).run_id == second.pk
-    assert Step.objects.filter(state="running", module="parishsoft").count() == 3
+    assert (start(3).run_id, start(3)) == (first.pk, None)
+    waits = queue.line(real, 3).reasons[step_of(real, DOWNLOAD).pk]
+    assert waits == (
+        f"Waits for ParishSoft download in run {first.pk}, a Preview, to finish."
+    )
+    finish(step_of(first, DOWNLOAD))
+    assert [(s.run_id, queue.key_of(s)) for s in (start(3), start(3))] == [
+        (first.pk, GROUPS),
+        (real.pk, DOWNLOAD),
+    ]
+    finish(step_of(real, DOWNLOAD))
+    assert (start(3).run_id, start(3)) == (second.pk, None)
+    waits = queue.line(real, 3).reasons[step_of(real, GROUPS).pk]
+    assert waits.startswith("Waits for Google Groups sync in run ")
+    finish(step_of(first, GROUPS))
+    assert queue.key_of(start(3)) == GROUPS
+    finish(step_of(second, DOWNLOAD))
+    assert start(3) is None
+    waits = queue.line(second, 3).reasons[step_of(second, GROUPS).pk]
+    assert waits == f"Waits for Google Groups sync in run {real.pk} to finish."
     turn_on()
     off = preview(ROSTERS)
     assert step_of(off, ROSTERS).state == "queued"
-    assert start(4).run_id == off.pk
+    assert start(3).run_id == off.pk
+
+
+def test_two_jobs_of_one_module_take_turns():
+    """In one run and with slots free; what is behind them goes ahead."""
+    turn_on(*EVERY)
+    first = queue.run_now(CONTACTS, PAT, NOW)
+    finish(start(3))
+    assert queue.key_of(start(3)) == CONTACTS
+    second = queue.run_now(REPORT, PAT, NOW)
+    finish(start(3))
+    queue.run_now(CALENDARS, PAT, NOW)
+    assert queue.key_of(start(3)) == CALENDARS
+    assert start(3) is None
+    assert queue.line(second, 3).reasons == {
+        step_of(second, REPORT).pk: (
+            f"Waits for Constant Contact sync in run {first.pk} to finish."
+        )
+    }
+    finish(step_of(first, CONTACTS))
+    assert queue.key_of(start(3)) == REPORT
+
+
+def test_beside_a_stuck_job_its_modules_others_are_skipped():
+    """A Preview's step too: waiting may have no end. A person who asks is told
+    at once."""
+    turn_on(*EVERY)
+    waiting = queue.run_now(REPORT, PAT, NOW)
+    finish(start())
+    stuck = planted(CONTACTS, stuck=True)
+    tried = preview(CONTACTS)
+    assert queue.key_of(start(3)) == DOWNLOAD
+    finish(step_of(tried, DOWNLOAD))
+    assert start(3) is None
+    words = f"Constant Contact sync could not be stopped in run {stuck.run_id} and"
+    for run, key in ((waiting, REPORT), (tried, CONTACTS)):
+        assert step_of(run, key).state == "skipped"
+        assert step_of(run, key).reason.startswith(words)
+    with pytest.raises(Refused, match=words):
+        queue.run_now(REPORT, PAT, NOW)
+    planted(ROSTERS, kind=Kind.PREVIEW, stuck=True)
+    queue.run_now(ROSTERS, PAT, NOW)
+    finish(start(3))
+    assert queue.key_of(start(3)) == ROSTERS
+
+
+def test_data_is_made_only_when_there_is_room(monkeypatch, tmp_path):
+    """Two runs hold theirs, and a third full one would not fit: it waits with
+    a slot free, others go ahead, and it starts as one of them ends."""
+    monkeypatch.setattr(datasets, "ROOT", tmp_path)
+    monkeypatch.setattr(datasets, "MAX_DATASET", 1000)
+    monkeypatch.setattr(datasets, "MAX_IN_ALL", 3000)
+    monkeypatch.setattr(datasets, "LOOK_EVERY", 100)
+    turn_on(*EVERY)
+    runs = [queue.run_now(key, PAT, NOW) for key in (GROUPS, ROSTERS, CONTACTS)]
+    queue.run_now(CALENDARS, PAT, NOW)
+    for run in runs[:2]:
+        assert start(3).run_id == run.pk
+        place = datasets.directory(run.pk)
+        place.mkdir(parents=True)
+        (place / "parishsoft.core.jsonl").write_bytes(b"x" * 951)
+        finish(step_of(run, DOWNLOAD))
+        assert start(3).run_id == run.pk
+    assert queue.key_of(start(3)) == CALENDARS
+    waits = queue.line(runs[2], 4).reasons[step_of(runs[2], DOWNLOAD).pk]
+    assert waits == (
+        "Waits until other runs have ended: their data takes the room that it needs."
+    )
+    assert start(4) is None
+    (datasets.directory(runs[1].pk) / "parishsoft.core.jsonl").write_bytes(b"x" * 949)
+    assert start(4).run_id == runs[2].pk
+
+
+@pytest.mark.parametrize("kind", [Kind.MANUAL, Kind.PREVIEW])
+def test_a_producer_that_runs_counts_with_the_most_it_may_write(settings, kind):
+    """It has written nothing yet. A job that makes no data doesn't count."""
+    download, names, labels = install_chain(settings)
+    step = planted(names, State.QUEUED)
+    assert queue.no_room(step, [planted(labels)]) is None
+    hold = queue.no_room(step, [planted(download, kind=kind)])
+    assert hold.reason.startswith("Waits until other runs have ended")
+    assert (hold.final, hold.by_preview) == (False, kind == Kind.PREVIEW)
+
+
+def test_room_is_kept_for_each_dataset_of_a_producer(settings, monkeypatch, tmp_path):
+    """Two full ones don't fit beside the margin, and one does."""
+    monkeypatch.setattr(datasets, "ROOT", tmp_path)
+    _, names, labels = install_chain(settings, middle="PAIR")
+    step = planted(names, State.QUEUED)
+    assert queue.no_room(step, [planted(labels)]) is not None
+    assert queue.no_room(step, []) is None
+
+
+def test_while_nothing_runs_nobody_waits_for_room(monkeypatch, tmp_path):
+    """Nothing would ever make room. The producers that run count with the most
+    they may write, and the one that asks doesn't count itself. A stuck step
+    is no step that runs, as it may never end."""
+    planted(CONTACTS, stuck=True)
+    monkeypatch.setattr(datasets, "ROOT", tmp_path)
+    monkeypatch.setattr(datasets, "MAX_IN_ALL", datasets.MAX_DATASET)
+    turn_on(*EVERY)
+    queue.run_now(GROUPS, PAT, NOW)
+    other = planted(CALENDARS)
+    assert start(3) is None
+    finish(other)
+    assert queue.key_of(start(3)) == DOWNLOAD
 
 
 def test_a_preview_starts_without_ending_a_row_of_skips():
@@ -1436,6 +1560,7 @@ def test_a_consumer_does_not_wait_for_a_producer_stuck_in_its_own_run():
         assert start() is None
         assert step_of(run, GROUPS).state == "skipped"
         assert step_of(run, GROUPS).reason == waits
+        Step.objects.filter(stuck=True).update(state="interrupted", stuck=False)
 
 
 def test_a_step_that_gets_stuck_lets_the_rest_of_its_run_go_on():
@@ -1664,7 +1789,7 @@ def test_a_queued_run_says_its_place_and_why_it_waits():
 
 
 def test_with_more_slots_the_reason_names_every_job_in_them():
-    """Each once, without a stuck step, which holds none."""
+    """Each once, without a stuck step, which holds none. Three are a list."""
     turn_on(*EVERY)
     planted(ROSTERS, stuck=True)
     for key in (CALENDARS, GROUPS, CONTACTS):
@@ -1676,6 +1801,12 @@ def test_with_more_slots_the_reason_names_every_job_in_them():
     assert waits == (
         "Waits for its turn: Sync runs 2 jobs at a time, and rosters other and "
         "ParishSoft download are running."
+    )
+    planted(JobKey("labels", "sync"))
+    waits = next(iter(queue.line(last, 3).reasons.values()))
+    assert waits.endswith(
+        "3 jobs at a time, and rosters other, ParishSoft download and labels sync "
+        "are running."
     )
 
 

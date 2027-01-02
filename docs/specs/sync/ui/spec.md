@@ -555,11 +555,12 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     reason ([jobs](../jobs/spec.md#datasets)). The reason is what is in the
     way now. If nothing is, it says so. A job that waits for a paused one has
     none while that one is on and so has its own alert;
-  - a job that could not be stopped, which stays locked until Sync is
-    restarted ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is
-    turned off, as it may still be running. In a
-    [Preview](../jobs/spec.md#preview-runs) it blocks nothing, so its alert
-    says that it may still be running and that the jobs go on;
+  - a job that could not be stopped. No job of its module, and none that needs
+    its data, runs until Sync is restarted
+    ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is turned off,
+    as it may still be running. In a [Preview](../jobs/spec.md#preview-runs)
+    it blocks nothing, so its alert says that it may still be running and that
+    the jobs go on;
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - log retention has stopped: no [pass](../logging/spec.md#retention) for a
@@ -1255,6 +1256,11 @@ what each section holds and how it saves is in the
     records are kept, each with help saying what happens at its limit.
     The settings and their limits are the logging spec's
     [Retention](../logging/spec.md#retention).
+  - **Jobs:** how many jobs run at the same time, one, two or three, and how
+    long an update waits for those that run. *Proposed:* beside the first
+    stand the most memory a job has used on this server and the memory that
+    the server has. With too little, two and three are unavailable with the
+    reason ([jobs spec](../jobs/spec.md#concurrency)).
   - **Coming later**, last (below).
 - **Moving between sections** is moving between pages: each section's
   Save covers only that page, and leaving a page with unsaved changes
@@ -1270,9 +1276,7 @@ what each section holds and how it saves is in the
     ([#2219](https://github.com/epiphany40223/parishkit/issues/2219));
   - notifications and mail
     ([#2468](https://github.com/epiphany40223/parishkit/issues/2468));
-  - updates ([#2226](https://github.com/epiphany40223/parishkit/issues/2226));
-  - how many module runs can happen at once
-    ([#2214](https://github.com/epiphany40223/parishkit/issues/2214)).
+  - updates ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)).
 
   The page is built from one list in the code
   (`core/settings_sections/later.py`; the sections are registered beside

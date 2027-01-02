@@ -138,7 +138,9 @@ def test_a_preview_has_its_own(root):
     step = queue.start_next(NOW, 2)
     assert step.preview and perform(step)[1].status == "succeeded"
     queue.finish(step, State.SUCCEEDED, NOW)
-    events, _ = perform(queue.start_next(NOW, 2))
+    # It would wait for the other, as they are of one module.
+    assert queue.start_next(NOW, 2) is None
+    events, _ = perform(queue.start(run.steps.get(state=State.QUEUED), NOW))
     assert [event.whom for event in events if isinstance(event, Change)] == [
         ZOE,
         "xia@example.org",
@@ -470,6 +472,13 @@ def test_the_limit_in_all_counts_every_run(root, monkeypatch):
         other.write(CORE, "members"),
     ):
         pass
+
+
+def test_what_is_kept_is_each_file_of_each_run(root):
+    """By the run's number."""
+    for run, name, size in ((7, "one", 10), (7, "two", 20), (8, "one", 5)):
+        (datasets.make(run) / name).write_bytes(b"x" * size)
+    assert datasets.kept() == {"7": 30, "8": 5}
 
 
 def test_a_full_disk_says_so(monkeypatch):

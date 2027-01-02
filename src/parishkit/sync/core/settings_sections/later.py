@@ -43,12 +43,6 @@ LATER = (
         2468,
     ),
     Later(("updates",), "Updates", ": when Sync installs new versions", 2226),
-    Later(
-        ("concurrent_runs",),
-        "Concurrent runs",
-        ", in Jobs: how many module runs can happen at once",
-        2214,
-    ),
 )
 
 SECTION = Section(

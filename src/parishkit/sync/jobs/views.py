@@ -32,7 +32,7 @@ from parishkit.sync.maintenance import maintenance_exempt
 from parishkit.sync.modules.storage import Refused
 from parishkit.sync.modules.views import actor
 
-from . import catalog, graph, previews, queue
+from . import catalog, graph, limits, previews, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, Run, State, Step
 
@@ -285,7 +285,7 @@ def last_run(every) -> list[Run]:
 def described(run, entries, updating) -> dict:
     """One run with its steps, as the page shows it."""
     failing = scheduler.failing()
-    line = queue.line(run, queue.CONCURRENCY, failing=failing, updating=updating)
+    line = queue.line(run, limits.in_force(), failing=failing, updating=updating)
     steps = sorted(run.steps.all(), key=lambda step: step.position)
     cancelling = run.ended_at is None and run.cancel_at is not None
     waits = dict.fromkeys(line.reasons, WILL_NOT_START) if cancelling else line.reasons

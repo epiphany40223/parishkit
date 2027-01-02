@@ -19,6 +19,9 @@
 .settings-section > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }
 .settings-intro { margin-bottom: var(--s4); }
 
+/* UI-R-013: a choice that can't be made now, with its reason below. */
+.settings label:has(> input[aria-disabled="true"]) { color: var(--text-subtle); cursor: not-allowed; }
+
 /* The two-way provider choice: a full-size segmented control. */
 .settings-kind .segmented label { min-height: var(--control-h-sm); padding: 0 var(--s4); font-size: var(--text-md); }
 

@@ -15,6 +15,8 @@
  *   another app than the saved one, whose secret would not fit;
  * - Show/Hide on the client secret, which masks again on submit and on
  *   leaving the page (UI-R-017), and Copy for the redirect address;
+ * - a choice that is unavailable can be reached, so that its reason is
+ *   read, but not made (UI-R-013);
  * - a field's mark clears when it is edited (UI-R-015);
  * - the administrators' row actions ask first in their native <dialog>
  *   (UI-R-032), which stays open while its request is out and shows a
@@ -267,18 +269,21 @@
    */
   function clearMark(field) {
     var group = field.type === "radio" ? field.closest("fieldset") : null;
-    var marked = field.getAttribute("aria-invalid") === "true" ? field : group;
+    var marked = group || (field.getAttribute("aria-invalid") === "true" ? field : null);
     if (!marked) {
       return;
     }
-    field.removeAttribute("aria-invalid");
+    var choices = group ? group.querySelectorAll("input[type=radio]") : [field];
+    choices.forEach(function (each) {
+      each.removeAttribute("aria-invalid");
+    });
     (marked.getAttribute("aria-describedby") || "").split(" ").forEach(function (id) {
       var error = document.getElementById(id);
       if (error && error.classList.contains("field-error")) {
         error.textContent = "";
       }
     });
-    var entry = document.querySelector('[data-error-for="' + (group ? "s-kind-google" : field.id) + '"]');
+    var entry = document.querySelector('[data-error-for="' + choices[0].id + '"]');
     if (entry) {
       entry.parentNode.classList.add("is-cleared");
       entry.setAttribute("tabindex", "-1");
@@ -287,8 +292,17 @@
 
   /* ---- Buttons: Show/Hide, Copy, a dialog's Cancel ---------------------- */
 
-  /** Routes a click to Show/Hide, Copy or a dialog's Cancel. */
+  /**
+   * Routes a click to Show/Hide, Copy or a dialog's Cancel, and refuses one
+   * on an unavailable choice. An arrow key on a group of choices is a click
+   * too, and a refused one leaves the choice as it was and the focus where
+   * the key went.
+   */
   function onClick(event) {
+    if (event.target.type === "radio" && event.target.getAttribute("aria-disabled") === "true") {
+      event.preventDefault();
+      return;
+    }
     var button = event.target.closest && event.target.closest("button");
     if (!button) {
       return;

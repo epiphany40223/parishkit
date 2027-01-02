@@ -18,6 +18,7 @@ from .models import (
     DRAIN_FLOOR_MINUTES,
     LOG_SIZE_CAP_FLOOR_BYTES,
     MAX_AGE_DAYS,
+    MAX_CONCURRENT_RUNS,
     MAX_DRAIN_MINUTES,
     MIB,
     CoreSettings,
@@ -112,7 +113,12 @@ RETENTION = {
 
 
 # The same for the limit of an update's wait for the jobs that run.
-DRAIN = {
+JOBS = {
+    "concurrent_runs": (
+        "concurrent_runs",
+        1,
+        f"Choose how many, from 1 to {MAX_CONCURRENT_RUNS}.",
+    ),
     "drain_limit_minutes": (
         "drain_limit_minutes",
         1,
@@ -131,6 +137,14 @@ def saved_numbers(table: dict) -> dict[str, int]:
     }
 
 
+def typed_number(posted, name: str) -> int | None:
+    """The whole number posted under ``name``, commas allowed, or None."""
+    text = str(posted.get(name, "")).strip().replace(",", "")
+    # Twelve digits of megabytes still fit the column; longer is nonsense.
+    good = text.isascii() and text.isdigit() and len(text) <= 12
+    return int(text) if good else None
+
+
 def set_numbers(table: dict, posted, *, actor: str) -> dict:
     """Save the limits of one such table from ``posted`` (Settings' names).
 
@@ -143,12 +157,11 @@ def set_numbers(table: dict, posted, *, actor: str) -> dict:
     errors: dict[str, str] = {}
     values: dict[str, int] = {}
     for name, (field, unit, refused) in table.items():
-        text = str(posted.get(name, "")).strip().replace(",", "")
-        # Twelve digits of megabytes still fit the column; longer is nonsense.
-        if text.isascii() and text.isdigit() and len(text) <= 12:
-            values[field] = int(text) * unit
-        else:
+        number = typed_number(posted, name)
+        if number is None:
             errors[name] = refused
+        else:
+            values[field] = number * unit
     names = {field: name for name, (field, _, _) in table.items()}
     with transaction.atomic():
         settings = CoreSettings.load()

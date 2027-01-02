@@ -21,7 +21,7 @@ from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.storage import Draft, Refused
 from parishkit.sync.secrets import slots
 
-from . import PREVIEW_DOCUMENT_BYTES, PREVIEW_RESULTS_KEPT, graph, queue
+from . import PREVIEW_DOCUMENT_BYTES, PREVIEW_RESULTS_KEPT, catalog, graph, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, PreviewDocument, PreviewResult, Run, Step
 from .protocol import Change
@@ -77,9 +77,23 @@ def refusal(module: str, record: str = "", actor: str = "") -> Refused | None:
     themselves are ``storage.draft``'s to refuse, and an update is too."""
     if words := busy(under_way(module), record, actor):
         return Refused("blocked", words)
+    if words := stuck(module):
+        return Refused("blocked", words)
     if words := lacking(module, can_be_used):
         return Refused("credential", words)
     return None
+
+
+def stuck(module: str) -> str:
+    """Which job that could not be stopped a Preview of this module would be
+    skipped for, or nothing: as for Run now, a person is told at once."""
+    running = queue.running_steps()
+    for key in graph.plan([first_job(module)]):
+        if step := queue.stuck_in(key.module, running):
+            return queue.still_active(
+                queue.title(queue.key_of(step), catalog.entries()), step
+            )
+    return ""
 
 
 def busy(run: Run | None, record: str, actor: str) -> str:
