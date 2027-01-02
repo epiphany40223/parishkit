@@ -1,0 +1,211 @@
+"""The connection that a lookup asks a service through: bounded in time, in
+what it reads, and in whom it asks (modules spec, "Lookups").
+
+A lookup runs in a thread of the portal, which nothing can kill. So its
+``Session`` ends by itself when the lookup's time is over, and holds no more
+than one answer of a limited size in the portal's memory.
+
+Only the services' readers import this module, as it loads ``requests``.
+"""
+
+import contextlib
+import socket
+import threading
+import time
+from collections.abc import Collection
+from typing import NamedTuple
+from urllib.parse import unquote, urlsplit
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.connection import create_connection
+
+from .lookups import Failed, TimedOut
+
+MOST_BYTES = 2 * 1024 * 1024  # of one answer
+CONNECT = 10  # seconds
+SCHEMES = ("https",)  # only a test, whose service is on this computer, adds to it
+
+
+def unreachable(service: str) -> str:
+    """The words for a ``service`` that can't be reached."""
+    return f"Sync couldn't reach {service}. Check this server's connection."
+
+
+def unclear(service: str) -> str:
+    """The words for an answer that isn't what ``service`` should say."""
+    return f"{service} gave an answer that Sync can't read. Try again later."
+
+
+def climbs(url: str) -> bool:
+    """Whether a part of its path is ``.`` or ``..``, however written: the
+    libraries resolve those, and so would ask another address than this."""
+    return any(unquote(part) in (".", "..") for part in urlsplit(url).path.split("/"))
+
+
+class Reply(NamedTuple):
+    """An answer, read whole."""
+
+    status_code: int
+    headers: dict
+    content: bytes
+
+
+class Watched:
+    """What makes a pool's connections ones that their ``session`` can end."""
+
+    session: "Session"
+
+    def _new_conn(self) -> socket.socket:
+        """Connect, before any TLS or proxy is spoken, to the first of the
+        name's addresses that answers. urllib3 would give each of them the
+        whole timeout; here they share the time that is left."""
+        failed = OSError("The name has no address.")
+        for *_, address in socket.getaddrinfo(
+            self._dns_host, self.port, type=socket.SOCK_STREAM
+        ):
+            try:
+                made = create_connection(
+                    address[:2],
+                    min(self.timeout, self.session.left()),
+                    socket_options=self.socket_options,
+                )
+            except OSError as error:
+                failed = error
+            else:
+                self.session.watch(made)
+                return made
+        raise failed
+
+
+class Adapter(HTTPAdapter):
+    """Shows a ``Session`` every connection that is made for it."""
+
+    def __init__(self, session: "Session"):
+        super().__init__()
+        self.session = session
+
+    def get_connection_with_tls_context(self, *args, **kwargs):
+        """The pool a request takes its connection from."""
+        pool = super().get_connection_with_tls_context(*args, **kwargs)
+        made = pool.ConnectionCls
+        if not issubclass(made, Watched):  # the pool serves several requests
+            pool.ConnectionCls = type(
+                made.__name__, (Watched, made), {"session": self.session}
+            )
+        return pool
+
+
+class Session(requests.Session):
+    """Sends every request of a lookup, one for a token too: to the
+    ``service``'s own ``addresses`` only, following no redirect, and reading
+    no more than ``MOST_BYTES`` or past the time at which the lookup ``ends``
+    (``time.monotonic``). An address that ends with a slash stands for all
+    that is under it; any other for itself alone.
+
+    A timeout of ``requests`` starts anew with every byte that comes, so a
+    peer that sends one now and then could hold the thread for ever. So a
+    timer ends every connection when the time is over, whatever is waited
+    for then: TLS, headers or the body. Connecting, which comes before, takes
+    no more than the time left either, however many addresses a name has
+    (``Watched``). Only finding those (DNS) has no limit of Sync's own.
+    ``last`` is the newest answer.
+
+    Mind when using it:
+
+    - Its headers, such as a key, go to every one of the addresses. So one
+      session serves one service.
+    - Only ``request`` and what calls it are limited. A call of ``send``
+      isn't.
+    - ``service`` is a fixed word of Sync's, never text from outside, as the
+      errors say it.
+    - What the libraries log is kept out by ``lookups.quiet`` alone, which
+      ``lookups.attempt`` uses. Whoever uses a session elsewhere does too."""
+
+    def __init__(self, ends: float, service: str, addresses: Collection[str]):
+        if isinstance(addresses, str):  # any part of it would be allowed
+            raise ValueError("The addresses are a list, not one text")
+        for each in addresses:
+            parts = urlsplit(each)
+            if parts.scheme not in SCHEMES or not parts.hostname or not parts.path:
+                raise ValueError("An address needs https, a host and a path")
+            if climbs(each):
+                raise ValueError("An address can't have a part that is . or ..")
+        super().__init__()
+        self.ends, self.service = ends, service
+        self.addresses = addresses
+        self.under = tuple(each for each in addresses if each.endswith("/"))
+        self.last: Reply | None = None
+        self.lock = threading.Lock()
+        self.connections: list[socket.socket] = []
+        for scheme in list(self.adapters):
+            self.mount(scheme, Adapter(self))
+        self.timer = threading.Timer(max(0, ends - time.monotonic()), self.cut)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def watch(self, made: socket.socket) -> None:
+        """Keep a second handle on a new connection: the first one becomes
+        TLS's own, which only its thread may touch."""
+        with self.lock:
+            self.connections.append(made.dup())
+        if time.monotonic() >= self.ends:
+            self.cut()
+
+    def cut(self) -> None:
+        """End every connection, which wakes the thread that waits for one."""
+        with self.lock:
+            for connection in self.connections:
+                with contextlib.suppress(OSError):  # the peer was first
+                    connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        """Let everything go."""
+        self.timer.cancel()
+        super().close()
+        with self.lock:
+            for connection in self.connections:
+                connection.close()
+            self.connections.clear()
+
+    def request(self, method, url, *, timeout=None, **kwargs) -> Reply:
+        """One request, its errors told apart without their words, which
+        hold the address and so what was asked for."""
+        known = url in self.addresses or url.startswith(self.under)
+        if not known or climbs(url):
+            raise Failed(unclear(self.service))
+        left = self.left()
+        try:
+            with super().request(
+                method,
+                url,
+                timeout=(min(CONNECT, left), left),
+                allow_redirects=False,
+                stream=True,
+                **kwargs,
+            ) as response:
+                self.last = Reply(
+                    response.status_code, dict(response.headers), self.body(response)
+                )
+                return self.last
+        except requests.RequestException:
+            self.left()
+            raise Failed(unreachable(self.service)) from None
+
+    def body(self, response) -> bytes:
+        """The answer's body, unless it is too large or comes too slowly."""
+        found = bytearray()
+        for part in response.iter_content(64 * 1024):
+            found += part
+            self.left()
+            if len(found) > MOST_BYTES:
+                raise Failed(unclear(self.service))
+        self.left()  # one that was cut off can look like one that ended
+        return bytes(found)
+
+    def left(self) -> float:
+        """The seconds left; raises ``TimedOut`` when there are none."""
+        left = self.ends - time.monotonic()
+        if left <= 0:
+            raise TimedOut()
+        return left

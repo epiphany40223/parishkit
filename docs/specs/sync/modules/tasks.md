@@ -32,6 +32,7 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/names.py` | The current-names table: what it keeps, renames, and what is missing (5.1) |
 | `modules/missing.py` | The words for what is missing and the rules that use it, and the message to the administrators (5.4) |
 | `modules/lookups.py` | Lookups: their threads and limits, and what a page is told (5.2) |
+| `modules/bounded.py` | The connection of a service's reader: its own addresses only, and a limit on its time and on an answer's size (5.2) |
 | `modules/google_calendar.py` | Reads the names of calendars; loaded by the first lookup (5.2) |
 | `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
 | `modules/models.py` | `ModuleState`, `ConfigRevision`, `StateEntry` and `EntityName` |

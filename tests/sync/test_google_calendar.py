@@ -17,7 +17,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from parishkit.sync.modules import google_calendar, lookups
+from parishkit.sync.modules import bounded, google_calendar, lookups
 from parishkit.sync.modules.google_calendar import API, TOKEN, every, read
 from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.names import Found
@@ -314,7 +314,7 @@ def test_every_request_has_a_timeout(google, credential):
     assert google.streamed == [True] * 3
     assert len(google.timeouts) == 3
     for connect, wait in google.timeouts:
-        assert 0 < connect <= google_calendar.CONNECT and 0 < wait <= 20
+        assert 0 < connect <= bounded.CONNECT and 0 < wait <= 20
 
 
 def test_it_stops_at_the_end_of_its_time(google, credential):
@@ -326,20 +326,78 @@ def test_it_stops_at_the_end_of_its_time(google, credential):
 
 def test_an_answer_too_large_is_dropped(google, credential, monkeypatch):
     """Rather than held in the portal's memory."""
-    monkeypatch.setattr(google_calendar, "MOST_BYTES", 1000)
+    monkeypatch.setattr(bounded, "MOST_BYTES", 1000)
     google.answers[LIST] = (200, {"items": [{"id": "x" * 2000}]})
     with pytest.raises(Failed, match="can't read"):
         ask(credential, ROOM)
 
 
 def test_no_other_address_is_ever_asked(google):
-    """Whatever a library under it wants."""
-    with (
-        google_calendar.Session(time.monotonic() + 30) as session,
-        pytest.raises(Failed),
-    ):
-        session.request("GET", "https://elsewhere.example.org/")
+    """Whatever a library under it wants: one that only begins as an allowed
+    one does is another too."""
+    with google_calendar.Session(time.monotonic() + 30) as session:
+        for other in ("https://elsewhere.example.org/", TOKEN + "2", API + "2/x"):
+            with pytest.raises(Failed):
+                session.request("GET", other)
     assert google.asked == []
+
+
+def test_a_bounded_session_asks_its_own_service_alone(google, monkeypatch):
+    """And names that one when it fails. Without addresses it asks nobody."""
+    under, alone = "https://one.example.org/v2/", "https://two.example.org/token"
+    monkeypatch.setitem(google.answers, under + "list", (200, {"a": 1}))
+    monkeypatch.setitem(google.answers, alone, requests.ConnectionError(PRIVATE))
+    ends = time.monotonic() + 30
+    with bounded.Session(ends, "Some Service", [under, alone]) as session:
+        assert session.request("GET", under + "list").content == b'{"a": 1}'
+        with pytest.raises(Failed, match="^Sync couldn't reach Some Service"):
+            session.request("GET", alone)
+        with pytest.raises(Failed, match="^Some Service gave an answer"):
+            session.request("GET", TOKEN)
+        monkeypatch.setattr(bounded, "MOST_BYTES", 3)
+        with pytest.raises(Failed, match="^Some Service gave an answer"):
+            session.request("GET", under + "list")
+    with bounded.Session(ends, "Some Service", []) as session, pytest.raises(Failed):
+        session.request("GET", under)
+    assert google.names() == [under + "list", alone, under + "list"]
+
+
+@pytest.mark.parametrize("part", ["..", ".", "%2e%2E", ".%2e", "a/../.."])
+def test_no_address_leads_out_of_an_allowed_one(google, part):
+    """The libraries resolve such a part, and would ask another address."""
+    under = "https://one.example.org/v2/"
+    with bounded.Session(time.monotonic() + 30, "Some Service", [under]) as session:
+        for other in (
+            f"{under}{part}/v1/all",
+            f"{under}x/{part}",
+            f"{under}{part}?a=b",
+        ):
+            with pytest.raises(Failed):
+                session.request("GET", other)
+    assert google.asked == []
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        "https://one.example.org/v2/",
+        ["http://one.example.org/v2/"],
+        ["https://"],
+        ["https:///v2/"],
+        ["https://one.example.org"],
+        ["one.example.org/v2/"],
+        ["/"],
+        [""],
+        ["https://one.example.org/v2/", "https://one.example.org/v2/../"],
+        ["https://one.example.org/%2e%2e/"],
+    ],
+)
+def test_a_session_refuses_addresses_that_allow_too_much(addresses):
+    """One text, whose every part would be allowed; no host, which allows
+    any; and one in the clear, for the key goes along."""
+    words = "not one text" if isinstance(addresses, str) else "^An address"
+    with pytest.raises(ValueError, match=words):
+        bounded.Session(time.monotonic() + 30, "Some Service", addresses)
 
 
 def test_it_is_the_reader_of_calendars():
