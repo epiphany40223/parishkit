@@ -106,7 +106,9 @@
   .runs-past thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .runs-past tbody tr { display: block; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
   .runs-past tbody tr:last-child { border-bottom: 0; }
-  .table.runs-past tbody th, .table.runs-past tbody td { display: block; width: auto; padding: .15rem var(--s3); border-bottom: 0; text-align: start; }
+  /* On a phone with large text, the space at the sides doesn't grow with it: a
+     state doesn't break, and would reach the edge. */
+  .table.runs-past tbody th, .table.runs-past tbody td { display: block; width: auto; padding: .15rem min(var(--s3), 4vw); border-bottom: 0; text-align: start; }
   .runs-past tbody td:empty { display: none; }
   .runs-past td:nth-child(4), .runs-past td:nth-child(5), .runs-past td:nth-child(6) { font-size: var(--text-sm); color: var(--text-muted); }
   .table.runs-past td:nth-child(n + 4) { display: inline-block; padding-inline-end: 0; }
@@ -148,7 +150,7 @@
   .runs-modules tbody th { flex: 1 1 9rem; }
   .runs-modules tbody td:nth-child(n + 3), .runs-modules tbody .empty { flex: 1 0 100%; }
   .runs-modules tbody tr:last-child { border-bottom: 0; }
-  .table.runs-modules tbody th, .table.runs-modules tbody td { width: auto; padding: .15rem var(--s3); border-bottom: 0; }
+  .table.runs-modules tbody th, .table.runs-modules tbody td { width: auto; padding: .15rem min(var(--s3), 4vw); border-bottom: 0; }
   .runs-modules td:nth-child(4)::before { content: "Next run: "; color: var(--text-muted); }
 }
 

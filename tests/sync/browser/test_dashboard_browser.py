@@ -20,11 +20,13 @@ FITS = "document.documentElement.scrollWidth <= window.innerWidth"
 OVER = """() => [...document.querySelectorAll("#main tbody > tr > *")]
   .filter((cell) => cell.scrollWidth > cell.clientWidth)
   .map((cell) => cell.textContent)"""
-# The states that leave their cell. They don't break, and may take the space at
-# its end, which Firefox counts as running over.
+# The states that reach the end of their cell or table. They don't break, and may
+# take some of the space there, which Firefox counts as running over. A module's
+# cell grows with its state, so the cell alone doesn't tell.
 OUTSIDE = """() => [...document.querySelectorAll("#main td .badge")]
-  .filter((state) => state.getBoundingClientRect().right >
-    state.closest("td").getBoundingClientRect().right)
+  .filter((state) => ["td", "table"].some((each) =>
+    state.getBoundingClientRect().right >
+      state.closest(each).getBoundingClientRect().right - 4))
   .map((state) => state.textContent)"""
 # The modules' names that reach under the state beside them.
 UNDER = """() => [...document.querySelectorAll("#dash-modules tbody tr")]
