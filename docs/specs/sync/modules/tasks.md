@@ -219,8 +219,8 @@ Each is added to the spec in the pull request that implements it.
     - The IDs go in one hidden input, one per line, and the proofs in another, so a list of 2,000 stays far below the limits of one request.
     - The tests have a made-up module with lists (`fake_module.planned.TEAMS`), as no kind but calendars can be listed until 5.6.
     _Spec: spec.md#pickers, ../ui/spec.md#entity-picker_
-  - [ ] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
+  - [x] **5.6** ParishSoft lookups: ministries, member and family workgroups, each after the check of the organization that #2219's setting names.
     - The reader is there (`modules/parishsoft.py`), and takes the organization's number as an argument. It uses the shared ParishSoft client without its cache, its retries and its rereads, which would sleep past the lookup's time.
     - The setting is there: `CoreSettings.parishsoft_organization_id`, which Settings' ParishSoft section fills (`core/settings_sections/parishsoft.py`).
-    - Left: `lookups.READERS` and `LISTERS`, which make Check now and the picker work for these kinds.
+    - `lookups.READERS` and `LISTERS` make Check now and the picker work for these kinds. Without a confirmed organization both are unavailable, with a link to Settings. These kinds have no search by ID (the Administrator, 2027-01-02).
     _Spec: spec.md#lookups, spec.md#references_

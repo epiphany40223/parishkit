@@ -2,8 +2,7 @@
 Sync UI spec, "Entity picker"), against a made-up module whose records hold
 lists of ministries and calendars (``fake_module.planned.TEAMS``).
 
-Sync can't list ministries yet, so ``ministries`` says that it can. No
-service is asked: each test says what one answered (``names.saw``).
+No service is asked: each test says what one answered (``names.saw``).
 """
 
 import html as markup
@@ -14,14 +13,15 @@ import pytest
 from django.conf import settings as configured
 from django.utils import timezone
 
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import lookups, names, pickers, references, storage
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
 from parishkit.sync.secrets import credentials, slots
 
 from .test_modules_hooks import add
-from .test_modules_lookups import connect
-from .test_modules_table import body
+from .test_modules_lookups import asked, connect  # noqa: F401
+from .test_modules_table import SCRIPT, body
 from .test_modules_unions import post, sent
 
 MODULE = "teams"
@@ -33,7 +33,7 @@ pytestmark = pytest.mark.django_db
 
 
 def install(settings):
-    """Install the module, with both its credentials."""
+    """Install the module, with both its credentials and the organization."""
     settings.SYNC_MODULES = ["sync.fake_module.planned.TEAMS"]
     lookups.reset()
     connect(MODULE)
@@ -42,6 +42,9 @@ def install(settings):
     )
     assert errors == {}
     slots.bind("core", "parishsoft", name, actor=ADMIN)
+    CoreSettings.objects.update_or_create(
+        pk=1, defaults={"parishsoft_organization_id": 7}
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -54,16 +57,19 @@ def teams(settings):
 
 @pytest.fixture
 def ministries(monkeypatch):
-    """Have Sync list ministries, as it will one day."""
+    """Ministries that ParishSoft never is asked for. They can be looked up by
+    their ID here, as calendars can, so that the tests of a field for several
+    have both."""
     monkeypatch.setitem(lookups.LISTERS, "ps_ministry", "nowhere.every")
     monkeypatch.setitem(lookups.READERS, "ps_ministry", "nowhere.read")
+    monkeypatch.setitem(pickers.WHERE_IDS, "ps_ministry", "")
 
 
 def saw(found, gone=(), ago=0, kind="ps_ministry"):
     """Store what the service called some entities, so many days ago."""
     named = {each: Found(name) for each, name in found.items()}
-    asked = timezone.now() - timedelta(days=ago)
-    names.saw(kind, named, asked=asked, complete=False, gone=gone)
+    when = timezone.now() - timedelta(days=ago)
+    names.saw(kind, named, asked=when, complete=False, gone=gone)
 
 
 def team(*ministries, **fields):
@@ -155,9 +161,51 @@ def test_every_missing_one_is_marked(signed_in, ministries):
     assert "and 3 more" in body(signed_in.get(PAGE))
 
 
-def test_a_list_that_has_no_picker_is_marked_too(signed_in):
+def ask(client, **data):
+    """Open the ministries' picker."""
+    headers = {**SCRIPT, "X-ParishKit-Region": "f-ministries-list"}
+    given = {"kind": "ps_ministry", **data}
+    return client.post(f"{PAGE}choices/", given, headers=headers)
+
+
+def test_ministries_have_no_search_by_id(signed_in, asked):  # noqa: F811
+    """ParishSoft's pages don't show the number, and its list is whole."""
+    html = body(signed_in.get(team(1)))
+    part = html[html.index('id="f-ministries-panel"') :]
+    assert '<div class="picker-by-id" hidden>' in part[: part.index("</fieldset>")]
+    assert part[: part.index("</fieldset>")].count('"Filter by name"') == 1
+    assert "ParishSoft has no ministries for your parish." in html
+    rooms = html[html.index('id="f-rooms-panel"') :]  # calendars have one
+    assert '<div class="picker-by-id">' in rooms[: rooms.index("</fieldset>")]
+    assert ask(signed_in, id="4417").status_code == 404 and asked == []
+
+
+def test_a_list_is_the_organizations(signed_in, asked):  # noqa: F811
+    """What was listed for another one isn't offered again."""
+    assert ask(signed_in).status_code == 200
+    ask(signed_in)
+    assert len(asked) == 1  # the same one
+    CoreSettings.objects.update(parishsoft_organization_id=8)
+    ask(signed_in)
+    assert len(asked) == 2
+
+
+def test_ministries_wait_for_the_organization(signed_in):
+    """Change and Check now say so, with a link to where it is confirmed."""
+    CoreSettings.objects.update(parishsoft_organization_id=None)
+    link = 'href="/settings/parishsoft/">ParishSoft in Settings</a>'
+    for address in (team(1), PAGE):
+        html = markup.unescape(body(signed_in.get(address)))
+        assert lookups.NO_ORGANIZATION in html and link in html
+    slots.unbind("core", "parishsoft", actor=ADMIN)  # the key comes first
+    html = body(signed_in.get(PAGE))
+    assert "Choose the ParishSoft key first." in html and link not in html
+
+
+def test_a_list_that_has_no_picker_is_marked_too(signed_in, monkeypatch):
     """Each kind comes with its module: until then nothing can be removed,
     nor is anything sent."""
+    monkeypatch.delitem(lookups.LISTERS, "ps_ministry")
     address = team(1, 2)
     saw({1: "Choir", 2: "Ushers"})
     saw({}, gone=[2])

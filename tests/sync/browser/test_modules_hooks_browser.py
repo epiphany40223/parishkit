@@ -151,14 +151,15 @@ def test_the_tabs_and_the_address_follow_each_other(page, app):
 
 
 def test_a_reference_is_kept_and_an_added_source_says_why(page, app, rules):
-    """Change is unavailable with its reason, in an added source too, and
-    a save of another field keeps every reference."""
+    """Change is unavailable with its reason, in an added source too (its
+    kind has a picker, but no key is chosen), and a save of another field
+    keeps every reference."""
     visit(page, app.url(f"{PAGE}rules/{rules[0]}/"))
     assert description(page, "#f-group-change") == [references.PICKERS]
     page.get_by_role("button", name="Add source").click()
     added = page.locator('button[id$="-change"]:visible').last
     added_id = added.get_attribute("id")
-    assert description(page, f"#{added_id}") == [references.PICKERS]
+    assert description(page, f"#{added_id}") == ["Choose the ParishSoft key first.", ""]
     page.get_by_role("button", name="Remove").last.click()
     page.locator("#f-notify").fill("office@example.org")
     page.locator("#cf-save").click()

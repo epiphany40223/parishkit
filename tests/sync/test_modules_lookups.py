@@ -199,7 +199,11 @@ def test_only_kinds_with_a_reader_can_be_checked():
     node = schema.collections(registry.tree(MODULE))["calendars"].item
     assert lookups.kinds_for(CALENDARS, node) == [("calendar", MODULE, "google")]
     node = schema.collections(registry.tree(GROUPS.name))["rules"].item
-    assert lookups.kinds_for(GROUPS, node) == []
+    core = ("core", "parishsoft")  # its Google Groups have no reader yet
+    assert lookups.kinds_for(GROUPS, node) == [
+        ("ps_member_workgroup", *core),
+        ("ps_ministry", *core),
+    ]
     assert schema.collections(registry.tree(DOWNLOAD.name)) == {}
 
 

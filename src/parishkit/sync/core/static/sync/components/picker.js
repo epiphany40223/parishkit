@@ -874,7 +874,7 @@
     empty.hidden = !loaded || shown > 0;
     empty.textContent = empty.hidden ? "" : all.length ?
       "No " + nouns(root, 2) + " match “" + typed + "”." :
-      "The account Sync uses has no " + nouns(root, 2) + " on its list.";
+      root.getAttribute("data-picker-none");
     listOf(root).style.removeProperty("--picker-room"); // ``makeUp``'s
     leave(root);
   }

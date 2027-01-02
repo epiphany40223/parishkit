@@ -10,7 +10,7 @@ Sync UI spec, "Entity picker"; UI-R-010, UI-R-011, UI-A-002, UI-A-004.
 import pytest
 from playwright.sync_api import expect
 
-from parishkit.sync.modules import lookups
+from parishkit.sync.modules import lookups, pickers
 from parishkit.sync.modules.names import Found
 
 from ..test_modules_pickers_several import (  # noqa: F401
@@ -99,6 +99,34 @@ def save(page):
     """Save, and wait until it is."""
     page.locator("#cf-save").click()
     expect(page.locator("#cf-status")).to_contain_text("Saved as revision")
+
+
+def test_a_kind_without_a_search_by_id(
+    page,
+    app,
+    begun,  # noqa: F811
+    monkeypatch,
+    axe_source,
+):
+    """As ministries have none: that part is out of sight, and all else works
+    without it, a list that came empty too."""
+    monkeypatch.delitem(pickers.WHERE_IDS, "ps_ministry")
+    address = known("Lectors")
+    show(page, app.url(address))
+    opened(page, begun, found={})
+    expect(panel(page)).to_contain_text("ParishSoft has no ministries for your parish.")
+    press(page, "Cancel")
+    opened(page, begun)
+    expect(page.locator(f"{F}-id")).to_be_hidden()
+    expect(page.locator(f"{F}-look")).to_be_hidden()
+    expect(panel(page)).not_to_contain_text("by its ID", use_inner_text=True)
+    for width in WIDTHS:
+        page.set_viewport_size({"width": width, "height": 800})
+        assert axe_violations(page, axe_source) == [], width
+    box(page, "Ushers").check()
+    press(page, "Done")
+    save(page)
+    assert names_of(address) == ["Lectors", "Ushers"]
 
 
 def test_several_are_chosen_from_the_list_and_saved(page, app, begun):  # noqa: F811

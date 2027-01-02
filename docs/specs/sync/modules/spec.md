@@ -558,8 +558,8 @@ most.
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
   reference is shown by its name, or its kind and ID ("Ministry 4417") while
   the name isn't known, and its Change button is unavailable with the reason.
-  Fields for calendars, for one and for several, have a picker. The other kinds
-  don't yet.
+  Fields for calendars and for ParishSoft's three kinds, for one and for several,
+  have a picker. The other kinds don't yet.
 
 ### Pickers
 
@@ -589,6 +589,9 @@ Single-reference fields use the same picker with single selection.
   ID, as a calendar can be shared with the account without being on it. What
   can't be a calendar's ID (`primary`, a name) isn't asked for. The page says
   what an ID looks like and where Google Calendar shows it.
+- **ParishSoft's kinds have no search by ID** (the Administrator, 2027-01-02): its
+  list is all there is, and its pages don't show the numbers. The number beside a
+  name in Sync only tells apart two of the same name.
 - **Only what Sync showed can be saved.** Each entry carries its kind, ID and
   name, the module it was shown for and the time at which the service was
   asked, signed with the server's secret. A save that brings in an ID takes it
@@ -612,9 +615,14 @@ for the answer on a page. **Check now** on a
 [collection table](../ui/spec.md#collection-table) asks about everything that
 the module's config references, of the kinds that the table can hold. A
 [picker](#pickers) asks for all that the service lists, or for the one entity
-whose ID was typed. Calendars can be looked up; each other kind comes with the
-first module that uses it, and until then its table has no Check now and its
-fields no picker.
+whose ID was typed. Calendars can be looked up, and ParishSoft's ministries and
+workgroups; each other kind comes with the first module that uses it, and until
+then its table has no Check now and its fields no picker.
+
+ParishSoft's need the parish's organization, which the Administrator confirms in
+[Settings](../core/spec.md#the-parishsoft-connection). Until then Change and Check
+now are unavailable, with the reason and a link there. A list is held for the key
+and the organization that it was asked for with.
 
 - **A lookup runs in a thread of the portal, not in a process of its own:**
   the smallest server has no memory for one more. This is the one exception

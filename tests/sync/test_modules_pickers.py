@@ -764,8 +764,8 @@ def test_each_credential_is_opened_once_for_a_page(signed_in, monkeypatch):
 
 
 def test_only_kinds_with_a_lister_have_a_picker():
-    """Lists of references wait for theirs, and so do the other kinds."""
-    assert lookups.LISTERS.keys() == {"calendar"}
+    """The other kinds come with the modules that use them."""
+    assert lookups.LISTERS.keys() == {"calendar", *lookups.PARISHSOFT}
     tree = registry.tree(MODULE).child("buildings").item
     assert forms.has_picker(tree.child("main"))
     assert forms.editable(tree.child("spare"))

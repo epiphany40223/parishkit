@@ -1850,10 +1850,8 @@ def table_check(request, name, collection):
             value = partial(slots.value_for_lookup, request.user, owner, slot)
             out.append(lookups.start(name, kind, ids, value))
         except slots.SlotUnavailable:
-            label = slots.declared(owner, slot).label
-            refused = storage.Refused(
-                "no_credential", f"The {label} credential can't be used now."
-            )
+            words = f"The {pickers.called(owner, slot)} can't be used now."
+            refused = storage.Refused("no_credential", words)
         except lookups.Refused as error:
             refused = storage.Refused("too_soon", str(error))
     if not out:
@@ -1897,6 +1895,8 @@ def reference_choices(request, name):
     used = {each: (owner, slot) for each, owner, slot in kinds}
     if kind not in used or kind not in lookups.LISTERS:
         raise Http404
+    if "id" in asked and kind not in pickers.WHERE_IDS:
+        raise Http404
     if not PICKER.fullmatch(inplace.region(request) or ""):
         return HttpResponseRedirect(reverse("sync:module", args=[name]), status=303)
     if request.method != "POST":
@@ -1904,7 +1904,7 @@ def reference_choices(request, name):
         return picker_answer(request, name, kind, found)
     owner, slot = used[kind]
     value = partial(slots.value_for_lookup, request.user, owner, slot)
-    mark = slots.version(owner, slot)
+    mark = pickers.mark_of(owner, slot)
     try:
         if "id" in asked:
             entity_id = pickers.typed(kind, asked["id"])
@@ -1916,7 +1916,7 @@ def reference_choices(request, name):
     except storage.Refused as error:
         return refusal(request, error)
     except slots.SlotUnavailable:
-        words = f"The {slots.declared(owner, slot).label} credential can't be used now."
+        words = f"The {pickers.called(owner, slot)} can't be used now."
         return refusal(request, storage.Refused("no_credential", words))
     except lookups.Refused as error:
         return refusal(request, storage.Refused("too_soon", str(error)))

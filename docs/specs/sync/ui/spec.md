@@ -957,7 +957,9 @@ its module's schema. The example's fields are illustrative; the
     it.", with "at the top of the list" if the list didn't scroll to it, or
     "What is selected stays." Its line keeps room for two lines, and for three
     on a phone, so Done doesn't move. On a phone the words for a failure can
-    need more, and then it does. Clearing the ID calls its look-up off.
+    need more, and then it does. Clearing the ID calls its look-up off. A kind
+    whose IDs its service doesn't show, such as a ministry, has no such part, and
+    its filter says "Filter by name".
   - **The list of the last opening** stands there, and can be used, until the
     new one comes. That has the same entry ticked. The row under the pointer
     stays where it is, whatever came or went above it, or else the one in

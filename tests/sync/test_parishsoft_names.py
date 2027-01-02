@@ -19,6 +19,7 @@ import requests
 from parishkit import parishsoft as client
 from parishkit import retry
 from parishkit.config import ConfigError
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import lookups, names, parishsoft, references
 from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.models import EntityName
@@ -379,18 +380,7 @@ def ask(db, monkeypatch):
     monkeypatch.setattr(lookups, "_threads", 0)
     names.register(USES)
     time.sleep(0.001)  # they were there before the question
-
-    def read(credential, ids, ends):
-        """Check now's."""
-        return parishsoft.read("ps_ministry", credential, OURS, ids, ends)
-
-    def listed(credential, ends):
-        """A picker's."""
-        return parishsoft.every("ps_ministry", credential, OURS, ends)
-
-    monkeypatch.setattr(lookups, "import_string", {"read": read, "every": listed}.get)
-    monkeypatch.setitem(lookups.READERS, "ps_ministry", "read")
-    monkeypatch.setitem(lookups.LISTERS, "ps_ministry", "every")
+    CoreSettings.objects.create(pk=1, parishsoft_organization_id=OURS)
 
     def run(ids):
         """Ask, and return the lookup."""
@@ -403,6 +393,25 @@ def ask(db, monkeypatch):
 
 USES = {Use("ps_ministry", 1), Use("ps_ministry", 2)}
 BOTH = pytest.mark.parametrize("ids", [None, frozenset({1, 2})])
+
+
+@BOTH
+def test_nothing_is_asked_without_an_organization(ask, service, ids):
+    """Nobody has confirmed one, or its confirmation went meanwhile."""
+    CoreSettings.objects.update(parishsoft_organization_id=None)
+    lookup = ask(ids)
+    assert (lookup.state, lookup.words) == (lookups.FAILED, lookups.NO_ORGANIZATION)
+    assert service.asked == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kind_can_be_looked_up(ask, service, kind):
+    """A picker's list, and Check now, as ``lookups`` names their readers."""
+    service.holds(kind, [row(kind, 1)])
+    for ids in (None, frozenset({1})):
+        lookup = lookups.Lookup("fake", kind, about="list" if ids is None else "")
+        lookups.run(lookup, ids, KEY)
+        assert lookup.state == lookups.DONE, lookup.words
 
 
 @BOTH

@@ -49,7 +49,9 @@ SHAPES = {
         "settings, under “Integrate calendar”.",
     ),
 }
-# Where a person finds the ID of an entity that isn't on the list.
+# Where a person finds the ID of an entity that isn't on the list. A kind that
+# isn't here can't be looked up by its ID: ParishSoft's lists are all there is,
+# and its pages don't show the numbers.
 WHERE_IDS = {
     "calendar": "Google Calendar shows it in that calendar's settings, under "
     "“Integrate calendar”.",
@@ -181,8 +183,7 @@ def no_id(kind: str) -> str:
 
 def of_list(name: str, kind: str, mark: str, credential: Callable[[], str]):
     """The lookup of all there is of ``kind``: the one that is out, the one
-    whose answer is still held, or a new one. ``mark`` is the credential's
-    (``slots.version``): what another one showed is not this one's list."""
+    whose answer is still held, or a new one. ``mark`` is ``mark_of``'s."""
     return lookups.start(
         name, kind, None, credential, about=f"list:{mark}", again=lookups.SOON
     )
@@ -196,17 +197,43 @@ def of_one(name: str, kind: str, mark: str, credential, entity_id):
     )
 
 
+def mark_of(owner: str, name: str) -> str:
+    """A mark of what a list is asked for with: the credential in a slot and,
+    for ParishSoft's, the organization. What another showed isn't this list."""
+    mark = slots.version(owner, name)
+    return f"{mark}-{lookups.organization()}" if owner == slots.CORE else mark
+
+
+def called(owner: str, name: str) -> str:
+    """What a slot's credential is called where a lookup needs it."""
+    if owner == slots.CORE:
+        return "ParishSoft key"  # as in Settings, where it is the core's only one
+    return f"{slots.declared(owner, name).label} credential"
+
+
 def slot_of(owner: str, name: str) -> dict:
-    """The credential in a slot that a lookup needs: what it is called,
-    where it is chosen, and why it can't be used now ("" when it can)."""
-    label = slots.declared(owner, name).label
+    """What a lookup needs that is set up elsewhere, the credential in a slot
+    above all: why it can't be used now ("" when it can), and the ``link`` to
+    where that is mended, with its ``url``. ParishSoft also needs the parish's
+    organization (``lookups.organization``)."""
     state = slots.status(owner, name).state
-    reason = ""
+    link, url, reason = called(owner, name), slots.binding_url(owner, name), ""
     if state == slots.NOT_SET:
-        reason = f"Choose the {label} credential first."
+        reason = f"Choose the {link} first."
     elif state not in (slots.VALID, slots.EXPIRING_SOON):
-        reason = f"The {label} credential can't be used now."
-    return {"label": label, "url": slots.binding_url(owner, name), "reason": reason}
+        reason = f"The {link} can't be used now."
+    elif owner == slots.CORE and lookups.organization() is None:
+        reason = lookups.NO_ORGANIZATION
+        link, url = "ParishSoft in Settings", reverse("sync:settings-parishsoft")
+    return {"link": link, "url": url, "reason": reason}
+
+
+def none_of(kind: str) -> str:
+    """The words for a list that came without anything on it."""
+    known = references.KINDS[kind]
+    if kind in lookups.PARISHSOFT:
+        return f"{known.where} has no {known.several} for your parish."
+    return f"The account Sync uses has no {known.several} on its list."
 
 
 def lines(use: references.Use, name: str, detail: str) -> dict:
@@ -347,7 +374,9 @@ def dress(found: Iterable[forms.Field], manifest: Manifest, picks: Mapping) -> N
             continue
         item.slot = {
             **credentials[kind],
+            "by_id": kind in WHERE_IDS,
             "ids": WHERE_IDS.get(kind, ""),
+            "none": none_of(kind),
             "action": reverse("sync:reference-choices", args=[manifest.name]),
         }
         item.proof = "\n".join(each["proof"] for each in shown if each["proof"])

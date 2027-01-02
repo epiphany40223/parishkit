@@ -37,6 +37,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from parishkit.sync import logbook, maintenance
+from parishkit.sync.core.models import CoreSettings
 
 from . import names, references, schema
 from .manifest import Manifest
@@ -46,11 +47,20 @@ LOGGER = logging.getLogger(__name__)
 # The function that reads each kind, by its dotted path, which alone loads a
 # client library. It is called with the credential's value, the IDs and the
 # ``time.monotonic`` at which the lookup ends, and returns an ``Answer`` or
-# raises ``Failed``. A kind without one can't be checked yet.
-READERS = {"calendar": "parishkit.sync.modules.google_calendar.read"}
+# raises ``Failed``. One of ParishSoft's gets the kind before these, and the
+# organization's number after the credential. A kind without one can't be
+# checked yet.
+PARISHSOFT = ("ps_ministry", "ps_member_workgroup", "ps_family_workgroup")
+READERS = {
+    "calendar": "parishkit.sync.modules.google_calendar.read",
+    **dict.fromkeys(PARISHSOFT, "parishkit.sync.modules.parishsoft.read"),
+}
 # The function that reads all there is of a kind, for its picker (``pickers``):
 # called as a reader is, but without IDs. A kind without one has no picker.
-LISTERS = {"calendar": "parishkit.sync.modules.google_calendar.every"}
+LISTERS = {
+    "calendar": "parishkit.sync.modules.google_calendar.every",
+    **dict.fromkeys(PARISHSOFT, "parishkit.sync.modules.parishsoft.every"),
+}
 # The libraries the readers use, whose log records are kept out (``quiet``).
 LIBRARIES = (
     "charset_normalizer",
@@ -74,6 +84,7 @@ CROWDED = "Sync is still waiting for earlier checks. Try again in a minute."
 INTERRUPTED = "The check was interrupted. Try again."
 UPDATING = "An update started before the answer came. Nothing was changed."
 BROKEN = "The check failed because of an error in Sync. Nothing was changed."
+NO_ORGANIZATION = "Confirm your parish's ParishSoft organization in Settings first."
 
 
 class Failed(Exception):
@@ -165,6 +176,13 @@ def kinds_for(manifest: Manifest, node: schema.Node) -> list[tuple[str, str, str
         owner = "core" if core else manifest.name
         found.append((kind, owner, core or manifest.lookups[kind]))
     return found
+
+
+def organization() -> int | None:
+    """The number of the parish's organization in ParishSoft, once somebody
+    has confirmed it in Settings."""
+    numbers = CoreSettings.objects.values_list("parishsoft_organization_id", flat=True)
+    return numbers.first()
 
 
 def start(
@@ -389,9 +407,13 @@ def attempt(lookup: Lookup, ids: frozenset | None, credential: str) -> str:
     asked = timezone.now()
     try:
         read = import_string((LISTERS if ids is None else READERS)[lookup.kind])
-        what = () if ids is None else (ids,)
+        given = [credential] if ids is None else [credential, ids]
+        if lookup.kind in PARISHSOFT:
+            if (number := organization()) is None:
+                raise Failed(NO_ORGANIZATION)
+            given = [lookup.kind, credential, number, *given[1:]]
         with quiet():
-            answer = read(credential, *what, lookup.ends)
+            answer = read(*given, lookup.ends)
         with _lock:
             expire(lookup)
             if lookup.over:
