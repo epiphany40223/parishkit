@@ -462,16 +462,24 @@ the specs do, so copies cannot drift:
     other value wins over the form's. A field that the page draws before the
     form it belongs to (`form="…"`) has that `off` too: Firefox otherwise
     misses the form's.
+  - In a tab that Firefox restores, the form's `off` is missed for a multi-line
+    text and for a drop-down list, which need their own, and a tick box outside
+    any form is put back even with its own, so it names a form that has the mark
+    (`form="…"`). Seen in Sync on 2027-01-02 in a trial by hand; not yet checked
+    in Stewardship.
   - A filter form that sends its choices in the address (GET) needs no mark.
   - An exception is listed, with its reason, in the product's own test over its
-    templates (Stewardship: `tests/stewardship/test_back_forms.py`).
+    templates (Stewardship: `tests/stewardship/test_back_forms.py`; Sync:
+    `tests/sync/test_back_forms.py`).
   - Rejected: putting the mark on by script, which is too late in WebKit; and
     drawing the page again from the values put back, which keeps an older text
     ready to replace a newer one.
-  - Sync adopts the rule when its work resumes. Added 2026-12-31
+  - Added 2026-12-31
     ([#4468](https://github.com/epiphany40223/parishkit/issues/4468)); for
     Stewardship's lists since
-    [#4447](https://github.com/epiphany40223/parishkit/issues/4447).
+    [#4447](https://github.com/epiphany40223/parishkit/issues/4447), and for
+    Sync since
+    [#4510](https://github.com/epiphany40223/parishkit/issues/4510).
 
 ### Buttons and status
 
