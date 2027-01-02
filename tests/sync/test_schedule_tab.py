@@ -235,8 +235,9 @@ def test_why_run_now_waits_for_an_update(tab, settings):
 
 def test_a_paused_job_is_turned_back_on_here(tab, signed_in):
     """Its button goes, and Run now beside it has the focus. Until then no next
-    run is promised."""
+    run is promised, for an edit neither."""
     tab.enter("paused")
+    assert "next" not in meaning(ROSTERS, kind="hours", hours="4")
     html = tab.page(ROSTERS)
     assert "It crashed three times in a row" in html
     assert "<time datetime" not in html[: html.index("Last run")]
@@ -246,6 +247,7 @@ def test_a_paused_job_is_turned_back_on_here(tab, signed_in):
     )
     html = answer.content.decode()
     assert said(answer) == "Ministry rosters sync was turned back on."
+    assert "next" in meaning(ROSTERS, kind="hours", hours="4")
     assert "sched-turn-on-sync" not in html and "data-inplace-focus" in html
     assert answer["X-ParishKit-Region"] == "sched-state-sync"
 
