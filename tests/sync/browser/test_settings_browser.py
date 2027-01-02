@@ -35,7 +35,9 @@ URLS = [ADMINS, SIGN_IN, PARISH, JOBS, LOGS, LATER]
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 OTHER = "other@example.org"
-MAINTENANCE = "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+MAINTENANCE = (
+    "Changes are paused while Sync is being updated or repaired (Updating to 1.4.0)."
+)
 
 
 def record(page, method, part):

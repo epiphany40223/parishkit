@@ -17,8 +17,8 @@ scheduler. Overview and goals: [Sync spec](../spec.md). General UI rules:
 - The admin UI requires JavaScript and refreshes live regions in place rather
   than holding long-lived connections.
 - **Maintenance barrier:** while an update holds it (see
-  [Updater](../deployment/spec.md#updater)), every page says an update is in
-  progress and changes are refused with the same message. The updater may
+  [Updater](../deployment/spec.md#updater)), every page says that Sync is being
+  updated or repaired, and changes are refused with the same words. The updater may
   write a short reason into the barrier's flag file; its first line is shown
   with the message.
   - Exempt, because none of them changes configuration: signing in,

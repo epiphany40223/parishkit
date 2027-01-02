@@ -282,7 +282,7 @@
     out_of_date: "This page is out of date. Reload the page, then try again.",
     setup_unfinished: "Setup isn't finished. Finish setup, then try again.",
     not_found: "This no longer exists; someone may have deleted it.",
-    maintenance: "Changes are paused while Sync installs an update."
+    maintenance: "Changes are paused while Sync is being updated or repaired."
   };
   var NO_ANSWER = "The server didn't answer. Check the page, then try again in a moment.";
   // A request still out when the page came back from the back/forward

@@ -845,7 +845,7 @@ def test_the_page_during_maintenance_marks_every_change_unavailable(
     response = configured.get("/settings/administrators/")
     assert response.status_code == 200
     assert (
-        'data-maintenance="Changes are paused while Sync installs an update '
+        'data-maintenance="Changes are paused while Sync is being updated or repaired '
         '(Updating to 1.4.0)."' in response.content.decode()
     )
 

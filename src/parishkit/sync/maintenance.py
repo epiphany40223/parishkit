@@ -36,10 +36,13 @@ from parishkit.sync.core.shell import previous_page
 from parishkit.sync.maintenance_flag import REASON_LENGTH
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-MESSAGE = "An update is in progress. Changes are paused until it finishes."
+# The same words for an update and for a repair by the installer, which raises the
+# barrier too. The reason in the flag file says which it is.
+TITLE = "Sync is being updated or repaired"
+MESSAGE = f"{TITLE}. Changes are paused until that is finished."
 # What a refused change is told (the UI spec's states.html wording, with
-# the updater's reason in place of its "update 1.4.0" example).
-REFUSAL = "Changes are paused while Sync installs an update."
+# the flag file's reason in place of its "update 1.4.0" example).
+REFUSAL = "Changes are paused while Sync is being updated or repaired."
 
 
 def active() -> bool:
@@ -121,7 +124,7 @@ def refusal(request):
             request,
             "sync/maintenance.html",
             {
-                "title": "An update is in progress",
+                "title": TITLE,
                 "refusal": text,
                 "back": previous_page(request),
             },

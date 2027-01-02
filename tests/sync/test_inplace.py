@@ -239,10 +239,12 @@ def test_the_state_endpoint_reports_the_barrier(signed_in, settings, tmp_path):
     assert signed_in.get(url, headers=PASSIVE).json() == {
         "maintenance": {
             "refusal": (
-                "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+                "Changes are paused while Sync is being updated or repaired "
+                "(Updating to 1.4.0)."
             ),
             "message": (
-                "An update is in progress. Changes are paused until it finishes."
+                "Sync is being updated or repaired. "
+                "Changes are paused until that is finished."
             ),
             "reason": "Updating to 1.4.0",
         }

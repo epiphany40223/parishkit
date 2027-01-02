@@ -3,7 +3,7 @@
 browser posted itself (the in-place helper gets JSON instead).{% endcomment %}
 {% block page %}
 <div class="state-page">
-  <h1 class="state-title">An update is in progress</h1>
+  <h1 class="state-title">{{ title }}</h1>
   <p>{{ refusal }} Nothing was saved. Wait a few minutes, then try again.</p>
   <div class="actions"><a class="btn btn-primary" href="{{ back }}">Return to the previous page</a></div>
 </div>
