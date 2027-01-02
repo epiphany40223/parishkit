@@ -43,6 +43,8 @@ LONGEST = {"m": 59, "h": 23}
 FORMS = "every 30m, every 4h, daily 07:00 or weekly mon 06:00"
 MINUTE = timedelta(minutes=1)
 DAY = timedelta(days=1)
+# How many of an interval's times are named; of more only the first ones.
+TIMES_NAMED = 6
 
 
 class BadSchedule(ValueError):
@@ -88,6 +90,23 @@ class Schedule:
         day = "Every day" if self.weekday is None else DAY_NAMES[self.weekday]
         return f"{day} at {clock_words(self.at)}"
 
+    def times_words(self) -> str:
+        """When an interval's turns are on a usual day: each of them, or the
+        first ones if there are many. Nothing of a schedule that names its
+        time itself."""
+        if self.every is None:
+            return ""
+        minutes = range(0, DAY // MINUTE, self.every // MINUTE)
+        cut = len(minutes) > TIMES_NAMED
+        clocks = [
+            clock_words(time(*divmod(each, 60)))
+            for each in (minutes[:3] if cut else minutes)
+        ]
+        if cut:
+            return f"{', '.join(clocks)} and so on"
+        first, last = clocks[:-1], clocks[-1]
+        return f"{', '.join(first)} and {last}" if first else last
+
     def next_due(self, after: datetime, zone: ZoneInfo) -> datetime:
         """The first time due later than ``after``, in UTC."""
         # An earlier day's times are all past: even one the clocks skip moves
@@ -132,6 +151,16 @@ def clock_words(clock: time) -> str:
     """A time of day as the pages show it, such as "7:05 AM"."""
     half = "AM" if clock.hour < 12 else "PM"
     return f"{clock.hour % 12 or 12}:{clock.minute:02} {half}"
+
+
+def moment_words(moment: datetime, zone: ZoneInfo, now: datetime) -> str:
+    """A coming time on the parish's clock, such as "tomorrow at 7:00 AM" or
+    "Monday, January 4, at 7:00 AM"."""
+    day = day_of(moment, zone)
+    ahead = (day - day_of(now, zone)).days
+    near = {0: "today", 1: "tomorrow"}.get(ahead)
+    words = near or f"{day:%A}, {day:%B} {day.day},"
+    return f"{words} at {clock_words(moment.astimezone(zone).time())}"
 
 
 def instant(day: date, clock: time, zone: ZoneInfo) -> datetime:

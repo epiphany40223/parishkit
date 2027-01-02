@@ -814,11 +814,30 @@ its module's schema. The example's fields are illustrative; the
   each with its state in the [Credentials page](#credentials)'s words, its
   credential's label, and a link that opens that page at its slot. Sync's
   own slots that the module uses come first.
-- **Schedule tab** (a module's page only): its jobs, each with Run now.
-  Until [#2214](https://github.com/epiphany40223/parishkit/issues/2214) Run
-  now is unavailable, and the tab says that nothing runs yet. A job that
-  makes a dataset has no schedule, and its row says "Runs when another job
-  needs its data".
+- **Schedule tab** (a module's page only): a panel for each of its jobs
+  (approved by the Administrator, 2027-01-02):
+  - At the top, the job's next run, its last result and Run now, in the
+    [Runs page](#runs)'s words. They update themselves.
+  - Below, a form of its own, so saving one job leaves what is typed for
+    another: On or Off, when it runs, and, folded away, its time limits.
+  - When it runs is one of four phrases with their fields in them: "Every
+    30 minutes", "Every 4 hours", "Every day at 7:00 AM" and "Every week on
+    Monday at 6:00 AM". All four stay in view, and using a field chooses its
+    phrase. Only the chosen phrase's fields are checked.
+  - Under them, in words, what the choice means: an interval's times of day,
+    when the job would run next if this were saved, and what becomes of a
+    time that Sync misses. The server works it out after each edit. The room
+    for the longest of them is kept, so no choice moves Save.
+  - Times are in the parish's time zone, which the form names
+    ([exception](#exceptions)). The next run names it too where the browser's
+    clock is another one, as the last run is told by that.
+  - A saved schedule that can't be used since an update gives way to the
+    module's own. The form says so, and Save is available to keep that. The
+    audit record of that save has the old one.
+  - "Use the defaults" fills in the module's own values, which stand beside it.
+    It saves nothing; Save does.
+  - A job that makes a dataset has no schedule: it runs when another job
+    needs its data.
 - **Actions:** Save, Preview this change, and a link back to the module,
   above a reserved status line. Save is unavailable with "No changes to
   save" until something changes.
@@ -1404,6 +1423,15 @@ Administrator may change it:
   the export buttons are under the heading, as they are on a tablet too,
   their line gets its room then and keeps it, as an empty line would stand
   above Search on every visit.
+
+One more has the Administrator's 2027-01-02 approval
+([#2214](https://github.com/epiphany40223/parishkit/issues/2214)):
+
+- **A job's schedule is shown and entered in the parish's time zone**, which
+  the form names, against
+  [UI-R-018](../../ui-conventions/spec.md#controls-and-saving). "Every day at
+  7:00 AM" is a rule for the parish's clock, not a moment: in another zone its
+  hour would change with the clocks, and its weekday could be another.
 
 One more (*Proposed*) waits for the Administrator's approval
 ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)):

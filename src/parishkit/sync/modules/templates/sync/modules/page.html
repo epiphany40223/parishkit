@@ -14,17 +14,20 @@ components/config-form.js adds the tabs, Save's
 availability, marks that clear on edit, the Revert dialog and the leave
 guard; components/collection-table.js the collection tables' selection,
 bulk bar, Delete dialog and reads (collection.html); components/picker.js
-the panels that choose a reference (field_reference.html). No inline script or
-style (UI-S-001).
+the panels that choose a reference (field_reference.html);
+components/schedule.js the Schedule tab's forms. No inline script or style
+(UI-S-001).
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/config-form.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/collection-table.css' %}">
 <link rel="stylesheet" href="{% static 'sync/components/picker.css' %}">
+<link rel="stylesheet" href="{% static 'sync/components/schedule.css' %}">
 <script src="{% static 'sync/components/module-requests.js' %}" defer></script>
 <script src="{% static 'sync/components/config-form.js' %}" defer></script>
 <script src="{% static 'sync/components/collection-table.js' %}" defer></script>
-<script src="{% static 'sync/components/picker.js' %}" defer></script>{% endblock %}
+<script src="{% static 'sync/components/picker.js' %}" defer></script>
+<script src="{% static 'sync/components/schedule.js' %}" defer></script>{% endblock %}
 {% block page %}
 <div class="cf-main" data-lines-declared data-focus-owned>
   <div id="cf-region" data-cf-region>{% include "sync/modules/region.html" %}</div>

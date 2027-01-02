@@ -35,7 +35,7 @@ New code lives in `src/parishkit/sync/modules/`, a Django app labelled
 | `modules/bounded.py` | The connection of a service's reader: its own addresses only, and a limit on its time and on an answer's size (5.2) |
 | `modules/google_calendar.py` | Reads the names of calendars; loaded by the first lookup (5.2) |
 | `modules/parishsoft.py` | Reads the names of ministries and workgroups; no page uses it yet (5.6) |
-| `modules/runs.py` | Where the pages meet the job runner (placeholders for #2214) |
+| `modules/runs.py` | Where the pages meet the job runner (#2214) |
 | `modules/models.py` | `ModuleState`, `ConfigRevision`, `StateEntry` and `EntityName` |
 | `modules/storage.py` | Current config, save, record and bulk changes, revert, Undo, and the state store |
 | `modules/upgrades.py` | Startup config upgrades and their failure handling |

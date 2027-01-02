@@ -45,6 +45,7 @@ REGIONS = {
 }
 LOG = "runs-log"
 PREVIEW = "cf-preview-region"  # on a module's pages (panel.py)
+STATE = "sched-state-"  # and a job's name: on its Schedule tab (settings_views.py)
 # The most log lines in one answer, and on the page while it follows them.
 LOG_LINES = 200
 # The most of one message. The Logs page has the whole.
@@ -99,7 +100,7 @@ def run_now(request, module, job):
         status = 404 if refused.code == "unknown" else 409
         return inplace.refuse(request, status, refused.code, refused.message)
     scheduler.wake()
-    return answer(request, f"Run {run.pk} was put in line.")
+    return answer(request, f"Run {run.pk} was put in line.", key=key)
 
 
 @never_cache
@@ -113,9 +114,9 @@ def turn_on(request, module, job):
     title = entries[key].title
     if not queue.turn_on(key, actor(request)):
         text = f"{title} was turned back on already."
-        return answer(request, text, turned_on=key)
+        return answer(request, text, turned_on=key, key=key)
     scheduler.wake()
-    return answer(request, f"{title} was turned back on.", turned_on=key)
+    return answer(request, f"{title} was turned back on.", turned_on=key, key=key)
 
 
 @maintenance_exempt
@@ -154,8 +155,11 @@ def of_preview(run, request) -> bool:
     return inplace.region(request) == PREVIEW and hasattr(run, "preview_result")
 
 
-def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
-    """The page, or the one region a request of the page names.
+def answer(
+    request, status_text=None, *, turned_on=None, run=None, status=200, key=None
+):
+    """The page, or the one region a request of the page names. A job's own
+    button (``key``) can also stand on its module's Schedule tab.
 
     The control that was used may be gone from it. Then Run now has the focus
     beside the button of a job just ``turned_on``, and a region's heading if
@@ -168,6 +172,10 @@ def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
         which = run.preview_result.module, run.preview_result.record
         said = {"status": status, "status_text": status_text}
         return panel.answer(request, *which, run=run, **said)
+    if key is not None and wanted == f"{STATE}{key.job}":
+        from . import settings_views
+
+        return settings_views.state(request, key, status_text, turned_on == key)
     context = {
         "title": "Runs",
         "current": "runs",
@@ -200,12 +208,15 @@ def answer(request, status_text=None, *, turned_on=None, run=None, status=200):
 # ---- The jobs ----------------------------------------------------------------
 
 
-def jobs(entries, now) -> list[dict]:
-    """Every installed job as its row shows it, in the fixed order."""
+def jobs(entries, now, only=None) -> list[dict]:
+    """Every installed job as its row shows it, in the fixed order, or the
+    one job ``only``."""
     zone = queue.parish_zone()
     active = queue.active_steps()
     rows = []
     for key, entry in entries.items():
+        if only not in (None, key):
+            continue
         of_job = Step.objects.filter(module=key.module, job=key.job, preview=False)
         now_active = active.get(key)
         last = now_active or of_job.order_by("-pk").first()

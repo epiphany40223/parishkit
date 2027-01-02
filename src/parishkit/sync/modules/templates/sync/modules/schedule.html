@@ -1,9 +1,3 @@
-{% load static %}{% comment %}
-The Schedule tab: the module's jobs, each with Run now, unavailable with
-its reason (UI-R-013) until the job runner replaces this one include
-(#2214; #2216 task 4.3). A job without a schedule makes data for others.
-{% endcomment %}<div class="section-header"><h2>Schedule</h2></div>
-<p class="cf-runs" id="cf-runs" data-line-parts><span class="status-words"><span id="cf-runs-outcome" data-line-part="outcome" role="status"></span><span id="cf-runs-reason" data-line-part="reason">{{ runs }}</span></span></p>
-<ul class="cf-rows">{% for job in jobs %}
-  <li><span class="cf-row-name">{{ job.title }}{% if job.schedule is None %}<span class="cf-row-sub">Runs when another job needs its data</span>{% endif %}</span><button class="btn btn-sm" type="button" id="cf-run-{{ job.name }}" aria-disabled="true" data-unavailable="prerequisite" data-reason-line="cf-runs" aria-describedby="cf-runs-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-play"/></svg>Run now<span class="visually-hidden"> {{ job.title }}</span></button></li>{% endfor %}
-</ul>
+{% comment %}The Schedule tab: one part for each of the module's jobs (jobs/settings_views.py).{% endcomment %}<div class="section-header"><h2>Schedule</h2></div>
+{% for job in jobs %}<section class="panel sched" id="sched-{{ job.name }}" aria-labelledby="sched-{{ job.name }}-h" data-cf-region>{% include "sync/jobs/job_settings.html" %}</section>
+{% endfor %}

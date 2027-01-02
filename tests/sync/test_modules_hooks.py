@@ -20,7 +20,6 @@ from parishkit.sync.modules import (
     forms,
     references,
     registry,
-    runs,
     schema,
     storage,
 )
@@ -154,41 +153,11 @@ def test_a_preview_says_which_credential_it_lacks(signed_in):
         assert "ParishSoft download has no credential that it can use" in html
 
 
-def test_placeholder_the_schedule_tab_runs_nothing(signed_in):
-    """#2214 replaces ``schedule.html``: each job, and why none runs."""
-    html = body(signed_in.get(f"{PAGE}?tab=schedule"))
-    assert re.search(r'id="tab-schedule" aria-selected="true"', html)
-    assert re.search(r'id="panel-schedule" aria-labelledby="tab-schedule">', html)
-    assert re.search(r'id="panel-settings" aria-labelledby="tab-settings" hidden', html)
-    assert 'data-url="/modules/google-groups/?tab=schedule"' in html
-    button = re.search(r'<button[^>]*id="cf-run-sync"[^>]*>', html)[0]
-    assert 'aria-disabled="true" data-unavailable="prerequisite"' in button
-    assert 'aria-describedby="cf-runs-reason"' in button
-    assert f'id="cf-runs-reason" data-line-part="reason">{runs.RUNS}<' in html
-
-
 def test_only_a_modules_page_has_the_schedule_tab(signed_in):
     """A record's page reads the address's tab as Settings."""
     html = body(signed_in.get(f"{address(rule())}?tab=schedule"))
     assert "tab-schedule" not in html
     assert re.search(r'id="tab-settings" aria-selected="true"', html)
-
-
-def test_the_schedule_tab_lists_every_job_in_the_manifests_order(signed_in):
-    """Two jobs, each with its own Run now; Preview runs the first."""
-    html = body(signed_in.get("/modules/constant-contact/?tab=schedule"))
-    assert re.findall(r'id="cf-run-([a-z-]+)"', html) == [
-        "sync",
-        "unsubscribed-report",
-    ]
-
-
-def test_the_schedule_tab_says_when_a_producer_runs(signed_in):
-    """It has no schedule; a job that has one says nothing of the kind."""
-    words = '<span class="cf-row-sub">Runs when another job needs its data</span>'
-    html = body(signed_in.get("/modules/parishsoft/?tab=schedule"))
-    assert html.count(words) == 1 and 'id="cf-run-sync"' in html
-    assert words not in body(signed_in.get(f"{PAGE}?tab=schedule"))
 
 
 # ---- The planned modules ------------------------------------------------------

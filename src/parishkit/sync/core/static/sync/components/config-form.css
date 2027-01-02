@@ -44,7 +44,6 @@
 .cf-row-name { flex: 1 1 12rem; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .cf-row-state { flex: 1 1 14rem; min-width: 0; }
 .cf-row-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
-.cf-runs { color: var(--text-muted); }
 .cf-list { min-height: 6rem; }
 
 /* A union's fields (UI-R-014): only the chosen type's fieldset shows. */

@@ -9,7 +9,7 @@ UI-R-013, UI-A-002, UI-A-004.
 import pytest
 from playwright.sync_api import expect
 
-from parishkit.sync.modules import references, runs, storage
+from parishkit.sync.modules import references, storage
 
 from ..fake_module.planned import PATHS
 from ..test_modules_hooks import (
@@ -148,16 +148,6 @@ def test_the_tabs_and_the_address_follow_each_other(page, app):
     expect(page).to_have_url(app.url(f"{PAGE}?tab=history"))
     page.locator("#tab-settings").click()
     expect(page).to_have_url(app.url(PAGE))
-
-
-def test_run_now_says_why_and_does_nothing(page, app):
-    """Unavailable with its reason as its description (UI-R-013)."""
-    visit(page, app.url(f"{PAGE}?tab=schedule"))
-    button = page.locator("#cf-run-sync")
-    assert description(page, "#cf-run-sync") == [runs.RUNS]
-    button.click(force=True)
-    expect(button).to_have_attribute("aria-disabled", "true")
-    expect(page.locator("#cf-runs")).to_have_text(runs.RUNS)
 
 
 def test_a_reference_is_kept_and_an_added_source_says_why(page, app, rules):
