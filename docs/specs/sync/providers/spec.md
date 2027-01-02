@@ -80,14 +80,19 @@ Used by the [ministry rosters](../ministry-rosters/spec.md) module.
     address is typed in Settings. The name in front of it is a setting.
   - **From a module's job** a message that surely wasn't sent is tried again
     for up to a minute, and one that was perhaps sent never: a second copy to
-    a ministry's leaders is worse than none, and the run says so. After a
+    a ministry's leaders is worse than none, and the run says so. That holds
+    within one run of the job. One that is stopped during a send logs that the
+    email was perhaps sent, and it can run again from its start. So a module
+    notes in `ctx.state` what an email reports before it sends it. After a
     message that came to nothing in its minute, the next ones get one try each
     until one gets through. *Proposed:* a message goes to at most 50 addresses,
     and one job sends at most 300 in a run, so that a mistake can't write to
     the whole parish. A Preview shows both.
   - **The test message** of Settings goes to the signed-in administrator
-    alone, within 30 seconds, and one at a time. The portal sends it, in a
-    thread of its own. It is audited as `mail.test`, with its outcome.
+    alone, within 15 seconds, and one at a time. That is less than gunicorn's
+    `graceful_timeout`, so that a stop of Sync can wait for it. The portal
+    sends it, in a thread of its own. It is audited as `mail.test`, with its
+    outcome.
   - **`ctx.mail` has no hidden recipients** while the back-end refuses them: a
     module's author sees that at once, and not in a run.
   - The log says how many addresses an email went to, or why it failed. It

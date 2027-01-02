@@ -550,6 +550,8 @@ reference for a module's author; this is what it holds:
     minute of trying, and `MailUnsure` for one that was perhaps sent. The job
     catches both, counts an error and goes on: what it changed stays changed.
     It never sends the second kind again. Uncaught, each is a crash.
+  - A job that was stopped while it sent can run again. Before it sends, it
+    notes in `ctx.state` what the email reports, so that no second one does.
   - If no message at all can be sent, as nothing is set up or Google refuses
     the account, the step fails.
   - Limits: see [providers](../providers/spec.md#mail).

@@ -31,8 +31,10 @@ WORDS = {
     "them may be gone. Check both in Google.",
     "clock": "Not sent: this server's clock is wrong, so Google refused. Set the "
     "clock, then try again.",
+    # The scope ends it without a full stop, which would be copied with it.
     "not_allowed": "Not sent: this key may not send email yet. In the Workspace "
-    f"Admin console, allow it {SCOPE}. Google can take up to a day.",
+    "Admin console, under Domain Wide Delegation, give the key's Client ID this "
+    f"scope. Google can take up to a day. The scope is {SCOPE}",
     "api_off": "Not sent: the Gmail API is off in the key's Google Cloud project. "
     "Turn it on there, then try again in a few minutes.",
     "no_mailbox": "Not sent: this account has no Gmail mailbox. Replace the "
@@ -41,7 +43,9 @@ WORDS = {
     "address in HTTPS_PROXY must begin with http://.",
     "bad_message": "Not sent: Sync can't write to your address. It must be plain, "
     "without accents or quotes.",
-    "refused_message": "Not sent: Google refused your address or this sender.",
+    "refused_message": "Not sent: Google refused your address or this sender. Send "
+    "yourself an email from that mailbox in Gmail: what Google says there is the "
+    "reason.",
     "throttled": "Not sent: this mailbox has sent too much for now. Try again later.",
     "unreachable": "Not sent: Sync couldn't reach Google. Check this server's "
     "connection, then try again.",

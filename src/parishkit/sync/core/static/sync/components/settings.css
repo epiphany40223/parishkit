@@ -49,6 +49,12 @@
 .settings-from { margin-block: var(--s3) 0; overflow-wrap: anywhere; }
 .settings-steps { margin: 0; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
 .settings-steps li + li { margin-top: var(--s2); }
+/* The steps once an account is chosen. Its summary is as a Preview's list's. */
+.settings-fold { margin-top: var(--s3); }
+.settings-fold summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2rem; color: var(--accent-text); font-weight: 500; cursor: pointer; }
+.settings-fold summary .icon { transform: rotate(-90deg); }
+.settings-fold[open] summary .icon { transform: none; }
+.settings-fold .settings-steps { margin-top: var(--s2); }
 .settings-region-form { margin-top: var(--s5); }
 /* A part of a section under a heading of its own. */
 .settings-part { margin-block: var(--s6) var(--s2); }

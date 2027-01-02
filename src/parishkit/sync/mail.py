@@ -35,6 +35,10 @@ LOGGER = logging.getLogger(__name__)
 
 SLOT = "mail"  # the core's
 SECONDS = 30.0  # for one try, the request for a token included
+# For the test message, whose request must end before gunicorn's
+# ``graceful_timeout`` does: an ordinary stop would else look like a crash.
+TEST_SECONDS = 14.0
+TEST_LIMIT = TEST_SECONDS + 1  # how long the page waits for it
 
 # ``GmailError.code``: a person must act before anything can be sent.
 SETUP = frozenset(
@@ -156,7 +160,7 @@ def send_test(who: Sender, to: str, link: str) -> str:
     ``BUSY``, ``BROKEN`` or a ``GmailError.code``. ``link`` is the address of
     the page that asked.
 
-    It is over within ``SECONDS``. A thread of its own sends, as finding
+    It is over within ``TEST_LIMIT``. A thread of its own sends, as finding
     Google's addresses has no limit of ours and a request of a page must not
     hang. One test is out at a time, a thread that hangs included, so there is
     never a second such thread.
@@ -181,6 +185,7 @@ def send_test(who: Sender, to: str, link: str) -> str:
                         "Sync can send email.\n\n"
                         f"You asked for it under Settings > Email:\n{link}\n"
                     ),
+                    seconds=TEST_SECONDS,
                 )
             found.append(SENT)
         except GmailError as error:
@@ -197,7 +202,7 @@ def send_test(who: Sender, to: str, link: str) -> str:
     except RuntimeError:  # no thread can be started
         _testing.release()
         return BROKEN
-    thread.join(SECONDS + 1)
+    thread.join(TEST_LIMIT)
     # One that hangs is still looking for Google: it finds its time over then,
     # and sends nothing.
     return found[0] if found else "unreachable"

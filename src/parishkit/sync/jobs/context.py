@@ -114,7 +114,7 @@ from parishkit.sync.secrets import slots
 
 from . import schedule
 from .datasets import Datasets
-from .errors import MailNotSent, MailUnsure, StepFailed
+from .errors import MailNotSent, MailUnsure, StepFailed, Stopped
 from .missing import MissingReference
 from .models import PreviewDocument, Step
 from .protocol import (
@@ -515,6 +515,10 @@ class Mail:
         is an ordinary exception: ``MailNotSent``, ``MailUnsure``, or
         ``ValueError`` for more than ``MOST_ADDRESSES``. A message that surely
         wasn't sent is tried again for up to ``MAIL_SECONDS``.
+
+        **A job that was stopped can run again from its start,** and would send
+        the same message a second time. So before sending, note in
+        ``ctx.state`` what this message reports, and leave that out next time.
         """
         self._outbox.check()
         if any(isinstance(people, str) for people in (to, cc)):
@@ -539,10 +543,6 @@ class Mail:
         self._deliver(
             {"to": to, "cc": cc, "subject": subject, "text": text, "html": html}
         )
-        count = len(people)
-        mail.LOGGER.info(
-            "Sent an email to %d %s.", count, "address" if count == 1 else "addresses"
-        )
 
     def _deliver(self, message: dict[str, Any]) -> None:
         """Send one message, trying again only while it surely wasn't sent."""
@@ -554,7 +554,7 @@ class Mail:
                 if self._sender is None:
                     self._sender = mail.sender(self._outbox.hide)
                 left = ends - time.monotonic()
-                self._sender.send(**message, seconds=min(mail.SECONDS, left))
+                self._try(message, min(mail.SECONDS, left))
                 self._patient = True
                 return
             except mail.NotSetUp as error:
@@ -575,6 +575,23 @@ class Mail:
                     raise MailNotSent(words) from None
             self._outbox.latest(Heartbeat)
             time.sleep(pause)
+
+    def _try(self, message: dict[str, Any], seconds: float) -> None:
+        """Try once, and log that it was sent, or that a stop came meanwhile:
+        nobody knows then whether it was."""
+        try:
+            self._sender.send(**message, seconds=seconds)
+            count = len(message["to"]) + len(message["cc"])
+            mail.LOGGER.info(
+                "Sent an email to %d %s.",
+                count,
+                "address" if count == 1 else "addresses",
+            )
+        except Stopped:
+            mail.LOGGER.warning(
+                "The job was stopped while it sent an email, which was perhaps sent."
+            )
+            raise
 
 
 class Phase:

@@ -2,9 +2,9 @@
 The Email section's region (providers spec, Mail): the account that sends,
 chosen on the Credentials page; the name in front of its address, which has
 the section's Save; and a test message. What Google needs is said while no
-account is chosen. The test uses what is saved, so it waits while the form has
-edits (data-needs-saved, settings.js), and its answer is words on its own line:
-nothing is swapped, so no edit is lost.
+account is chosen, and folded after that. The test uses what is saved, so it
+waits while the form has edits (data-needs-saved, settings.js), and its answer
+is words on its own line: nothing is swapped, so no edit is lost.
 {% endcomment %}{% include "sync/settings_notices.html" with what="how Sync sends email" reload=True %}
 <div class="settings-account">
   <div class="settings-account-name"><span class="label">Google account</span>{% if mail_account.credential %}<span class="settings-sub">{{ mail_account.credential }}</span>{% endif %}</div>
@@ -13,11 +13,13 @@ nothing is swapped, so no edit is lost.
 </div>
 {% if mail_account.address %}<p class="settings-from">Email comes from <strong>{{ mail_account.address }}</strong>, the mailbox this account acts as.</p>
 {% elif mail_account.unset %}<h3 class="settings-part">Before you choose one</h3>
-<ol class="settings-steps">
-  <li>In the Google Cloud console, open your service account's project. Under APIs &amp; Services, Library, enable the <strong>Gmail API</strong>.</li>
-  <li>In the Workspace Admin console, open Security, Access and data control, API controls, Manage Domain Wide Delegation. Give the service account <code>{{ scope }}</code>. With it, Sync can send email but read none. Google can take up to a day.</li>
-  <li>Under Credentials, add a Google service account with its JSON key. Under “Acts as”, enter the mailbox that sends, such as no-reply@example.org. It must be a real one.</li>
-</ol>{% endif %}
+{% include "sync/settings_email_steps.html" %}
+{% endif %}
+{% if not mail_account.unset %}<details class="settings-fold" id="mail-steps">
+  <summary><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-down"/></svg>What Google needs</summary>
+  {% include "sync/settings_email_steps.html" %}
+</details>
+{% endif %}
 <form method="post" action="{% url 'sync:settings-email' %}" novalidate data-inplace data-inplace-region="email-region" class="settings-region-form" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">

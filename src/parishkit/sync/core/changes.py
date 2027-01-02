@@ -143,7 +143,12 @@ def set_mail_sender(name: str, *, actor: str) -> dict:
         return {"mail_sender_name": "Enter a name, such as your parish's."}
     if len(name) > MAX_MAIL_SENDER_NAME:
         return {"mail_sender_name": f"Enter at most {MAX_MAIL_SENDER_NAME} characters."}
-    if not name.isprintable() or set(name) & set("<>@"):
+    if not name.isprintable():
+        return {
+            "mail_sender_name": "This name has an invisible character in it. Type it "
+            "instead of pasting it."
+        }
+    if set(name) & set("<>@"):
         return {"mail_sender_name": "Enter a name without an address, < or >."}
     if "=?" in name:  # a mail program would decode it (``parishkit.email.gmail_api``)
         return {"mail_sender_name": "Enter a name without =?."}

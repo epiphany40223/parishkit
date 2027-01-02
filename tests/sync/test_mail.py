@@ -10,6 +10,7 @@ import json
 import logging
 import threading
 from email import message_from_bytes, policy
+from unittest.mock import Mock
 from urllib.parse import unquote
 
 import pytest
@@ -17,15 +18,16 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from parishkit.email import gmail_api
-from parishkit.sync import mail
+from parishkit.sync import gunicorn_conf, mail
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.core.settings_sections import email as section
 from parishkit.sync.jobs import context as jobs_context
 from parishkit.sync.jobs.context import MailNotSent, MailUnsure, StepFailed
+from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.protocol import Change, Heartbeat
-from parishkit.sync.secrets import credentials, slots
+from parishkit.sync.secrets import CredentialUnavailable, credentials, slots
 
 from .test_jobs_worker import (  # noqa: F401 - lists is used by each test
     ctx_of,
@@ -83,7 +85,7 @@ class Google:
         self.bodies.append(body)
         self.seconds.append(ends - gmail_api.time.monotonic())
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
-        if isinstance(answer, Exception):
+        if isinstance(answer, BaseException):
             raise answer
         status, data, *heads = answer
         found = heads[0] if heads else {}
@@ -146,7 +148,9 @@ def test_the_page_without_an_account(portal):
     """It says what Google needs, and the test waits with its reason."""
     page = portal.get(PAGE).content.decode()
     assert "Not set" in page and "No email is sent until you choose one." in page
-    assert "https://www.googleapis.com/auth/gmail.send" in page
+    # Nothing behind the scope, as it would be copied with it.
+    assert "<code>https://www.googleapis.com/auth/gmail.send</code></li>" in page
+    assert "client_id" in page and "mail-steps" not in page
     assert 'href="/credentials/?module=core&amp;slot=mail"' in page
     button = page.split('id="mail-test"')[1].split("</button>")[0]
     assert 'data-unavailable="prerequisite"' in button
@@ -160,12 +164,28 @@ def test_the_page_with_an_account(portal, account, key):
     assert "Parish mail" in page and "Valid" in page
     assert f"<strong>{MAILBOX}</strong>" in page and f"<strong>{ME}</strong>" in page
     assert 'value="ParishKit Sync"' in page
-    assert "gmail.send" not in page and "Not checked" not in page
+    steps = page.split('<details class="settings-fold" id="mail-steps">')[1]
+    assert "What Google needs" in steps and "client_id" in steps
+    assert "Before you choose one" not in page and "Not checked" not in page
     # The sidebar's own account isn't this one.
     assert f'<span class="account-name">{ME}</span>' in page
     assert key["private_key_id"] not in page and "PRIVATE KEY" not in page
     button = page.split('id="mail-test"')[1].split("</button>")[0]
     assert "data-needs-saved" in button and "data-unavailable" not in button
+
+
+def test_the_page_with_an_account_that_can_not_be_read(portal, account, monkeypatch):
+    """As after its master key was lost: no address, why, and what to do."""
+    lost = Mock(side_effect=CredentialUnavailable())
+    for module in (slots, mail):
+        monkeypatch.setattr(module, "get", lost)
+    page = portal.get(PAGE).content.decode()
+    assert "Unreadable" in page and "Its master key is missing" in page
+    assert "Email comes from" not in page
+    button = page.split('id="mail-test"')[1].split("</button>")[0]
+    assert 'data-unavailable="prerequisite"' in button
+    assert 'data-reason-prerequisite="Replace the key first."' in button
+    assert 'id="mail-steps"' in page
 
 
 def save(client, name, **changes):
@@ -206,6 +226,24 @@ def test_a_name_that_is_none_is_refused(portal, account, name):
     button = page.split('id="mail-test"')[1].split("</button>")[0]
     assert 'data-unavailable="prerequisite"' in button
     assert mail.name() == "ParishKit Sync"
+
+
+def test_an_invisible_sign_has_words_of_its_own(portal):
+    """Nobody sees what is wrong with it otherwise."""
+    for name in ("St.\u200b Example", "a\x00b"):
+        page = save(portal, name).content.decode()
+        assert "This name has an invisible character in it." in page
+        assert "without an address" not in page
+    assert "without an address" in save(portal, "pat@example.org").content.decode()
+
+
+def test_another_name_makes_the_page_old(portal, account, google):
+    """The test must not go out under a name that the page doesn't show."""
+    old = section.version()
+    save(portal, "St. Example Parish")
+    response = ask(portal, version=old)
+    assert (response.status_code, told(response)) == (409, section.CHANGED)
+    assert google.bodies == []
 
 
 def test_another_account_makes_the_page_old(portal, account):
@@ -338,7 +376,7 @@ def test_it_waits_for_google_no_longer_than_its_time(
         raise UNREACHED
 
     monkeypatch.setattr(gmail_api, "_post", hang)
-    monkeypatch.setattr(mail, "SECONDS", -0.5)
+    monkeypatch.setattr(mail, "TEST_LIMIT", 0.5)
     assert told(ask(portal)) == section.WORDS["unreachable"]
     assert hangs.wait(5)
     assert told(ask(portal)) == section.WORDS[mail.BUSY]
@@ -350,6 +388,25 @@ def test_it_waits_for_google_no_longer_than_its_time(
     monkeypatch.undo()
     assert mail._testing.acquire(blocking=False)
     mail._testing.release()
+
+
+def test_a_stop_of_sync_can_wait_for_a_test(portal, account, google):
+    """Gunicorn kills a worker whose requests last longer, and that would look
+    like a crash. The message ends before the page stops waiting."""
+    assert mail.TEST_SECONDS < mail.TEST_LIMIT <= gunicorn_conf.graceful_timeout - 4
+    ask(portal)
+    (left,) = google.seconds
+    assert mail.TEST_SECONDS - 1 < left <= mail.TEST_SECONDS
+
+
+def test_an_account_that_goes_as_it_was_asked(portal, account, google, monkeypatch):
+    """After the page's version was compared."""
+    monkeypatch.setattr(mail, "sender", Mock(side_effect=mail.NotSetUp))
+    response = ask(portal)
+    assert (response.status_code, told(response)) == (409, section.CHOOSE)
+    response = portal.post(TEST, {"version": section.version()})
+    assert (response.status_code, response["Location"]) == (303, PAGE)
+    assert google.bodies == [] and not AuditRecord.objects.filter(action="mail.test")
 
 
 def test_no_thread_can_be_started(portal, account, google, monkeypatch):
@@ -368,7 +425,9 @@ def test_who_may_not_ask(portal, account, google):
     """One without the page, and one whose account was unlinked meanwhile."""
     version = section.version()
     assert ask(portal, version="").status_code == 409
-    assert portal.get(TEST)["Location"] == PAGE
+    for read in (portal.get, portal.head):
+        response = read(TEST, {"version": version}, headers=INPLACE)
+        assert (response.status_code, response["Location"]) == (303, PAGE)
     AllowlistEntry.objects.filter(address=ME).update(user=None)
     assert ask(portal, version=version).status_code == 401
     assert google.bodies == [] and not AuditRecord.objects.filter(action="mail.test")
@@ -486,24 +545,72 @@ def test_an_account_that_google_refuses_ends_the_step(account, google, code):
     assert len(google.bodies) == 1
 
 
-def test_a_message_that_was_perhaps_sent_is_never_sent_again(account, google, clock):
-    """The job goes on with the next."""
+def warnings_of(caplog):
+    """What the log warns of."""
+    return [
+        each.getMessage()
+        for each in caplog.records
+        if each.name == mail.__name__ and each.levelno == logging.WARNING
+    ]
+
+
+def test_a_message_that_was_perhaps_sent_is_never_sent_again(
+    account, google, clock, caplog
+):
+    """The job goes on with the next, and the log says it."""
     ctx, _ = ctx_of(started())
     google.answers = [LOST, OK]
     with pytest.raises(MailUnsure, match="may have been sent"):
         ctx.mail.send(**HELLO)
     assert clock == [] and len(google.bodies) == 1
     ctx.mail.send(**HELLO)
+    words = gmail_api.WORDS["delivery_unknown"]
+    assert warnings_of(caplog) == [f"An email was perhaps not sent. {words}"]
 
 
-def test_a_message_that_google_refuses(account, google, clock):
-    """It isn't tried again, and the next has all its time."""
+def test_a_stop_while_it_sends_is_told(account, google, clock, caplog):
+    """Nobody knows whether it went out. The stop goes on."""
+    caplog.set_level(logging.INFO, "parishkit.sync.mail")
+    ctx, _ = ctx_of(started())
+    google.answers = [Stopped()]
+    with pytest.raises(Stopped):
+        ctx.mail.send(**HELLO)
+    (said,) = [
+        each.getMessage() for each in caplog.records if each.name == mail.__name__
+    ]
+    assert said == "The job was stopped while it sent an email, which was perhaps sent."
+    assert clock == [] and len(google.bodies) == 1
+
+
+def test_a_stop_between_two_tries_says_nothing(account, google, monkeypatch, caplog):
+    """The message surely wasn't sent."""
+    monkeypatch.setattr(jobs_context.time, "sleep", Mock(side_effect=Stopped))
+    ctx, _ = ctx_of(started())
+    google.answers = [UNREACHED]
+    with pytest.raises(Stopped):
+        ctx.mail.send(**HELLO)
+    assert warnings_of(caplog) == []
+
+
+def test_people_given_as_one_text(account, google):
+    """Each of its letters would be somebody."""
+    ctx, _ = ctx_of(started())
+    for people in ({"to": ZOE}, {"to": [ZOE], "cc": ZOE}):
+        with pytest.raises(TypeError, match="lists of addresses"):
+            ctx.mail.send(**people, subject="Hi", text="Hello")
+    assert google.bodies == []
+
+
+def test_a_message_that_google_refuses(account, google, clock, caplog):
+    """It isn't tried again, and the next has all its time. The log says it."""
     ctx, _ = ctx_of(started())
     google.answers = [REFUSED, UNREACHED, OK]
     with pytest.raises(MailNotSent, match="refused this email"):
         ctx.mail.send(**HELLO)
     ctx.mail.send(**HELLO)
     assert clock == [5] and len(google.bodies) == 3
+    words = gmail_api.WORDS["refused_message"]
+    assert warnings_of(caplog) == [f"An email was not sent. {words}"]
 
 
 def test_a_message_that_surely_was_not_sent_is_tried_again(account, google, clock):
@@ -547,6 +654,7 @@ def test_a_long_pause_is_not_waited_for(account, google, clock):
 @pytest.mark.parametrize("preview", [True, False])
 def test_a_job_can_not_write_to_the_whole_parish(account, google, monkeypatch, preview):
     """Neither in one message nor in many, and a Preview shows it."""
+    assert jobs_context.MOST_MESSAGES == 300
     monkeypatch.setattr(jobs_context, "MOST_MESSAGES", 3)
     ctx, _ = ctx_of(previewed() if preview else started())
     people = [f"p{n}@example.org" for n in range(51)]

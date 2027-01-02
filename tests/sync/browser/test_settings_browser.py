@@ -463,6 +463,21 @@ def test_a_test_message_that_fails_says_why(settings_page, app, monkeypatch):
     expect(test).to_have_attribute("aria-disabled", "true")
 
 
+def test_the_steps_stay_within_reach(settings_page, app, monkeypatch):
+    """Folded once an account is chosen, and a Save leaves them as they are."""
+    send_from(monkeypatch)
+    page = settings_page
+    visit(page, app.url(EMAIL))
+    steps = page.locator("#mail-steps ol")
+    expect(steps).to_be_hidden()
+    page.get_by_text("What Google needs").click()
+    expect(steps).to_contain_text("client_id")
+    page.get_by_label("Sender's name").fill("St. Example Parish")
+    page.locator("#email-save").click()
+    expect(page.locator("#email-status-outcome")).to_contain_text("Saved.")
+    expect(steps).to_be_visible()
+
+
 def test_a_stale_save_is_refused_out_of_date(settings_page, app):
     """UI-R-004: someone else saved first; nothing is saved, the summary
     takes focus, the edit stays and Save waits for a reload."""
