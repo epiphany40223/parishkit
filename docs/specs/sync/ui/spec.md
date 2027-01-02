@@ -807,8 +807,10 @@ its module's schema. The example's fields are illustrative; the
 - **Widgets:**
   - a single reference;
   - an On/Off segmented choice;
-  - a union: a Type select that shows only its variant's fields, with a
-    reserved line under it naming the fields a save drops;
+  - a list of plain values: one per line, in a box of four lines, or of two
+    if it is empty as the page is made;
+  - a union: a Type select that shows only its variant's fields, with one
+    reserved line under it for the fields a save drops, or for a problem;
   - a list of unions (sources): numbered items, each such a union, with
     Remove. Add, its status line and the list's error line stand above the
     items, not below them as in the prototype, so a new item never moves

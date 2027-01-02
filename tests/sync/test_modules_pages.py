@@ -1359,6 +1359,19 @@ def test_a_textarea_keeps_a_leading_line_break():
     assert 'aria-describedby="f-notes-error">\n\nlead</textarea>' in html
 
 
+@pytest.mark.parametrize("value, rows", [([], 2), (["choir"], 4)])
+def test_an_empty_list_takes_less_room(value, rows):
+    """A form with several empty ones would be long with nothing in it."""
+    from django.template.loader import render_to_string
+
+    from parishkit.sync.modules import forms, registry
+
+    found = forms.fields(registry.tree(NAME), {"keywords": value})
+    (keywords,) = [field for field in found if field.path == "keywords"]
+    html = render_to_string(keywords.template, {"field": keywords})
+    assert f' rows="{rows}" ' in html
+
+
 def test_an_edit_is_written_in_its_kind_of_value():
     """Each edited value in the document's JSON type (a save accepted
     while the config still fails other checks stores it as written): a

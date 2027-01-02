@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import ast
 import logging
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from parishkit import pk_sync_ps_to_ggroup as tool
 from parishkit.config import ConfigError
 from parishkit.google.auth import GoogleAPIError
 from parishkit.parishsoft import ParishSoftData
@@ -26,6 +28,26 @@ from parishkit.pk_sync_ps_to_ggroup import (
 from parishkit.pk_sync_ps_to_ggroup import (
     main as sync_google_group_main,
 )
+
+
+def test_syncs_copy_of_the_rules_is_word_for_word():
+    """Sync's tests compare its rules with a copy of this tool's, as they may
+    not load the tool (#2220). If a rule changes here, change the copy, run
+    tests/sync/test_groups_decide.py, and bring Sync's rule along."""
+
+    def defined(path):
+        """Each function, class and constant of a file, as its code."""
+        found = {}
+        for node in ast.parse(Path(path).read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.FunctionDef | ast.ClassDef):
+                found[node.name] = ast.unparse(node)
+            elif isinstance(node, ast.Assign):
+                found[ast.unparse(node.targets[0])] = ast.unparse(node)
+        return found
+
+    copied = defined(Path(__file__).parent / "sync" / "groups_tool.py")
+    assert {"desired_members", "compute_actions", "LEADER_ROLES"} <= copied.keys()
+    assert copied.items() <= defined(tool.__file__).items()
 
 
 @pytest.fixture(autouse=True)

@@ -23,6 +23,10 @@
 .cf-group > legend { float: left; width: 100%; margin-bottom: var(--s4); padding: 0; font-size: var(--text-lg); font-weight: 600; }
 .cf-group > legend + * { clear: both; }
 .cf-section-help { margin-bottom: var(--s4); }
+/* A field after a group isn't one of its own. */
+.cf-group + .field { margin-top: var(--s6); }
+/* A record's name can be one long word, such as an address. */
+.page-header h1 { overflow-wrap: anywhere; }
 
 /* A field the form can't edit yet: its value in words, and why. */
 .cf-readonly-value {
@@ -44,11 +48,16 @@
 .cf-row-name { flex: 1 1 12rem; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .cf-row-state { flex: 1 1 14rem; min-width: 0; }
 .cf-row-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
-.cf-list { min-height: 6rem; }
+/* Its rows say how high: fewer for a list that is empty as the page is made. */
+.cf-list { min-height: 0; }
 
 /* A union's fields (UI-R-014): only the chosen type's fieldset shows. */
 .cf-variant { margin: 0; }
 .cf-drops { margin: 0; align-items: flex-start; }
+/* Its Type has one line of room, for a problem or for what a save drops. Only a
+   save brings a problem, with the summary above the form, which moves all. */
+.field:has(> .cf-drops) > .field-error:empty { display: none; }
+.field-error:not(:empty) + .cf-drops:not(:has([data-line-part]:not(:empty))) { min-height: 0; }
 
 /* A list of unions: numbered items, each in its own box. */
 .cf-items { display: grid; gap: var(--s3); margin: var(--s3) 0 0; padding: 0; list-style: none; }

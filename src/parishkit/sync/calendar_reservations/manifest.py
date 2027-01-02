@@ -1,34 +1,16 @@
 """The module's manifest and its settings."""
 
-import re
 from typing import Annotated
 
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, Field
 
+from parishkit.sync.modules import domains as names
 from parishkit.sync.modules.manifest import Job, Manifest
 from parishkit.sync.modules.references import CalendarRef
 from parishkit.sync.modules.schema import ConfigModel, Record
 from parishkit.sync.secrets.slots import Slot
 
 from . import trial
-from .domains import plain
-
-# Two or more labels of letters, digits and dashes, in the form in which domains
-# are compared. The last isn't a number, as in an IP address.
-LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-DOMAIN = re.compile(rf"({LABEL}\.)+(?![0-9]+$){LABEL}")
-
-
-def domain(value: str) -> str:
-    """One domain, in lower case. It is stored with the letters it was typed
-    with, so that the person knows it again."""
-    value = value.strip().lower()
-    if "@" in value:
-        raise ValueError("Enter only the part after the @, such as example.org.")
-    form = plain(value)
-    if len(form) > 253 or not DOMAIN.fullmatch(form):
-        raise ValueError("Enter a domain, such as example.org.")
-    return value
 
 
 class Calendar(Record):
@@ -55,7 +37,9 @@ class Config(ConfigModel):
     """The module's settings. They may be saved without a domain, but a run
     without one answers nothing."""
 
-    domains: list[Annotated[str, AfterValidator(domain)]] = Field(
+    domains: Annotated[
+        list[Annotated[str, AfterValidator(names.domain)]], AfterValidator(names.once)
+    ] = Field(
         default_factory=list,
         title="Who may book",
         description="The part after the @ in the addresses of people who may "
@@ -72,14 +56,6 @@ class Config(ConfigModel):
         "you. A series counts as one.",
     )
     calendars: list[Calendar] = Field(default_factory=list, title="Calendars")
-
-    @field_validator("domains")
-    @classmethod
-    def once(cls, domains: list[str]) -> list[str]:
-        """Each domain is listed once, however it is written."""
-        if len(domains) != len(set(map(plain, domains))):
-            raise ValueError("The same domain is listed twice.")
-        return domains
 
 
 MANIFEST = Manifest(
