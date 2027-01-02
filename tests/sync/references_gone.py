@@ -39,9 +39,10 @@ from .revisions import plant_revision
 class World:
     """What a module's job works on, made up.
 
-    ``documents`` are settings for it. In each, the first record is the one
-    whose references are taken away, one by one, and another follows that
-    shares none of them. Together the first records fill every reference
+    ``documents`` are settings for it. In each, the references of the first
+    record are taken away, one by one, and those of every other that fills the
+    same target (``together``). Another record follows that shares none of them
+    and fills another target. Together the first records fill every reference
     field that the module has: each variant of a union, and each list.
     ``prepare`` makes the services and the data hold everything and work, such
     that there is something to change for each record. ``take_away`` removes
@@ -53,9 +54,10 @@ class World:
 
     ``leave_out`` has the ParishSoft download not ask for one roster, as if the
     rule had been saved while it ran: a module that reads that data needs it.
-    ``together`` names the records that fill the same target as the first one
-    of a document, itself included, if there can be several: none of them may
-    change anything once one can't be used.
+    ``together`` names the records that fill the same target as a document's
+    first one, itself included: none of them may change anything once one can't
+    be used. In one document at least there are two such records. A module that
+    can't have two says in ``one_each`` why not, and then needs no ``together``.
     """
 
     documents: tuple[dict, ...]
@@ -65,7 +67,12 @@ class World:
     fail: Callable[[Use], None]
     changed: Callable[[], set[str]]
     leave_out: Callable[[Use], None] | None = None
-    together: Callable[[str], set[str]] = lambda record: {record}
+    together: Callable[[str], set[str]] | None = None
+    one_each: str = ""
+
+    def beside(self, record: str) -> set[str]:
+        """The records that fill the same target as this one, itself included."""
+        return self.together(record) if self.together else {record}
 
 
 def paths(node: schema.Node, path: tuple = ()) -> Iterator[tuple]:
@@ -99,14 +106,18 @@ def filled(value, node: schema.Node, path: tuple = ()) -> Iterator[tuple[tuple, 
             yield from filled(value.get(child.name), child, (*path, child.name))
 
 
-def first_of(document: dict, tree: schema.Node) -> Iterator[tuple[str, tuple, Use]]:
-    """The references of each collection's first record: the record's id, the
-    field's path and the reference."""
+def first_of(
+    document: dict, tree: schema.Node, world: World
+) -> Iterator[tuple[str, tuple, Use]]:
+    """The references of each collection's first record, and of those that fill
+    the same target: the record's id, the field's path and the reference."""
     for child in tree.children:
         if child.kind == "collection" and document.get(child.name):
-            record = document[child.name][0]
-            for path, use in filled(record, child.item, (child.name,)):
-                yield record["id"], path, use
+            beside = world.beside(document[child.name][0]["id"])
+            for record in document[child.name]:
+                if record["id"] in beside:
+                    for path, use in filled(record, child.item, (child.name,)):
+                        yield record["id"], path, use
 
 
 class Outcome(NamedTuple):
@@ -193,7 +204,10 @@ def check(module: str, world: World) -> None:
         )
     reads = data.DATASET in registry.get(module).consumes
     assert not reads or world.leave_out, "it reads ParishSoft data: needs leave_out"
-    seen = set()
+    assert bool(world.together) != bool(world.one_each), (
+        "two records for one target, or why there can't be"
+    )
+    seen, most = set(), 1
     for document in world.documents:
         everything = {
             record["id"]
@@ -209,8 +223,9 @@ def check(module: str, world: World) -> None:
         # Else one that does nothing at all would.
         changed = set().union(*(outcome.changed for outcome in usual.values()))
         assert changed == everything, "nothing missing: every record changes"
-        for record, path, use in first_of(document, tree):
+        for record, path, use in first_of(document, tree, world):
             seen.add(path)
+            most = max(most, len(world.beside(record) & everything))
             at = f"{'.'.join(path)} ({references.numbered(use)})"
             for job in jobs:
                 every = usual[job].changed
@@ -222,10 +237,12 @@ def check(module: str, world: World) -> None:
                         spoil = partial(trouble, use)
                         found = run(module, job, world, document, spoil)
                         where = f"{job}: {at}, {trouble.__name__}"
-                        assert record not in found.changed, f"{where}: changed"
+                        beside = world.beside(record)
+                        assert not beside & found.changed, f"{where}: changed"
                         assert not found.missing, f"{where}: stored as missing"
                         assert not found.messages, f"{where}: a message was sent"
     assert seen == set(paths(tree)), "a document fills every reference field"
+    assert most > 1 or world.one_each, "no two records fill one target"
 
 
 def take_away(module, job, world, document, record, use, every, at) -> None:
@@ -234,7 +251,7 @@ def take_away(module, job, world, document, record, use, every, at) -> None:
     found = run(module, job, world, document, lambda: world.take_away(use))
     at = f"{job}: {at} missing"
     assert not found.crashed, f"{at}: {found.reason}"
-    assert_left_alone(found, world.together(record), every, at)
+    assert_left_alone(found, world.beside(record), every, at)
     if record not in every:
         return  # nothing to do with the record, as far as anyone can see
     assert found.state == State.FAILED, f"{at}: the step didn't fail"
@@ -257,7 +274,7 @@ def leave_out(module, job, world, document, record, use, every, at) -> None:
     found = run(module, job, world, document, lambda: world.leave_out(use))
     at = f"{job}: {at} not loaded"
     assert found.state == State.SUCCEEDED, f"{at}: {found.reason}"
-    assert_left_alone(found, world.together(record), every, at)
+    assert_left_alone(found, world.beside(record), every, at)
     if record in every:
         (words,) = data.left_alone(1)
         assert words in found.summary, f"{at}: the summary doesn't say so"
@@ -326,6 +343,7 @@ GROUPS = World(
     refuse=refuse_group,
     fail=fail_group,
     changed=lambda: set(fake.WRITTEN),
+    one_each="Nobody writes two rules for one group of this made-up service.",
 )
 
 

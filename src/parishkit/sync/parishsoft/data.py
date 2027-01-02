@@ -2,7 +2,7 @@
 other modules, as the dataset ``parishsoft.core`` (ParishSoft download spec;
 #2219).
 
-The download calls ``store``. A module that ``consumes`` the dataset gets it
+The download calls ``make``. A module that ``consumes`` the dataset gets it
 back with ``load``, and reads it in no other way::
 
     parish = load(ctx)
@@ -41,14 +41,17 @@ back with ``load``, and reads it in no other way::
 """
 
 import datetime as dt
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Self
 
 from parishkit.parishsoft import (
+    ParishSoftClient,
     ParishSoftData,
+    RosterChoice,
     family_is_active,
     link_families_and_members,
+    load_families_and_members,
     make_member_friendly_names,
     member_email_addresses,
     member_is_active,
@@ -67,8 +70,10 @@ COLLECTIONS = ("asked", "families", "members", "rosters", "rows")
 # counts, and without the role nobody leads anything.
 TERM = frozenset({"startDate", "endDate", "ministryRoleName"})
 # So many rows, and more than this share of all, may not name people whom
-# ParishSoft doesn't list. Proposed, until a real answer has shown what is usual.
+# ParishSoft doesn't list. Nor may so many people, if the rows name nobody else.
+# Proposed, until a real answer has shown what is usual.
 UNKNOWN_ROWS, UNKNOWN_SHARE = 10, 0.10
+UNKNOWN_PEOPLE = 3
 MINISTRY, MEMBER_WORKGROUP, FAMILY_WORKGROUP = (
     "ps_ministry",
     "ps_member_workgroup",
@@ -295,11 +300,58 @@ class Counts:
     undated: int = 0
 
 
+@dataclass
+class Strangers:
+    """Whom the rows of one kind of roster name, or of all: how many rows there
+    are, how many of them name somebody unknown, and who those are."""
+
+    what: str
+    rows: int = 0
+    unknown: int = 0
+    people: set[tuple[str, int]] = field(default_factory=set)
+
+    def check(self) -> None:
+        """End the step if these are so many that ParishSoft's lists can't
+        belong together."""
+        nobody_known = self.unknown == self.rows and len(self.people) >= UNKNOWN_PEOPLE
+        too_many = (
+            self.unknown >= UNKNOWN_ROWS and self.unknown > UNKNOWN_SHARE * self.rows
+        )
+        if nobody_known or too_many:
+            raise StepFailed(
+                f"ParishSoft's {self.what} name people or families whom its own "
+                f"lists of active ones don't have: {self.unknown} of {self.rows} "
+                "entries."
+            )
+
+
+def make(
+    ctx: Context,
+    client: ParishSoftClient,
+    *,
+    rosters: RosterChoice,
+    today: dt.date,
+    progress: Callable[[str, int], None] | None = None,
+) -> Counts:
+    """Load from ParishSoft what ``rosters`` names, and write the dataset. This
+    is the only way to make it, so that what is loaded and what ``store`` takes
+    it for can't differ. ``today`` is the parish's day, by which the terms of a
+    ministry count: the container's own clock may be a day ahead."""
+    loaded = load_families_and_members(
+        client,
+        active_only=True,
+        parishioners_only=False,
+        rosters=rosters,
+        today=today,
+        rows_follow_member=True,
+        progress=progress,
+    )
+    return store(ctx, loaded, today=today)
+
+
 def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
-    """Write the dataset from what the shared loader gave with a
-    ``RosterChoice``, ``active_only`` and ``rows_follow_member``. ``today`` is
-    the parish's day, the same that the loader was given: of a ministry, only
-    the rows that count on it are kept.
+    """Write the dataset from what ``make`` loaded for this day. Of a ministry,
+    only the rows that count on it are kept.
 
     Whatever would make people vanish without a word ends the step instead. The
     rows that name somebody unknown are left out, as in today's tools, unless
@@ -321,7 +373,7 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
         complete(terms, TERM, "ministry rosters")
     check_load(data, today)
 
-    counts = Counts()
+    counts, all_rows = Counts(), Strangers("ministries and workgroups")
     with ctx.datasets.write(DATASET, *COLLECTIONS) as out:
         # By the loader's own numbers: a record may have its ID as text.
         for number, family in data.families.items():
@@ -332,23 +384,38 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
                 record["birthdate"] = record["birthdate"].isoformat()
             contact = kept(member.get("py contactInfo") or {}, Contact.KEPT)
             out.add("members", {"id": number, "record": record, "contact": contact})
-        for kind, asked, rosters in (
-            (MINISTRY, chosen.ministries, data.ministry_type_memberships),
+        for kind, what, asked, rosters in (
+            (
+                MINISTRY,
+                "ministries",
+                chosen.ministries,
+                data.ministry_type_memberships,
+            ),
             (
                 MEMBER_WORKGROUP,
+                "member workgroups",
                 chosen.member_workgroups,
                 data.member_workgroup_memberships,
             ),
             (
                 FAMILY_WORKGROUP,
+                "family workgroups",
                 chosen.family_workgroups,
                 data.family_workgroup_memberships,
             ),
         ):
             out.add("asked", {"kind": kind, "ids": sorted(asked)})
+            seen = Strangers(what)
             for entity_id, roster in rosters.items():
-                add_roster(out, data, kind, entity_id, roster, today, counts)
-        check_unknown(counts)
+                add_roster(out, data, kind, entity_id, roster, today, counts, seen)
+            # A kind by itself too: among the many rows of ministries those of a
+            # few workgroups wouldn't show, which would all be empty.
+            seen.check()
+            all_rows.rows += seen.rows
+            all_rows.unknown += seen.unknown
+            all_rows.people |= seen.people
+        all_rows.check()
+    counts.rows, counts.unknown = all_rows.rows, all_rows.unknown
     return counts
 
 
@@ -388,6 +455,7 @@ def add_roster(
     roster: Mapping[str, Any],
     today: dt.date,
     counts: Counts,
+    seen: Strangers,
 ) -> None:
     """Write one roster and its rows, and count them."""
     who, people = "member", data.members
@@ -402,9 +470,10 @@ def add_roster(
                 f"ParishSoft's list of who is in {numbered(Use(kind, entity_id))} "
                 f"has a row that names no {who}."
             )
-        counts.rows += 1
+        seen.rows += 1
         if person not in people:
-            counts.unknown += 1
+            seen.unknown += 1
+            seen.people.add((who, person))
             continue
         if who == "member":
             family = row.get("py family duid")
@@ -415,20 +484,6 @@ def add_roster(
                 continue
         role = row.get("ministryRoleName") or ""
         out.add("rows", {"kind": kind, "id": entity_id, "person": person, "role": role})
-
-
-def check_unknown(counts: Counts) -> None:
-    """End the step if the rosters name so many unknown people that ParishSoft's
-    lists can't belong together. Judged over the whole download, never for one
-    roster, which may well be small and old."""
-    unknown, rows = counts.unknown, counts.rows
-    if not unknown:
-        return
-    if unknown == rows or (unknown >= UNKNOWN_ROWS and unknown > UNKNOWN_SHARE * rows):
-        raise StepFailed(
-            f"ParishSoft's ministries and workgroups name people whom its own lists "
-            f"of active people don't have: {unknown} of {rows} entries."
-        )
 
 
 def complete(

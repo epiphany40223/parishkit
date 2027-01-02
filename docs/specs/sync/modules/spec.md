@@ -825,7 +825,9 @@ The UI flags broken references and offers a picker to fix them.
   refuse, and fail: nothing may be stored as missing, and no message sent. For a
   module that reads the ParishSoft data it also has the download leave out one
   roster at a time: nothing may change for that rule or for another that fills
-  the same target, and the summary says so. A
+  the same target, and the summary says so. Each module's case has two records
+  that fill one target, or says why there can't be. Every reference of both is
+  taken away in turn, and neither may change then. A
   module without such a case fails the test, and so does a reference field that
   its case doesn't fill. A reference in the module's own settings, outside a
   collection, can never pass, even when filled, as there is no second record

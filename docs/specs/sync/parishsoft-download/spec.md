@@ -28,8 +28,9 @@ parish of about 1,300 families; the serialized dataset was 7.4 MB (see
 
 ## The data
 
-One shared function rebuilds the data for every module that reads it
-(`src/parishkit/sync/parishsoft/data.py`).
+One shared function makes the data and one rebuilds it for every module that reads
+it (`src/parishkit/sync/parishsoft/data.py`). The first also loads it, so the
+options of the load and the parish's day can't differ from what is stored.
 
 - **Only what Sync uses is kept.** Everything else that ParishSoft sends is
   dropped, and so is every inactive or deceased person.
@@ -75,9 +76,12 @@ One shared function rebuilds the data for every module that reads it
   - a roster's row without the number of a member or family. *Proposed:* one
     such row is enough, until a real answer has shown what is usual;
   - rows that name people who aren't among ParishSoft's active members or
-    families. *Proposed:* all rows, or at least 10 and more than 10% of them.
-    This is judged over the whole download, so a small old roster stops
-    nothing. Fewer are left out, as in today's tools, and counted.
+    families. *Proposed:* at least 10 rows and more than 10% of them, or, where
+    the rows name nobody known, at least 3 different people. This is judged for
+    the ministries, the member workgroups and the family workgroups, each by
+    itself, and then for all together. So a few workgroups can't hide behind
+    many ministries, and one small old roster stops nothing. Fewer are left out,
+    as in today's tools, and counted.
 - **An inactive or deceased person on a roster stops nothing** and is left out
   without being counted: that is how old rosters look.
 - The log has the number of rows, of those that name somebody unknown or a

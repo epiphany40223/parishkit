@@ -23,6 +23,7 @@ from .sharing import NoSettings
 HERE = "sync.fake_module.parish"
 PATHS = [f"{HERE}.DOWNLOAD", f"{HERE}.CHOIRS"]
 WRONG = [f"{HERE}.DOWNLOAD", f"{HERE}.HASTY"]
+QUIETLY = [f"{HERE}.DOWNLOAD", f"{HERE}.QUIET"]
 ANSWERS: dict[str, list[dict]] = {}
 CHOICE = RosterChoice()
 TODAY = dt.date(2031, 5, 4)
@@ -147,7 +148,7 @@ def loaded(**changes):
 
 def download(ctx: Context) -> str:
     """Make the data."""
-    return str(data.store(ctx, loaded(), today=TODAY))
+    return str(data.make(ctx, Client(), rosters=CHOICE, today=TODAY))
 
 
 class ChoirRule(Record):
@@ -198,6 +199,12 @@ def sing(ctx: Context) -> str:
     return " ".join(["Done.", *data.left_alone(changed)])
 
 
+def sing_quietly(ctx: Context) -> str:
+    """Wrong: it doesn't say which rules it left alone."""
+    sing(ctx)
+    return "Done."
+
+
 def sing_hastily(ctx: Context) -> str:
     """Wrong: a choir is filled from the rules that could be used, and so loses
     everyone whom only the other brings."""
@@ -240,4 +247,8 @@ CHOIRS = Manifest(
 HASTY = dataclasses.replace(
     CHOIRS,
     jobs=(Job("sync", "Choirs", "every 1h", 600, 120, f"{HERE}.sing_hastily"),),
+)
+QUIET = dataclasses.replace(
+    CHOIRS,
+    jobs=(Job("sync", "Choirs", "every 1h", 600, 120, f"{HERE}.sing_quietly"),),
 )

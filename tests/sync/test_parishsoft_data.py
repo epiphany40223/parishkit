@@ -372,6 +372,22 @@ def test_a_member_whose_row_names_a_former_family_stays_and_is_counted():
     assert people(given_to(step).member_workgroups[201]) == [(14, "")]
 
 
+def test_a_member_in_rosters_of_two_kinds_is_one():
+    """Two people, whom four rows name."""
+    only("ministries", 98, 99)
+    only("member workgroups", 98, 99)
+    only("family workgroups")
+    step, result = begin()
+    assert "rows=4, unknown=4," in result.summary
+
+
+def test_a_family_number_that_comes_as_text_is_no_former_family():
+    """On either side."""
+    parish.ANSWERS["members/search"][3]["familyDUID"] = "2"
+    row = {"memberId": 14, "familyId": "2"}
+    assert counted("members/workgroup/201/list", row).former == 0
+
+
 def test_a_ministrys_rows_without_any_date_are_counted():
     """They count on no day, as in today's tools."""
     rows = parish.term(14, "x", None), parish.term(14, "x", None, "2020-01-01")
@@ -408,15 +424,82 @@ def test_rosters_without_any_row_are_no_fault():
     assert read().ministries[300].rows == ()
 
 
-def test_if_no_row_names_anybody_known_the_download_fails():
-    """However few there are: each roster would read as empty."""
-    parish.CHOICE = RosterChoice(member_workgroups={200, 201})
-    parish.ANSWERS["members/workgroup/200/list"] = [{"memberId": 98}]
-    parish.ANSWERS["members/workgroup/201/list"] = [{"memberId": 99}]
+KINDS = {
+    "ministries": ("ministry/{}/minister/list", "memberId", (300, 301)),
+    "member workgroups": ("members/workgroup/{}/list", "memberId", (200, 201)),
+    "family workgroups": ("families/workgroup/{}/list", "familyId", (100,)),
+}
+
+
+def only(kind, *numbers):
+    """Have the rosters of one kind name these and nobody else."""
+    endpoint, name, ids = KINDS[kind]
+    for each in ids:
+        parish.ANSWERS[endpoint.format(each)] = []
+    rows = parish.ANSWERS[endpoint.format(ids[0])]
+    for number in numbers:
+        rows.append(parish.term(number, "x", "2000-01-01") | {name: number})
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    ("numbers", "fails"),
+    [
+        ([97, 98, 99], True),
+        ([98, 99], False),
+        ([98, 99, 99, 98], False),  # four rows of two
+        ([97, 98, 99, None], False),  # and somebody known
+    ],
+)
+def test_a_kind_of_roster_that_names_three_unknown_and_nobody_known_fails(
+    kind, numbers, fails
+):
+    """However well the other kinds look: each of its rosters would be empty.
+    Fewer are left out and counted, as a parish may have one old roster."""
+    known = 2 if kind == "family workgroups" else 11
+    only(kind, *(known if each is None else each for each in numbers))
+    step, result = begin()
+    assert result.status == ("failed" if fails else "succeeded"), result.reason
+    if fails:
+        assert result.reason == (
+            f"ParishSoft's {kind} name people or families whom its own lists of "
+            "active ones don't have: 3 of 3 entries."
+        )
+    else:
+        unknown = sum(each is not None for each in numbers)
+        assert f"unknown={unknown}," in result.summary
+
+
+def test_a_small_kind_does_not_hide_behind_a_large_one():
+    """80 rows of workgroups beside 900 of ministries are only 8%."""
+    only("ministries", *[11] * 900)
+    only("member workgroups", *range(1000, 1080))
+    assert "member workgroups name" in failure()
+
+
+def test_the_share_counts_for_a_kind_that_names_somebody_known_too():
+    """12 of 20, which are few among all."""
+    only("ministries", *[11] * 900)
+    only("member workgroups", *[99] * 12, *[11] * 8)
+    assert "don't have: 12 of 20 entries" in failure()
+
+
+def test_a_few_unknown_in_each_kind_are_judged_together_as_well():
+    """None of them has ten, and together they have too many."""
+    only("ministries", *[99] * 7, *[11] * 30)
+    only("member workgroups", *[99] * 7, *[11] * 30)
     assert failure() == (
-        "ParishSoft's ministries and workgroups name people whom its own lists of "
-        "active people don't have: 2 of 2 entries."
+        "ParishSoft's ministries and workgroups name people or families whom its "
+        "own lists of active ones don't have: 14 of 75 entries."
     )
+
+
+def test_a_member_and_a_family_of_one_number_are_two():
+    """Also where nobody at all is known."""
+    only("ministries")
+    only("member workgroups", 98, 99)
+    only("family workgroups", 99)
+    assert "ministries and workgroups name" in failure()
 
 
 @pytest.mark.parametrize(
@@ -492,15 +575,46 @@ def test_data_without_a_choice_is_refused():
         data.store(SimpleNamespace(), parish.loaded(), today=parish.TODAY)
 
 
+def test_what_is_loaded_is_fixed(monkeypatch):
+    """Only the rosters and the day are the caller's, and the day is the same
+    for both halves."""
+    asked, day = [], dt.date(2031, 5, 4)
+    monkeypatch.setattr(
+        data,
+        "load_families_and_members",
+        lambda client, **options: asked.append((client, options)) or "loaded",
+    )
+    monkeypatch.setattr(data, "store", lambda ctx, loaded, today: (ctx, loaded, today))
+    assert data.make("ctx", "client", rosters=ALL, today=day, progress=print) == (
+        "ctx",
+        "loaded",
+        day,
+    )
+    assert asked == [
+        (
+            "client",
+            {
+                "active_only": True,
+                "parishioners_only": False,
+                "rosters": ALL,
+                "today": day,
+                "rows_follow_member": True,
+                "progress": print,
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "term", [("2000-01-01", "2031-05-05"), ("2031-05-05", None)], ids=["ends", "begins"]
+)
 @pytest.mark.parametrize(
     ("day", "right"),
     [(dt.date(2031, 5, 4), True), (dt.date(2031, 5, 5), False)],
 )
-def test_another_day_than_the_loaders_is_refused(day, right):
-    """Where it makes a difference: Dan's term ends on May 5."""
-    parish.ANSWERS["ministry/301/minister/list"] = [
-        parish.term(14, "x", "2000-01-01", "2031-05-05")
-    ]
+def test_another_day_than_the_loaders_is_refused(day, right, term):
+    """Where it makes a difference: Dan's term ends or begins on May 5."""
+    parish.ANSWERS["ministry/301/minister/list"] = [parish.term(14, "x", *term)]
     ctx = ctx_of()
     if right:
         data.store(ctx, parish.loaded(), today=day)

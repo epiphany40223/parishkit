@@ -50,6 +50,7 @@ from .test_jobs_scheduler import file_database  # noqa: F401
 
 GONE = "no longer found in ParishSoft, or no longer shared with Sync's account"
 CHOIR = Use("google_group", "choir")
+USHERS = Use("google_group", "ushers")
 LECTORS = Use("ps_ministry", 1)
 AFTER = missing.AFTER
 
@@ -137,6 +138,64 @@ def test_that_check_wants_a_roster_left_out(settings):
     settings.SYNC_MODULES = parish.PATHS
     with pytest.raises(AssertionError, match="needs leave_out"):
         check("choirs", dataclasses.replace(CHOIRS, leave_out=None))
+
+
+def test_that_check_wants_the_summary_to_say_what_was_left_alone(settings):
+    """Else nobody would know why a group isn't up to date."""
+    settings.SYNC_MODULES = parish.QUIETLY
+    with pytest.raises(AssertionError, match="the summary doesn't say so"):
+        check("choirs", CHOIRS)
+
+
+@pytest.mark.parametrize("changes", [{"together": None}, {"one_each": "Never."}])
+def test_that_check_wants_to_know_whether_two_can_fill_one_target(settings, changes):
+    """Either which do, or why none can, and not both."""
+    settings.SYNC_MODULES = parish.PATHS
+    with pytest.raises(AssertionError, match="or why there can't be"):
+        check("choirs", dataclasses.replace(CHOIRS, **changes))
+
+
+def test_that_check_wants_two_records_for_one_target(settings):
+    """It isn't enough to name one that the document doesn't have."""
+    settings.SYNC_MODULES = parish.PATHS
+    document = copy.deepcopy(CHOIRS.documents[0])
+    del document["rules"][1]
+    with pytest.raises(AssertionError, match="no two records fill one target"):
+        check("choirs", dataclasses.replace(CHOIRS, documents=(document,)))
+
+
+def test_that_check_goes_through_every_record_that_fills_the_target(
+    settings, monkeypatch
+):
+    """Not only the first one's references."""
+    settings.SYNC_MODULES = parish.PATHS
+    gone, missed = [], []
+    world = dataclasses.replace(
+        CHOIRS,
+        take_away=lambda use: gone.append(use) or CHOIRS.take_away(use),
+        leave_out=lambda use: missed.append(use) or CHOIRS.leave_out(use),
+    )
+    check("choirs", world)
+    wanted = [LECTORS._replace(id=300)]
+    wanted += [Use("ps_member_workgroup", each) for each in (200, 201)]
+    assert gone == missed == wanted
+
+
+@pytest.mark.parametrize("trouble", ["refuse_group", "fail_group"])
+def test_that_check_leaves_the_whole_target_alone_if_the_service_refuses(
+    settings, monkeypatch, trouble
+):
+    """Here the second rule counts as one of the same group, and goes on."""
+    settings.SYNC_MODULES = [f"{fake.HERE}.GROUPS"]
+    other = {"refuse_group": "fail", "fail_group": "refuse"}[trouble]
+    both = {
+        other: lambda use: [GROUPS.refuse(each) for each in (CHOIR, USHERS)],
+        "together": lambda record: {"r1", "r2"},
+        "one_each": "",
+    }
+    monkeypatch.setattr(references_gone, "take_away", lambda *args: None)
+    with pytest.raises(AssertionError, match=f"{trouble}: changed"):
+        check("google-groups", dataclasses.replace(GROUPS, **both))
 
 
 def test_that_check_wants_two_records(settings):
