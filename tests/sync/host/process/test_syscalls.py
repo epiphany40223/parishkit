@@ -101,6 +101,33 @@ def group_empty(pgid):
     return syscalls.group_states(pgid) == []
 
 
+def group_gone(pgid, seconds=20):
+    """Whether nothing of a stopped group is left: at once nothing that runs, and soon
+    no zombie either. A program whose parent ended before it stays one until the
+    container's init reaps it, which may take a moment; for the product it has ended."""
+    deadline = time.monotonic() + seconds
+    while states := syscalls.group_states(pgid):
+        runs = [state for state in states if state not in syscalls.ENDED]
+        assert not runs, f"group {pgid} still runs: {states}"
+        assert time.monotonic() < deadline, f"nobody reaped group {pgid}: {states}"
+        time.sleep(0.02)
+    return True
+
+
+def test_only_what_has_ended_is_waited_for(monkeypatch):
+    looks = [["Z", "Z"], ["Z"], []]
+    monkeypatch.setattr(syscalls, "group_states", lambda _: looks.pop(0))
+    assert group_gone(7) and looks == []
+    for states in (["S"], ["Z", "R"]):
+        looks = [states, []]
+        with pytest.raises(AssertionError, match="still runs"):
+            group_gone(7)
+        assert looks == [[]]  # It did not look again.
+    monkeypatch.setattr(syscalls, "group_states", lambda _: ["Z"])
+    with pytest.raises(AssertionError, match="nobody reaped"):
+        group_gone(7, seconds=0.1)
+
+
 def wait_for_end(real, child, seconds=20):
     """Wait, bounded, for a child's leader to end (not reaping it)."""
     deadline = real.now() + seconds
@@ -431,7 +458,7 @@ def test_a_call_past_its_limit_is_stopped_by_term(machine):
     ended = supervisor.run(Call("sleep", ("/bin/sleep", "60"), 0.5, 2))
     assert (ended.status, ended.timed_out) == (-signal.SIGTERM, True)
     assert time.monotonic() - started < 2
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
     assert "did not finish within its limit" in reports[0]
 
 
@@ -441,7 +468,7 @@ def test_a_call_that_ignores_term_gets_kill_after_the_grace(machine):
     ended = supervisor.run(sh('trap "" TERM; /bin/sleep 60', limit=0.5, grace=1))
     assert (ended.status, ended.timed_out) == (-signal.SIGKILL, True)
     assert time.monotonic() - started >= 1.5
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
 
 
 def test_a_member_that_ignores_term_gets_kill_though_its_leader_ended(machine):
@@ -452,7 +479,7 @@ def test_a_member_that_ignores_term_gets_kill_though_its_leader_ended(machine):
     # The leader ended on TERM; the member lived to KILL, a grace later.
     assert ended.status == -signal.SIGTERM
     assert time.monotonic() - started >= 1.5
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
 
 
 def test_members_a_leader_left_running_are_stopped_at_once(machine):
@@ -461,7 +488,7 @@ def test_members_a_leader_left_running_are_stopped_at_once(machine):
     ended = supervisor.run(sh("/bin/sleep 60 & exit 0", limit=30, grace=2))
     assert (ended.status, ended.timed_out) == (0, False)
     assert time.monotonic() - started < 2
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
     assert reports == ["sh ended, but left processes running; stopping them"]
 
 
@@ -476,7 +503,7 @@ def test_a_child_whose_pidfd_cannot_be_opened_is_stopped_by_its_group(
     monkeypatch.setattr(os, "pidfd_open", no_pidfd)
     with pytest.raises(Unwatched):
         supervisor.run(Call("sleep", ("/bin/sleep", "60"), 30, 1))
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
     assert reports == ["sleep started but could not be watched; stopping it"]
 
 
@@ -555,7 +582,7 @@ def test_an_interrupt_stops_the_call_in_hand_and_exits_128_plus_it(machine):
     real.killpg(pid, signal.SIGINT)
     wait_for_end(real, child)
     assert real.reap(child) == 128 + signal.SIGINT
-    assert group_empty(sleep)
+    assert group_gone(sleep)
 
 
 def test_a_signal_during_a_start_stops_that_child(machine, monkeypatch):
@@ -570,7 +597,7 @@ def test_a_signal_during_a_start_stops_that_child(machine, monkeypatch):
     monkeypatch.setattr(os, "posix_spawn", interrupted_spawn)
     with pytest.raises(Interrupted):
         supervisor.run(Call("sleep", ("/bin/sleep", "60"), 30, 1))
-    assert group_empty(supervisor.children[0].pid)
+    assert group_gone(supervisor.children[0].pid)
     assert supervisor.exit_status() == 130
     monkeypatch.setattr(os, "posix_spawn", spawn)
     with pytest.raises(Interrupted):
