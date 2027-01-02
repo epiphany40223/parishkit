@@ -112,7 +112,8 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "unreported",
             "interrupted",
         },
-        "JobCrashes": {"id", "module", "job", "crashes", "paused_at"},
+        "JobCrashes": {"id", "module", "job", "crashes", "paused_at", "alone"},
+        "SharedCrash": {"id", "at"},
         "Run": {
             "id",
             "kind",

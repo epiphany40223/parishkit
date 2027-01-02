@@ -24,6 +24,9 @@ A job never runs twice at once, Previews aside, and the queue stays bounded:
 * A step whose turn comes while a job of its module runs in another run, a
   Preview's included, waits for it, and the steps behind may go ahead. So
   does one that makes data while there may be no room for it (``no_room``).
+* A job that may have brought Sync down beside others runs alone the next time
+  (``count_sync_crash``). It waits until nothing runs, and as it does, no step
+  behind it goes ahead, or its turn might never come.
 
 A job is also skipped when a producer it needs is off or ended badly in this
 run, or when a job of its module or of such a producer's could not be stopped
@@ -67,6 +70,7 @@ from .models import (
     PreviewDocument,
     PreviewResult,
     Run,
+    SharedCrash,
     State,
     Step,
 )
@@ -80,6 +84,14 @@ ALERT_EVERY = timedelta(hours=24)
 # So many crashes in a row pause a job (jobs spec, Paused after three crashes).
 PAUSE_AFTER = 3
 PAUSED = "is paused, as it crashed three times in a row."
+# So many crashes of Sync in this time, each while several steps ran, and it
+# runs one at a time again (jobs spec, Crashed beside others).
+SHARED_CRASHES, SHARED_WITHIN = 3, timedelta(days=7)
+OR_REBOOT = (
+    "Or the server itself went down, in a power cut or a restart: Sync can't tell "
+    "that here. "
+)
+ALONE = "runs alone this time, as Sync went down while it ran beside other jobs."
 # Who the audit trail names for what the scheduler does by itself.
 SCHEDULE = "schedule"
 # A job settled later than this from now was settled by a clock since put
@@ -136,12 +148,14 @@ _reported_zone: str | None = None
 
 @dataclass(frozen=True)
 class Hold:
-    """Why a queued step can't start now. ``final`` if it never can, and
-    ``by_preview`` if a Preview is in its way."""
+    """Why a queued step can't start now. ``final`` if it never can,
+    ``by_preview`` if a Preview is in its way, and ``alone`` if it waits until
+    nothing runs, and the steps behind it wait for that too."""
 
     reason: str
     final: bool = False
     by_preview: bool = False
+    alone: bool = False
 
 
 @dataclass(frozen=True)
@@ -351,6 +365,8 @@ def keeps_its_place(step: Step, entries: dict[JobKey, Entry], limit: int) -> boo
         return hold.by_preview
     if len(busy) >= limit:
         return sum(not other.preview for other in busy) < limit
+    if ahead := waits_alone(queued, entries, running, before=first):
+        return ahead[1].by_preview
     before = [other for other in queued if other.run_id < step.run_id]
     # A Preview may be between two of its steps.
     if any(other.preview for other in before):
@@ -601,6 +617,8 @@ def start_next(now: datetime, limit: int, *, new_runs: bool = True) -> Step | No
                     skip_consumers(step, entries, now)
                     end_if_done(step.run, now)
                     break
+                if hold.alone:
+                    return None
             else:
                 return None
 
@@ -662,7 +680,52 @@ def hold_on(
                 f"Waits for {title(key_of(other), entries)} in {where} to finish.",
                 by_preview=other.preview,
             )
-    return no_room(step, running)
+    return no_company(step, entries, running) or no_room(step, running)
+
+
+def no_company(
+    step: Step, entries: dict[JobKey, Entry], running: list[Step]
+) -> Hold | None:
+    """Why a step can't start beside those that run, as it or one of them has to
+    run alone, or None. A stuck one doesn't count, as it may never end. Nor does
+    a Preview have to run alone, but it keeps out of the way of one that has."""
+
+    def alone(each: Step) -> bool:
+        key = key_of(each)
+        return not each.preview and key in entries and entries[key].alone
+
+    going = [other for other in running if not other.stuck]
+    for other in going:
+        if alone(other):
+            name = title(key_of(other), entries)
+            return Hold(f"Waits for {name} in run {other.run_id}. It {ALONE}")
+    if going and alone(step):
+        return Hold(
+            f"Waits for {names_of(going, entries)} to finish. It {ALONE}",
+            by_preview=any(other.preview for other in going),
+            alone=True,
+        )
+    return None
+
+
+def waits_alone(
+    queued: Iterable[Step],
+    entries: dict[JobKey, Entry],
+    running: list[Step],
+    *,
+    before: Step,
+) -> tuple[Step, Hold] | None:
+    """The step in line before this one that waits until nothing runs, so that
+    this one waits too, or None."""
+    if not any(entry.alone for entry in entries.values()):
+        return None
+    for step in queued:
+        if step == before:
+            break
+        hold = hold_on(step, entries, running)
+        if hold is not None and hold.alone:
+            return step, hold
+    return None
 
 
 def no_room(step: Step, running: list[Step]) -> Hold | None:
@@ -738,14 +801,20 @@ def start(step: Step, now: datetime) -> Step:
     return step
 
 
+def names_of(steps: list[Step], entries: dict[JobKey, Entry]) -> str:
+    """Their jobs, in a sentence: "A", "A and B" or "A, B and C"."""
+    names = [title(key_of(step), entries) for step in steps]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
 def no_slot(running: list[Step], limit: int, entries: dict[JobKey, Entry]) -> str:
     """That the limit is reached, and by which jobs."""
     most = "one job" if limit == 1 else f"{limit} jobs"
-    names = [title(key_of(step), entries) for step in running if not step.stuck]
-    verb = "is" if len(names) == 1 else "are"
-    several = " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+    going = [step for step in running if not step.stuck]
+    verb = "is" if len(going) == 1 else "are"
     return (
-        f"Waits for its turn: Sync runs {most} at a time, and {several} {verb} running."
+        f"Waits for its turn: Sync runs {most} at a time, and "
+        f"{names_of(going, entries)} {verb} running."
     )
 
 
@@ -778,6 +847,14 @@ def line(
             reasons[step.pk] = hold.reason
         elif full:
             reasons[step.pk] = no_slot(running, limit, entries)
+        elif ahead := waits_alone(
+            queued_steps(new_runs=not updating), entries, running, before=step
+        ):
+            other, _ = ahead
+            name = title(key_of(other), entries)
+            reasons[step.pk] = (
+                f"Waits until {name} in run {other.run_id} has run. It {ALONE}"
+            )
         else:
             reasons[step.pk] = "Starts next."
     return Line(place, reasons)
@@ -786,12 +863,15 @@ def line(
 # ---- After a restart ---------------------------------------------------------
 
 
-def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
+def settle(
+    now: datetime, *, crashed: bool = False, rebooted: bool | None = False
+) -> list[Step]:
     """End what the last container left, and return the steps that were
     running in it: nothing of them is left to stop.
 
-    If Sync ``crashed``, or the server went down, each of them may be why, and
-    counts as a crash of its job. A stuck one has been counted already.
+    If Sync ``crashed``, or the server went down, each of them may be why
+    (``count_sync_crash``). A stuck one has been counted already. ``rebooted``:
+    whether the server went down, or None if nobody knows.
 
     The caller does this once, before the first ``tick`` and ``start_next``.
     Until then a step left ``running`` holds its job and a slot, or the later
@@ -803,11 +883,13 @@ def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
     """
     with transaction.atomic():
         left = running_steps()
+        if crashed and slots_taken(left) > 1 and not rebooted:
+            count_shared_crash(now, sure=rebooted is not None)
         for step in left:
             # A stuck step's own reason says more: it was being stopped.
             reason = PREVIEW_LEFT if step.preview else LEFT_RUNNING
             reason = None if step.stuck else reason
-            counts = crashed and not step.stuck
+            counts = crashed and not step.stuck and count_sync_crash(step, left)
             finish(step, State.INTERRUPTED, now, reason=reason, crashed=counts)
         for run in Run.objects.filter(started_at__isnull=False, ended_at=None):
             interrupt(run, now)
@@ -952,6 +1034,53 @@ def stick(
 def crashes_of(key: JobKey) -> QuerySet[JobCrashes]:
     """A job's crashes in a row, if it has any."""
     return JobCrashes.objects.filter(module=key.module, job=key.job)
+
+
+def count_sync_crash(step: Step, left: list[Step]) -> bool:
+    """Whether a crash of Sync counts as one of a step's job. ``left`` is all
+    that was running.
+
+    Beside others, a healthy job would be paused for its neighbour's fault. So
+    the first time it doesn't count: each of them runs alone from then on,
+    until it succeeds. One that brings Sync down alone is the cause, and that
+    counts. A Preview counts neither way, but may be the cause as well.
+    """
+    if step.preview or len(left) == 1:
+        return True
+    key = key_of(step)
+    row, _ = JobCrashes.objects.get_or_create(module=key.module, job=key.job)
+    # It ran alone already, if perhaps beside one that couldn't be stopped.
+    if row.alone:
+        return True
+    row.alone = True
+    row.save(update_fields=["alone"])
+    return False
+
+
+def count_shared_crash(now: datetime, *, sure: bool) -> None:
+    """Note a crash of Sync while several steps ran. After the third within a
+    week Sync runs one at a time, with an alert and an audit record: jobs that
+    are fine alone, but too much for the server together, would else bring it
+    down again and again, and none would ever be paused. A restart of the server
+    isn't counted here, as a power cut says nothing of the jobs. ``sure``: this
+    was none."""
+    if CoreSettings.run_limit() == 1:
+        return  # It was lowered as they ran.
+    SharedCrash.objects.filter(at__lt=now - SHARED_WITHIN).delete()
+    SharedCrash.objects.create(at=now)
+    if SharedCrash.objects.count() < SHARED_CRASHES:
+        return
+    SharedCrash.objects.all().delete()
+    CoreSettings.objects.filter(pk=1).update(concurrent_runs=1)
+    audit.record("settings.set", actor=SCHEDULE, details={"concurrent_runs": 1})
+    alert(
+        logging.ERROR,
+        "Sync runs one job at a time again",
+        "Sync went down three times within a week while several jobs were running. "
+        "Together they may need more memory than this server has. "
+        f"{'' if sure else OR_REBOOT}So from now on "
+        "one job runs at a time. You can change that in Settings, under Jobs.",
+    )
 
 
 def count_crash(step: Step, now: datetime) -> bool:

@@ -191,7 +191,7 @@ whether what made it crash is gone.
 | Killed, too much output, or no proper result | yes |
 | The total or the stall timeout passed | yes |
 | It [could not be stopped](#never-twice-at-once) | yes, once, when that is found |
-| Sync crashed, or the server went down, while it ran | yes |
+| Sync crashed, or the server went down, while it ran | yes, but the first time not if [others ran beside it](#crashed-beside-others) |
 | A failure that the job reported itself (`StepFailed`, [something missing](#something-that-is-missing), or a group of nothing else) | no |
 | Sync's normal stop, an update or a person stopped it | no |
 | It was skipped or never started, or Sync's own code failed, as on a full disk or a locked database before the job's function began or after it ended | no |
@@ -200,10 +200,12 @@ whether what made it crash is gone.
 - **A failure that the job reports is no crash:** the job works, and is right
   again once the other side is. If it counted, an outage of 90 minutes at night
   would pause a job that runs every 30 minutes.
-- **A crash of Sync counts for each step that was running**, as any of them may
-  have brought it down, for its memory for example. The file with the
+- **A crash of Sync counts for the step that was running**, as it may have
+  brought Sync down, for its memory for example. The file with the
   scheduler's lock tells a crash from a normal stop, and goes on doing so until
-  the crash is counted. A stop that took too long, so that the container was
+  the crash is counted. It holds the kernel's boot ID, which also tells whether
+  the server itself restarted, and after a crash the one from before it until
+  that crash is counted. A stop that took too long, so that the container was
   killed, looks like a crash.
 - **Only a success ends the row**, or a person who turns the job back on. A
   reported failure, a stop or a skip between two crashes changes nothing. Runs
@@ -239,6 +241,48 @@ turning on, as the person's.
 
 **Turned back on, it starts afresh**, as a job that was off: with no crashes
 counted, and it missed nothing. It runs at its next time.
+
+### Crashed beside others
+
+*Proposed.* With two or three jobs at once, nobody can tell which of them
+brought Sync down. If it counted for each, a healthy job could be paused for its
+neighbour's fault. So **a job that ran beside others when Sync crashed runs alone
+the next time:**
+
+- That crash counts for none of them. Crashes counted before stay.
+- **Alone** means that it waits until nothing else runs, and that nothing starts
+  beside it. While it waits, no step behind it in line goes ahead, or its turn
+  might never come. Steps before it, and those of other runs while it still
+  waits for its own data, go on. The Runs page gives this as the reason, for it
+  and for those that wait for it.
+- **If it succeeds**, it runs beside others again. A failure that it reports
+  doesn't end this, as it may have failed before the part that brings Sync down.
+- **If Sync crashes while it runs alone**, that counts, and three in a row pause
+  it. So a healthy job is never paused for another, and the guilty one is, after
+  one crash more than before.
+- A Preview counts as one of the others, since it may have been the cause, but
+  need not run alone itself: a person sees what becomes of it. It starts beside
+  no job that does.
+- What is left of a step that [could not be stopped](#never-twice-at-once) may
+  be the cause as well, so the first crash beside it doesn't count either. But
+  nobody waits for it, as it may never end, and so the second does.
+- The notice about what was running names the jobs that now run alone.
+- A paused job that a person runs by hand runs alone as well, if it has crashed
+  beside others. Turning it back on ends that.
+
+**Jobs that are too much for the server only together** would bring Sync down
+again and again, each of them succeeding alone in between. So after the third
+crash within 7 days in which several steps ran, Sync goes back to one job at a
+time, with an alert that says why and where to change it, and a record in the
+audit trail as the scheduler's. Settings says so beside the choice, with the time,
+until the number is changed: to save the one that is there stores nothing.
+Whoever then chooses two or three again has three more.
+
+**A restart of the server isn't one of these three**, as a power cut says nothing
+of the jobs. But each of them still runs alone the next time, since a job can take
+the whole server down; the notice says that the server restarted. Where Sync can't
+read the boot ID it counts the crash, and the alert also names a power cut or a
+restart as a possible cause.
 
 ## Datasets
 

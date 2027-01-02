@@ -2,8 +2,10 @@
 administrator chose, as far as the server's memory allows it."""
 
 import re
+from datetime import datetime
 from pathlib import Path
 
+from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 
 MEMINFO = Path("/proc/meminfo")
@@ -49,6 +51,21 @@ def in_force() -> int:
     runs one, whatever was chosen before."""
     chosen = CoreSettings.run_limit()
     return 1 if chosen > 1 and too_small() else chosen
+
+
+def lowered_at() -> datetime | None:
+    """When Sync itself went back to one at a time (jobs spec, Crashed beside
+    others), or None once a person has changed the number since. The audit trail
+    says who changed it last, so there is nothing else to keep in step."""
+    from . import queue
+
+    if CoreSettings.run_limit() != 1:
+        return None
+    changes = AuditRecord.objects.filter(
+        action="settings.set", details__has_key="concurrent_runs"
+    )
+    last = changes.order_by("-id").values_list("actor", "at").first()
+    return last[1] if last and last[0] == queue.SCHEDULE else None
 
 
 def most_used() -> tuple[int, str] | None:

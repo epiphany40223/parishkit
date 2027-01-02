@@ -29,7 +29,16 @@ from parishkit.sync import audit, maintenance, notify, runtime
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import catalog, datasets, limits, loop, queue, supervise
-from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
+from parishkit.sync.jobs.models import (
+    JobClock,
+    JobCrashes,
+    Kind,
+    PreviewDocument,
+    Run,
+    SharedCrash,
+    State,
+    Step,
+)
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live, Outcome, StepThread
 
@@ -117,7 +126,8 @@ class Thread:
 class Stage:
     """A loop, and what it deals with."""
 
-    def __init__(self, limit=1, after_a_crash=False):
+    def __init__(self, limit=1, after_a_crash=False, rebooted=False):
+        self.settled = []  # whether anything ran by then
         self.up, self.seconds, self.start = True, 1_000_000.0, NOW
         self.threads, self.given_up, self.no_thread = [], [], False
         self.limit = limit
@@ -126,6 +136,8 @@ class Stage:
             alive=lambda: self.up,
             limit=lambda: self.limit,
             after_a_crash=after_a_crash,
+            rebooted=rebooted,
+            settled=lambda: self.settled.append(bool(self.threads)),
             step_thread=self.thread,
             clock=lambda: self.seconds,
             now=self.now,
@@ -1464,16 +1476,85 @@ def test_a_start_after_a_crash_counts_it_before_the_first_tick(stage, sent, cras
     )
 
 
+@pytest.mark.parametrize("crashed", [True, False])
+def test_the_notice_after_a_crash_beside_others_says_what_runs_alone(
+    stage, sent, crashed
+):
+    """A Preview may be one of the several, but isn't named."""
+    turn_on(CALENDARS, ROSTERS, DOWNLOAD)
+    planted(CALENDARS)
+    planted(ROSTERS)
+    planted(CONTACTS, kind=Kind.PREVIEW)
+    stage(after_a_crash=crashed).look()
+    ((_, body),) = sent
+    words = (
+        "\nSeveral were running, so Sync can't tell which of them brought it down. "
+        "Each of these runs alone until it succeeds: Calendars sync, Ministry "
+        "rosters sync.\n"
+    )
+    assert (words in body) is crashed
+    assert ("runs alone" in body) is crashed
+
+
+def test_the_notice_when_the_neighbour_was_a_preview(stage, sent):
+    """Two were running, so the one that is named can't be blamed."""
+    turn_on(CALENDARS)
+    planted(CALENDARS)
+    planted(CONTACTS, kind=Kind.PREVIEW)
+    stage(after_a_crash=True).look()
+    ((_, body),) = sent
+    assert "\nSeveral were running, so Sync can't tell which" in body
+    assert "runs alone until it succeeds: Calendars sync.\n" in body
+    assert "Constant Contact" not in body
+
+
+def test_the_notice_after_a_restart_of_the_server(stage, sent):
+    """It doesn't say that one of the jobs brought Sync down. Nor does it count
+    among the crashes that take Sync back to one at a time."""
+    turn_on(CALENDARS, ROSTERS)
+    CoreSettings.load()
+    CoreSettings.objects.update(concurrent_runs=2)
+    planted(CALENDARS)
+    planted(ROSTERS)
+    stage(after_a_crash=True, rebooted=True).look()
+    ((_, body),) = sent
+    assert (
+        "\nThe server itself restarted, as in a power cut. In case one of these jobs "
+        "was the cause, each runs alone until it succeeds: Calendars sync, Ministry "
+        "rosters sync.\n"
+    ) in body
+    assert "brought it down" not in body and not SharedCrash.objects.exists()
+
+
+def test_the_notice_after_a_crash_alone_says_nothing_of_others(stage, sent):
+    """Though the job still runs alone: it was the cause."""
+    turn_on(CALENDARS)
+    JobCrashes.objects.create(module=CALENDARS.module, job="sync", alone=True)
+    planted(CALENDARS)
+    stage(after_a_crash=True).look()
+    ((_, body),) = sent
+    assert "runs alone" not in body
+    assert JobCrashes.objects.get().crashes == 1
+
+
 def test_a_crash_is_owed_until_what_was_left_is_settled(stage, monkeypatch):
-    """Or a stop in between would have the next start forget it."""
+    """Or a stop in between would have the next start forget it. That it is
+    settled is told once, before a step starts, and only after a crash."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
     play = stage(after_a_crash=True)
     with monkeypatch.context() as patch:
         failing(patch, queue, "settle")
         play.look()
-        assert play.loop.owes_a_crash()
+        assert play.loop.owes_a_crash() and play.settled == []
+    play.look(loop.EVERY)
     play.look(loop.EVERY)
     assert not play.loop.owes_a_crash()
-    assert not stage().loop.owes_a_crash()
+    assert play.settled == [False] and play.threads
+    other = stage()
+    assert not other.loop.owes_a_crash()
+    other.look()
+    assert other.settled == []
 
 
 def test_a_notification_that_fails_changes_nothing(stage, monkeypatch, caplog):

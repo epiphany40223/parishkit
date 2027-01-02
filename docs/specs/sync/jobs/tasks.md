@@ -320,6 +320,12 @@ Only a Linux test can show these:
     _Spec: spec.md#concurrency, ../core/spec.md#settings_
   - [ ] **11.3** Every placeholder of modules 4.3 and 4.4 for this issue is gone, with its pinning test.
   - [ ] **11.4** Measure memory on a 512 MB server with one step running (V7), and update the [footprint](../spec.md#footprint).
+- [x] **12** A crash of Sync while several jobs ran (`pr/sync-jobs-suspect`, *Proposed*)
+  - [x] **12.1** Each of them runs alone until it succeeds (`JobCrashes.alone`), and the crash counts for none: `queue.count_sync_crash`, `no_company` and `waits_alone`. After the third within a week Sync runs one at a time (`SharedCrash`, `count_shared_crash`).
+    _Spec: spec.md#crashed-beside-others_
+  - [x] **12.2** Tests (any machine), in `test_jobs_beside.py`, and the notice in `test_jobs_scheduler.py`.
+  - [x] **12.3** A restart of the server isn't counted among the three (`scheduler.boot_id`), and Settings says when Sync went back to one at a time (`limits.lowered_at`).
+    _Spec: spec.md#crashed-beside-others, ../ui/spec.md_
 
 ## Decided questions
 

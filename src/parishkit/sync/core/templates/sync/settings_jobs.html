@@ -1,4 +1,4 @@
-{% load static %}{% comment %}
+{% load static sync_time %}{% comment %}
 The Jobs section's region (jobs spec, Concurrency and During an update). The
 model's validators are the one rule (core.changes.set_numbers, UI-R-015). More
 than one job at a time is unavailable, with the reason (UI-R-013), on a server
@@ -9,9 +9,10 @@ what was chosen before stays.
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
   {% include "sync/settings_notices.html" with what="the job settings" reload=True %}
-  <fieldset class="field" aria-describedby="s-at-once-help s-at-once-memory s-at-once-small s-at-once-error">
+  <fieldset class="field" aria-describedby="s-at-once-help{% if lowered_at %} s-at-once-lowered{% endif %} s-at-once-memory s-at-once-small s-at-once-error">
     <legend class="label">Jobs that run at the same time</legend>
     <p class="help" id="s-at-once-help">One at a time is the default. More is faster when several are due, and needs more memory.</p>
+    {% if lowered_at %}<p class="help" id="s-at-once-lowered">Sync set this to one at a time on {% local_time lowered_at "full" %}, as it went down three times.</p>{% endif %}
     {% for choice in at_once %}<label class="check"><input type="radio" id="s-at-once{% if not forloop.first %}-{{ choice.value }}{% endif %}" name="concurrent_runs" value="{{ choice.value }}"{% if choice.checked %} checked{% endif %}{% if choice.unavailable %} aria-disabled="true" aria-describedby="s-at-once-small"{% endif %}{% if at_once_error %} aria-invalid="true"{% endif %}><span>{{ choice.words }}</span></label>
     {% endfor %}
     <p class="help" id="s-at-once-memory">{{ memory }}</p>

@@ -103,6 +103,8 @@ class Loop:
         *,
         alive: Callable[[], bool],
         after_a_crash: bool = False,
+        rebooted: bool | None = False,
+        settled: Callable[[], None] = lambda: None,
         limit: Callable[[], int] = limits.in_force,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
@@ -116,6 +118,8 @@ class Loop:
         self._paths = paths
         self._alive = alive
         self._after_a_crash = after_a_crash
+        self._rebooted = rebooted  # the server, at that crash; None: unknown
+        self._tell_settled = settled  # once that crash is counted
         self._limit = limit
         self._step_thread = step_thread
         self._clock = clock
@@ -131,6 +135,7 @@ class Loop:
         # were running in it, until the administrators have been told.
         self._settled = False
         self._left: list[Step] = []
+        self._several = False  # Previews included
         # Whether there was a tick since, and the run it made.
         self._ticked = False
         self._first_run: Run | None = None
@@ -456,8 +461,13 @@ class Loop:
         was running. Those processes are gone, so nothing is signalled. The
         administrators are told of them, but not of a Preview: it has changed
         nothing that anyone should check."""
-        left = queue.settle(self._now(), crashed=self._after_a_crash)
+        left = queue.settle(
+            self._now(), crashed=self._after_a_crash, rebooted=self._rebooted
+        )
         self._left = [step for step in left if not step.preview]
+        self._several = len(left) > 1
+        if self.owes_a_crash():
+            self._tell_settled()  # before anything starts, or its crash is that one
         self._settled = True
         for step in left:
             with tagged(step):
@@ -490,6 +500,18 @@ class Loop:
             if key in entries and entries[key].paused
         ]
         lines += paused
+        alone = [
+            entries[key].title for key in keys if key in entries and entries[key].alone
+        ]
+        if alone and self._several:
+            why = (
+                "The server itself restarted, as in a power cut. In case one of these "
+                "jobs was the cause, each"
+                if self._rebooted
+                else "Several were running, so Sync can't tell which of them brought "
+                "it down. Each of these"
+            )
+            lines.append(f"{why} runs alone until it succeeds: {', '.join(alone)}.")
         if not self._ticked:
             lines.append(
                 "An update is under way. Once it has ended, Sync decides which jobs "
