@@ -217,7 +217,7 @@ def test_the_containers_use_only_known_keys():
         assert set(sections["Unit"]) == {
             *("Description", "Wants", "After", "ConditionPathExists")
         }
-        assert set(sections["Service"]) == {
+        assert set(sections["Service"]) - {"CPUWeight"} == {
             "Restart",
             "RestartSec",
             "RestartSteps",
@@ -226,6 +226,13 @@ def test_the_containers_use_only_known_keys():
             "TimeoutStopSec",
         }
         assert set(sections["Install"]) == {"WantedBy"}
+
+
+def test_sync_stays_usable_when_caddy_is_busy():
+    """Caddy has half of systemd's default weight, 100, which Sync keeps."""
+    caddy = unit("parishkit-sync-caddy.container")["Service"]
+    assert caddy["CPUWeight"] == ["50"]
+    assert "CPUWeight" not in unit("parishkit-sync.container")["Service"]
 
 
 def test_only_caddy_publishes_ports_and_only_over_tcp():

@@ -1672,6 +1672,8 @@ also use; it merges outside the nightly release cutoff.
   - how much memory Sync and the system use, idle, at a start, in an update's
     `migrate` and during a sync, with and without the swapfile; so that the limits
     of 400 and 900 MiB (14.1) are measured, or changed;
+  - that `systemctl show --property=CPUWeight parishkit-sync-caddy.service` says 50,
+    and that the `cpu.weight` of the group in which Caddy's container runs does too;
   - Podman's storage directories and modes, and free space on a second
     filesystem;
   - cosign's download, its checks on the real release, its refusal

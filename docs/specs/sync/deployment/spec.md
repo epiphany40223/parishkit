@@ -351,6 +351,9 @@ a disposable machine. See [host tooling](../host-tooling/spec.md#testing).
 - Both containers run hardened exactly as the smoke test runs them: no
   capabilities (Caddy keeps only binding ports 80 and 443), no privilege
   gain, a read-only root filesystem and a private `/tmp`.
+- **Sync stays usable when Caddy is busy:** Caddy's service has half the usual CPU
+  weight (`CPUWeight=50`; Sync's has systemd's default, 100). It counts only while
+  the two want more CPU than there is.
 - **Health checks and restarts:** Sync's container checks that gunicorn
   answers HTTP inside the container (`parishkit.sync.healthcheck`, a
   liveness check: a restart cannot fix what `/health` reports). Caddy's
