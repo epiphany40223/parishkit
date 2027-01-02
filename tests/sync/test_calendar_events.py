@@ -24,9 +24,26 @@ def test_an_answer_gets_what_it_needs():
     assert (event.address, event.status) == ("Room@Example.ORG", "needsAction")
 
 
+@pytest.mark.parametrize(
+    "title, kept",
+    [
+        ("Choir  practice ", "Choir practice"),
+        ("Choir\nERROR parishkit: forged", "Choir ERROR parishkit: forged"),
+        ("Choir\u2028\x1b[31m\u202eecitcarp", "Choir [31m ecitcarp"),
+        ("x" * 200, "x" * 200),
+        ("x" * 201, "x" * 199 + "…"),
+        (None, ""),
+    ],
+)
+def test_a_title_is_one_short_line(title, kept):
+    """Whoever books may write anything there, and the log will show it."""
+    assert read(raw(summary=title), ROOM, ZONE).title == kept
+
+
 def test_little_is_kept_and_less_is_shown():
     """Guests, places and words are dropped. Who booked and the title are for
-    a Preview alone, so nothing that prints an event shows them."""
+    a Preview's list and the log line of an answer, which ask for them by name:
+    nothing else that prints an event shows them."""
     event = read(
         raw(
             attendees=[

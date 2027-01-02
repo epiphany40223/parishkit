@@ -53,6 +53,9 @@ SYNC_SHARED_TESTS = (
     TESTS / "test_host_cosign_pins.py",
     # Sync's credential store seals with this shared code (#2470).
     TESTS / "test_aead.py",
+    # Sync's first look at real calendars compares Sync's answers with those of
+    # today's tool (#2223).
+    TESTS / "test_calendar_first_look.py",
 )
 
 

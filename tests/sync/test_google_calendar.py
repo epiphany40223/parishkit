@@ -214,6 +214,22 @@ def test_only_googles_own_not_found_says_that_a_calendar_is_gone(
     "where, answer, words",
     [
         (TOKEN, (400, {"error": "invalid_grant"}), google_calendar.REFUSED),
+        (
+            TOKEN,
+            (
+                400,
+                {
+                    "error": "invalid_grant",
+                    "error_description": "Invalid JWT: Check your iat and exp values.",
+                },
+            ),
+            google_calendar.CLOCK,
+        ),
+        (
+            TOKEN,
+            (400, {"error": "invalid_grant", "error_description": "It expired"}),
+            google_calendar.REFUSED,
+        ),
         (TOKEN, (401, {"error": "invalid_client"}), google_calendar.REFUSED),
         (TOKEN, (401, {"error": "unauthorized_client"}), google_calendar.NO_GRANT),
         (TOKEN, (400, {"error": "invalid_scope"}), google_calendar.NO_GRANT),

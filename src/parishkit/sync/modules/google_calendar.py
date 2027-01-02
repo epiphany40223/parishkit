@@ -6,9 +6,12 @@ for missing because of a list: a calendar need not be on the account's list
 to be shared with it, and only Google's own "not found" for that one
 calendar says that it is gone (or no longer shared, which looks the same).
 
-Only ``lookups`` imports this module, once the first lookup needs it, as it
-loads google-auth. It uses google-auth for the token and ``requests`` for the
-two reads, not the Google API client, which is large and retries by itself.
+Of the portal only ``lookups`` imports this module, once the first lookup
+needs it, as it loads google-auth. A job that asks Google Calendar takes the
+connection, the token and the reading of errors from here.
+
+It uses google-auth for the token and ``requests`` for the two reads, not the
+Google API client, which is large and retries by itself.
 
 Nothing that Google says reaches a caller, a log or an error but the names of
 the wanted calendars: each failure is one of the sentences here
@@ -16,6 +19,7 @@ the wanted calendars: each failure is one of the sentences here
 """
 
 import json
+import re
 from collections.abc import Collection, Iterator
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -51,9 +55,16 @@ TOO_MUCH = {
     "dailyLimitExceeded",
     "calendarUsageLimitsExceeded",
 }
+# The times in a signed request. Google names both when it refuses them, with
+# the same code as for a key that is gone.
+CLAIMS = {"iat", "exp"}
 
 BAD_KEY = "This credential's key can't be used. Replace it with a new one."
 REFUSED = "Google refused this credential. Its key or its account may be gone."
+CLOCK = (
+    "Google refused this credential because of the time it was sent. Check this "
+    "server's clock."
+)
 NO_GRANT = (
     "Google doesn't let this credential read calendars. Grant it the two "
     "read-only calendar scopes."
@@ -108,8 +119,14 @@ def read(credential: str, ids: Collection[str], ends: float) -> Answer:
     return Answer({wanted[key]: one for key, one in found.items()}, gone, unsure)
 
 
-def token(session: Session, credential: str) -> str:
-    """An access token for ``SCOPES``, as the account the credential names."""
+def token(
+    session: Session,
+    credential: str,
+    scopes: Collection[str] = SCOPES,
+    no_grant: str = NO_GRANT,
+) -> str:
+    """An access token for ``scopes``, as the account the credential names.
+    ``no_grant`` are the words for an account that wasn't given those."""
     try:
         stored = json.loads(credential)
         key = {
@@ -117,30 +134,34 @@ def token(session: Session, credential: str) -> str:
             for name in ("client_email", "private_key", "private_key_id")
         }
         account = service_account.Credentials.from_service_account_info(
-            {**key, "token_uri": TOKEN}, scopes=SCOPES, subject=stored["subject"]
+            {**key, "token_uri": TOKEN}, scopes=scopes, subject=stored["subject"]
         )
     except (ValueError, KeyError, TypeError, google_errors.GoogleAuthError):
         raise Failed(BAD_KEY) from None
     try:
         account.refresh(session.for_google_auth)
     except (google_errors.GoogleAuthError, ValueError, KeyError, TypeError):
-        raise Failed(no_token(session.last)) from None
+        raise Failed(no_token(session.last, no_grant)) from None
     return account.token
 
 
-def no_token(reply: Reply | None) -> str:
+def no_token(reply: Reply | None, no_grant: str = NO_GRANT) -> str:
     """Why the token address gave no token. Only Google's own word says that
     the credential is refused: a good key must not be replaced because of
-    what a proxy answered."""
+    what a proxy answered, or because this server's clock is wrong."""
     if reply is None:
         return UNCLEAR
     if reply.status_code in BUSY_CODES or reply.status_code >= 500:
         return BUSY
-    code = (content(reply) or {}).get("error")
+    answer = content(reply) or {}
+    code = answer.get("error")
+    named = set(re.findall(r"\w+", str(answer.get("error_description"))))
+    if code == "invalid_grant" and named >= CLAIMS:
+        return CLOCK
     if code in ("invalid_grant", "invalid_client"):
         return REFUSED
     if code in ("unauthorized_client", "access_denied", "invalid_scope"):
-        return NO_GRANT
+        return no_grant
     return UNCLEAR
 
 
@@ -186,19 +207,27 @@ def get(session: Session, path: str, query: dict | None = None) -> Reply:
     would be the same for anything asked raises ``Failed``."""
     query = query or {"fields": "id,summary"}
     reply = session.request("GET", f"{API}/{path}", params=query)
+    if words := fault(reply):
+        raise Failed(words)
+    return reply
+
+
+def fault(reply: Reply, no_grant: str = NO_GRANT) -> str | None:
+    """Why nothing could be done, in an answer that would be the same for
+    anything asked; ``None`` for one that concerns what was asked."""
     why = reasons(reply) if reply.status_code >= 400 else set()
     if reply.status_code == 401:
-        raise Failed(UNCLEAR)
+        return UNCLEAR
     busy = reply.status_code in BUSY_CODES or reply.status_code >= 500
     if busy or why & TOO_MUCH:
-        raise Failed(BUSY)
+        return BUSY
     if "notACalendarUser" in why:
-        raise Failed(NO_CALENDARS)
+        return NO_CALENDARS
     if why & {"accessNotConfigured", "SERVICE_DISABLED"}:
-        raise Failed(API_OFF)
+        return API_OFF
     if why & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"}:
-        raise Failed(NO_GRANT)
-    return reply
+        return no_grant
+    return None
 
 
 def content(reply: Reply) -> dict | None:

@@ -5,8 +5,10 @@ business here. ``read`` takes what the decision and the answer need, and the
 rest can go. The guests are looked through for the calendar's own entry, and
 never kept.
 
-``title`` and ``booker`` are personal data: only a Preview's list may show
-them, never a log line, a reason or a summary. So ``repr`` leaves them out.
+``title`` and ``booker`` are personal data, in words from outside. A Preview's
+list and the log line of an answer may show them, as one short line each
+(``shown``, which who booked still has to go through: it is kept as it came, for
+the decision); never a reason, a summary or an alert. So ``repr`` leaves them out.
 """
 
 from collections.abc import Mapping
@@ -18,6 +20,7 @@ from parishkit.sync.jobs import schedule
 
 WAITING = "needsAction"
 DECLINED = "declined"
+LONGEST = 200  # characters that are shown of a title or an address
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,8 +87,17 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
         end=end,
         near=near(raw, zone),
         booker=booker if isinstance(booker, str) else "",
-        title=str(raw.get("summary") or ""),
+        title=shown(str(raw.get("summary") or "")),
     )
+
+
+def shown(text: str) -> str:
+    """A title or an address as one short line: whoever books may write
+    anything there, such as a line break, which would forge a line of the log,
+    or a mark that turns the text after it round."""
+    kept = "".join(char if char.isprintable() else " " for char in text)
+    line = " ".join(kept.split())
+    return line if len(line) <= LONGEST else line[: LONGEST - 1] + "…"
 
 
 def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
