@@ -2,6 +2,7 @@
 (jobs spec; #2214 tasks 2.1, 2.2 and 2.4)."""
 
 import pytest
+from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
@@ -10,11 +11,8 @@ from django.db.migrations.executor import MigrationExecutor
 from parishkit.sync.jobs import catalog, graph
 from parishkit.sync.jobs.models import (
     JobClock,
-    JobCrashes,
     JobSetting,
     Kind,
-    PreviewDocument,
-    Run,
     State,
     Step,
 )
@@ -91,7 +89,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
     column has to be added here, and its name thought about."""
     columns = {
         model.__name__: {field.column for field in model._meta.concrete_fields}
-        for model in (JobSetting, JobClock, JobCrashes, Run, Step, PreviewDocument)
+        for model in apps.get_app_config("sync_jobs").get_models()
     }
     assert columns == {
         "JobSetting": {
@@ -146,7 +144,24 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "peak_memory",
             "stuck",
         },
-        "PreviewDocument": {"id", "run_id", "module", "record", "document"},
+        "PreviewDocument": {
+            "id",
+            "run_id",
+            "module",
+            "record",
+            "document",
+            "config_version",
+        },
+        "PreviewResult": {
+            "id",
+            "run_id",
+            "module",
+            "record",
+            "number",
+            "mark",
+            "changes",
+            "dropped",
+        },
     }
 
 

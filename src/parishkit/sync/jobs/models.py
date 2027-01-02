@@ -277,3 +277,36 @@ class PreviewDocument(models.Model):
     module = models.CharField(max_length=NAME_LENGTH)
     record = models.CharField(max_length=200, blank=True, default="")
     document = models.JSONField()
+    # The module's, as it was asked for: an update can change what a document
+    # means while the Preview waits.
+    config_version = models.PositiveIntegerField(null=True, blank=True)
+
+
+class PreviewResult(models.Model):
+    """What a Preview of a record, or of a module's own settings (an empty
+    ``record``), would do: one for each, the last that was asked for.
+
+    It is made with the run, which says how it went, and names people, so it
+    is deleted ``PREVIEW_RESULTS_KEPT`` after the run ended, and not shown
+    after that (``previews``).
+    """
+
+    run = models.OneToOneField(
+        Run, on_delete=models.CASCADE, related_name="preview_result"
+    )
+    module = models.CharField(max_length=NAME_LENGTH)
+    record = models.CharField(max_length=200, blank=True, default="")
+    # The revision that the edits were put in, and the mark of the result
+    # (``modules.storage.Draft``).
+    number = models.PositiveIntegerField()
+    mark = models.CharField(max_length=64)
+    # Each change as [what, whom, why], and how many more there were.
+    changes = models.JSONField(default=list, blank=True)
+    dropped = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["module", "record"], name="sync_preview_result"
+            )
+        ]

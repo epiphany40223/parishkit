@@ -132,6 +132,20 @@ def kind(events, wanted):
     return [event for event in events if isinstance(event, wanted)]
 
 
+def test_a_module_that_is_off_gives_its_credentials_to_a_preview_alone():
+    """Not to a step of any other run, however it came to start."""
+    tried = previewed()
+    queue.finish(tried, State.CANCELLED, NOW)
+    real = started()
+    ModuleState.objects.update(enabled=False)
+    ctx, _ = ctx_of(real)
+    with pytest.raises(StepFailed):
+        ctx.credentials["lists"]
+    queue.finish(real, State.CANCELLED, NOW)
+    ctx, _ = ctx_of(previewed())
+    assert ctx.credentials["lists"] == API_KEY
+
+
 def ctx_of(step):
     """A step's context, and the events it sends."""
     events = []

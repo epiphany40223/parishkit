@@ -43,11 +43,11 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from parishkit.sync import audit, logbook, notify
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.modules import storage
+from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.storage import Refused
 
 from . import catalog, graph, schedule
@@ -86,10 +86,17 @@ ON_TIME = timedelta(minutes=5)
 FAR_OFF = timedelta(hours=2)
 # How many steps run at a time, until there is a setting (task 11.2).
 CONCURRENCY = 1
+# What the log has in place of a Preview's own words, which go after a day.
+PRIVATE = "See this Preview's page."
 # Why a step ended that was running as Sync did (``settle``).
 LEFT_RUNNING = (
     "Sync ended while it was running. It may have finished: check what it did "
     "before you run it again."
+)
+# Why a Preview that waited through an update doesn't run (``is_outdated``).
+OUTDATED = (
+    "Sync was updated while it waited, and reads these settings another way now. "
+    "Preview them again."
 )
 # Why a step waits while the scheduler can't use the database (``line``).
 NO_DATABASE = "Waits until Sync can use its database again."
@@ -561,6 +568,8 @@ def hold_on(
     name = entries[key].title
     if not step.preview and not entries[key].on:
         return Hold(f"{name} was turned off before it started.", final=True)
+    if step.preview and is_outdated(step):
+        return Hold(OUTDATED, final=True)
     others = {key_of(other): other for other in step.run.steps.all()}
     for producer in graph.producers(key):
         other = others.get(producer)
@@ -584,6 +593,19 @@ def hold_on(
                     return Hold(still_active(name, other), final=True)
                 return Hold(f"Waits for {name} in run {other.run_id} to finish.")
     return None
+
+
+def is_outdated(step: Step) -> bool:
+    """Whether an update of Sync changed what a Preview's document means while
+    it waited."""
+    document = PreviewDocument.objects.filter(run=step.run_id).first()
+    if document is None or document.config_version is None:
+        return False
+    try:
+        installed = registry.get(document.module)
+    except registry.UnknownModule:
+        return True
+    return installed.config_version != document.config_version
 
 
 def start(step: Step, now: datetime) -> Step:
@@ -668,8 +690,8 @@ def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
     steps of its run could start, whose datasets are gone.
 
     The steps of a run that had started are ``interrupted``, also when none
-    of them was running, and so is a Preview that waited, as the person who
-    asked is gone. Any other run that had not started stays in the queue.
+    of them was running. A run that had not started stays in the queue, a
+    Preview as well: whoever asked for it finds its result for a day.
     """
     with transaction.atomic():
         left = running_steps()
@@ -678,8 +700,7 @@ def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
             reason = None if step.stuck else LEFT_RUNNING
             counts = crashed and not step.stuck
             finish(step, State.INTERRUPTED, now, reason=reason, crashed=counts)
-        begun = Q(started_at__isnull=False) | Q(kind=Kind.PREVIEW)
-        for run in Run.objects.filter(begun, ended_at=None):
+        for run in Run.objects.filter(started_at__isnull=False, ended_at=None):
             interrupt(run, now)
     return left
 
@@ -982,7 +1003,7 @@ def log_skip(step: Step, reason: str) -> None:
         step=step.pk,
         source="scheduler",
     ):
-        LOGGER.warning("Skipped: %s", reason)
+        LOGGER.warning("Skipped: %s", PRIVATE if step.preview else reason)
 
 
 def waits_for_a_pause(key: JobKey, entries) -> bool:

@@ -18,7 +18,7 @@ from parishkit.sync import inplace, maintenance
 from . import catalog, queue, views
 from .alerts import both
 from .graph import JobKey
-from .models import Run, State, Step
+from .models import Kind, Run, State, Step
 
 REGION = "history"
 PAGE = 50
@@ -177,6 +177,8 @@ def one_run(request, number):
 
 
 def latest(entries, most: int = 5) -> list[dict]:
-    """The last runs that ended, for the Dashboard."""
-    ended = Run.objects.filter(ended_at__isnull=False).prefetch_related("steps")
-    return [summary(run, entries) for run in ended.order_by("-pk")[:most]]
+    """The last runs that ended, for the Dashboard. Not Previews, which say
+    nothing of how the jobs do."""
+    ended = Run.objects.filter(ended_at__isnull=False).exclude(kind=Kind.PREVIEW)
+    ended = ended.prefetch_related("steps").order_by("-pk")
+    return [summary(run, entries) for run in ended[:most]]

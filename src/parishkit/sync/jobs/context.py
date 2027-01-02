@@ -295,16 +295,19 @@ class Credentials:
       ``refresh_expires_at``, the last two in ISO 8601 or null.
     """
 
-    def __init__(self, manifest: Manifest, outbox: Outbox):
+    def __init__(self, manifest: Manifest, outbox: Outbox, preview: bool = False):
         self._manifest = manifest
         self._outbox = outbox
+        self._preview = preview
 
     def __getitem__(self, name: str) -> str:
         """The credential in slot ``name``. The step fails, with a plain
-        reason, when there is none that can be used."""
+        reason, when there is none that can be used. A Preview gets them for
+        a module that is off, too."""
         self._outbox.check()
+        owner = self._owner(name)
         try:
-            value = slots.value_for(self._owner(name), name)
+            value = slots.value_for(owner, name, for_preview=self._preview)
         except slots.SlotUnavailable as error:
             raise StepFailed(str(error)) from None
         self._outbox.hide(value)
@@ -574,7 +577,7 @@ class Context:
         self.config = config
         self.preview = preview
         self.preview_record = preview_record
-        self.credentials = Credentials(manifest, outbox)
+        self.credentials = Credentials(manifest, outbox, preview)
         self.datasets = Datasets(manifest, run, outbox.check)
         self.state = State(manifest.name, preview, outbox)
         self.mail = Mail(outbox, preview)

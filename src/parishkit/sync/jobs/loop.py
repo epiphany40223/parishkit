@@ -29,7 +29,7 @@ from django.utils import timezone
 from parishkit.sync import audit, logbook, maintenance, notify, runtime
 from parishkit.sync.core.models import DEFAULT_DRAIN_MINUTES, CoreSettings
 
-from . import catalog, datasets, queue
+from . import catalog, datasets, previews, queue
 from .catalog import Entry
 from .graph import JobKey
 from .models import Kind, Run, State, Step
@@ -382,6 +382,9 @@ class Loop:
         # Before any start: then what an earlier container left is gone. If a
         # directory can't be deleted it says so, and Sync goes on all the same.
         datasets.sweep()
+        # In each pass, as a day is a day, and not until the nightly retention.
+        self._be_patient()
+        previews.forget_old(self._now())
         if not barrier:
             self._be_patient()
             run = queue.tick(self._now())
@@ -593,7 +596,7 @@ class Loop:
                 outcome.state.label.lower(),
                 ", and stuck" if outcome.stuck else "",
                 self._clock() - active.started,
-                outcome.reason or outcome.summary,
+                told(active.step, outcome.reason or outcome.summary),
                 f" [{outcome.where}]" if outcome.where else "",
             )
 
@@ -630,6 +633,8 @@ class Loop:
         with transaction.atomic():
             values = kept(outcome.live) | {"summary": outcome.summary}
             Step.objects.filter(pk=step.pk).update(**values)
+            if step.preview and outcome.state == State.SUCCEEDED and not outcome.stuck:
+                previews.keep(step, outcome.changes, outcome.changes_dropped)
             end = (step, outcome.state, active.ended_at)
             if outcome.stuck:
                 return queue.stick(*end, reason=outcome.reason)
@@ -644,7 +649,8 @@ class Loop:
             tell(
                 logging.ERROR,
                 f"{active.title} could not be stopped",
-                f"Run {step.run_id}: {outcome.reason} It ran for {ran:.0f} seconds. "
+                f"Run {step.run_id}: {told(step, outcome.reason)} It ran for {ran:.0f} "
+                "seconds. "
                 f"Sync gave it {GRACE:.0f} seconds to end by itself and "
                 f"{REAP_LIMIT:.0f} more once it was killed. Other jobs go on, but this "
                 "one can't run until Sync has been restarted, and the server may need "
@@ -669,7 +675,8 @@ class Loop:
                     active.step.run_id,
                     "it had not ended."
                     if outcome is None
-                    else f"{outcome.state.label.lower()}. {outcome.reason}",
+                    else f"{outcome.state.label.lower()}. "
+                    f"{told(active.step, outcome.reason)}",
                 )
 
 
@@ -689,6 +696,12 @@ def tagged(step: Step):
         step=step.pk,
         source="scheduler",
     )
+
+
+def told(step: Step, words: str) -> str:
+    """What the log and a notification say of a step's end. A Preview's own
+    words may name people, and are kept for a day only (``previews``)."""
+    return queue.PRIVATE if step.preview and words else words
 
 
 def kept(live: Live) -> dict:

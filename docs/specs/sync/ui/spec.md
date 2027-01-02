@@ -577,7 +577,8 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
   with a text value ("31 of 76 sheets"), then how many runs wait. Between two
   steps of a run it is the next one's row. It keeps the height of one row, and
   of the line below, when nothing runs.
-- **Recent runs:** the last five, with a link to all past runs.
+- **Recent runs:** the last five, with a link to all past runs. Previews are
+  left out, as they say nothing of how the jobs do; Past runs has them.
 
 *Proposed:* the Dashboard shows, and the [Runs page](#runs) acts: Run now and
 Cancel run are there alone, where a run's whole state is in view. The

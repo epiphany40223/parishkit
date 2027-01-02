@@ -376,9 +376,35 @@ counted, and it missed nothing. It runs at its next time.
   own datasets. It never borrows another run's datasets, which are deleted
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
-  like any other run; the UI shows its place in the queue.
-- Its results, which name people, are kept for 24 hours or until the next
-  Preview of the same record (or of the same module's own settings).
+  like any other run; the UI shows its place in the queue. So it may hold up
+  a scheduled job for its own length, but never makes it skipped.
+- **One at a time for each module**, whoever asks and whichever record it is
+  of. Another is refused, and says whose is under way. Any administrator can
+  cancel it. One that could not be stopped holds up no other.
+- **It is refused before it is queued** when its edits could not be saved,
+  when another part of the module's settings has to be fixed first, when the
+  module or one of its producers has no credential that it can use, and during
+  an update.
+- **One that waits goes on after an update or a restart.** If the update
+  changed the module's `config_version`, its document is of the old one, so it
+  is skipped and asks to be previewed again.
+- **Its results, which name people, are kept for 24 hours** after its end, or
+  until the next Preview of the same record (or of the same module's own
+  settings) is asked for. Every administrator can see them.
+  - An older one is never shown, whether or not it has been deleted yet. The
+    scheduler deletes them in each pass, with the progress, reasons and
+    summaries of the run's steps. The run itself stays in the history.
+  - A backup of the database can hold them for longer, as long as the backup
+    is kept. After a restore, those too old are not shown and the first pass
+    deletes them.
+  - A step that failed keeps no list, as it would be only the start of one.
+  - The list, and what a Preview's job says in its reason and summary, go to
+    no log, notification or audit record. The audit record holds who asked,
+    the run, the module and the record's id.
+- **A result is out of date** once what would be saved is no longer what was
+  previewed: the record, or a module-level setting, which the job goes by too.
+  A change of another record doesn't count, nor does another spelling of the
+  same values.
 
 ### Module API
 
@@ -792,8 +818,9 @@ left. It sends **no signal**: those processes are gone.
   its mail or made its changes.
 - A run that had started but had no step running, as Sync ended between two
   of them, is settled in the same way: its steps left are `interrupted`.
-- A run that had not started any step stays queued. A queued Preview does
-  not: it is `interrupted` and its document deleted.
+- A run that had not started any step stays queued, a
+  [Preview](#preview-runs) as well. The document of a Preview that had started
+  is deleted.
 - All leftover dataset directories are deleted.
 - Whether an interrupted job runs again now or at its next time is under
   [Missed times](#missed-times), and the notification says it for each. It is
