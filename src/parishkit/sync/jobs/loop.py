@@ -131,6 +131,7 @@ class Loop:
         # were running in it, until the administrators have been told.
         self._settled = False
         self._left: list[Step] = []
+        self._several = False  # Previews included
         # Whether there was a tick since, and the run it made.
         self._ticked = False
         self._first_run: Run | None = None
@@ -458,6 +459,7 @@ class Loop:
         nothing that anyone should check."""
         left = queue.settle(self._now(), crashed=self._after_a_crash)
         self._left = [step for step in left if not step.preview]
+        self._several = len(left) > 1
         self._settled = True
         for step in left:
             with tagged(step):
@@ -490,6 +492,15 @@ class Loop:
             if key in entries and entries[key].paused
         ]
         lines += paused
+        alone = [
+            entries[key].title for key in keys if key in entries and entries[key].alone
+        ]
+        if alone and self._several:
+            lines.append(
+                "Several were running, so Sync can't tell which of them brought it "
+                "down. Each of these runs alone until it succeeds: "
+                f"{', '.join(alone)}."
+            )
         if not self._ticked:
             lines.append(
                 "An update is under way. Once it has ended, Sync decides which jobs "

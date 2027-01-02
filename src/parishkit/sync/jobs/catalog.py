@@ -24,6 +24,8 @@ class Entry:
     timeout: int
     stall_timeout: int
     paused: bool = False
+    # It runs with nothing beside it (``models.JobCrashes``).
+    alone: bool = False
 
 
 def declared(module: str, job: str) -> Job | None:
@@ -44,12 +46,14 @@ def entries() -> dict[JobKey, Entry]:
         ModuleState.objects.filter(enabled=True).values_list("module", flat=True)
     )
     settings = {JobKey(s.module, s.job): s for s in JobSetting.objects.all()}
-    stopped = JobCrashes.objects.filter(paused_at__isnull=False)
-    paused = {JobKey(*names) for names in stopped.values_list("module", "job")}
+    crashes = {JobKey(c.module, c.job): c for c in JobCrashes.objects.all()}
+    paused = {key for key, row in crashes.items() if row.paused_at is not None}
+    alone = {key for key, row in crashes.items() if row.alone}
     return {
         (key := JobKey(manifest.name, job.name)): replace(
             in_force(job, settings.get(key), manifest.name in enabled),
             paused=key in paused,
+            alone=key in alone,
         )
         for manifest in registry.all()
         for job in manifest.jobs

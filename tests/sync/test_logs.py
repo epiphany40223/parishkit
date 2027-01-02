@@ -33,7 +33,7 @@ FILE_MIGRATIONS = [
     ("sync_logs", "0002_lease_loghealth"),
     ("sync_audit", "0002_module_fts_gate"),
     ("sync_core", "0004_concurrent_runs"),
-    ("sync_jobs", "0004_previews"),
+    ("sync_jobs", "0005_crashed_beside_others"),
 ]
 
 

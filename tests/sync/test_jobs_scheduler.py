@@ -29,7 +29,15 @@ from parishkit.sync import audit, maintenance, notify, runtime
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import catalog, datasets, limits, loop, queue, supervise
-from parishkit.sync.jobs.models import JobClock, Kind, PreviewDocument, Run, State, Step
+from parishkit.sync.jobs.models import (
+    JobClock,
+    JobCrashes,
+    Kind,
+    PreviewDocument,
+    Run,
+    State,
+    Step,
+)
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live, Outcome, StepThread
 
@@ -1462,6 +1470,37 @@ def test_a_start_after_a_crash_counts_it_before_the_first_tick(stage, sent, cras
         if crashed
         else "interrupted or missed: Calendars sync."
     )
+
+
+@pytest.mark.parametrize("crashed", [True, False])
+def test_the_notice_after_a_crash_beside_others_says_what_runs_alone(
+    stage, sent, crashed
+):
+    """A Preview may be one of the several, but isn't named."""
+    turn_on(CALENDARS, ROSTERS, DOWNLOAD)
+    planted(CALENDARS)
+    planted(ROSTERS)
+    planted(CONTACTS, kind=Kind.PREVIEW)
+    stage(after_a_crash=crashed).look()
+    ((_, body),) = sent
+    words = (
+        "\nSeveral were running, so Sync can't tell which of them brought it down. "
+        "Each of these runs alone until it succeeds: Calendars sync, Ministry "
+        "rosters sync.\n"
+    )
+    assert (words in body) is crashed
+    assert ("runs alone" in body) is crashed
+
+
+def test_the_notice_after_a_crash_alone_says_nothing_of_others(stage, sent):
+    """Though the job still runs alone: it was the cause."""
+    turn_on(CALENDARS)
+    JobCrashes.objects.create(module=CALENDARS.module, job="sync", alone=True)
+    planted(CALENDARS)
+    stage(after_a_crash=True).look()
+    ((_, body),) = sent
+    assert "runs alone" not in body
+    assert JobCrashes.objects.get().crashes == 1
 
 
 def test_a_crash_is_owed_until_what_was_left_is_settled(stage, monkeypatch):

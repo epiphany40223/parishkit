@@ -173,15 +173,21 @@ def test_the_third_stuck_step_pauses_too():
 
 @pytest.mark.parametrize("crashed", [True, False])
 def test_a_crash_of_sync_counts_for_what_was_running(crashed):
-    """A normal stop or an update doesn't. Nor do Previews, or steps that had
-    not started."""
+    """A normal stop or an update doesn't. Nor do steps that had not started.
+    What ran beside others is in ``test_jobs_beside``."""
     turn_on(DOWNLOAD, GROUPS, CALENDARS)
     queue.run_now(GROUPS, PAT, NOW)
     assert queue.key_of(queue.start_next(NOW, 1)) == DOWNLOAD
-    planted(CALENDARS, kind=Kind.PREVIEW)
-    assert len(queue.settle(NOW, crashed=crashed)) == 2
+    assert len(queue.settle(NOW, crashed=crashed)) == 1
     assert crashes(DOWNLOAD) == crashed
-    assert crashes(GROUPS) == crashes(CALENDARS) == 0
+    assert crashes(GROUPS) == 0
+
+
+def test_a_crash_of_sync_during_a_preview_counts_for_no_job():
+    """The person who asked for it sees its end."""
+    planted(CALENDARS, kind=Kind.PREVIEW)
+    queue.settle(NOW, crashed=True)
+    assert not JobCrashes.objects.exists()
 
 
 def test_an_end_that_is_not_recorded_is_not_counted(monkeypatch):

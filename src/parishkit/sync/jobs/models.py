@@ -159,6 +159,9 @@ class JobCrashes(models.Model):
     that (``queue.count_crash``). A job without a row has not crashed since it
     last succeeded.
 
+    ``alone``: Sync crashed while it ran beside others, so nobody knows which of
+    them was the cause. It runs with nothing beside it until it succeeds.
+
     Apart from its clock, as a job that makes a dataset has none and a paused
     one loses its own, and from the administrator's settings.
     """
@@ -167,11 +170,19 @@ class JobCrashes(models.Model):
     job = models.CharField(max_length=NAME_LENGTH)
     crashes = models.PositiveIntegerField(default=0)
     paused_at = models.DateTimeField(null=True, blank=True)
+    alone = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["module", "job"], name="sync_job_crashes")
         ]
+
+
+class SharedCrash(models.Model):
+    """A crash of Sync while several steps ran, in the last week
+    (``queue.count_shared_crash``)."""
+
+    at = models.DateTimeField()
 
 
 class Run(models.Model):
