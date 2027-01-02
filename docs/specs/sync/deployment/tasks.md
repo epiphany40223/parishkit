@@ -1200,10 +1200,10 @@ today's values, in seconds:
 |---|---|---|---|
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
 | `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
-| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal | 2,432 | 2,600 |
+| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 7,925 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 200; and a Sync that is silent for a minute, 210, once before the flag and once behind it | 10,497 | 10,700 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
-| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload | 5,570 | 5,700 |
+| `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | host files, `migrate` and `collectstatic`, each with its removal | 4,630 | 4,700 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
@@ -1234,13 +1234,15 @@ compares before it writes:
   steps go on.
 - **Something differs that Sync reads, a restart is pending, or Sync is held or
   down** ([every reason](../host-tooling/spec.md#fetching-and-setting-sync-up)): the
-  hold is placed, the pair stopped, the files put in place, `migrate` (which
+  maintenance flag is raised and [a running job waited
+  for](../host-tooling/spec.md#how-a-repair-waits-for-a-job), the hold is placed,
+  the pair stopped, the files put in place, `migrate` (which
   has nothing to do in the same release) and `collectstatic` run, the hold
-  lifted and the pair started. The summary before the confirmation says that
-  Sync may stop, and that a job which runs then is cut off. With 13.2, which
-  has the drain, the repair first raises the maintenance flag and drains as an
-  update does, and with a stuck step it refuses before it stops anything.
-- **It fails or is cut short before the hold:** Sync runs as it did.
+  lifted, the pair started and the flag lowered. The summary before the
+  confirmation says that Sync may stop, and that it waits for a running job. With a
+  stuck step the repair refuses before it stops anything.
+- **It fails or is cut short before the hold:** Sync runs as it did. Only a kill or a
+  power cut during the wait leaves the flag up, which the next run lowers.
 - **After the hold:** Sync stays stopped, also over a reboot, and the message
   says to run the installer again, which finishes. Nothing is rolled back:
   the release and its database are the same. Only the hold protects
@@ -1532,8 +1534,8 @@ also use; it merges outside the nightly release cutoff.
     which does, and the setup page names the same command.
   - **The page that is tried is `/health`.** `/setup/` answers 200 all the time too,
     but not that the database works.
-  - **Maintenance mode that is still on is only said.** 13.2, which turns it on, turns
-    it off.
+  - **Maintenance mode that is still on is only said**, unless a repair turned it on:
+    13.2a turns that off.
   - The end of a repair says what to do "if Sync was never set up", since `/health`
     does not say whether setup is finished.
 - [x] 14.3b **The installer itself** (about 900; needs 13.1, 14.3a; `Refs #2225`).
@@ -1548,9 +1550,8 @@ also use; it merges outside the nightly release cutoff.
     published ports, and no dependency brings it to a minimal server.
   - **The timer's units moved to `needs`**, so that the installer carries nothing of
     the updater's engine.
-  - **A repair cuts steps off** if it has to stop Sync, as its summary says, until
-    13.2 gives it the drain. The job runner marks such a step as interrupted. So
-    13.2 comes before the first module is installed in production.
+  - **A repair waits for a running job** since 13.2a. Before that it cut the step off,
+    so 13.2a comes before the first module is installed in production.
   - **A repair's summary names what it changes on the server:** the packages it
     installs, the firewall it opens, and the update timer if it turns that on.
   - **A server with a Stewardship site is refused**, also while that is stopped. One
@@ -1687,18 +1688,28 @@ updater still refuses, so a host that took it over stays as it was.
   compared", which the engine allows. Tests: two fresh databases give the same
   bytes; a fresh database and one migrated step by step are equal; each kind of
   change alters one digest.
-- [ ] 13.2 **Barrier, drain and snapshot** (about 1,450; needs 12.3, 13.1,
-  11.2; `Refs #2226`). **It comes before the first module is installed in
-  production**, since until then [a repair](#a-repair-of-a-running-sync) that stops
-  Sync cuts off a step that runs: the repair gets the drain here too.
-  `preflight` now refuses only for a reason (a one-off
-  exists, Sync held); `schema_read`; `busy`, from `/health` inside the
+- [x] 13.2a **A repair waits for the running job** (about 1,100; needs 14.3b;
+  `Refs #2225`, `Refs #2226`). **It comes before the first module is installed in
+  production**, since without it [a repair](#a-repair-of-a-running-sync) that stops
+  Sync cuts off a step that runs. `drain` (new): the
+  [tables](spec.md#what-the-updater-does-by-health) in one function, which 13.2b uses
+  too, the wait and its words; `setup` waits, and `first_start` lowers the flag. The
+  host-tooling spec's [How a repair waits for a
+  job](../host-tooling/spec.md#how-a-repair-waits-for-a-job) has the rules. Tiers L, P.
+  Decided:
+  - **A repair goes on if Sync gives no answer for a minute**, and says that it cannot
+    tell whether a job runs: a repair is the cure for such a Sync.
+  - **After a kill or a power cut during the wait the page says what to do**, and the
+    next run lowers the flag. No timer does.
+  - **Somebody else's flag stays up**, and the repair says so with its reason.
+- [ ] 13.2b **The updater's barrier and drain** (about 1,000; needs 13.1, 13.2a;
+  `Refs #2226`). `preflight` now refuses only for a reason (a one-off
+  exists, Sync held); `busy`, from `/health` inside the
   container (a unit that systemd says is stopped is idle; any other failure is
   no answer); `barrier_on` and `barrier_off` (the flag; `barrier_off` also
   lifts the hold and starts the old pair, as an abandoned run needs); `quiesce`
   ([the drain](#the-drain-and-the-shared-time-limits), one-offs looked for
-  again, the hold, then the stop); `backup` (`snapshot`, new: space counted
-  again, the one-off's copy, root's own, the swap). **To decide here:** what "as
+  again, the hold, then the stop). **To decide here:** what "as
   before the barrier" means for a Sync that was in a crash loop before it. As
   12.3 has it, `units.start`, and so `barrier_off`, then fails with "stopped
   again after it was started", though Sync is as it was. The remaining hooks still
@@ -1710,9 +1721,12 @@ updater still refuses, so a host that took it over stays as it was.
   target's image and the running release's can both read the file
   (`hostfiles.read_bootstrap`). The running one must, or there would be no going
   back (13.4). Not so in a `--resume`, which never goes back and may have to go on
-  with a file that only the target can read. R-DUR-4, 8 to 11, R-LCK-12,
-  R-OTH-11. Tier L, with the power-cut sweep over the swap.
-- [ ] 13.3 **The change** (about 1,300; needs 13.2; `Refs #2226`). `change`
+  with a file that only the target can read. R-LCK-12, R-OTH-11. Tier L.
+- [ ] 13.2c **The snapshot** (about 900; needs 11.2, 13.2b; `Refs #2226`).
+  `schema_read`; and `backup` (`snapshot`, new: space counted again, the one-off's
+  copy, root's own, the swap). R-DUR-4, 8 to 11. Tier L, with the power-cut sweep over
+  the swap.
+- [ ] 13.3 **The change** (about 1,300; needs 13.2c; `Refs #2226`). `change`
   reports `migrations` as `none` at once (the engine has written `partial`
   before it calls), puts the new host files in place, flushed, and reports
   `partial`, flushed too, right before `migrate`; then `collectstatic`, and
@@ -1842,16 +1856,17 @@ drains too.
 
 14.4 first, then 11.1; then 12.2 and 12.3, with 14.1 beside them; 13.1 and
 14.2; 14.3; 15.1, which may start once 13.1 has merged; 15.2; 10.1 and 15.3;
-15.5; 15.6. In the second group, 15.7 is last.
+15.5; 15.6. In the second group 13.2a is first, before the first module is installed
+in production, and 15.7 is last.
 
 | Needed for | Tasks | Pull requests |
 |---|---|---|
 | The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2, 13.2, 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 8 |
+| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3, 13.4, 13.5, 14.5, 15.4, 15.7 | 10 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 27 pull requests, 14.2 being three of them, and 13.1 and 14.3 two each. 15.6
-is a person's run, not code.
+That is 29 pull requests, 13.2 and 14.2 being three of them each, and 13.1 and 14.3
+two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.

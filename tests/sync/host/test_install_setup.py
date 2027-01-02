@@ -25,6 +25,7 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Interrupted
 from parishkit.sync.host import (
     calls,
+    drain,
     hostfiles,
     install_config,
     install_questions,
@@ -106,6 +107,8 @@ class Steps(SyncHost):
         done = super().run(call)
         if hit:
             self.signalled = self.how == "signal"
+            if self.signalled and oneoff.LOWER in call.argv:
+                self.podman.flag = None  # As the call itself does (``test_drain``).
             raise Interrupted(15) if self.signalled else Killed
         return done
 
@@ -252,6 +255,7 @@ def finished(host, name):
     assert running(host) == BOTH and not state.held(store)
     assert state.read_pending(store) == () and list(keys(host)) == [KEY]
     assert host.stat(paths.NEW_KEYRING) is None and host.stat(OLD) is None
+    assert host.podman.flag is None
     assert not any(state.leftovers(store))  # What a cut left of a write is gone.
     files = hostfiles.taken(store, WORK, ONE, name)
     assert not hostfiles.differences(store, files)
@@ -793,6 +797,16 @@ def removals(made):
     return short * sum("run" in call.argv[1:2] for call in made)
 
 
+def draining():
+    """The most that a wait for a job adds to its first calls: the longest limit that
+    Sync's settings have, with a last turn that begins just before its end; and, before
+    and behind the flag, a Sync that is silent for as long as it is asked again."""
+    asks = 2 * (oneoff.CALL_LIMIT + oneoff.GRACE)
+    turn = asks / 2 + calls.limit("drain") + oneoff.GRACE
+    silent = drain.PATIENCE + drain.AGAIN + asks
+    return drain.MOST + drain.SLACK + turn + 2 * silent
+
+
 def both(host):
     """The most that ``fetch`` and ``setup`` can take on ``host``."""
     hook, answers, sums = Hook(host), given(OTHER), []
@@ -822,6 +836,7 @@ def test_each_hook_has_time_for_every_call_in_it(tmp_path):
     fetched, most = both(host)
     # A repair asks for Sync's health too, but makes no key, account or group.
     assert both(damaged(tmp_path))[1] < most
+    most += draining()
     plan = PLAN.read_text()
     for name, total in {"fetch": fetched, "setup": most}.items():
         limit = install_setup.LIMITS[name]

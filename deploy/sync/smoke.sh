@@ -400,6 +400,7 @@ reports_maintenance() {
 answers '{"format": 1, "maintenance": true, "changed": true}' \
     "maintenance on" reason="Smoke test"
 reports_maintenance true
+answers "Smoke test" flag
 answers '{"format": 1, "maintenance": false, "changed": true}' "maintenance off"
 reports_maintenance false
 # The scheduler counts one step for a few milliseconds of each pass, every 5

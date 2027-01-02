@@ -40,6 +40,7 @@ from parishkit.hosttools.supervise import Call, Interrupted, Supervisor
 from parishkit.sync.host import (
     calls,
     install_host,
+    install_questions,
     install_setup,
     install_start,
     installer,
@@ -52,7 +53,7 @@ from parishkit.sync.host import (
 )
 
 from . import test_install_config
-from .fakepodman import Container, Outcome
+from .fakepodman import WELL, Container, Outcome
 from .test_hostfiles import ONE, SHIPPED, TWO, ships
 from .test_install_config import KEY, SECRET
 from .test_install_host import HEADING
@@ -76,7 +77,6 @@ from .test_install_setup import (
     running,
     stops,
 )
-from .test_install_start import WELL
 from .test_update_published import PIN, publish
 
 FILE = "/root/parishkit-sync-install-1.0.0.pyz"
@@ -180,7 +180,7 @@ class World:
         answers = host.podman.answers
         answers["bootstrap"] = self.read_settings
         answers["--keyring-dir"] = test_install_config.creates(host)
-        answers["--json"] = lambda *_: Outcome(0, json.dumps(self.health).encode())
+        host.podman.healthy = self.health
         # No run reads what is in a key.
         for read in ("fs_read", "fs_pread"):
             guarded = test_install_config.Hook.guarded(None, getattr(host, read))
@@ -376,7 +376,7 @@ def finished(host):
     assert state.read_pending(store) == () and list(keys(host)) == [KEY]
     assert host.stat(paths.WORK_DIR) is None and calls.EXTRACT not in images(host)
     assert host.world.timer == {"UnitFileState": "enabled", "ActiveState": "active"}
-    assert host.world.opened
+    assert host.world.opened and host.podman.flag is None
     files = tree(host)
     for path in (paths.STATE, paths.HOST_FILES, paths.FILES.answers):
         fields = json.loads(host.read(path))
@@ -546,6 +546,43 @@ def test_a_repair_puts_each_thing_right(host, whole, what):
     assert finished(host) == whole[NAME] and keys(host) == was
 
 
+def test_a_repair_waits_for_a_job_and_says_so(host, whole):
+    host.plant(UNIT, b"# mine\n")
+    working(host)
+    host.answers = [NAME, "y"]
+    status, said = run(host, typed=True)
+    assert status == 0 and finished(host) == whole[NAME], said
+    words = " ".join(said.split())
+    at = [
+        words.index(each)
+        for each in (
+            "If a job runs then, this waits until it has ended",
+            "Sync has to stop, since its files differ",
+            "A job is running. Waiting until it has ended, for at most 60 minutes.",
+            "No job runs any more. Stopping Sync.",
+            "Sync's maintenance mode, which a repair turned on, is off again.",
+        )
+    ]
+    assert at == sorted(at)
+
+
+@pytest.mark.parametrize("turn", [0, 1])
+def test_a_repair_that_waits_and_is_told_to_end_changes_nothing(host, turn):
+    probe = copy(host)
+    probe.calls.clear()
+    for each in (host, probe):
+        each.plant(UNIT, b"# mine\n")
+        working(each)
+    status, said = run(probe)
+    assert status == 0, said
+    waits = [oneoff.DRAIN in call.argv for call in probe.calls]
+    before, up = mine(host), running(host)
+    host.at, host.how = waits.index(True) + turn, "signal"
+    status, said = run(host)
+    assert status == 128 + signal.SIGTERM and running(host) == up, said
+    assert mine(host) == before and host.podman.flag is None
+
+
 def test_a_repair_gives_sync_another_name(host, whole):
     answering(host, OTHER)
     status, said = run(host)
@@ -578,15 +615,14 @@ def test_a_repair_turns_the_updates_on_again_and_says_so(host, whole):
 
 def server_lines(said):
     """The lines of a repair's summary on what else it changes on the server, which
-    come before the one on what it cuts off."""
+    come before the one on how Sync stops."""
     lines = said.partition("will be repaired. Its data is kept.\n")[2].splitlines()
-    ends = lines.index(CUTS_OFF)
+    ends = lines.index(f"- Sync may stop for some minutes. {install_questions.WAITS}")
     assert lines[ends + 1] == "- Sync's data and its keys are kept."
     (begins,) = (n for n, each in enumerate(lines) if "has no swap in use." in each)
     return lines[begins + 1 : ends]
 
 
-CUTS_OFF = "- Sync may stop for some minutes, and a job that runs then is cut off."
 OPENS = "- TCP ports 80 and 443 are opened in this server's firewall, {}."
 TURNS_ON = "- The timer of Sync's updates is off, and is turned on."
 
@@ -894,7 +930,7 @@ def test_an_update_waits_for_a_first_install_that_did_not_finish(tmp_path):
 
 def damaged(base):
     """A repair with much to do: a unit changed here, one that no release ships, and
-    another name for the portal."""
+    another name for the portal; and a job that runs, which ends as it is waited for."""
     host = copy(base)
     text = host.read(UNIT).replace(b"parishkit-sync\n", b"parishkit-sync-old\n")
     host.plant(OLD, text)
@@ -904,7 +940,14 @@ def damaged(base):
     host.plant(UNIT, host.read(UNIT) + b"# mine\n")
     host.systemctl.boot()
     host.calls.clear()
+    working(host)
     return answering(host, OTHER)
+
+
+def working(host):
+    """A job runs in Sync, and ends in the first call that waits for it."""
+    host.world.health["steps_running"] = 1
+    host.podman.passes = lambda _: host.world.health.update(steps_running=0)
 
 
 SCENES = pytest.mark.parametrize("scene", ["new", "repair"])
@@ -1115,6 +1158,8 @@ def test_the_tables_have_every_look_that_the_hooks_make_and_no_other(tmp_path, b
         (lambda: new(tmp_path), None),
         (lambda: new(tmp_path), lambda host: host.plant(paths.PODMAN, mode=0o755)),
         (lambda: copy(base), None),
+        # Somebody turned the maintenance mode on.
+        (lambda: copy(base), lambda host: setattr(host.podman, "flag", "by hand")),
         # Something listens, and the disk is short but for the images.
         (lambda: copy(base), lambda host: host.listens.append(("*:80", [("x", 7)]))),
         (lambda: copy(base), lambda host: host.space.update({0: full})),

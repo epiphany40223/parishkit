@@ -193,6 +193,8 @@ NO_LOGIN = PurePosixPath("/usr/sbin/nologin")
 # data and static volumes and the bootstrap file, and its private /tmp.
 IMAGE_DATA = PurePosixPath("/parishkit/sync")
 IMAGE_STATIC = IMAGE_DATA / "static"
+# The maintenance flag, a file with its reason (``parishkit.sync.runtime``).
+IMAGE_FLAG = IMAGE_DATA / "maintenance"
 IMAGE_SYNC_YAML = PurePosixPath("/parishkit/config/sync.yaml")
 IMAGE_TMP = PurePosixPath("/tmp")
 # Where a backup's one-off writes its copy (its working directory,

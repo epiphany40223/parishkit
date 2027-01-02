@@ -18,6 +18,7 @@ from parishkit.hosttools.supervise import said, status
 
 from . import (
     calls,
+    drain,
     failed,
     hostfiles,
     install_host,
@@ -30,9 +31,9 @@ from .install_questions import NAME, SHOWN
 
 # ``first_start``'s limit, which a test adds up from every call in it (the deployment
 # plan's "The time limits of the hooks that wait").
-LIMITS = {"first_start": 5700.0}
+LIMITS = {"first_start": 6000.0}
 # The calls of ``calls.CALLS`` that ``health`` makes, unheld.
-LOOKS = ("running", "health")
+LOOKS = ("running", "health", "flag")
 # The commands of the release's image that come before its start, in this order, and
 # what each does, in words.
 PREPARE = (
@@ -50,6 +51,8 @@ SAME = (
     f"they are in it: the line with “{SHOWN}” shows both. Delete nothing of Sync's: "
     "its files hold your settings and its history."
 )
+# What turns Sync's maintenance mode off, as an administrator writes it.
+OFF = ("podman", *calls.argv("maintenance off")[1:])
 # How long ``health`` waits before it asks a Sync that gave no answer once more.
 ONCE_MORE = 10.0
 # What to look at when the site's certificate does not come
@@ -80,6 +83,7 @@ def first_start(context, answers):
                     advice="Run the installer again.",
                 )
             _trusted(context, one_offs)
+        drain.finish(context)  # A repair that waited and was killed left it up.
         return
     if not held:
         reason = "Sync is not held, so its database is left as it is"
@@ -97,6 +101,7 @@ def first_start(context, answers):
     units.network(context)
     _trusted(context, one_offs)
     units.start(context)
+    drain.finish(context)
 
 
 def _wrote(context, ended):
@@ -149,8 +154,10 @@ def health(context, answers):
         found = {}
     if found.get("maintenance") is True:
         context.note(
-            "Sync is in maintenance mode, so nothing new starts in it. Something that "
-            f"changed Sync was cut off. Ask for help: {state.HELP}."
+            "Sync is in maintenance mode, so no job starts in it and nobody can change "
+            f"its settings ({drain.because(drain.flag(context))}). No repair turned "
+            "that on, so this one leaves it as it is. Once nobody needs it any more, "
+            f"turn it off: sudo {' '.join(OFF)}"
         )
     if found.get("storage") == "warning":
         context.note(

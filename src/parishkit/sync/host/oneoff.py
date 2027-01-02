@@ -251,6 +251,37 @@ WAITS = {
 MOST_SERVICES = 32
 SERVICE = UNIT_PREFIX + r"[a-z0-9-]*\.service"
 SERVICES = f"{SERVICE}(?: {SERVICE}){{0,{MOST_SERVICES - 1}}}"
+# A wait for Sync's running steps to end (``drain``): at most ``$3`` seconds, asking
+# Sync's container every five. The last line of its output is then ``/health``'s
+# answer. With a reason in ``$4`` it first raises the maintenance flag. Once a hook is
+# told to end (Ctrl-C, a lost connection, a stop) it may start nothing, so the call
+# itself lowers the flag, if it is to (``$2``). Each command is in the background, so
+# that bash acts on the signal at once, and not when the command has ended.
+DRAIN = """podman=$1 told=$2 reason=${4-}
+run() { "$@" & wait $!; }
+lower() {
+  trap "" HUP INT TERM
+  [ "$told" != lower ] ||
+    "$podman" exec parishkit-sync parishkit-sync maintenance off
+  exit 1
+}
+trap lower HUP INT TERM
+until=$((SECONDS + $3))
+if [ -n "$reason" ]; then
+  run "$podman" exec parishkit-sync parishkit-sync maintenance on "$reason" ||
+    exit 1
+fi
+while [ $SECONDS -lt $until ]; do
+  run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --idle
+  [ $? = 3 ] || break
+  run sleep 5
+done
+run "$podman" exec parishkit-sync python3 -m parishkit.sync.healthcheck --json"""
+DRAINING = (str(paths.BASH), "-c", DRAIN, "bash", str(paths.PODMAN))
+LOWER, LEAVE = "lower", "leave"
+# How long one such call waits. A tool that is killed leaves its call, which holds
+# the locks until it ends: so the calls are short, and the tool makes one after another.
+TURN = 55
 # systemctl asked to do one thing, ``$2``, to several services, without waiting.
 # One it cannot do it to does not stop the others: a wait tells how each ended.
 ALL = 'exec "$1" --no-block "$2" $3'
@@ -312,6 +343,12 @@ def check(call):
     known = [(*SYSTEMCTL_ALL, verb) for verb in VERBS]
     known += [*WAITS.values(), NOT_ACTIVE]
     if argv[:-1] == (*DRY_RUN, str(paths.GENERATOR)):
+        return
+    if argv[: len(DRAINING)] == DRAINING:
+        told = argv[len(DRAINING) :]
+        raises = len(told) == 3 and told[:2] == (LOWER, "0")
+        if not raises and told not in ((LOWER, str(TURN)), (LEAVE, str(TURN))):
+            raise Unsafe(f"{call.what}: not a wait for Sync's running job")
         return
     if argv[:-1] in known:
         if not re.fullmatch(SERVICES, argv[-1]):

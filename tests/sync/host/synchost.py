@@ -119,7 +119,9 @@ class SyncHost(FakeHost):
         return ended(self.odd.pop(argv[0], said), call)
 
     def _bash(self, argv, call):
-        """Bash, which becomes the quadlet generator, or asks systemctl."""
+        """Bash, which becomes the quadlet generator, or asks systemctl or Sync."""
+        if argv[2] == oneoff.DRAIN:
+            return self.podman.drain(argv, call)
         asks_systemctl = str(paths.SYSTEMCTL) in argv
         return (self.systemctl.through_bash if asks_systemctl else self.quadlet)(
             argv, call
@@ -147,6 +149,8 @@ class SyncHost(FakeHost):
         rebooted.podman.ships = self.podman.ships
         rebooted.podman.networks = self.podman.networks
         rebooted.podman.answers = self.podman.answers
+        rebooted.podman.flag = self.podman.flag
+        rebooted.podman.healthy = dict(self.podman.healthy)
         rebooted.podman.containers = {
             name: Container(container.image, running=False)
             for name, container in self.podman.containers.items()

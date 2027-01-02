@@ -1529,8 +1529,9 @@ failure.
 install the packages, the firewall's ports, the account, the files, the swapfile,
 `multipathd`, the units, the command and the updater's timer; on a repair, that
 what differs from the release is put back, the account, the directories and the
-swapfile too, and that Sync may stop for some minutes, which cuts off a job that
-runs then. An unfinished install always stops a Sync that runs already, and says so.
+swapfile too, and that Sync may stop for some minutes, for which it [waits until a
+running job has ended](#how-a-repair-waits-for-a-job). An unfinished install always
+stops a Sync that runs already, and says the same.
 For another name than the saved one, both warn
 that the old address stops working, and that the new one must be added at the
 sign-in provider first.
@@ -1963,7 +1964,8 @@ installs it later.
    can be refused is refused here, and Sync runs on as it did. One thing is written
    here: a mode of `sync.yaml` that keeps Sync from reading it is put right first.
 2. **[The server itself](#the-server-itself)**, which a running Sync does not notice.
-3. **Behind the hold** (`units.hold_and_stop`): the keyring, the host files, the
+3. **Behind the hold** (`drain.hold_and_stop`, which first [waits for a running
+   job](#how-a-repair-waits-for-a-job)): the keyring, the host files, the
    portal's name. The last needs the record that the second writes.
 
 A first install is always held. **A repair stops Sync only for a reason**, and says
@@ -1988,6 +1990,53 @@ cut left. **A cut before the hold** leaves Sync as it was, with its own files; o
 after it leaves it held. A test does this at every operation and every call, by a
 failure, a signal, a kill and a power cut, for a first install and a repair, and then
 lets the next run finish.
+
+### How a repair waits for a job
+
+Before `setup` stops Sync, it waits until no job runs (`drain`), by [the
+tables of the deployment
+spec](../deployment/spec.md#what-the-updater-does-by-health). While Sync's
+maintenance flag is up, its scheduler starts nothing, and a job that has started goes
+on to its end. At the limit in Sync's own settings Sync stops it itself, and records it
+as interrupted. So:
+
+1. `/health` is asked, and the flag is raised. The reason, which every page shows, says
+   how long this waits, by that answer.
+2. Held calls follow each other, each of at most 55 s. Each asks every 5 s whether a
+   step runs, and ends once none does. After each the run judges the whole answer, and
+   says how long the wait may still take.
+3. At 0 Sync is held and stopped at once, a few seconds after the job's end. The flag is
+   still up, so no run in line has started in between.
+4. Once Sync runs again, `first_start` lowers the flag. The runs in line start then, and
+   a job that missed its time is caught up, once at most, [as after any
+   stop](../jobs/spec.md#missed-times).
+
+The calls are short because a run that is killed leaves its call, which holds the
+server's locks until it ends.
+
+| What happens | The repair |
+|---|---|
+| Sync is stopped, as systemd says | goes on at once |
+| Sync gives no answer for a minute | says that it cannot tell whether a job runs, and goes on: a repair is what such a Sync needs. So also if the flag cannot be raised, as on a full disk |
+| A job that could not be stopped; a Sync that has not known for 10 minutes what runs; somebody who lowers the flag; a job that even Sync does not stop at its limit | lowers the flag and refuses, with what to do. Nothing was stopped, and the jobs go on |
+
+**Whose the flag is** decides who lowers it. The reason of a repair has one form
+(`drain.MINE`), which the run reads from the flag's own file in the container:
+
+| The flag was up before, raised by | This repair |
+|---|---|
+| A repair that was cut off | takes it over, and lowers it at the end, also if nothing has to stop now. It says so |
+| A person, or anything else | waits behind it, and leaves it up, with its reason. It says so before the wait and at the end, with the command that lowers it |
+| An update that was cut short | does not begin: its `changing` record refuses the run. Without that record, as anything else; the updater's next firing lowers its own |
+
+**If the run ends while it waits**, Sync goes on with its jobs:
+
+- **Ctrl-C, a lost connection or a stop.** After a signal a hook may start nothing. So
+  the waiting call itself lowers the flag, for which it has its grace of 10 s. The
+  process tests show it with the real lock holder.
+- **A kill, a power cut, or a signal just between two calls**, or in the second between
+  the job's end and the hold, leaves the flag up, so Sync starts no job. The reason on its pages says what to do: run the installer again.
+  No timer does it, as one does for an update.
 
 ### The server itself
 
@@ -2176,6 +2225,9 @@ summary says to add it there first.
 | not held, and nothing is pending | left alone. Only the subnet of its network is recorded, if Podman has the network. A record that was lost is made anew by `setup` without one, and with another network later nobody could tell which entry of `sync.yaml` is Sync's |
 | not held, but something is pending | refused. `setup` never leaves this, and `migrate` must not run beside a Sync that may run |
 
+At the end, if the maintenance flag is up and a repair's own, it is lowered
+([above](#how-a-repair-waits-for-a-job)).
+
 If Sync was left alone and its network got another subnet since `setup` looked, the run
 is refused, and the next one stops Sync for it. `sync.yaml` is never written under a
 Sync that runs.
@@ -2211,8 +2263,9 @@ database cannot be used, that an upgrade of its settings failed, or a reason tha
 a later release knows. If Sync gives no answer, it is asked once more after 10 s. One
 reason is given, with the command that shows Sync's log.
 That is systemd's journal: Podman may give a unit's container a log driver that
-`podman logs` cannot read. Maintenance mode that is still on, and little room for the
-logs, are only said.
+`podman logs` cannot read. Maintenance mode that is still on, which then somebody else
+turned on, is only said, with its reason and how to turn it off; so is little room for
+the logs.
 
 **`page`** is the portal's own `/health`, which answers 200 whenever Sync is well: also
 before its setup is finished, and in maintenance mode. If no certificate comes, the

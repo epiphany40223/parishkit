@@ -67,8 +67,8 @@ TOOLS: dict[str, build.Tool] = {
     "parishkit-sync-install": build.Tool(
         "parishkit-sync-install",
         named(
-            *("calls", "cosign", "distro", "download", "durable", "entry", "failed"),
-            *("flow", "hooks", "host", "hostfiles", "https", "install"),
+            *("calls", "cosign", "distro", "download", "drain", "durable", "entry"),
+            *("failed", "flow", "hooks", "host", "hostfiles", "https", "install"),
             *("install_config", "install_host", "install_questions"),
             *("install_server", "install_setup", "install_start", "install_steps"),
             *("installer", "jsondata", "layout", "locks", "names", "needs", "oneoff"),

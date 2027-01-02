@@ -229,8 +229,9 @@ def test_the_summary_of_an_install_says_what_will_be_changed(host):
     said = collected(host, NEW, NAME, None)
     # A run that was cut short may have started Sync already.
     stops = (
-        "- Sync, if it runs already, stops for some minutes, and a job that runs then "
-        "is cut off."
+        "- Sync, if it runs already, stops for some minutes. If a job runs then, this "
+        "waits until it has ended, for as long as Sync's settings let an update wait: "
+        "an hour, if nobody changed that, and two at most."
     )
     assert collected(host, UNFINISHED, NAME) == f"{said}\n{stops}"
     assert said.startswith(f"- The portal's public name: {NAME}, at 203.0.113.7 (ch")
