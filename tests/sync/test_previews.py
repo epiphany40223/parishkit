@@ -30,6 +30,7 @@ from parishkit.sync.logbook.models import LogRecord
 from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.secrets import credentials, slots
+from parishkit.sync.secrets.models import Credential
 
 from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, ROSTERS, turn_on
 from .revisions import rewrite_revision
@@ -257,8 +258,10 @@ def test_a_page_sees_only_that_a_credential_is_chosen(monkeypatch):
     opened, unreadable = [], slots.SlotStatus(slots.UNREADABLE)
     monkeypatch.setattr(slots, "status", lambda *a: opened.append(a) or unreadable)
     assert previews.lacking(module) == "" and opened == []
-    assert "has no credential that it can use" in MISSING(module)
+    assert "has no credential that it can use" in previews.refusal(module).message
     assert opened == [(slots.CORE, "parishsoft")]
+    Credential.objects.update(kind="oauth_client")  # chosen for what it was
+    assert "has no credential" in previews.lacking(module)
 
 
 def test_only_a_previews_context_gets_credentials_of_a_module_that_is_off():

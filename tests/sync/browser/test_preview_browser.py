@@ -12,7 +12,7 @@ from parishkit.sync.modules import storage
 
 from ..planned_jobs import GROUPS
 from ..runs_states import FakeLoop
-from .conftest import ENGINES, visit, where
+from .conftest import ENGINES, axe_violations, visit, where
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -24,6 +24,11 @@ NOTIFY, BUTTON, LINE = '[name="cfg:notify"]', "#cf-preview", "#cf-preview-reason
 OURS, NEXT = "office@example.org", "#cf-preview-next"
 SINCE = "You have changed the form since."
 FINISHED = "The Preview has finished."
+# The words of the panel that run over.
+OVER = """() => [...document.querySelectorAll(".cf-preview *")]
+  .filter((each) => !each.closest("thead, .visually-hidden"))
+  .filter((each) => each.clientWidth && each.scrollWidth > each.clientWidth + 1)
+  .map((each) => each.textContent.trim().slice(0, 60))"""
 # What stands above the panel, which nothing may move.
 ABOVE = [NOTIFY, "#cf-save", BUTTON, ".cf-return", "#cf-status"]
 
@@ -66,6 +71,77 @@ def end(changes=1):
             ]
             result.save()
         queue.finish(step, "succeeded", timezone.now())
+
+
+LONG = (
+    "Add a member and make them an owner of the group",
+    "Maximiliana-Alexandrina Featherstonehaugh-Cholmondeley van den Berghe "
+    "<maximiliana.alexandrina.featherstonehaugh-cholmondeley@parish-office.example.org>",
+    "Leads the workgroup Extraordinary Ministers of Holy Communion for the Homebound",
+)
+
+
+def waiting(rule):
+    """It is next in line."""
+
+
+def running(rule):
+    """Its own job is half way."""
+    queue.finish(queue.start_next(timezone.now(), 1), "succeeded", timezone.now())
+    step = queue.start_next(timezone.now(), 1)
+    step.progress = {
+        "phase": "Comparing the members of lectors@example.org",
+        "done": 31,
+        "total": 57,
+        "unit": "members",
+    }
+    step.save()
+
+
+def finished(rule):
+    """Three pages, the first change a long one, more that were cut, errors, and
+    a save since."""
+    end(120)
+    result = PreviewResult.objects.get()
+    result.changes[0], result.dropped = LONG, 1200
+    result.save()
+    own = result.run.steps.get(module=result.module)
+    own.counts, own.summary = {"added": 1320, "errors": 2}, "The group would be large."
+    own.save()
+    base = storage.record_base(GROUPS.module, rule)
+    data = {**RULE, "enabled": False}
+    storage.save_record(GROUPS.module, "rules", rule, data, actor=PAT, base=base)
+
+
+def failed(rule):
+    """Its data could not be had."""
+    step = queue.start_next(timezone.now(), 1)
+    queue.finish(step, "failed", timezone.now(), reason="ParishSoft gave no answer.")
+
+
+def cancelled(rule):
+    """By a person, in line."""
+    queue.cancel(Run.objects.get(), PAT, timezone.now())
+
+
+@pytest.mark.parametrize(
+    "state", [waiting, running, finished, failed, cancelled], ids=lambda s: s.__name__
+)
+def test_each_state_passes_axe_and_fits(page, rule, axe_source, state):
+    """At four widths, and in both schemes at the outer ones."""
+    press(page)
+    state(rule)
+    page.reload()
+    expect(page.locator("section.cf-preview")).to_be_visible()
+    for width in (1440, 768, 390, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        )
+        assert page.evaluate(OVER) == []
+        for scheme in ("light", "dark") if width in (1440, 320) else ():
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            assert axe_violations(page, axe_source) == []
 
 
 def press(page):

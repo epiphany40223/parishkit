@@ -69,7 +69,8 @@
 .cf-preview-reason { font-size: var(--text-sm); color: var(--text-muted); }
 /* Preview's own line: under the buttons, which keep their places. It has room
    for what it says while a Preview is under way (UI-R-011). */
-.cf-actions .cf-preview-reason { order: 1; flex: 1 0 100%; min-height: 1.5em; }
+.cf-actions .cf-preview-reason { order: 1; display: flex; align-items: flex-start; gap: var(--s2); flex: 1 0 100%; min-height: 1.5em; }
+.cf-actions .cf-preview-reason .icon, .cf-actions .cf-preview-reason .spinner { flex: none; margin-top: .15rem; }
 /* The Preview: last on its tab, and as wide as the form. */
 .cf-preview { max-width: 46rem; margin-top: var(--s6); }
 .cf-preview-headline { margin: 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; text-wrap: balance; overflow-wrap: anywhere; }
