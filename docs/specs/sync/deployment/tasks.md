@@ -984,7 +984,7 @@ yet; each row names the task that uses it.
   `upgrade.min_from_version` must be older than the release, and a first
   release has no older one.
 - **A schema reader.** `schema_read` is required, and Sync has no reader and
-  no published fingerprint (11.2).
+  no published fingerprint (11.2a and 11.2b).
 - **Its waits.** An updater's hook gets no `pause`; see
   [How the hooks wait](#how-the-hooks-wait).
 - **Its host checks.** `platforms.findings` refuses a host whose clock is not
@@ -1204,7 +1204,7 @@ today's values, in seconds:
 | `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
-| `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
+| `barrier_on` | the one-off that read the schema removed, if it is there, `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 485 | 600 |
 | `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 14,100 | 14,300 |
 | `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
 | `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered; and if that fails, whether Sync is stopped | 1,705 | 1,800 |
@@ -1581,7 +1581,7 @@ also use; it merges outside the nightly release cutoff.
   the product's values as data; Stewardship's output stays the same byte for
   byte, which a test proves against its fixtures. A product with no earlier
   release gets the floor `0.0.0`. The schema fingerprint is optional for
-  Sync until 11.2, and still required for Stewardship. Tests:
+  Sync until 11.2b, and still required for Stewardship. Tests:
   `test_release_record.py`, and Sync's record read by `releases.record`.
 - [ ] 15.2 **The release assets** (about 850; needs 14.3b, 15.1; shared
   paths: `.github/workflows/`; `Refs #2225`, `Refs #3302`).
@@ -1685,20 +1685,28 @@ also use; it merges outside the nightly release cutoff.
 Until all of this has merged, a later release serves fresh installs only: its
 updater still refuses, so a host that took it over stays as it was.
 
-- [ ] 11.2 **The schema fingerprint** (about 850; needs 15.1; shared paths:
-  `.github/workflows/`; `Refs #2226`). A SQLite reader that gives
-  `parishkit.schema_fingerprint`'s form, in one read-only transaction: columns,
-  indexes and foreign keys from the pragmas, and `sqlite_master`'s text only
-  for checks, triggers and views, as HT-R-044 says; a command that prints it;
-  the release asset, required for Sync from here on; and Sync's own
-  `check_schema` in `published`, the comparison that the engine calls (until
-  now it says "not compared"). The first release has neither command nor asset,
-  so an update from it reads the database with the target's image and logs "not
-  compared", which the engine allows. And the updater's hook `schema_read`, which
-  runs that command (moved here from 13.2c; until then it refuses, and no updater
-  installs). Tests: two fresh databases give the same
-  bytes; a fresh database and one migrated step by step are equal; each kind of
-  change alters one digest.
+- [x] 11.2a **The database's schema is read and compared** (about 1,650, half of it
+  tests; needs 13.5a; `Refs #2226`). `schema_read` (new): SQLite's schema in
+  `parishkit.schema_fingerprint`'s form, in one read-only transaction. Columns, indexes
+  and foreign keys come from the pragmas, and from `sqlite_master`'s text only the
+  facts that [HT-R-044](../../host-tooling/spec.md#the-schema-fingerprint) names. The
+  command `parishkit-sync schema-fingerprint` prints it. The host's `schema` (new) has
+  the updater's hook of that name (moved here from 13.2c), and
+  `published.check_schema` the comparison that the engine calls. Tests: two fresh
+  databases give the same bytes; a fresh database and one migrated step by step are
+  equal; each kind of change alters one digest. Tier L. Decided:
+  - **A release without the command is not compared**, which is logged. It isn't read
+    with the new release's image, as was planned: there is no fingerprint of it to
+    compare with either.
+  - **The words of a difference and the comparison around it are Sync's own for now**,
+    with the same functions and arguments as Stewardship's `host.schema` and
+    `host.published`. They are to be shared after 2027-01-12, when `parishkit.hosttools`
+    can change again.
+- [ ] 11.2b **The schema's fingerprint in each release** (about 300; needs 11.2a and
+  15.2; shared paths: `.github/workflows/`; `Refs #2226`). The release workflow makes
+  it with the release's image, compares an upgrade from the release before, and
+  publishes it signed (HT-R-045). It is required for Sync from here on. Until then
+  every update logs "not compared".
 - [x] 13.2a **A repair waits for the running job** (about 1,100; needs 14.3b;
   `Refs #2225`, `Refs #2226`). **It comes before the first module is installed in
   production**, since without it [a repair](#a-repair-of-a-running-sync) that stops
@@ -1747,7 +1755,7 @@ updater still refuses, so a host that took it over stays as it was.
     complete, but the updater removes the old one before the download. R-DUR-8, 9 and
     11 say so now.
   - **A database over 2 GiB stops updates,** in words that say what to do about it.
-  - **`schema_read` moved to 11.2,** which adds the command that it runs.
+  - **`schema_read` moved to 11.2a,** which adds the command that it runs.
 
   What the next tasks need to know:
   - **13.4b:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
@@ -1965,11 +1973,11 @@ in production, and 15.7 is last.
 | Needed for | Tasks | Pull requests |
 |---|---|---|
 | The first release and the test install | 14.4, 11.1, 12.2, 12.3, 13.1, 14.1, 14.2, 14.3, 15.1, 15.2, 10.1, 15.3, and the version change of 15.5 | 17 |
-| The second release, which updates hosts | 11.2, 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5 (with a and b), 14.5, 15.4, 15.7 | 14 |
+| The second release, which updates hosts | 11.2 (a, b), 13.2 (a, b, c), 13.3 (a, b), 13.4 (a, b), 13.5 (with a and b), 14.5, 15.4, 15.7 | 15 |
 | Later | 11.3, 13.7 (counted as one) | 2 |
 
-That is 33 pull requests, 13.2, 13.5 and 14.2 being three of them each, and 13.1, 13.3, 13.4
-and 14.3 two each. 15.6 is a person's run, not code.
+That is 34 pull requests, 13.2, 13.5 and 14.2 being three of them each, and 11.2, 13.1,
+13.3, 13.4 and 14.3 two each. 15.6 is a person's run, not code.
 [#2225](https://github.com/epiphany40223/parishkit/issues/2225) closes by hand
 once 15.6 has passed and 14.5 has merged. The jobs spec's own tasks are not
 counted.

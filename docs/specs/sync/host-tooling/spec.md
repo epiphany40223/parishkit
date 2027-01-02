@@ -266,7 +266,8 @@ structural tests enforce.
 | `change` | the updater's hooks from the change itself to its end ([The change](#the-change)) |
 | `back` | the updater's hooks that go back: `rollback` and `undo` ([Going back](#going-back)) |
 | `notice` | the updater's hooks that have Sync record how an update ended ([Telling people](#telling-people)) |
-| `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
+| `schema` | the updater's hook that reads the database's schema, and each difference in words ([The schema's check](#the-schemas-check)) |
+| `published` | the updater's releases: which one runs, which to install, its updater fetched, and its schema compared ([The updater](#the-updater)) |
 | `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
@@ -2325,7 +2326,7 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `barrier_on`, `quiesce`, `barrier_off` | [as below](#how-an-update-waits-for-a-job). No run gets there yet |
 | `backup` | copies the database, once Sync is stopped ([The snapshot](#the-snapshot)) |
 | `change`, `start`, `page`, `health`, `resume`, `serving` | the change, and what follows it ([The change](#the-change)). No run gets there yet |
-| `schema_read` | not written yet: it refuses, and makes no call |
+| `schema_read` | reads what tables the database has, before and after the change ([The schema's check](#the-schemas-check)) |
 | `rollback`, `undo` | bring the old release back; only `rollback` also once the database was touched ([Going back](#going-back)) |
 | `notify`, `renotify` | have Sync record how an update ended ([Telling people](#telling-people)) |
 
@@ -2340,7 +2341,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 |---|---|---|
 | `preflight` | looks for what would fail the update, while Sync still runs: a one-off container that is there, a Sync that is held, a `trusted_proxies` in `sync.yaml` that could not get the network's subnet, and a `sync.yaml` that the running or the new release cannot read | refused |
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
-| `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
+| `barrier_on` | removes this run's own one-off that read the schema, if it is still there, and raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
 | `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot), and starts Sync again if it can't | given up: nothing was stopped, and the next try is in the next window |
 | `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log says how Sync is and what to do: for one that is held, to leave it alone; for one that is stopped, how to start it; for one that runs, the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
@@ -2389,6 +2390,45 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
   nothing then.
 - **An image that is not on the server** is not asked, and the log says so. After a
   hand-over the new one is always there, as the updater was taken out of it.
+
+### The schema's check
+
+An update from a database that somebody changed by hand may fail halfway, or pass and
+leave Sync with a fault. So the engine compares what tables there are with what the
+release published ([HT-R-042 to
+HT-R-044](../../host-tooling/spec.md#checks-before-and-after-a-change)), twice:
+
+- **Before anything stops,** with the running release's fingerprint. A difference refuses
+  the update, and the log names up to 50, each with both digests. It also has the command
+  that updates all the same (`--despite-schema`). The new release's record may accept
+  some, exactly by name and digests, with an issue.
+- **After the update,** with the new release's. So far that is only reported.
+
+**Who reads:** the release's own image, by `parishkit-sync schema-fingerprint`, in a
+one-off with the data volume and `sync.yaml`, and with no network and no key. So the
+code that made the published one reads the live one too.
+
+**What is read** is in `parishkit.sync.schema_read`. It takes a definition apart into
+what it means: quotes, case, comments and spaces do not count, and neither does how a
+table came to be. A test holds a fresh database equal to one that went through each
+migration on its own. The reader knows only the clauses that Sync's tables have. Another
+one, as of a later migration, is an error that names the object. It fails the tests until
+the reader knows it.
+
+**What cannot be compared refuses nothing,** as no server may be kept from a fix by this
+check: a release without the command (status 4) or without a fingerprint, one that is not
+verified, or a reading that failed. The log says "not compared", with the reason.
+A reading that Podman left behind is removed again at the barrier. If that fails too, the
+update is given up with nothing stopped, and the log has the command that removes it.
+
+**The one exception** is a reading that cannot be stopped, since it may still act: it
+ends the run with status 2, and the update waits for a person.
+
+**What a word in double quotes means** SQLite decides by what names there are: a text, if
+there is no such name. So the reader keeps the case of such a word, unless it is surely a
+name. **A known limit:** in a view or trigger a word counts as a name if any table or
+alias of the same statement has it, even where SQLite can't see it, so a change of only
+such a text's case isn't seen.
 
 ### The snapshot
 

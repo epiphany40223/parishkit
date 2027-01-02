@@ -60,7 +60,7 @@ WORK=$(mktemp -d)
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
     "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-restore"
-    "$TAG-maintenance")
+    "$TAG-maintenance" "$TAG-schema")
 # A shell command as the root of a container (the runtime may itself run without
 # root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
@@ -299,6 +299,12 @@ case "$got" in
 *) fail "bootstrap answered '$got', expected it to trust $SUBNET" ;;
 esac
 log "ok: create-key, bootstrap, and migrate and collectstatic twice"
+# The schema as an update reads it, here while Sync is down; once more when it runs.
+SCHEMA=$(one_off schema)
+case "$SCHEMA" in
+*'"format":"parishkit-schema-fingerprint"'*'"migrations":{"'*'"product":"sync"'*) ;;
+*) fail "schema-fingerprint answered '$SCHEMA'" ;;
+esac
 
 # The first key as the installer makes it: into a new directory of the host's
 # that belongs to the image's user, mounted at the keyring's path on the host.
@@ -466,6 +472,9 @@ idle
 event smoke true
 event smoke false
 log "ok: maintenance, --json, --idle and host-event"
+got=$(one_off schema)
+[ "$got" = "$SCHEMA" ] || fail "the schema read beside a running Sync differs: $got"
+log "ok: the schema's fingerprint, the same while Sync is down and while it runs"
 
 # Read the log on its own first: a read that fails must fail the run, not
 # leave nothing for the check below to find (fail reports on fd 3).

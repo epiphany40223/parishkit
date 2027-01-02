@@ -48,6 +48,7 @@ HYPHENATED = {
     "rotate-key": "rotate_key",
     "delete-key": "delete_key",
     "host-event": "host_event",
+    "schema-fingerprint": "schema_fingerprint",
 }
 # The updater's commands that undo or record an update, which may be what
 # spoiled the bootstrap file: they read its paths and nothing else of it.

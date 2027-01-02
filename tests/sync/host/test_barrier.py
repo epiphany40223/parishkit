@@ -3,8 +3,8 @@
 First each hook, then whole runs of the shared engine over the fake host, where ``Jobs``
 is Sync's job runner (``test_drain.py``, which also has each row of the spec's tables).
 No released updater gets that far before task 15.7, so these tests lift the one refusal
-for themselves. The database is not read, which is not written yet, and each run is
-given up right after the snapshot (``snapshot``) or, in a resume, at the change
+for themselves. The database's tables are not compared here, and each run is given up
+right after the snapshot (``snapshot``) or, in a resume, at the change
 (``test_change.py`` has whole updates). No test reaches a real Sync, Podman or service.
 """
 
@@ -71,9 +71,9 @@ def host(tmp_path, monkeypatch):
     may install."""
     made = server(tmp_path, monkeypatch, Steps)
     monkeypatch.setattr(before, "INSTALLS", True)
-    monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
+    made.podman.answers["schema-fingerprint"] = no_such_command
     monkeypatch.setitem(before.HOOKS, "backup", given_up)
-    monkeypatch.setitem(before.HOOKS, "change", before.refuses)
+    monkeypatch.setitem(before.HOOKS, "change", refuses)
     made.podman.images.add(TWO.image)
     made.podman.answers["bootstrap"] = bootstrap(made, tmp_path)
     copies(made)
@@ -81,10 +81,20 @@ def host(tmp_path, monkeypatch):
     return made
 
 
+def no_such_command(*_):
+    """What a release answers to a command that only a later one has."""
+    return Outcome(calls.UNKNOWN, b"Unknown command\n")
+
+
+def refuses(*_):
+    """A hook that fails."""
+    raise HookFailed("This updater cannot do that")
+
+
 def given_up(context):
     """The snapshot, and then the end of the run."""
     snapshot.backup(context)
-    before.refuses(context)
+    refuses()
 
 
 def copies(host):
@@ -380,7 +390,8 @@ def test_a_sync_that_cannot_say_what_runs_gives_no_answer(host):
 def test_a_silent_sync_is_asked_again_for_a_minute_and_then_gives_no_answer(host, name):
     silent(host)
     refused(Hook(host), "no answer that can be used .*no HTTP", name)
-    assert [each.argv[-2:] for each in host.calls[1:]][1] == (oneoff.ASK_ONLY, "60")
+    asked = [each.argv[-2:] for each in host.calls]
+    assert asked[2 + (name == "barrier_on")] == (oneoff.ASK_ONLY, "60")
     host.podman._exec = type(host.podman)._exec.__get__(host.podman)
     silent(host, 1, 1)
     assert not before.HOOKS[name](Hook(host))
@@ -401,6 +412,17 @@ def test_the_barriers_reason_says_to_what_and_how_long(host, limit):
     assert barrier.MINE.fullmatch(host.podman.flag)
     assert re.fullmatch(calls.FIELDS["reason"], host.podman.flag)
     assert not drain.MINE.fullmatch(host.podman.flag)
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_the_barrier_removes_this_runs_reading_and_no_others(host, stopped):
+    own, others = oneoff.name(1, RUN_ID), oneoff.name(1, "0" * 16)
+    for name in (own, others):
+        host.podman.containers[name] = Container(ONE.image)
+    if stopped:
+        down(host)
+    barrier.barrier_on(Hook(host))
+    assert own not in host.podman.containers and others in host.podman.containers
 
 
 def test_each_tool_knows_its_own_reason_alone():
@@ -855,17 +877,10 @@ def test_preflights_calls_may_take_longer_than_it_has_which_only_refuses(host):
 # Whole runs.
 
 
-class Source(published.Releases):
-    """The releases, with what a later task writes: no database is compared."""
-
-    def check_schema(self, release_of, live):
-        return "not compared"
-
-
 def run(host, kind=None):
     """One run with ``--now`` of an updater that installs TWO itself, or with
     ``--resume``: its status and what it said."""
-    made = engines(host, Source())
+    made = engines(host, published.Releases())
     made.updater["release"], made.run_id, made.kind = THREE.tag, RUN_ID, kind
     status = made.perform(engine.Wanted(None), None)
     return status, " ".join(made.terminal.getvalue().split())
@@ -894,7 +909,7 @@ def test_a_run_waits_for_the_job_then_stops_sync_and_none_in_line_starts(host):
     ((ran, events, waiting, flag),) = seen
     assert ran == set() and [what for what, _ in events] == ["started", "ended"]
     assert waiting == 2 and flag == OURS
-    assert status != 0 and "cannot do that yet" in said
+    assert status != 0 and "cannot do that" in said
     assert "Still waiting: 1 job runs" in said
     # Given up: Sync runs again, and the jobs in line start.
     jobs.tick(1)
@@ -1027,14 +1042,14 @@ def way_back(host):
 def test_a_resume_has_a_new_snapshot_before_its_change(host, kept):
     failed_change(host, "none", kept)
     status, said = resumed(host)
-    assert status != 0 and "cannot do that yet" in said
+    assert status != 0 and "cannot do that" in said
     assert "Kept Sync's database as it is before the update" in said
     assert way_back(host) == "partial" and copy_of(host) == test_backup.DB
     assert state.held(host.durable())
     # And the next one keeps that, whatever the database has become.
     host.podman.answers["backup"] = lambda *_: pytest.fail("a second copy")
     status, said = resumed(host)
-    assert status != 0 and "cannot do that yet" in said
+    assert status != 0 and "cannot do that" in said
     assert copy_of(host) == test_backup.DB
 
 

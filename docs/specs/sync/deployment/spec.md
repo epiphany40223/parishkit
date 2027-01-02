@@ -533,6 +533,7 @@ later release may add any of them.
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
+| `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing in it | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
 
 An answer is one line of ASCII JSON on standard output; its reader ignores
@@ -570,15 +571,17 @@ the host stops what passes it:
 | `maintenance off` | In the running container, or a one-off while Sync is stopped | 60 s |
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
+| `schema-fingerprint` | A one-off with the data volume and the file, whether Sync runs or not | 60 s |
 | `backup` | A one-off, whether Sync runs or not | 1,800 s |
 | `restore` | A one-off, while Sync is stopped | 1,800 s |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
-mounts and no other (`bootstrap` needs the last alone; in place of the second,
-`backup` has a directory of the image's user at `/parishkit/backup`, and `restore`
-has root's, which the image's user can read, at `/parishkit/restore`, read-only):
+mounts and no other (`bootstrap` needs the last alone, and `schema-fingerprint` not
+the second; in place of the second, `backup` has a directory of the image's user at
+`/parishkit/backup`, and `restore` has root's, which the image's user can read, at
+`/parishkit/restore`, read-only):
 
 - the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
 - the static files' volume, `parishkit-sync-static`, at
@@ -607,6 +610,11 @@ know gives 1, not 4, while the file cannot be read.
   `trusted_proxies`, with this release's default for a key that the file does not
   have; a network is written in its shortest form. The host's tools compare two
   files by it ([Host files](../host-tooling/spec.md#host-files)).
+- **`schema-fingerprint`** prints names and digests, never data or a definition. It
+  opens the database for reading only. While Sync is stopped, SQLite may still leave an
+  empty write-ahead log (`-wal`) and its index (`-shm`) beside it, which the next to
+  open the database uses or removes. It fails (1), and names the object, if it cannot
+  take a definition apart: that is never an answer without the object.
 - **`migrate`** only goes forward. On the database of a newer release it
   changes nothing and still exits 0, so 0 does not say that the database is
   this release's. To go back, restore the snapshot taken before the update

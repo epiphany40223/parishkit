@@ -32,6 +32,7 @@ from parishkit.sync.host import (
     oneoff,
     paths,
     preflight,
+    published,
     release,
     state,
     units,
@@ -46,10 +47,11 @@ from .test_barrier import (
     SHORT,
     TOLD,
     Hook,
-    Source,
     down,
     failed_change,
     longest,
+    no_such_command,
+    refuses,
 )
 from .test_hostfiles import ONE, SHIPPED, TWO, ships
 from .test_install_config import RUN_ID, bootstrap
@@ -139,7 +141,7 @@ def updating(tmp_path, monkeypatch):
     """ONE installed and running, TWO published, and an updater that may install."""
     made = server(tmp_path, monkeypatch, Steps)
     monkeypatch.setattr(before, "INSTALLS", True)
-    monkeypatch.setitem(before.HOOKS, "schema_read", lambda *_: "not read")
+    made.podman.answers["schema-fingerprint"] = no_such_command
     ships(made, TWO, {**NEW_FILES, ADDED.name: b"[Volume]\nVolumeName=added\n"})
     old = b"[Container]\nImage=@CADDY_IMAGE@\n"
     ships(made, ONE, {**SHIPPED, DROPPED.name: old})
@@ -168,7 +170,7 @@ def next_id(host):
 def run(host, kind=None):
     """One run with ``--now`` of an updater that installs TWO itself: its status and
     what it said."""
-    made = engines(host, Source())
+    made = engines(host, published.Releases())
     made.updater["release"], made.run_id, made.kind = THREE.tag, next_id(host), kind
     status = made.perform(engine.Wanted(None), None)
     return status, " ".join(made.terminal.getvalue().split())
@@ -433,7 +435,7 @@ def test_tables_that_differ_after_a_change_are_only_reported(host, monkeypatch):
             return "not compared"
         raise hooks.Differs("One table differs")
 
-    monkeypatch.setattr(Source, "check_schema", differs)
+    monkeypatch.setattr(published.Releases, "check_schema", differs)
     status, said = run(host)
     assert status == 0 and "One table differs" in said and updated(host), said
 
@@ -608,7 +610,7 @@ def recorded(host):
 
 def test_a_person_can_record_what_runs_after_a_failed_change(host, monkeypatch):
     """Going back failed too."""
-    monkeypatch.setitem(before.HOOKS, "rollback", before.refuses)
+    monkeypatch.setitem(before.HOOKS, "rollback", refuses)
     host.podman.healthy["config_upgrades"] = "failed"
     run(host)
     status, said = recorded(host)
@@ -741,7 +743,7 @@ def test_somebody_elses_maintenance_mode_keeps_nothing_from_being_recorded(host)
 
 
 def test_what_runs_is_named_by_its_image_and_held_to_its_record(host):
-    source = Source()
+    source = published.Releases()
     its_run = engines(host, source)
     its_run.state, its_run.store = {"release": ONE.tag}, host.durable()
     its_run.say, its_run.held_call = print, host.run

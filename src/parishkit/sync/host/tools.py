@@ -22,7 +22,10 @@ FROM_SHARED = frozenset(
     | {"selfupdate", "statefiles", "supervise", "syscalls", "timer", "updater"}
     | {"workdir"}
 )
-
+# The one module of neither package that a tool carries: the format of a schema
+# fingerprint and its comparison, which the application uses too (HT-R-044). It imports
+# only the standard library (``test_imports.py``).
+FINGERPRINT = ("parishkit.schema_fingerprint",)
 
 # What each tool's runtime checks say of the systems it is for: Sync's
 # tools support Ubuntu 24.04 alone.
@@ -60,9 +63,10 @@ TOOLS: dict[str, build.Tool] = {
             *("https", "jsondata", "layout", "locks", "names", "needs", "notice"),
             *("oneoff", "output", "paths", "platforms", "policy", "preflight"),
             *("published", "questions", "records", "release", "releases", "resolve"),
-            *("selfupdate", "snapshot", "state", "statefiles", "supervise"),
+            *("schema", "selfupdate", "snapshot", "state", "statefiles", "supervise"),
             *("syscalls", "timer", "units", "update", "updater", "workdir"),
-        ),
+        )
+        + FINGERPRINT,
         f"{HOST}.update",
         platform=PLATFORM,
     ),

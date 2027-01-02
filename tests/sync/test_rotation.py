@@ -450,14 +450,15 @@ def test_the_worker_starts_reencryption(monkeypatch):
 
 
 def test_the_cli_spells_the_commands_with_hyphens():
-    """``parishkit-sync rotate-key``, ``delete-key`` and ``host-event`` reach
-    the commands."""
+    """``parishkit-sync rotate-key``, ``delete-key``, ``host-event`` and
+    ``schema-fingerprint`` reach the commands."""
     from parishkit.sync import cli
 
     assert cli.HYPHENATED == {
         "rotate-key": "rotate_key",
         "delete-key": "delete_key",
         "host-event": "host_event",
+        "schema-fingerprint": "schema_fingerprint",
     }
 
 

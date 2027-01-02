@@ -26,6 +26,7 @@ from parishkit.sync.host import (
     needs,
     oneoff,
     paths,
+    published,
     snapshot,
     state,
     units,
@@ -39,7 +40,6 @@ from .test_barrier import (
     SHORT,
     TOLD,
     Hook,
-    Source,
     longest,
 )
 from .test_change import (
@@ -142,8 +142,10 @@ def test_a_one_off_of_the_run_that_stayed_is_removed_first(host, monkeypatch):
     real, asked = type(host).run, []
 
     def once(self, call):
-        if call.argv[-3:-1] == ("rm", "--force") and oneoff.is_name(call.argv[-1]):
-            asked.append(call.argv[-1])
+        name = call.argv[-1]
+        stays = oneoff.is_name(name) and name in self.podman.containers
+        if call.argv[-3:-1] == ("rm", "--force") and stays:
+            asked.append(name)
             if len(asked) == 1:
                 return ended(Outcome(125, b"Error: storage is busy\n"), call)
         return real(self, call)
@@ -412,7 +414,7 @@ def test_a_job_that_began_since_is_not_cut_off(host, tmp_path):
 
 def by_timer(host):
     """What the timer's run does first with a change that was cut short."""
-    made = engines(host, Source())
+    made = engines(host, published.Releases())
     made.updater["release"], made.run_id = THREE.tag, next_id(host)
     made.by_timer = True
     made.timing = timer.Timing(update.POLICY, True)
