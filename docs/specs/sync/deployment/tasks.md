@@ -1264,7 +1264,7 @@ install comes soon. Numbers that are missing were merged into others.
 **Shared paths** marks a task whose files Stewardship's checks or release
 also use; it merges outside the nightly release cutoff.
 
-#### For the first release (0.0.1) and the test install
+#### For the first release and the test install
 
 - [x] 14.4 **The old installer removed** (deletions, about 10,500 lines, most
   of them tests; needs nothing; `Closes #3559`). First of all, since 11.1
@@ -1303,8 +1303,8 @@ also use; it merges outside the nightly release cutoff.
   `parishkit-sync host-event` reads one bounded JSON event (an update done,
   failed or rolled back) and writes the audit record; the host command offers
   it to no person. Later updaters ask all of these of the release that runs, so
-  the first must have them: after a rollback to 0.0.1, it is 0.0.1 that writes
-  the record. On the host: `paths` gains the shared `StateFiles`, a `Layout`
+  the first must have them: after a rollback to the first release, it is that one
+  that writes the record. On the host: `paths` gains the shared `StateFiles`, a `Layout`
   for each tool with the shared logs, and the host command's own
   `sync-command.log`, since a file of JSON events has one form. `needs` (new):
   Ubuntu 24.04, Podman with its floor, and the endpoints an update reaches.
@@ -1575,14 +1575,25 @@ also use; it merges outside the nightly release cutoff.
   - **15.2** builds the installer as a release asset: the image does not have it.
   - **15.6** tries on a real server what the fakes only say: the packages by apt, the
     ports, the real times, and a whole first install.
-- [ ] 15.1 **The release record for two products** (about 700; needs 13.1;
+- [x] 15.1 **The release record for two products** (about 700; needs 13.1;
   shared paths: Stewardship's nightly release, though not
   `parishkit.hosttools`; `Refs #2225`). `tools/ci/release_record.py` takes
-  the product's values as data; Stewardship's output stays the same byte for
-  byte, which a test proves against its fixtures. A product with no earlier
-  release gets the floor `0.0.0`. The schema fingerprint is optional for
-  Sync until 11.2b, and still required for Stewardship. Tests:
-  `test_release_record.py`, and Sync's record read by `releases.record`.
+  the product's values as data (`PRODUCTS`). Without a product it is
+  Stewardship's, as `release.yml` and `release.sh` call it, and writes its
+  published records again byte for byte; a test holds it to them. Sync's own
+  tools read its record (`tests/sync/host/test_release_record.py`). Decided:
+  - **The product is named, never guessed from the tag:** `--product sync`,
+    before the command.
+  - **The first release says that none came before it:** `--previous none`. Only
+    Sync may. The floor is `0.0.0`.
+
+  What later tasks need to know:
+  - **15.2** writes the image's answer for `--services` from its label
+    `io.parishkit.sync.caddy-image`, as `{"caddy": IMAGE}`.
+  - **11.2b** sets `fingerprint` in Sync's entry. From then on `--fingerprint` is
+    required.
+  - **A new major version of Sync** is refused until there is a file of manual
+    prerequisites like Stewardship's.
 - [ ] 15.2 **The release assets** (about 850; needs 14.3b, 15.1; shared
   paths: `.github/workflows/`; `Refs #2225`, `Refs #3302`).
   `sync-release.yml` builds and attests the installer, the one-command script
@@ -1638,7 +1649,7 @@ also use; it merges outside the nightly release cutoff.
 - [ ] 15.5 **The first release** (`Refs #2225`). **Waits for the
   Administrator's go-ahead**, and only the Administrator gives it, for every
   step: the rehearsal, which publishes an image; the pull request that sets
-  the version to 0.0.1; and merging the release pull request. Before it: all
+  its version; and merging the release pull request. Before it: all
   of this group, and a dry run.
 - [ ] 15.6 **The real test install** (`Refs #2225`, `Refs #2226`). **Waits
   for the Administrator's go-ahead and for a server to throw away.** On a
@@ -1922,7 +1933,7 @@ updater still refuses, so a host that took it over stays as it was.
   R-REF-4, 6, R-OTH-12. Tier L, with the power-cut sweep.
 - [ ] 15.4 **A whole update in CI** (about 1,200; needs 15.3, 13.5, 14.5;
   shared paths: `.github/workflows/`; `Refs #2226`). On the same machine: an
-  update **from 0.0.1**, by the hand-over of its own updater, built from its
+  update **from the first release**, by the hand-over of its own updater, built from its
   tag with the test's stand-in pin, since a published one accepts only signed
   releases; a release that never turns healthy, rolled back; an update killed
   while files are copied, undone by the next run; one killed during `migrate`,

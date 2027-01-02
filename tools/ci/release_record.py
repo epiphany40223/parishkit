@@ -1,11 +1,24 @@
 #!/usr/bin/env python3
-"""Stewardship's release record: write it, and check it as a downloader does.
+"""A release record, Stewardship's or Sync's: write it, and check it as a
+downloader does.
 
 The host-tooling spec (docs/specs/host-tooling/spec.md) says what a release
 carries ("Release assets", HT-R-007), what its record holds ("The release
 record") and how a host checks it ("Verification", steps 3 and 4). #3216's
 first slice gives Stewardship's release workflow those assets; this script
 holds the record's rules, so that the workflow and its tests share them.
+
+Each product's values are one entry of PRODUCTS. The record is Stewardship's,
+and everything below is said of it, unless the first argument names another:
+
+    release_record.py --product sync COMMAND ...
+
+The product is never guessed from a tag, so a tag of another one is refused.
+Sync (task 15.1 of docs/specs/sync/deployment/tasks.md) differs in this: its
+image pins Caddy alone; it has no schema fingerprint until task 11.2, so
+--fingerprint is no argument of its and SHA256SUMS names three files; its floor
+is 0.0.0; it has no file of manual prerequisites yet, so a new major version is
+refused; and --previous none says that no release came before.
 
     release_record.py write --tag TAG --image IMAGE --services FILE
         --updater-sha256 SHA256 --previous TAG --fingerprint FILE
@@ -95,6 +108,8 @@ import re
 import sys
 import tomllib
 import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,14 +155,6 @@ SERVICES = {
     "valkey": "valkey_image",
     "caddy": "caddy_image",
 }
-FIELDS = (
-    "product",
-    "version",
-    "stewardship_image",
-    *SERVICES.values(),
-    "upgrade",
-    "updater",
-)
 UPGRADE = ("min_from_version", "manual_prerequisites")
 # Each major version's manual prerequisites, committed (P-16, #3517).
 PREREQUISITES = ROOT / "tools" / "stewardship-release-prerequisites.toml"
@@ -172,16 +179,122 @@ SUMS_LINE = re.compile(r"([0-9a-f]{64})  (\S+)")
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
 
+@dataclass(frozen=True)
+class Product:
+    """What of a release record is one product's own.
+
+    ``prefixes`` are those of its release tags, the one new tags get first. Its
+    image is ``image_field``, from ``repository``; ``services`` are the others, as
+    SERVICES, each of the form ``pinned``. ``floor``, ``unpublished`` and
+    ``prerequisites`` (a file, or None) are asked when they are needed;
+    ``floor_home`` says where a person changes the floor. ``fingerprint`` is
+    whether its releases have one, and ``first`` whether one may have no release
+    before it."""
+
+    name: str
+    title: str
+    prefixes: tuple[str, ...]
+    repository: str
+    image_field: str
+    services: dict[str, str]
+    pinned: re.Pattern
+    updater_path: str
+    installer: str
+    floor: Callable[[], str]
+    floor_home: str
+    unpublished: Callable[[], tuple[str, ...]]
+    prerequisites: Callable[[], Path | None]
+    fingerprint: bool = True
+    first: bool = False
+
+    @property
+    def fields(self):
+        """The record's fields, in its order."""
+        return (
+            "product",
+            "version",
+            self.image_field,
+            *self.services.values(),
+            "upgrade",
+            "updater",
+        )
+
+    def owns(self, image):
+        """Whether ``image`` is this product's own, by its digest."""
+        found = re.escape(self.repository) + "@sha256:[0-9a-f]{64}"
+        return isinstance(image, str) and re.fullmatch(found, image) is not None
+
+    def tag(self, version):
+        """The tag of its release ``version``."""
+        return self.prefixes[0] + version
+
+
+STEWARDSHIP = Product(
+    name=PRODUCT,
+    title="Stewardship",
+    prefixes=release_tags.PREFIXES,
+    repository=REPOSITORY,
+    image_field="stewardship_image",
+    services=SERVICES,
+    pinned=BY_DIGEST,
+    updater_path=UPDATER_PATH,
+    installer=INSTALLER,
+    floor=lambda: release_tags.UPGRADE_FLOOR,
+    floor_home=FLOOR_HOME,
+    unpublished=lambda: release_tags.UNPUBLISHED_TAGS,
+    prerequisites=lambda: PREREQUISITES,
+)
+# Sync's are held to its own tools' (src/parishkit/sync/host/release.py and
+# paths.py) by tests/sync/host/test_release_record.py.
+SYNC = Product(
+    name="sync",
+    title="Sync",
+    prefixes=(release_tags.SYNC_TAG_PREFIX,),
+    repository="ghcr.io/epiphany40223/parishkit-sync",
+    image_field="sync_image",
+    services={"caddy": "caddy_image"},
+    pinned=re.compile(
+        r"docker\.io/library/caddy(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?"
+        r"@sha256:[0-9a-f]{64}"
+    ),
+    updater_path="/usr/local/share/parishkit-sync/parishkit-sync-update",
+    installer="parishkit-sync-install",
+    floor=lambda: "0.0.0",
+    floor_home="SYNC in tools/ci/release_record.py",
+    unpublished=tuple,
+    prerequisites=lambda: None,
+    fingerprint=False,
+    first=True,
+)
+PRODUCTS = {product.name: product for product in (STEWARDSHIP, SYNC)}
+# The record's fields, in its order: Stewardship's, for its own tests.
+FIELDS = STEWARDSHIP.fields
+# What ``--previous`` is for a product's first release.
+NO_RELEASE = "none"
+
+
 class Refused(Exception):
     """The record cannot be written or used: the message says why."""
 
 
-def version_of(tag, prefixes=(release_tags.TAG_PREFIX,)):
-    """The dotted version of a release tag under one of prefixes."""
-    match = release_tags.TAG_RE.fullmatch(tag)
-    if not match or match.group("prefix") not in prefixes:
-        raise Refused(f"{tag!r} is not a Stewardship release tag")
-    return tag.removeprefix(match.group("prefix"))
+def version_of(tag, product=STEWARDSHIP, *, earlier=False):
+    """The dotted version of a release tag of product: one that new releases
+    get, or, for an earlier release, any that it has had."""
+    for prefix in product.prefixes if earlier else product.prefixes[:1]:
+        version = tag.removeprefix(prefix)
+        if version != tag and VERSION.fullmatch(version):
+            return version
+    raise Refused(f"{tag!r} is not a {product.title} release tag")
+
+
+def previous_version(args):
+    """The dotted version of the release before this one. For a product's
+    first, that is its floor, which no release has.
+    """
+    product = args.product
+    if product.first and args.previous == NO_RELEASE:
+        return product.floor()
+    return version_of(args.previous, product, earlier=True)
 
 
 def parts(version):
@@ -210,36 +323,35 @@ def strict_json(data, what):
         raise Refused(f"{what} is not strict JSON: {error}") from None
 
 
-def service_images(path):
+def service_images(path, product=STEWARDSHIP):
     """The service images the image pins, by the record's field names, from
     the JSON it printed; each must be by digest."""
     answer = strict_json(Path(path).read_bytes(), str(path))
-    if not isinstance(answer, dict) or sorted(answer) != sorted(SERVICES):
-        raise Refused(f"{path} does not name exactly {', '.join(SERVICES)}")
+    services = product.services
+    if not isinstance(answer, dict) or sorted(answer) != sorted(services):
+        raise Refused(f"{path} does not name exactly {', '.join(services)}")
     for service, image in answer.items():
-        if not (isinstance(image, str) and BY_DIGEST.fullmatch(image)):
+        if not (isinstance(image, str) and product.pinned.fullmatch(image)):
             raise Refused(f"the image pins {service} as {image!r}, not by digest")
-    return {SERVICES[service]: image for service, image in answer.items()}
+    return {services[service]: image for service, image in answer.items()}
 
 
-def problem(record, version):
+def problem(record, version, product=STEWARDSHIP):
     """What is wrong with a release record for version, or None."""
     if not isinstance(record, dict):
         return "it is not a JSON object"
-    if sorted(record) != sorted(FIELDS):
+    if sorted(record) != sorted(product.fields):
         found = ", ".join(sorted(record)) or "none"
-        return f"its fields are {found}, not {', '.join(FIELDS)}"
-    if record["product"] != PRODUCT:
-        return f"it is for the product {record['product']!r}, not {PRODUCT}"
+        return f"its fields are {found}, not {', '.join(product.fields)}"
+    if record["product"] != product.name:
+        return f"it is for the product {record['product']!r}, not {product.name}"
     if record["version"] != version:
         return f"it is for version {record['version']!r}, not {version}"
-    if not (
-        isinstance(record["stewardship_image"], str)
-        and APPLICATION.fullmatch(record["stewardship_image"])
-    ):
-        return f"stewardship_image is not {REPOSITORY} by its digest"
-    for field in SERVICES.values():
-        if not (isinstance(record[field], str) and BY_DIGEST.fullmatch(record[field])):
+    if not product.owns(record[product.image_field]):
+        return f"{product.image_field} is not {product.repository} by its digest"
+    for field in product.services.values():
+        image = record[field]
+        if not (isinstance(image, str) and product.pinned.fullmatch(image)):
             return f"{field} is not an image by its digest"
     upgrade = record["upgrade"]
     if not isinstance(upgrade, dict) or sorted(upgrade) != sorted(UPGRADE):
@@ -252,20 +364,20 @@ def problem(record, version):
     reason = prerequisites_problem(upgrade["manual_prerequisites"])
     if reason:
         return f"upgrade.manual_prerequisites {reason}"
-    return updater_problem(record["updater"], version)
+    return updater_problem(record["updater"], version, product)
 
 
-def updater_problem(updater, version):
+def updater_problem(updater, version, product=STEWARDSHIP):
     """What is wrong with a record's ``updater`` for version, or None: the
-    zipapp at UPDATER_PATH, of this release, accepting UPDATER_HANDOFFS, by
+    zipapp at the product's path, of this release, accepting UPDATER_HANDOFFS, by
     a sha256."""
     if not isinstance(updater, dict) or sorted(updater) != sorted(UPDATER):
         return f"updater does not hold exactly {', '.join(UPDATER)}"
     if not (isinstance(updater["sha256"], str) and SHA256.fullmatch(updater["sha256"])):
         return "updater.sha256 is not a sha256"
     wanted = {
-        "path": UPDATER_PATH,
-        "release": f"{release_tags.TAG_PREFIX}{version}",
+        "path": product.updater_path,
+        "release": product.tag(version),
         "handoffs": list(UPDATER_HANDOFFS),
     }
     for field, value in wanted.items():
@@ -354,34 +466,40 @@ def prerequisites(path=None):
     return found
 
 
-def upgrade(version, previous):
+def upgrade(version, previous, product=STEWARDSHIP):
     """The record's upgrade field for version, whose previous release is
     previous (both dotted): the floor, and any manual prerequisites.
 
     The module docstring gives the rules; a release that breaks one is
     refused, naming the file to change.
     """
-    floor = release_tags.UPGRADE_FLOOR
+    floor, home = product.floor(), product.floor_home
     if not (isinstance(floor, str) and VERSION.fullmatch(floor)):
-        raise Refused(f"the floor, {floor!r} ({FLOOR_HOME}), is not a version")
-    if release_tags.tag_for(floor) in release_tags.UNPUBLISHED_TAGS:
+        raise Refused(f"the floor, {floor!r} ({home}), is not a version")
+    if product.tag(floor) in product.unpublished():
         raise Refused(
-            f"the floor, {floor} ({FLOOR_HOME}), was never published: no host runs it"
+            f"the floor, {floor} ({home}), was never published: no host runs it"
         )
     if parts(previous) >= parts(version):
         raise Refused(f"{previous} is not older than {version}")
     if parts(floor) > parts(previous):
         raise Refused(
-            f"the floor, {floor} ({FLOOR_HOME}), is newer than {previous}, the "
+            f"the floor, {floor} ({home}), is newer than {previous}, the "
             f"release before {version}: it must be a release no newer than that"
         )
     lowest, major = parts(floor)[0], parts(version)[0]
-    table = prerequisites()
+    where = product.prerequisites()
+    table = {} if where is None else prerequisites(where)
     # Every major version above the floor's was released with its table
     # (each one's first release needed it), so a missing one is a mistake.
     missing = [m for m in range(lowest + 1, major + 1) if m not in table]
+    if missing and where is None:
+        raise Refused(
+            f"{version} is of major version {major}, above the floor's ({floor}), "
+            f"and {product.title} has no file of manual prerequisites yet: make one, "
+            f"as {PREREQUISITES.name} is, and name it in PRODUCTS"
+        )
     if missing:
-        where = PREREQUISITES
         if where.is_relative_to(ROOT):
             where = where.relative_to(ROOT)
         tables = ", ".join(f"[major.{m}]" for m in missing)
@@ -402,7 +520,7 @@ def upgrade(version, previous):
         raise Refused(
             f"{version} would install over {floor}, of major version {lowest}, "
             f"without the manual prerequisites of major version {names}: raise "
-            f"the floor ({FLOOR_HOME}) to the first published {passed[-1]}.x release"
+            f"the floor ({home}) to the first published {passed[-1]}.x release"
         )
     # A new major version's table exists (missing, above, refused it).
     return {
@@ -424,12 +542,12 @@ def check_fingerprint(data, version):
         raise Refused(f"{FINGERPRINT} lists no migrations or no tables")
 
 
-def installer_name(version):
+def installer_name(version, product=STEWARDSHIP):
     """The installer's name as an asset of the release of this version."""
-    return f"{INSTALLER}-{version}.pyz"
+    return f"{product.installer}-{version}.pyz"
 
 
-def check_installer(data, version):
+def check_installer(data, version, product=STEWARDSHIP):
     """Refuse bytes that aren't this release's installer: a zipapp that the
     build tool (src/parishkit/hosttools/build.py) stamped with its name and
     version, as it installs only the release it is stamped with."""
@@ -438,23 +556,24 @@ def check_installer(data, version):
             main = archive.read("__main__.py").decode("ascii")
     except (zipfile.BadZipFile, KeyError, ValueError) as error:
         raise Refused(f"the installer is not a zipapp: {error}") from None
-    if f"    run({INSTALLER!r}, " not in main or f", {version!r},\n" not in main:
-        raise Refused(f"the installer is not {INSTALLER} of {version}")
+    name = product.installer
+    if f"    run({name!r}, " not in main or f", {version!r},\n" not in main:
+        raise Refused(f"the installer is not {name} of {version}")
 
 
-def script_name(version):
+def script_name(version, product=STEWARDSHIP):
     """The one-command script's name as an asset of the release (#3215)."""
-    return f"{INSTALLER}-{version}.sh"
+    return f"{product.installer}-{version}.sh"
 
 
-def check_script(data, version, installer):
+def check_script(data, version, installer, product=STEWARDSHIP):
     """Refuse bytes that aren't the one-command script of this release and of
     ``installer``, its installer's bytes (host-tooling spec, HT-R-008): once
     published, a script with another sha256 could only ever refuse."""
     text = data.decode("ascii", "replace")
     wanted = {
         "release": version,
-        "installer": installer_name(version),
+        "installer": installer_name(version, product),
         "installer_sha256": hashlib.sha256(installer).hexdigest(),
     }
     for name, value in wanted.items():
@@ -468,39 +587,37 @@ def check_script(data, version, installer):
 def write(args):
     """Write the record, the fingerprint, the installer, the one-command
     script and SHA256SUMS, each new."""
-    version = version_of(args.tag)
-    previous = version_of(args.previous, release_tags.PREFIXES)
-    if not APPLICATION.fullmatch(args.image):
-        raise Refused(f"{args.image!r} is not {REPOSITORY} by its digest")
+    product = args.product
+    version = version_of(args.tag, product)
+    previous = previous_version(args)
+    if not product.owns(args.image):
+        raise Refused(f"{args.image!r} is not {product.repository} by its digest")
     record = {
-        "product": PRODUCT,
+        "product": product.name,
         "version": version,
-        "stewardship_image": args.image,
-        **service_images(args.services),
-        "upgrade": upgrade(version, previous),
+        product.image_field: args.image,
+        **service_images(args.services, product),
+        "upgrade": upgrade(version, previous, product),
         "updater": {
-            "path": UPDATER_PATH,
+            "path": product.updater_path,
             "sha256": args.updater_sha256,
             "release": args.tag,
             "handoffs": list(UPDATER_HANDOFFS),
         },
     }
-    reason = problem(record, version)
+    reason = problem(record, version, product)
     if reason:
         raise Refused(f"the record for {args.tag} would be wrong: {reason}")
-    fingerprint = read(args.fingerprint, FINGERPRINT_LIMIT)
-    check_fingerprint(fingerprint, version)
+    files = {NAME: (json.dumps(record, indent=2) + "\n").encode()}
+    if product.fingerprint:
+        files[FINGERPRINT] = read(args.fingerprint, FINGERPRINT_LIMIT)
+        check_fingerprint(files[FINGERPRINT], version)
     installer = read(args.installer, INSTALLER_LIMIT)
-    check_installer(installer, version)
+    check_installer(installer, version, product)
     script = read(args.script)
-    check_script(script, version, installer)
-    data = (json.dumps(record, indent=2) + "\n").encode()
-    files = {
-        NAME: data,
-        FINGERPRINT: fingerprint,
-        installer_name(version): installer,
-        script_name(version): script,
-    }
+    check_script(script, version, installer, product)
+    files[installer_name(version, product)] = installer
+    files[script_name(version, product)] = script
     files[SUMS] = "".join(
         f"{hashlib.sha256(content).hexdigest()}  {name}\n"
         for name, content in files.items()
@@ -511,6 +628,7 @@ def write(args):
             stream.write(content)
     # The record just written must pass what a downloader checks.
     written = argparse.Namespace(
+        product=product,
         dir=args.out,
         tag=args.tag,
         image=args.image,
@@ -532,42 +650,45 @@ def read(path, limit=LIMIT):
 def check(args):
     """Check a release's SHA256SUMS and the files it names as a downloader
     does; return the application image."""
-    version = version_of(args.tag)
+    product = args.product
+    version = version_of(args.tag, product)
     folder = Path(args.dir)
     lines = read(folder / SUMS).decode("ascii", "replace").splitlines()
     named = [SUMS_LINE.fullmatch(line) for line in lines]
-    installer, script = installer_name(version), script_name(version)
-    wanted = [NAME, FINGERPRINT, installer, script]
+    installer, script = (
+        installer_name(version, product),
+        script_name(version, product),
+    )
+    limits = {NAME: LIMIT, installer: INSTALLER_LIMIT, script: LIMIT}
+    wanted = [NAME, installer, script]
+    if product.fingerprint:
+        limits[FINGERPRINT] = FINGERPRINT_LIMIT
+        wanted.insert(1, FINGERPRINT)
     if [line and line.group(2) for line in named] != wanted:
         raise Refused(
-            f"{SUMS} does not name exactly {NAME}, {FINGERPRINT}, {installer} and "
+            f"{SUMS} does not name exactly {', '.join(wanted[:-1])} and "
             f"{script}, each as 'SHA256  NAME'"
         )
-    data = (
-        read(folder / NAME),
-        read(folder / FINGERPRINT, FINGERPRINT_LIMIT),
-        read(folder / installer, INSTALLER_LIMIT),
-        read(folder / script),
-    )
-    for line, content in zip(named, data, strict=True):
+    data = {name: read(folder / name, limits[name]) for name in wanted}
+    for line, content in zip(named, data.values(), strict=True):
         if hashlib.sha256(content).hexdigest() != line.group(1):
             raise Refused(f"{line.group(2)}'s sha256 is not the one {SUMS} names")
-    record = strict_json(data[0], NAME)
-    reason = problem(record, version)
+    record = strict_json(data[NAME], NAME)
+    reason = problem(record, version, product)
     if reason:
         raise Refused(f"{NAME} of {args.tag} cannot be used: {reason}")
-    check_fingerprint(data[1], version)
-    check_installer(data[2], version)
-    check_script(data[3], version, data[2])
-    if args.image is not None and record["stewardship_image"] != args.image:
-        raise Refused(
-            f"{NAME} names {record['stewardship_image']}, not the pushed {args.image}"
-        )
+    if product.fingerprint:
+        check_fingerprint(data[FINGERPRINT], version)
+    check_installer(data[installer], version, product)
+    check_script(data[script], version, data[installer], product)
+    image = record[product.image_field]
+    if args.image is not None and image != args.image:
+        raise Refused(f"{NAME} names {image}, not the pushed {args.image}")
     if args.services is not None:
-        for field, image in service_images(args.services).items():
-            if record[field] != image:
+        for field, pinned in service_images(args.services, product).items():
+            if record[field] != pinned:
                 raise Refused(
-                    f"{NAME}'s {field} is {record[field]}, but the image pins {image}"
+                    f"{NAME}'s {field} is {record[field]}, but the image pins {pinned}"
                 )
     found = record["updater"]["sha256"]
     if args.updater_sha256 is not None and found != args.updater_sha256:
@@ -575,26 +696,34 @@ def check(args):
             f"{NAME}'s updater.sha256 is {found}, but the pushed image's updater "
             f"is {args.updater_sha256!r}"
         )
-    return record["stewardship_image"]
+    return image
 
 
 def floor(args):
     """Check the upgrade field the record will hold; return the floor's
     release tag."""
-    version = version_of(args.tag)
-    previous = version_of(args.previous, release_tags.PREFIXES)
-    found = upgrade(version, previous)
+    product = args.product
+    version = version_of(args.tag, product)
+    found = upgrade(version, previous_version(args), product)
     print(
         f"{args.tag} installs over {found['min_from_version']} or later; "
         f"manual prerequisites: {json.dumps(found['manual_prerequisites'])}",
         file=sys.stderr,
     )
-    return release_tags.tag_for(found["min_from_version"])
+    return product.tag(found["min_from_version"])
 
 
 def main(argv=None):
     """Run one subcommand; the module docstring describes each."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    argv = sys.argv[1:] if argv is None else list(argv)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    product = STEWARDSHIP
+    if argv[:1] == ["--product"]:
+        # Read apart from the rest, so that no command's arguments change.
+        name = "".join(argv[1:2])
+        if name not in PRODUCTS:
+            parser.error(f"--product: {name!r} is none of {', '.join(PRODUCTS)}")
+        product, argv = PRODUCTS[name], argv[2:]
     sub = parser.add_subparsers(dest="command", required=True)
     lowest = sub.add_parser("floor")
     lowest.add_argument("--tag", required=True)
@@ -605,7 +734,8 @@ def main(argv=None):
     make.add_argument("--services", required=True)
     make.add_argument("--updater-sha256", required=True)
     make.add_argument("--previous", required=True)
-    make.add_argument("--fingerprint", required=True)
+    if product.fingerprint:
+        make.add_argument("--fingerprint", required=True)
     make.add_argument("--installer", required=True)
     make.add_argument("--script", required=True)
     make.add_argument("--out", required=True)
@@ -616,6 +746,7 @@ def main(argv=None):
     look.add_argument("--services")
     look.add_argument("--updater-sha256")
     args = parser.parse_args(argv)
+    args.product = product
     run = {"floor": floor, "write": write, "check": check}[args.command]
     try:
         answer = run(args)

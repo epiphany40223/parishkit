@@ -567,6 +567,8 @@ DOCS_ROOT_NAMERS = {
     # Checks that a manual prerequisite's guide is one named file under
     # docs/ (#3517); it walks nothing.
     "tools/ci/release_record.py": "guide path",
+    # Links docs/ beside a copy of that tool, as release.sh copies it.
+    "tests/stewardship/test_release_record.py": "the files of release.sh",
     # Reads Sync's prototypes; Sync's run collects it too.
     "tests/test_prototypes.py": "prototypes",
 }
