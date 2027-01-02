@@ -869,7 +869,11 @@ jobs:
         # lane is the whole run without the first's paths, so a new file is
         # always in one of them, and in one only (test_ci_affected.py). They
         # share nothing: the test database is in memory, and each lane has a
-        # temporary directory of its own.
+        # temporary directory of its own. The second runs in the foreground:
+        # bash ignores SIGINT in what it starts in the background, and
+        # child_start.py starts a child in another way where one is ignored,
+        # so the direct way, production's, would go untested. The host
+        # tools' tests only have a made-up machine's signals.
         run: |
           lane() {
             # Run one lane (NAME PYTEST-ARGUMENTS...), each line of its
@@ -888,12 +892,10 @@ jobs:
           }
           lane host tests/hosttools tests/sync/host &
           host=$!
-          lane others tests --ignore=tests/hosttools --ignore=tests/sync/host &
-          others=$!
-          # Wait for both, so that one's failure doesn't hide the other's.
+          # Both end, so that one's failure doesn't hide the other's.
           status=0
+          lane others tests --ignore=tests/hosttools --ignore=tests/sync/host || status=1
           wait "$host" || status=1
-          wait "$others" || status=1
           exit "$status"
 
   # Sync's host process tests (tier P, #2225; host-tooling spec, Tiers):

@@ -1819,21 +1819,23 @@ def test_sync_tests_are_their_own_job_outside_validate():
     assert "--require-no-skips" in command
     # Two lanes at once (#4553). The second is the whole run without exactly
     # the first's paths, so each test is in one of them, and in one only.
-    host, others = (
-        line.split()[2:-1]
-        for line in run.splitlines()
-        if line.startswith("lane ") and line.endswith(" &")
-    )
-    assert host == ["tests/hosttools", "tests/sync/host"]
-    assert others == ["tests", *(f"--ignore={path}" for path in host)]
+    # It is in the foreground, where SIGINT isn't ignored, as child_start.py's
+    # direct start needs it.
+    host = ["tests/hosttools", "tests/sync/host"]
+    others = ["tests", *(f"--ignore={path}" for path in host)]
     assert all((ROOT / path).is_dir() for path in host)
-    assert run.splitlines()[-4:] == [
+    lines = [line for line in run.splitlines() if not line.startswith("#")]
+    assert lines[lines.index("}") + 1 :] == [
+        f"lane host {' '.join(host)} &",
+        "host=$!",
         "status=0",
+        f"lane others {' '.join(others)} || status=1",
         'wait "$host" || status=1',
-        'wait "$others" || status=1',
         'exit "$status"',
     ]
-    assert int(sync["steps"][-1]["env"]["LANE_LIMIT"]) < sync["timeout-minutes"] * 60
+    # With the 30 s after which a lane is killed, and a minute for the setup.
+    limit = int(sync["steps"][-1]["env"]["LANE_LIMIT"])
+    assert limit + 30 + 60 <= sync["timeout-minutes"] * 60
     assert needed_by(jobs, "sync-tests") == ["sync"]
 
 
@@ -1878,7 +1880,7 @@ def test_a_failure_in_either_lane_of_sync_tests_fails_it(tmp_path, failing):
         assert f"[{lane}] END exit " in result.stdout
         if failing != "output":
             assert f"[{lane}] ran -m pytest tests" in result.stdout
-            limited = f"[{lane}] limit --kill-after=30 {step['env']['LANE_LIMIT']}\n"
+            limited = f"[{lane}] limit --kill-after=30 {step['env']['LANE_LIMIT']}"
             assert limited in result.stdout
 
 
