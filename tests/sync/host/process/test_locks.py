@@ -131,7 +131,8 @@ def gone(pid):
     parent, the container's init, has yet to reap, does not run)."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_bytes()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
+        # The second is ESRCH: it was reaped between the open and the read.
         return True
     return stat.rsplit(b")", 1)[1].split()[0] in (b"Z", b"X")
 
@@ -673,7 +674,7 @@ def main_thread_gone(pid):
             return False
         tasks = Path(f"/proc/{pid}/task")
         return any(not gone(f"{pid}/task/{task.name}") for task in tasks.iterdir())
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 
