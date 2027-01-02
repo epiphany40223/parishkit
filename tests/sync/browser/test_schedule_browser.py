@@ -59,6 +59,18 @@ def test_a_field_that_is_used_chooses_its_phrase(page, app):
     assert abs(height_on_page(save) - top) < 0.5
 
 
+def test_back_to_what_is_saved_by_typing_it(page, app):
+    """The phrase is chosen before the form is compared: nothing is left to save."""
+    setting(GROUPS, schedule="every 4h")
+    visit(page, app.url(TAB))
+    save = page.locator("#sched-save-sync")
+    page.check("#sched-sync-kind-daily")
+    expect(save).not_to_have_attribute("aria-disabled", "true")
+    page.fill("#sched-sync-hours", "4")
+    expect(chosen(page)).to_have_value("hours")
+    expect(save).to_have_attribute("aria-disabled", "true")
+
+
 def test_save_in_place(page, app):
     """The next run follows, the focus stays, and nothing is left to save."""
     visit(page, app.url(TAB))
@@ -119,6 +131,16 @@ def test_the_modules_own_values(page, app):
     assert job_settings.saved(GROUPS).schedule == "every 1h"
     page.click("#sched-own-sync")
     expect(line).to_have_text("These are the defaults already.")
+
+
+def test_the_modules_own_values_say_what_they_mean(page, app):
+    """As any other edit does."""
+    setting(GROUPS, schedule="daily 07:00")
+    visit(page, app.url(TAB))
+    means = page.locator("#sched-means-sync")
+    expect(means).not_to_contain_text("If you save this")
+    page.click("#sched-own-sync")
+    expect(means).to_contain_text("If you save this")
 
 
 def test_unsaved_edits_are_asked_about(page, app):
