@@ -859,7 +859,44 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
 
       - name: Sync tests
-        run: python -m pytest tests --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -q
+        env:
+          # Each lane's own limit in seconds, so that a hung lane is named in
+          # the log instead of ending in the job's limit, which keeps none.
+          LANE_LIMIT: "780"
+        # Two lanes at once (#4553): the host tools' tests, and all others.
+        # One after another they took 680-850 s on January 1, 2027, and one
+        # job was cancelled at its limit as its last test ended. The second
+        # lane is the whole run without the first's paths, so a new file is
+        # always in one of them, and in one only (test_ci_affected.py). They
+        # share nothing: the test database is in memory, and each lane has a
+        # temporary directory of its own. The second runs in the foreground:
+        # bash ignores SIGINT in what it starts in the background, and
+        # child_start.py starts a child in another way where one is ignored,
+        # so the direct way, production's, would go untested. The host
+        # tools' tests only have a made-up machine's signals.
+        run: |
+          lane() {
+            # Run one lane (NAME PYTEST-ARGUMENTS...), each line of its
+            # output with its name; return pytest's status, else the
+            # output filter's.
+            local name=$1 started=$SECONDS status codes
+            shift
+            set +e
+            timeout --kill-after=30 "${LANE_LIMIT:?}" python -m pytest "$@" --basetemp "${RUNNER_TEMP:?}/sync-tests-$name" --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -q 2>&1 | sed -u "s/^/[$name] /"
+            codes=("${PIPESTATUS[@]}")
+            set -e
+            status=${codes[0]}
+            if test "$status" -eq 0; then status=${codes[1]}; fi
+            echo "[$name] END exit $status after $((SECONDS - started))s (limit ${LANE_LIMIT}s; 124 is the limit)"
+            return "$status"
+          }
+          lane host tests/hosttools tests/sync/host &
+          host=$!
+          # Both end, so that one's failure doesn't hide the other's.
+          status=0
+          lane others tests --ignore=tests/hosttools --ignore=tests/sync/host || status=1
+          wait "$host" || status=1
+          exit "$status"
 
   # Sync's host process tests (tier P, #2225; host-tooling spec, Tiers):
   # syscalls and supervise against real children and real signals, so they

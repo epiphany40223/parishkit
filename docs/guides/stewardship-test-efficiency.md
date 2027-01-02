@@ -512,7 +512,8 @@ These narrowings live in `decide_paths` alone: the path kinds and
 
 `sync-tests` is a job of its own, beside `validate`, because every gate of
 Stewardship's needs `validate`: a failing Sync test inside it would fail them
-all. So a Sync-only change runs `decide`, then `validate`'s lint beside
+all. It runs its tests in two lanes at once, the host tools' and all
+others (#4553). So a Sync-only change runs `decide`, then `validate`'s lint beside
 Sync's jobs, then their aggregate, `sync`, and no Stewardship job but the
 gates. `sync-browser-engine` (#2458, #2490) runs
 Sync's Playwright and axe tests, `tests/sync/browser`, once per engine
