@@ -48,6 +48,7 @@ from parishkit.sync.secrets import slots
 from . import (
     forms,
     lookups,
+    needs,
     pickers,
     references,
     registry,
@@ -1244,6 +1245,10 @@ def module_enabled(request, name):
     saves on change). Turning on retries a failed config upgrade first and
     is refused, with the reason, while it still fails.
 
+    If it needs modules that are off, or is needed by some that are on, the
+    answer is the switch as it was with a question in a dialog, whose form
+    names those the person was ``told`` of (needs.py).
+
     The answer is only ever the switch's own region. When the retry saved
     the upgrade as a revision, the page around the switch shows settings
     no longer stored, so the switch says so with a Reload link, and its
@@ -1255,26 +1260,45 @@ def module_enabled(request, name):
     except registry.UnknownModule:
         raise Http404 from None
     on = request.POST.get("on") == forms.ON
+    told = request.POST.getlist("told")
+    # Those turned on with it: the person was told of each.
+    others = [each for each in needs.off(name) if on and each.name in told]
+    context, status = {}, 200
     try:
-        upgraded = storage.set_module_enabled(name, on, actor=actor(request))
+        upgraded = storage.set_module_enabled(name, on, actor=actor(request), told=told)
+    except storage.Ask as error:
+        if not inplace.is_script_request(request):
+            return refusal(request, error)
+        context["ask"] = needs.question(name, on, error.others)
+        if on:
+            context["ask"]["notes"] = lacking(error.others)
+        # Asked again in the open dialog, as others are concerned by now.
+        words, status = (needs.CHANGED, 409) if told else ("", 200)
     except storage.Refused as error:
         return refusal(request, error)
-    if not inplace.is_script_request(request):
-        return HttpResponseRedirect(previous_page(request), status=303)
-    if upgraded:
-        words = f"Turned on. {UPGRADED_RELOAD}"
     else:
-        words = f"Saved: {manifest.title} is {'on' if on else 'off'}."
+        if not inplace.is_script_request(request):
+            return HttpResponseRedirect(previous_page(request), status=303)
+        words = needs.outcome(name, on, others)
+        if upgraded:
+            words = f"{words if others else 'Turned on.'} {UPGRADED_RELOAD}"
+            context["reload"] = UPGRADED_RELOAD
+        context["others"] = [module_row(each) for each in others]
+        context["answered"] = bool(told)
     return inplace.respond(
         request,
         LIST_TEMPLATE,
-        {
-            "module": module_row(manifest),
-            "reload": UPGRADED_RELOAD if upgraded else "",
-        },
+        {"module": module_row(manifest), **context},
         regions={f"switch-{name}": SWITCH},
+        status=status,
         status_text=words,
     )
+
+
+def lacking(modules) -> list[str]:
+    """What is said of each of these modules that has no credential yet."""
+    said = (runs.credential_lacking(each.name) for each in modules)
+    return [f"{words} Until then its runs fail." for words in said if words]
 
 
 def every_problem(loaded: Loaded, document: dict, wrong: dict, part: str = "") -> dict:
@@ -1850,7 +1874,7 @@ def table_check(request, name, collection):
             value = partial(slots.value_for_lookup, request.user, owner, slot)
             out.append(lookups.start(name, kind, ids, value))
         except slots.SlotUnavailable:
-            words = f"The {pickers.called(owner, slot)} can't be used now."
+            words = f"The {slots.called(owner, slot)} can't be used now."
             refused = storage.Refused("no_credential", words)
         except lookups.Refused as error:
             refused = storage.Refused("too_soon", str(error))
@@ -1915,7 +1939,7 @@ def reference_choices(request, name):
     except storage.Refused as error:
         return refusal(request, error)
     except slots.SlotUnavailable:
-        words = f"The {pickers.called(owner, slot)} can't be used now."
+        words = f"The {slots.called(owner, slot)} can't be used now."
         return refusal(request, storage.Refused("no_credential", words))
     except lookups.Refused as error:
         return refusal(request, storage.Refused("too_soon", str(error)))

@@ -255,20 +255,13 @@ def mark_of(source: lookups.Source) -> str:
     return salted_hmac(SALT, repr(tuple(source))).hexdigest()[:16]
 
 
-def called(owner: str, name: str) -> str:
-    """What a slot's credential is called where a lookup needs it."""
-    if owner == slots.CORE:
-        return "ParishSoft key"  # as in Settings, where it is the core's only one
-    return f"{slots.declared(owner, name).label} credential"
-
-
 def slot_of(owner: str, name: str) -> dict:
     """What a lookup needs that is set up elsewhere, the credential in a slot
     above all: why it can't be used now ("" when it can), and the ``link`` to
     where that is mended, with its ``url``. ParishSoft also needs the parish's
     organization (``lookups.organization``)."""
     state = slots.status(owner, name).state
-    link, url, reason = called(owner, name), slots.binding_url(owner, name), ""
+    link, url, reason = slots.called(owner, name), slots.binding_url(owner, name), ""
     if state == slots.NOT_SET:
         reason = f"Choose the {link} first."
     elif state not in (slots.VALID, slots.EXPIRING_SOON):

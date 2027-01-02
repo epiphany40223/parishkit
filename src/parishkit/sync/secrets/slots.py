@@ -202,6 +202,13 @@ def declared(module: str, slot: str) -> Slot:
     return found
 
 
+def called(module: str, slot: str) -> str:
+    """What a slot's credential is called in a sentence that asks for it."""
+    if module == CORE:
+        return "ParishSoft key"  # as in Settings, where it is the core's only one
+    return f"{declared(module, slot).label} credential"
+
+
 def _binding(module: str, slot: str):
     """The slot's binding with its credential, or ``None``."""
     from .models import SlotBinding

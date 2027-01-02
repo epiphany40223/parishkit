@@ -140,9 +140,8 @@ def missing_credential(module: str, there=can_be_used) -> str:
     for owner, name in needed:
         if not there(owner, name):
             return (
-                f"{manifest.title} has no credential that it can use for "
-                f"{slots.declared(owner, name).label}. Choose one on the Credentials "
-                "page."
+                f"{manifest.title} has no {slots.called(owner, name)} that it can "
+                "use. Choose one on the Credentials page."
             )
     return ""
 

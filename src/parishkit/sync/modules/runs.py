@@ -13,6 +13,15 @@ from django.utils import timezone
 from . import storage
 
 
+def credential_lacking(name: str) -> str:
+    """Which credential the module's own jobs lack, or nothing. Only whether one
+    is chosen: none is opened for this."""
+    from parishkit.sync.jobs import previews
+    from parishkit.sync.secrets import slots
+
+    return previews.missing_credential(name, slots.filled)
+
+
 def preview_lacking(name: str) -> str:
     """Which credential a Preview of this module lacks, or nothing."""
     from parishkit.sync.jobs import previews

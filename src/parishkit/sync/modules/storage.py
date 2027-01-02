@@ -38,7 +38,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -49,7 +49,7 @@ from pydantic import ValidationError
 
 from parishkit.sync import audit, maintenance
 
-from . import names, references, registry, schema
+from . import names, needs, references, registry, schema
 from .manifest import Manifest
 from .models import SYSTEM, ConfigRevision, ModuleState, StateEntry, persisting
 
@@ -69,6 +69,15 @@ class Refused(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class Ask(Refused):
+    """Turning a module on or off also concerns ``others``, which the person
+    hasn't been told of (``needs.question``)."""
+
+    def __init__(self, name: str, on: bool, others: list[Manifest]):
+        super().__init__("ask", needs.question(name, on, others)["body"])
+        self.others = others
 
 
 class OutOfDate(Refused):
@@ -1497,9 +1506,32 @@ def can_reset(name: str, revision: ConfigRevision) -> Refused | None:
     return None
 
 
+# Why a module that another needs can't be turned on, by the code of its refusal.
+NEED_REFUSED = {
+    "damaged": "its stored settings are damaged",
+    "not_upgraded": "its settings haven't been upgraded to this version of Sync",
+}
+
+
 def can_enable(name: str) -> Refused | None:
-    """Whether module ``name`` can be turned on now: not while its newest
-    config isn't upgraded or is damaged (it could not run). A recorded
+    """Whether module ``name`` can be turned on now, with what it needs: not
+    while its own config can't be used (``usable``), or that of a module that
+    it needs and that is off."""
+    if (refusal := usable(name)) is not None:
+        return refusal
+    for each in needs.off(name):
+        if (refusal := usable(each.name)) is not None:
+            return Refused(
+                "need_refused",
+                f"{registry.get(name).title} needs {each.title}, which can't be "
+                f"turned on: {NEED_REFUSED[refusal.code]}.",
+            )
+    return None
+
+
+def usable(name: str) -> Refused | None:
+    """Whether module ``name`` could run with its config: not while the newest
+    isn't upgraded or is damaged. A recorded
     upgrade failure is no reason here: turning on retries the upgrade
     first (``set_module_enabled``), which clears it or refuses. Turning
     off is always allowed. Reads only: a module with no revision yet starts
@@ -1599,8 +1631,28 @@ def is_enabled(name: str) -> bool:
     return ModuleState.objects.filter(module=name, enabled=True).exists()
 
 
-def set_module_enabled(name: str, on: bool, *, actor: str) -> bool:
+def unasked(name: str, on: bool, told: Collection[str]) -> list[Manifest]:
+    """The other modules that turning ``name`` on or off concerns: those that
+    it needs and that are off, which go on with it, or those that are on and
+    need it. Raises ``Ask`` if one isn't among those the person was ``told``
+    of. None if the module is on or off already."""
+    if is_enabled(name) == on:
+        return []
+    others = needs.off(name) if on else needs.using(name)
+    if any(each.name not in told for each in others):
+        raise Ask(name, on, others)
+    return others
+
+
+def set_module_enabled(
+    name: str, on: bool, *, actor: str, told: Collection[str] = ()
+) -> bool:
     """Turn a module on or off; audited. Refused during maintenance.
+
+    Turning one on turns on what it needs as well, in one transaction, so
+    either all are on or nothing has changed. One that others need can be
+    turned off, and they stay on. In both cases the others must be among those
+    the person was ``told`` of, or ``Ask`` is raised (``unasked``).
 
     Turning on a module with a recorded upgrade failure first retries its
     upgrade (``retry_upgrade``), and is refused, naming the failure, when
@@ -1615,28 +1667,33 @@ def set_module_enabled(name: str, on: bool, *, actor: str) -> bool:
         raise Refused("maintenance", maintenance.refusal_text())
     manifest = registry.get(name)
     upgraded = False
+    others = unasked(name, on, told)
     if on:
         before = newest_number(name)
-        if (reason := retry_upgrade(manifest, actor)) is not None:
-            raise Refused(
-                "upgrade_failed",
-                "This module can't be turned on: its configuration upgrade "
-                f"still fails ({reason}).",
-            )
+        for each in [*others, manifest]:
+            if (reason := retry_upgrade(each, actor)) is not None:
+                who = "This module" if each is manifest else each.title
+                raise Refused(
+                    "upgrade_failed",
+                    f"{who} can't be turned on: its configuration upgrade "
+                    f"still fails ({reason}).",
+                )
         upgraded = newest_number(name) != before
     with transaction.atomic():
+        others = unasked(name, on, told)  # as it is now that nothing else writes
         if on and (refusal := can_enable(name)) is not None:
             raise refusal
-        state, _ = ModuleState.objects.get_or_create(module=name)
-        if state.enabled != on:
-            state.enabled = on
-            state.save(update_fields=["enabled"])
-            audit.record(
-                "module.enable" if on else "module.disable",
-                actor=actor,
-                target=name,
-                module=name,
-            )
+        for each in [*(others if on else []), manifest]:
+            state, _ = ModuleState.objects.get_or_create(module=each.name)
+            if state.enabled != on:
+                state.enabled = on
+                state.save(update_fields=["enabled"])
+                audit.record(
+                    "module.enable" if on else "module.disable",
+                    actor=actor,
+                    target=each.name,
+                    module=each.name,
+                )
     return upgraded
 
 

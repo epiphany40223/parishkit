@@ -1,0 +1,18 @@
+{% comment %}
+The question that a switch raises when another module is concerned (needs.py):
+"Turn both on?" or "Turn … off?". The answer to the choice brings it open
+(data-dialog-show, sync.js), and nothing has changed yet: the switch beside it
+shows what holds, and has the focus again after Cancel (data-opened-by). Its
+form sends the same choice with the names of the modules it tells of (told), so
+that the server asks again if others are concerned by then. A refusal is said on
+the dialog's own line, and success replaces the region with the dialog in it.
+{% endcomment %}<dialog class="dialog cf-ask" id="switch-ask-{{ module.name }}" aria-labelledby="switch-ask-title-{{ module.name }}" aria-describedby="switch-ask-body-{{ module.name }}" data-dialog-show data-opened-by="switch-{{ module.name }}-{% if module.enabled %}on{% else %}off{% endif %}">
+  <form method="post" autocomplete="off" action="{% url 'sync:module-enabled' module.name %}" data-inplace data-inplace-region="switch-{{ module.name }}">
+    {% csrf_token %}
+    <input type="hidden" name="on" value="{% if ask.on %}on{% else %}off{% endif %}">
+    {% for name in ask.names %}<input type="hidden" name="told" value="{{ name }}">{% endfor %}
+    <div class="dialog-header"><h2 id="switch-ask-title-{{ module.name }}">{{ ask.title }}</h2></div>
+    <div class="dialog-body"><div id="switch-ask-body-{{ module.name }}"><p>{{ ask.body }}</p>{% for note in ask.notes %}<p>{{ note }}</p>{% endfor %}</div><p class="status-line cf-status cf-dialog-status" id="switch-ask-status-{{ module.name }}" data-line-parts><span class="status-words"><span id="switch-ask-status-{{ module.name }}-outcome" data-line-part="outcome" role="status"></span><span id="switch-ask-status-{{ module.name }}-reason" data-line-part="reason"></span></span></p></div>
+    <div class="dialog-footer"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn btn-primary" type="submit" id="switch-ask-go-{{ module.name }}" aria-describedby="switch-ask-status-{{ module.name }}-reason">{{ ask.go }}</button></div>
+  </form>
+</dialog>

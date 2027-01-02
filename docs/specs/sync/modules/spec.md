@@ -68,6 +68,26 @@ keeps its config.
 - Per-job schedules and per-job enabling belong to the scheduler
   ([jobs](../jobs/spec.md#scheduling)).
 
+### Modules that need one another
+
+A module needs those that produce the datasets it consumes, and what those need in
+turn. The manifests say all of it, so a module writes nothing for this.
+
+- **Turning one on** that needs others which are off turns those on too, after a
+  question ([the words](../ui/spec.md#turning-a-module-on-or-off)). There is no
+  choice to turn on that one alone, as it can't run alone.
+- **All or none:** they are turned on in one transaction, with a line on the Audit
+  page for each. If one can't be turned on, such as for damaged settings, On is
+  unavailable and says which and why.
+- **One that is needed may lack its credential.** The question says so, and they can
+  be turned on all the same, as a module can that lacks its own.
+- **Turning one off** that others need asks too. The others stay on and can't run
+  until it is on again, so turning it on brings all of them back.
+- **The server decides.** The answer to the question names the modules that the
+  person was told of. If others are concerned by then, nothing changes and the
+  question comes again.
+- **A job that is off** on its Schedule tab stays off. Next run says so.
+
 ## Config schema
 
 - Config is a Pydantic model. Field titles, help text and widget hints live
