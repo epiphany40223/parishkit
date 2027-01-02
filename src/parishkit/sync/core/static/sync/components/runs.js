@@ -1,6 +1,6 @@
 /*
  * The Runs page (#2214): adds to the log what is logged, and counts how long
- * each running step has run.
+ * each running step has run. On the Past runs page, its filters.
  *
  * The server sends the moment a step started (<time data-runs-since>), as an
  * answer that held the elapsed time would differ at every read (UI spec,
@@ -184,8 +184,29 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", initLog);
-  document.addEventListener("DOMContentLoaded", count);
+  /** The past runs: a filter applies as it is changed, and the address is
+   * that of what is shown, so that a reload shows the same. */
+  function initPast(region) {
+    var filters = document.getElementById("history-filters");
+    filters.addEventListener("change", function () {
+      filters.requestSubmit();
+    });
+    new MutationObserver(function () {
+      var query = region.querySelector("[data-runs-query]").getAttribute("data-runs-query");
+      window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : ""));
+    }).observe(region, { childList: true });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var past = document.getElementById("history");
+    if (past) {
+      initPast(past);
+    }
+    if (document.getElementById("runs-log")) {
+      initLog();
+    }
+    count();
+  });
   document.addEventListener("parishkit:drawn", count);
   window.setInterval(count, 1000);
 })();

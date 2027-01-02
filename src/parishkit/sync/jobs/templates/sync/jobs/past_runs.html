@@ -1,0 +1,14 @@
+{% load static %}{% comment %}
+One page of the past runs. ``data-runs-query`` is its address, which runs.js
+writes into the browser's, so that a reload shows the same. Newer and Older
+go on from a run's number: no run that ends meanwhile moves a page.
+{% endcomment %}<div hidden data-runs-query="{{ address }}"></div>
+{% if rows %}{% include "sync/jobs/past_table.html" with label="Past runs" %}
+<div class="table-footer runs-pager">
+  <form method="get" action="{% url 'sync:past-runs' %}" data-inplace data-inplace-region="history" data-inplace-status="history-line" data-inplace-working="Loading runs…">{% for name, value in filters %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% if newer %}<input type="hidden" name="after" value="{{ newer }}">{% endif %}<button class="btn btn-sm" type="submit" id="history-newer" data-inplace-status="history-line"{% if not newer %} aria-disabled="true" aria-describedby="history-newest"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-left"/></svg>Newer</button></form>
+  <form method="get" action="{% url 'sync:past-runs' %}" data-inplace data-inplace-region="history" data-inplace-status="history-line" data-inplace-working="Loading runs…">{% for name, value in filters %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% if older %}<input type="hidden" name="before" value="{{ older }}">{% endif %}<button class="btn btn-sm" type="submit" id="history-older" data-inplace-status="history-line"{% if not older %} aria-disabled="true" aria-describedby="history-oldest"{% endif %}>Older<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-right"/></svg></button></form>
+  <span class="visually-hidden" id="history-newest">These are the newest runs.</span>
+  <span class="visually-hidden" id="history-oldest">These are the oldest runs.</span>
+</div>
+{% else %}<div class="panel runs-none"><p><strong>{% if none %}No runs yet{% else %}No run matches{% endif %}</strong></p><p class="muted">{% if none %}Each run is listed here once it has ended.{% else %}Choose another job or result above.{% endif %}</p></div>
+{% endif %}

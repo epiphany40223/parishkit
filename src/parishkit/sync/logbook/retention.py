@@ -6,7 +6,8 @@
 1. converts an older database to ``auto_vacuum=INCREMENTAL`` once
    (``convert``), so that deleting rows can shrink the file, and returns
    any free pages left over (by an earlier pass that stopped, say);
-2. deletes logs older than ``CoreSettings.log_max_age_days``;
+2. deletes logs older than ``CoreSettings.log_max_age_days``, and the runs
+   that ended before then;
 3. deletes audit records older than ``audit_max_age_days``, through the
    audit table's gate (``audit.retention_gate``);
 4. when the database is at ``EARLY`` (90%) of ``log_size_cap_bytes`` or
@@ -77,6 +78,8 @@ AUDIT = "sync_audit_auditrecord"
 THREAD_NAME = "sync-log-retention"
 LEASE = "retention"
 BATCH = 500
+# Runs in a batch: each has a few steps, which go with it.
+RUNS = 100
 PAUSE_SECONDS = 0.1
 LIMIT_SECONDS = 300.0
 # Twice the pass limit: a pass renews it after every batch, so it only
@@ -319,6 +322,21 @@ def _by_age(using: str, table: str, before: str):
             return
 
 
+def _runs_by_age(using: str, before):
+    """Delete the runs that ended before ``before``, with their steps, a batch
+    per step: the log of each has gone by then. A run without an end stays."""
+    from parishkit.sync.jobs.models import Run
+
+    while True:
+        with transaction.atomic(using=using):
+            old = Run.objects.using(using).filter(ended_at__lt=before)
+            old = list(old.order_by("ended_at").values_list("pk", flat=True)[:RUNS])
+            Run.objects.using(using).filter(pk__in=old).delete()
+        yield len(old)
+        if len(old) < RUNS:
+            return
+
+
 def _by_size(using: str, cap: int):
     """Delete the oldest logs, a batch per step, from ``EARLY`` of ``cap``
     down to ``TARGET`` of it (or until no log is left).
@@ -367,6 +385,7 @@ class Pass:
     logs_by_age: int = 0
     audit_by_age: int = 0
     logs_by_size: int = 0
+    runs_by_age: int = 0
     finished: bool = True
     still_due: bool = False
 
@@ -407,12 +426,13 @@ def run_pass(using: str = "default") -> Pass | None:
         result.still_due = (
             measured.total >= EARLY * cap or measured.wal > WAL_CHECKPOINT_BYTES
         )
-        deleted = result.logs_by_age + result.audit_by_age + result.logs_by_size
-        if deleted:
+        logs = result.logs_by_age + result.logs_by_size
+        if logs or result.audit_by_age or result.runs_by_age:
             LOGGER.info(
-                "Log retention deleted %d log records and %d audit records.",
-                result.logs_by_age + result.logs_by_size,
+                "Log retention deleted %d log records, %d audit records and %d runs.",
+                logs,
                 result.audit_by_age,
+                result.runs_by_age,
                 extra={"fields": vars(result)},
             )
         return result
@@ -431,9 +451,8 @@ def _trim(using: str, holder: str, limits) -> Pass:
     """
     now = timezone.now()
     ops = connections[using].ops
-    logs_before = ops.adapt_datetimefield_value(
-        now - timedelta(days=min(limits.log_max_age_days, MAX_AGE_DAYS))
-    )
+    oldest = now - timedelta(days=min(limits.log_max_age_days, MAX_AGE_DAYS))
+    logs_before = ops.adapt_datetimefield_value(oldest)
     audit_before = ops.adapt_datetimefield_value(
         now - timedelta(days=min(limits.audit_max_age_days, MAX_AGE_DAYS))
     )
@@ -443,6 +462,11 @@ def _trim(using: str, holder: str, limits) -> Pass:
             "deleting logs past their age",
             "logs_by_age",
             _vacuumed(using, _by_age(using, LOGS, logs_before)),
+        ),
+        (
+            "deleting runs past the logs' age",
+            "runs_by_age",
+            _vacuumed(using, _runs_by_age(using, oldest)),
         ),
         (
             "deleting audit records past their age",

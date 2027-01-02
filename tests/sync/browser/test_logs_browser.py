@@ -12,7 +12,6 @@ import json
 import re
 import time
 from datetime import UTC, datetime, timedelta
-from html import unescape
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
@@ -24,6 +23,8 @@ from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import pages, search
 from parishkit.sync.logbook.models import LogRecord
 
+from ..planned_jobs import DOWNLOAD, GROUPS
+from ..runs_states import ended
 from .conftest import (
     ENGINES,
     LOST,
@@ -420,18 +421,26 @@ def test_a_search_syntax_message_shows_beside_the_search_box(page, app):
     expect(page.locator("#lf-q-error")).to_have_text("")
 
 
-def test_step_needs_a_run(page, app):
-    """UI-R-013: Step is unavailable, with its reason, until a run is entered."""
+def test_step_lists_the_steps_of_the_run_that_was_applied(page, app, planned):
+    """Another run typed empties it, until that run is applied."""
+    run = ended((DOWNLOAD, "succeeded", 5, {}), (GROUPS, "succeeded", 5, {}))
+    second = str(run.steps.get(position=2).pk)
     visit(page, app.url("/logs/"))
-    step = page.locator("#lf-step")
-    expect(step).to_have_attribute("aria-disabled", "true")
-    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
-    page.locator("#lf-run").fill("12")
-    expect(step).not_to_have_attribute("aria-disabled", "true")
-    step.fill("download")
+    step, help_line = page.locator("#lf-step"), page.locator("#lf-step-help")
+    expect(help_line).to_have_text("Enter a run first.")
+    page.locator("#lf-run").fill(str(run.pk))
+    expect(help_line).to_have_text("Apply the run first.")
+    expect(step.locator("option")).to_have_text(["Any step"])
+    page.locator("#lf-apply").click()
+    expect(help_line).to_have_text(f"The steps of run {run.pk}.")
+    step.select_option(label="Google Groups sync")
+    page.locator("#lf-apply").click()
+    expect(page).to_have_url(re.compile(rf"run={run.pk}&step={second}"))
+    expect(step).to_have_value(second)
     page.locator("#lf-run").fill("")
     expect(step).to_have_value("")
-    expect(step).to_have_attribute("aria-disabled", "true")
+    expect(step.locator("option")).to_have_text(["Any step"])
+    expect(help_line).to_have_text("Enter a run first.")
 
 
 # ---- Results -----------------------------------------------------------------
@@ -871,53 +880,33 @@ def test_logs_states_have_no_axe_violations(
         context.close()
 
 
-def test_from_to_and_step_are_unavailable_through_sync_js(page, app):
-    """From and To apply to a custom range only, Step needs a run: each is
-    unavailable with sync.js's prerequisite reason (read-only, still
-    focusable), said on its help line, which sync.js draws: Step's reason's
-    words, else the help's own hint (UI-R-013)."""
+def test_from_and_to_are_unavailable_through_sync_js(page, app):
+    """From and To apply to a custom range only: each is unavailable with
+    sync.js's prerequisite reason (read-only, still focusable), said on its
+    help line, which sync.js draws: the help's own hint (UI-R-013)."""
     visit(page, app.url("/logs/"))
-    start, step = page.locator("#lf-from"), page.locator("#lf-step")
-    for field in (start, page.locator("#lf-to"), step):
+    start = page.locator("#lf-from")
+    for field in (start, page.locator("#lf-to")):
         expect(field).to_have_attribute("data-unavailable", "prerequisite")
         expect(field).to_have_attribute("aria-disabled", "true")
         expect(field).to_have_js_property("readOnly", True)
     expect(page.locator("#lf-from-help")).to_have_text("For a custom range.")
-    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
-    page.locator("#lf-run").fill("7")
-    expect(step).not_to_have_attribute("aria-disabled", "true")
-    expect(step).not_to_have_attribute("data-unavailable", "prerequisite")
-    expect(page.locator("#lf-step-help")).to_have_text("Type the step's name.")
-    page.locator("#lf-run").fill("")
-    expect(page.locator("#lf-step-help")).to_have_text("Enter a run first.")
     page.locator("[data-range]").select_option("custom")
     expect(start).not_to_have_attribute("aria-disabled", "true")
     expect(page.locator("#lf-from-help")).to_have_text("For a custom range.")
 
 
 @pytest.mark.parametrize("run", ["", "%20%20", "7"])
-def test_steps_help_is_first_drawn_as_sync_js_draws_it(page, app, run):
-    """Step's help line comes from the server already saying what sync.js
-    draws for the run the page has (its reason, else its hint; a run of
-    only spaces is none, as logs.js trims it), each in the same part of
-    the line (the hint as its outcome, the reason in its reason part), so
-    it never changes as the page loads (review r8, logs LOW)."""
+def test_steps_help_stays_as_it_was_served(page, app, run):
+    """A run of only spaces is none, as logs.js trims it, so the words never
+    change as the page loads (review r8, logs LOW)."""
     url = app.url("/logs/" + (f"?run={run}" if run else ""))
     html = page.context.request.get(url).text()
-    served = {
-        part: unescape(
-            re.search(rf'id="lf-step-help-{part}"[^>]*>([^<]*)<', html).group(1)
-        ).strip()
-        for part in ("outcome", "reason")
-    }
+    served = re.search(r'id="lf-step-help">([^<]*)<', html)[1]
     visit(page, url)
-    for part, words in served.items():
-        expect(page.locator(f"#lf-step-help-{part}")).to_have_text(words)
-    assert served == (
-        {"outcome": "Type the step's name.", "reason": ""}
-        if run.isdigit()
-        else {"outcome": "", "reason": "Enter a run first."}
-    )
+    expect(page.locator("#lf-step-help")).to_have_text(served)
+    missing = "Sync has no such run any more."
+    assert served == (missing if run.isdigit() else "Enter a run first.")
 
 
 def test_apply_out_when_the_page_comes_back_says_so_once(page, app):

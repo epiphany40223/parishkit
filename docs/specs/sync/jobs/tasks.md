@@ -301,8 +301,8 @@ Only a Linux test can show these:
     _Spec: ../ui/spec.md#configuration-form_
   - [ ] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
 
-- [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, Refs #2214)
-  - [ ] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
+- [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, then `pr/sync-jobs-dashboard`, Refs #2214)
+  - [x] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
   - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. In `prototypes/shell.html`, the ParishSoft download's row still says "every hour", with a next run: it has neither (8.2). The file still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. Its alert for three skips blames a download that was still running, which no longer skips anything: show another reason. The broken-references alert uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_

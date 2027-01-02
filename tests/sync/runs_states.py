@@ -223,9 +223,35 @@ def updating(loop, settings):
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to version 1.4.0\n")
 
 
+def past(loop, settings):
+    """Many runs ended, in every way; the last one well."""
+    turn_on(*ON)
+    died = {"reason": "It was stopped by the server, perhaps because memory ran out."}
+    slow = {"reason": "It took longer than its limit of 30 minutes, and was stopped."}
+    done = {"peak_memory": 212 * MIB, "counts": COUNTS}
+    fetched = (DOWNLOAD, "succeeded", 74, {"peak_memory": 198 * MIB})
+    for number in range(60):
+        # All of them before the runs of ``well``.
+        ago = 30 * (67 - number)
+        if number % 12 == 3:
+            failed_download(ago=ago)
+        elif number % 12 == 5:
+            ended(fetched, (ROSTERS, "failed", 41, died), ago=ago)
+        elif number % 12 == 7:
+            ended(fetched, (CONTACTS, "timed_out", 1800, slow), ago=ago, actor=PAT)
+        elif number % 12 == 9:
+            words = {"reason": f"{PAT} cancelled the run."}
+            steps = ((key, "cancelled", None, words) for key in (DOWNLOAD, GROUPS))
+            ended(*steps, ago=ago, actor=PAT, started=False, cancel_actor=PAT)
+        else:
+            ended(fetched, (GROUPS, "succeeded", 96, done), ago=ago)
+    well(loop, settings)
+
+
 STATES = {
     each.__name__: each
     for each in (
+        past,
         nothing,
         well,
         running,

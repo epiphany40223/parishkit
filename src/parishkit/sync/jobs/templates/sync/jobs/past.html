@@ -1,0 +1,21 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The runs that have ended (jobs/history.py). Each filter is itself the choice,
+so it applies as it is changed (runs.js), in place: the filters are outside
+the region that an answer replaces, and keep the focus.
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
+<script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
+{% block data_line %}<p class="data-line">Runs are kept as long as the log. <a href="{% url 'sync:runs' %}">Runs under way</a></p>{% endblock %}
+{% block content %}
+<form class="runs-filters" id="history-filters" method="get" action="{% url 'sync:past-runs' %}" data-inplace data-inplace-region="history" data-inplace-status="history-line" data-inplace-working="Loading runs…">
+  <div class="field"><label class="label" for="history-job">Job</label><select class="select" id="history-job" name="job">{% for value, words in jobs %}<option value="{{ value }}"{% if value == job %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></div>
+  <div class="field"><label class="label" for="history-result">Result</label><select class="select" id="history-result" name="result">{% for value, words in results %}<option value="{{ value }}"{% if value == result %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></div>
+</form>
+<p class="status-line" id="history-line" data-line-parts><span class="status-words"><span id="history-line-outcome" data-line-part="outcome" role="status"></span><span id="history-line-reason" data-line-part="reason"></span></span></p>
+<section aria-labelledby="history-h" data-lines-declared>
+  <h2 class="visually-hidden" id="history-h" tabindex="-1">Runs</h2>
+  <div id="history">{% include "sync/jobs/past_runs.html" %}</div>
+</section>
+{% endblock %}

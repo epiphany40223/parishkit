@@ -145,7 +145,7 @@ def test_a_jobs_row(page):
     )
     assert "Runs when its data is needed" in row(html, "ParishSoft download")
     calendars = row(html, "Calendars")
-    assert "Has not run yet" in calendars and "Off" in calendars
+    assert "No recent run" in calendars and "Off" in calendars
     assert calendars.endswith("It is off.")
     assert "aria-disabled" in html
 
