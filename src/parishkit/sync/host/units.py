@@ -280,4 +280,5 @@ def start(context):
                 f"{shown(each)} is not active. It is not from Sync as its record has "
                 "it, so this stops nothing."
             )
-    state.clear_pending(store, "restart")
+    # Nothing else is owed now, whatever a failed look at the list added to it.
+    state.record_pending(store, ())

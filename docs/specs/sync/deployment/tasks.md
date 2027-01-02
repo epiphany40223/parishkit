@@ -1211,7 +1211,7 @@ today's values, in seconds:
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then the start as in `barrier_off` | 1,880 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start`, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | the portal's name read by a one-off, host files with a unit that goes, the flag raised by a one-off, `migrate` and `collectstatic`, and one removal | 4,420 | 4,600 |
-| `resume` | the flag's reason read, the flag lowered, and `/health` asked for up to a minute | 275 | 400 |
+| `resume` | the flag's reason read, the flag lowered, and `/health` asked for up to a minute, all of it twice | 550 | 700 |
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 

@@ -2422,7 +2422,8 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
 - **If that copy fails, `quiesce` starts the old Sync again itself**, with its
   maintenance mode off: the engine undoes nothing of a `--resume`, and no other command
   would. It does so only if Sync ran when the hook began and its installed unit still
-  names the old release's image. Else new files may be in place, and Sync stays held.
+  names the old release's image. (One that somebody stops while the hook waits counts as
+  one that ran: nothing tells that from a Sync that stopped by itself.) Else new files may be in place, and Sync stays held.
   It stays held after a signal, and after a call that could not be stopped, too. The
   log says which, and the run ends with the copy's own reason.
 - **Nobody is to lift the hold by hand**: what it holds may not belong together. A
@@ -2452,7 +2453,7 @@ is whole.
 | `change` | has the new image read the portal's name in `sync.yaml`; takes the host files out of the image, tries the units and installs them; raises the flag; then `migrate` and `collectstatic`, each in a one-off of the new image | failed, with Sync held |
 | `start` | the network, its subnet trusted in `sync.yaml`, then the hold lifted and the pair started, until it is healthy | failed |
 | `page` | the portal's own `/health`, by the name that the running release reads | failed |
-| `health` | whether Sync is well as the new release. Its maintenance mode is to be on | failed |
+| `health` | whether Sync is well as the new release. Its maintenance mode is to be on; if it is not, the log says so | failed |
 | `resume` | lowers an update's own flag, so Sync's jobs go on. Anybody else's stays, and the log says so | as below |
 | `serving` | for `--record-running`: the same check of what runs | not recorded |
 
@@ -2468,9 +2469,16 @@ is whole.
 - **`resume` ends that.** It fails, so that the update goes back, only if Sync says that
   the flag is still up. If Sync gives no answer for a minute, its jobs may run already,
   and going back would lose what they did. Then the update is done, and the log has the
-  command that turns maintenance mode off.
+  command that turns maintenance mode off. If Sync says that the flag is up, `resume`
+  reads its reason and lowers it once more first: one call that failed is no reason to go
+  back.
 - **`serving` refuses while an update's flag is up**, and the log has that command. Else
   Sync would be recorded as healthy and start no job. Somebody else's flag is only said.
+- **`serving` ends a start that was cut.** Such a start still owes its restart, and every
+  other tool would refuse for it. Sync's containers began after the hold was lifted, so
+  on the files that are installed, and `serving` has just found Sync well. So it clears
+  what is owed, and a person needs no second command. It doesn't if the installed unit
+  names another image.
 - **A `--resume` does all of it again.** Each step looks at what is there, so what is done
   already takes no harm.
 

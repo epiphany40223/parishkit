@@ -678,10 +678,14 @@ def test_a_full_disk_fails_the_undoing_and_the_log_has_the_command(host, monkeyp
     _, hook = raised(host)
     barrier.quiesce(hook)
 
-    def full(*_):
-        raise OSError(errno.ENOSPC, "No space left on device")
+    real = state.record_pending
 
-    monkeypatch.setattr(state, "clear_pending", full)
+    def full(store, items):
+        if not items:  # Sync is up by then.
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(store, items)
+
+    monkeypatch.setattr(state, "record_pending", full)
     with pytest.raises(OSError, match="No space left"):
         barrier.barrier_off(hook)
     assert hook.notes[-1] == barrier.BY_HAND and host.podman.flag == OURS

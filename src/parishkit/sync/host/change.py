@@ -28,10 +28,10 @@ from parishkit.hosttools.durable import NotFlushed
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.records import present
 
-from . import barrier, calls, drain, health, hostfiles, paths, units
+from . import barrier, calls, drain, health, hostfiles, paths, state, units
 
 # The limits of these hooks, in seconds, which tests add up. ``units`` has ``start``'s.
-LIMITS = {"change": 4600.0, "start": units.LIMITS["start"], "resume": 400.0}
+LIMITS = {"change": 4600.0, "start": units.LIMITS["start"], "resume": 700.0}
 NEEDED = (paths.CHANGING, paths.SNAPSHOT, paths.SNAPSHOT_FOR)
 
 
@@ -122,8 +122,14 @@ def _not_well(context, release, behind):
 
 def well(context):
     """Why the new release is not healthy, or no reason. Its maintenance mode is to be
-    on."""
-    why = _not_well(context, context.target, lambda: None)
+    on: if it is not, somebody turned it off, which the log then says."""
+    up = []
+    why = _not_well(context, context.target, lambda: up.append(True))
+    if why is None and not up:
+        context.note(
+            "Sync's maintenance mode is off already, so its jobs may have begun before "
+            "this update had checked the new release. Somebody may have turned it off."
+        )
     return [] if why is None else [why]
 
 
@@ -133,29 +139,42 @@ def resume(context):
     It fails, so that the update goes back, only if Sync says that the flag is still
     up: nothing has run then. If Sync gives no answer for a minute, jobs may run
     already, and going back would lose what they did. So the update is then done, and
-    the log has the command that lowers the flag."""
-    reason = drain.flag(context)
-    why = "why it is on could not be read"
-    if reason is not None:
-        if not barrier.ours(reason):
-            context.note(
-                f"{drain.theirs(reason)} No job starts until it is turned off."
-            )
-            return
-        why = drain.lower(context)
+    the log has the command that lowers the flag. One call that failed is no reason to
+    go back: it tries twice."""
+    for _ in range(2):
+        why = _lowered(context)
         if not why:
-            context.note("Sync's maintenance mode is off, so its jobs go on.")
             return
-    found, _ = barrier.Update(context).once("health again")
-    if found is None:
-        context.note(f"Sync gives no answer just now. {barrier.BY_HAND}")
-    elif found.up:
-        raise HookFailed(f"Sync's maintenance mode is still on: {why}")
+        found, _ = barrier.Update(context).once("health again")
+        if found is None:
+            context.note(f"Sync gives no answer just now. {barrier.BY_HAND}")
+            return
+        if not found.up:
+            return
+    raise HookFailed(f"Sync's maintenance mode is still on: {why}")
+
+
+def _lowered(context):
+    """Lower the flag, if it is an update's: why that failed, or nothing."""
+    reason = drain.flag(context)
+    if reason is None:
+        return "why it is on could not be read"
+    if not barrier.ours(reason):
+        context.note(f"{drain.theirs(reason)} No job starts until it is turned off.")
+        return ""
+    why = drain.lower(context)
+    if not why:
+        context.note("Sync's maintenance mode is off, so its jobs go on.")
+    return why
 
 
 def serving(context, release):
     """Why what runs cannot be recorded as ``release``, or no reason. An update's flag
-    that is still up is one: Sync would count as well, and start no job."""
+    that is still up is one: Sync would count as well, and start no job.
+
+    A start that was cut still owes its restart, for which every other tool of Sync's
+    would then refuse. The containers began after the hold was lifted, so on files that
+    are installed. All that is missing is the proof that Sync is well, which this is."""
     found = []
 
     def behind():
@@ -169,4 +188,10 @@ def serving(context, release):
         found.append("Sync is still in an update's maintenance mode: see the log")
 
     why = _not_well(context, release, behind)
-    return found if why is None else [why, *found]
+    if why is not None or found:
+        return [*filter(None, [why]), *found]
+    store = context.store
+    if state.read_pending(store) and hostfiles.unit_image(store) == release.image:
+        units.reload(context)
+        state.record_pending(store, ())
+    return []

@@ -11,6 +11,7 @@ whose ``--resume`` ends it. No test reaches a real Sync, Podman or service.
 
 import contextlib
 import copy
+import errno
 import hashlib
 import json
 import re
@@ -19,7 +20,7 @@ import pytest
 from hosttools.fakecurl import scripted
 from hosttools.fakefs import PowerCut
 
-from parishkit.hosttools import engine, hooks
+from parishkit.hosttools import durable, engine, hooks
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.sync.host import (
     before,
@@ -216,6 +217,50 @@ def test_a_network_with_another_subnet_is_trusted_by_the_new_release(host):
     assert status == 0, said
     assert b"10.89.7.0/24" in host.read(paths.SYNC_YAML)
     assert json.loads(host.read(paths.HOST_FILES))["subnets"] == ["10.89.7.0/24"]
+    # By the new release, which may know keys that the old one does not, and before it
+    # starts, as it reads the file only then.
+    made = [(each[1], each[3][0]) for each in host.podman.started if each[3]]
+    after = made[made.index((TWO.image, "collectstatic")) + 1 :]
+    assert after.count((TWO.image, "bootstrap")) >= 2
+    assert (ONE.image, "bootstrap") not in after
+    begun = [at for at, call in enumerate(host.calls) if "start" in call.argv]
+    read = [at for at, call in enumerate(host.calls) if "bootstrap" in call.argv]
+    assert len([at for at in read if at < begun[-1]]) >= 3, (begun, read)
+
+
+def test_the_new_files_are_in_place_before_the_database_changes(host):
+    real, seen = host.podman.answers["migrate"], []
+
+    def migrate(options, command):
+        seen.append(b"# of TWO" in host.read(paths.CADDYFILE))
+        return real(options, command)
+
+    host.podman.answers["migrate"] = migrate
+    assert run(host)[0] == 0 and seen == [True]
+
+
+def test_an_update_ends_well_though_one_look_at_what_is_owed_failed(
+    host, tmp_path, monkeypatch
+):
+    """Or a reload would stay owed, for which the other tools refuse."""
+    real, looks, missed = state.whole, [], None
+
+    def look(store, path, *more):
+        if path == paths.PENDING:
+            looks.append(path)
+            if len(looks) - 1 == missed:
+                raise OSError(errno.EIO, "Input/output error")
+        return real(store, path, *more)
+
+    monkeypatch.setattr(state, "whole", look)
+    assert run(again(host, tmp_path))[0] == 0
+    number = len(looks)
+    assert number > 3
+    for missed in range(number):
+        looks.clear()
+        made = again(host, tmp_path)
+        status, said = run(made)
+        assert status == 0 and updated(made), (missed, said)
 
 
 def test_a_network_that_somebody_removed_meanwhile_is_made_again(host):
@@ -281,8 +326,11 @@ def test_a_new_release_that_is_not_well_fails_in_maintenance_mode(host, wrong, w
 def test_one_missed_answer_does_not_make_an_update_go_back(host):
     """It would cost the parish far more than a look again."""
     assert run(host)[0] == 0
+    hook = Hook(host)
+    assert change.well(hook) == [] and "off already" in hook.notes[-1]
+    host.podman.flag, hook = OURS, Hook(host)
     host.calls.clear()
-    assert change.well(Hook(host)) == []
+    assert change.well(hook) == [] and hook.notes == []
     # The one call that asks a silent Sync again, for up to a minute.
     assert calls.argv("health again") in [each.argv for each in host.calls]
 
@@ -376,6 +424,13 @@ def test_the_way_back_is_on_the_disk_before_the_record_says_partial(host):
     change._way_back(hook)
     assert flushed == [*change.NEEDED, paths.STATE_DIR]
 
+    def fails_to(*_):
+        raise durable.NotFlushed("the way back", "it", "no room", [])
+
+    hook.store.flush = fails_to
+    with pytest.raises(HookFailed, match="no room"):
+        change._way_back(hook)
+
 
 # ``resume``.
 
@@ -417,6 +472,21 @@ def test_a_flag_whose_reason_cannot_be_read_ends_the_update_only_if_it_is_up(hos
         change.resume(Hook(host))
 
 
+@pytest.mark.parametrize("what", ["head", "off"])
+def test_one_call_that_failed_does_not_make_an_update_go_back(host, what):
+    host.podman.flag, real, missed = OURS, host.podman._exec, []
+
+    def answer(name, words):
+        if what in words and not missed:
+            missed.append(words)
+            return Outcome(125, b"Error: timed out\n")
+        return real(name, words)
+
+    host.podman._exec = answer
+    change.resume(Hook(host))
+    assert missed and host.podman.flag is None
+
+
 def test_a_flag_that_was_lowered_though_the_call_failed_is_no_failure(host):
     host.podman.flag = OURS
     real = host.podman._maintenance
@@ -451,6 +521,53 @@ def test_a_person_can_record_what_runs_after_a_failed_change(host):
     status, said = recorded(host)
     assert status == 0 and f"Recorded {TWO.tag}" in said, said
     updated(host)
+
+
+@pytest.mark.parametrize("step", [0, 1])
+@pytest.mark.parametrize("how", ["signal", "after"])
+def test_a_start_that_was_cut_owes_nothing_once_it_is_recorded(
+    host, tmp_path, how, step
+):
+    """Or the host command and the installer would refuse from then on."""
+    whole = again(host, tmp_path)
+    run(whole)
+    (start,) = [
+        at
+        for at, call in enumerate(whole.calls)
+        if call.what.startswith("starting parishkit-sync")
+    ]
+    made = again(host, tmp_path)
+    made.at, made.how = start + step, how
+    with contextlib.suppress(Killed):
+        run(made)
+    assert state.read_pending(made.durable()) == ("restart",)
+    after = again(made, tmp_path)
+    # Not while it is not proved well.
+    status, _ = recorded(after)
+    assert status != 0 and state.read_pending(after.durable()) == ("restart",)
+    after.podman.flag = None
+    status, said = recorded(after)
+    assert status == 0, said
+    assert updated(after) and state.unfinished(after.durable()) is None
+
+
+def test_what_is_owed_to_other_files_than_what_runs_stays_so(host):
+    assert run(host)[0] == 0
+    state.record_pending(host.durable(), ["restart"])
+    unit = paths.QUADLET_DIR / "parishkit-sync.container"
+    host.plant(unit, host.read(unit).replace(TWO.image.encode(), ONE.image.encode()))
+    change.serving(Hook(host), TWO)
+    assert state.read_pending(host.durable()) == ("restart",)
+
+
+def test_a_flag_whose_reason_cannot_be_read_is_not_recorded(host):
+    """It may be an update's."""
+    host.podman.flag, real = TOLD, host.podman._exec
+    host.podman._exec = lambda name, words: (
+        Outcome(1, b"no\n") if words[:1] == ("head",) else real(name, words)
+    )
+    status, said = recorded(host)
+    assert status != 0 and "maintenance off" in said
 
 
 def test_somebody_elses_maintenance_mode_keeps_nothing_from_being_recorded(host):
@@ -563,12 +680,12 @@ def test_each_hook_has_time_for_every_call_in_it(host, monkeypatch):
 
     monkeypatch.setitem(before.HOOKS, "change", measured)
     assert run(host)[0] == 0
-    # Sync is silent while the flag is lowered, and so for a minute more.
+    # Neither try lowers the flag, and each time Sync may take its minute to say so.
     host.podman.flag = OURS
     lowering(host, 1)
-    test_barrier.silent(host)
     host.calls.clear()
-    change.resume(Hook(host))
+    with pytest.raises(HookFailed):
+        change.resume(Hook(host))
     sums["resume"] = longest(host.calls)
     plan = PLAN.read_text()
     for name, total in sums.items():
