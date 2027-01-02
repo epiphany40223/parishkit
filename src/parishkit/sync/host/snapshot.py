@@ -7,7 +7,10 @@ and ``restore`` has the old release's own command write it over the database.
 writes a first copy, and root makes its own of that, which nobody else can change, as
 ``backup DIR`` does. **Only ``snapshot.for`` makes it count**: it is written last, once
 the copy is on the disk, and names the release, the copy's size and its sha256. So a
-cut at any moment leaves either a whole snapshot with its name, or none.
+cut at any moment leaves either a whole snapshot with its name, or none. Before
+root copies anything, the release that ran is asked whether it can use the copy: in
+going back it would be too late to learn that it refuses its own database. It looks at
+Sync's copy, which has the bytes that root's gets, so a third one is never made.
 
 ``prune`` removes the last update's, before anything is downloaded, so there is never
 more than one. Nobody needs it then: the release that runs has its own database.
@@ -47,11 +50,26 @@ ERRORS = (OSError, Mislinked, NotFlushed, NotRemoved, TimedOut, TooLarge, Untrus
 WHAT = "copying Sync's database"
 READS = "reading the copy of Sync's database"
 RESTORES = "putting Sync's database back"
+LOOKS = "looking whether this Sync can use the copy of its database"
+# What the release that runs says of the copy names a backup that somebody chose.
+# Here nobody did: the copy is its own database.
+ITS_OWN = (
+    "the Sync that runs, {tag}, cannot use its own database, which a newer release "
+    "used last. If the update failed, nothing could bring Sync back"
+)
+SAYS = (
+    "Before an update, Sync looks whether it could use the copy of its database "
+    "again. It says of that copy, which it calls a backup:"
+)
+WHAT_TO_DO = (
+    "The update ends before it changes anything. Put back the release that used the "
+    f"database last, or a backup made while this one ran. Help: {state.HELP}"
+)
 # How long each of the two copies, and reading root's again for its sha256, may take for
 # the largest database, in seconds; and for an empty one (``_within``).
 COPY_LIMIT, READ_LIMIT, LEAST = calls.limit("backup"), 900.0, 300.0
 # The hook's limit, which a test adds up from its parts.
-LIMITS = {"backup": 4700.0}
+LIMITS = {"backup": 6600.0}
 MIB = preflight.MIB
 # The fields of ``snapshot.for`` that are text, beside the copy's ``size``.
 FORMS = {
@@ -246,15 +264,9 @@ def _made(context, at, live):
     work = store.make_dir_at(at, paths.SNAPSHOT_WORK.name, 0o700, user, user)
     try:
         limit = _within(live, COPY_LIMIT)
-        ended = calls.OneOffs(context.run_id).result(
-            lambda call: context.run(replace(call, limit=min(call.limit, limit))),
-            *("backup", WHAT),
-            image=context.running.image,
-        )
-        if status(ended) != 0:
-            for line in failed.whole(ended):
-                context.note(line)
-            raise HookFailed(f"{WHAT} failed: {failed.words(ended, 'it')}")
+        made = calls.OneOffs(context.run_id)
+        for name, what in (("backup", WHAT), ("snapshot check", LOOKS)):
+            _asked(context, made, name, what, limit)
         source = store.open_read_at(work, copies.COPY)
         try:
             return _roots(store, at, source)
@@ -262,6 +274,26 @@ def _made(context, at, live):
             store.close(source)
     finally:
         store.close(work)
+
+
+def _asked(context, made, name, what, limit):
+    """Make the call ``name`` of the release that runs in one of the one-offs ``made``,
+    or ``HookFailed`` with what it wrote."""
+    ended = made.result(
+        lambda call: context.run(replace(call, limit=min(call.limit, limit))),
+        *(name, what),
+        image=context.running.image,
+    )
+    if status(ended) != 0:
+        newer = name == "snapshot check" and status(ended) == calls.NEWER
+        if newer:
+            context.note(SAYS)
+        for line in failed.whole(ended):
+            context.note(line)
+        if newer:
+            context.note(WHAT_TO_DO)
+            raise HookFailed(ITS_OWN.format(tag=context.running.tag))
+        raise HookFailed(f"{what} failed: {failed.words(ended, 'it')}")
 
 
 def _roots(store, at, source):

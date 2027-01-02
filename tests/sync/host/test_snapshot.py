@@ -35,6 +35,7 @@ from .test_install_setup import STATE, repair
 from .test_preflight_disk import database
 
 MIB = preflight.MIB
+LOOK = ("restore", "--check")
 OURS = (paths.SNAPSHOT_FOR, paths.SNAPSHOT, paths.SNAPSHOT_NEW, paths.SNAPSHOT_WORK)
 NAMED = {
     "release": ONE.tag,
@@ -157,6 +158,68 @@ def test_an_old_snapshot_and_what_a_cut_left_go_before_the_copy(host):
     host.plant(paths.SNAPSHOT_WORK / copies.COPY, b"half", uid=USER, gid=USER)
     snapshot.backup(Hook(host))
     whole(host)
+
+
+def looks(host):
+    """The one-offs that looked at a copy, in order."""
+    return [each for each in host.podman.started if each[3][:2] == LOOK]
+
+
+def test_the_release_that_runs_looks_at_its_own_copy_before_root_makes_one(host):
+    """In going back it would be too late to learn that it refuses it."""
+    seen = []
+
+    def look(options, command):
+        seen.append((left(host), host.read(paths.SNAPSHOT_WORK / copies.COPY)))
+
+    host.podman.answers["restore"] = lambda *_: Outcome(acts=look)
+    hook = Hook(host)
+    snapshot.backup(hook)
+    whole(host)
+    assert seen == [([paths.SNAPSHOT_WORK], DB)]
+    ((_, image, options, command, _),) = looks(host)
+    assert image == ONE.image and options["--network"] == ["none"]
+    assert command == (*LOOK, str(paths.IMAGE_RESTORE / paths.DATABASE))
+    # It can change neither the copy nor the database, and has no key.
+    places = {paths.SNAPSHOT_WORK, paths.SYNC_YAML, calls.oneoff.DATA_VOLUME}
+    assert {each.split(":")[0] for each in options["--volume"]} == set(map(str, places))
+    assert all(each.endswith(":ro") for each in options["--volume"])
+
+
+def of_a_newer_release():
+    """What ``restore --check`` really writes of a newer release's database."""
+    with contextlib.closing(sqlite3.connect(":memory:")) as copy:
+        copy.execute("CREATE TABLE django_migrations (app TEXT, name TEXT)")
+        copy.execute("CREATE TABLE sync_core_coresettings (id INTEGER)")
+        copy.execute("INSERT INTO django_migrations VALUES ('sync_core', '0099_new')")
+        with pytest.raises(dbcopy.Newer) as refused:
+            dbcopy.usable(copy, dbcopy.Release(frozenset(), {}))
+    return f"CommandError: {refused.value}\n".encode()
+
+
+def test_a_sync_that_refuses_its_own_database_is_not_updated_and_says_so(host):
+    """Nobody chose a backup here, so the image's words alone would mislead."""
+    wrote = of_a_newer_release()
+    answer = Outcome(calls.NEWER, wrote, leaves=True)
+    host.podman.answers["restore"] = lambda *_: answer
+    hook = Hook(host)
+    refused(host, f"the Sync that runs, {ONE.tag}, cannot use its own", hook)
+    # What it does not know is in the log whole, between words that explain it.
+    first, said, last = hook.notes[-3:]
+    assert first == snapshot.SAYS and last == snapshot.WHAT_TO_DO
+    assert "sync_core.0099_new" in said and "Choose one made before" in said
+    assert len(looks(host)) == 1
+    longest = snapshot.ITS_OWN.format(tag="sync-v999.999.999")
+    assert len(longest) <= SHOWN_LIMIT
+
+
+@pytest.mark.parametrize("status", [1, 137])
+def test_a_look_at_the_copy_that_fails_ends_the_update_before_it_begins(host, status):
+    wrote = b"CommandError: This backup cannot be read.\n"
+    host.podman.answers["restore"] = lambda *_: Outcome(status, wrote, leaves=True)
+    notes = refused(host, "can use the copy of its database failed: .*cannot be read")
+    assert "This backup cannot be read" in notes
+    assert len(looks(host)) == 1
 
 
 # What may be at the copy's place instead.

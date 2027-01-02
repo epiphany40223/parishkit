@@ -190,6 +190,21 @@ def test_a_command_that_fails_leaves_sync_held(tmp_path, name, first):
     again(host, NAME)
 
 
+def test_a_repair_of_an_older_release_leaves_a_newer_ones_database(tmp_path):
+    """Its ``migrate`` refuses, and the person reads why; Sync is not started to find
+    it out again and again."""
+    host = damaged(tmp_path)
+    install(host)
+    started = len(host.systemctl.started)
+    wrote = b"parishkit-sync: Sync 0.1.0 does not use this database: a newer one did.\n"
+    host.podman.answers["migrate"] = lambda *_: Outcome(calls.NEWER, wrote)
+    with pytest.raises(HookFailed, match="does not use this database: a newer one"):
+        start(host)
+    assert one_offs(host)[-1] == "migrate"
+    assert state.held(host.durable()) and running(host) == set()
+    assert len(host.systemctl.started) == started
+
+
 def test_a_network_that_changed_meanwhile_stops_the_run_and_not_sync(host):
     install(host)
     host.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]

@@ -351,6 +351,9 @@ a disposable machine. See [host tooling](../host-tooling/spec.md#testing).
 - Both containers run hardened exactly as the smoke test runs them: no
   capabilities (Caddy keeps only binding ports 80 and 443), no privilege
   gain, a read-only root filesystem and a private `/tmp`.
+- **Sync stays usable when Caddy is busy:** Caddy's service has half the usual CPU
+  weight (`CPUWeight=50`; Sync's has systemd's default, 100). It counts only while
+  the two want more CPU than there is.
 - **Health checks and restarts:** Sync's container checks that gunicorn
   answers HTTP inside the container (`parishkit.sync.healthcheck`, a
   liveness check: a restart cannot fix what `/health` reports). Caddy's
@@ -538,6 +541,7 @@ later release may add any of them.
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
 | `parishkit-sync restore --check /parishkit/restore/sync.sqlite3` | Only looks whether this release can use such a copy: a whole database of Sync's with no migration, and no module's settings in a form, that this release does not know. One that lacks migrations is good, as `migrate` brings it up | Words for a person |
+| `parishkit-sync check-database` | Only says whether this release can use the database as it is, and so whether Sync would start on it | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing in it | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
@@ -552,9 +556,10 @@ them. The exit status is:
 | 0 | Done, or idle | Goes on |
 | 1 | It failed, or there is no answer. Also a configuration or settings that cannot be read | May ask again, within its limit |
 | 2 | The call itself is wrong: its arguments, or a malformed event | Never repeats it |
-| 3 | `--idle` alone: not yet, steps run | Waits and asks again |
+| 3 | `--idle`: not yet, steps run | Waits and asks again |
 | 4 | `parishkit-sync` alone: this release does not know the command, `maintenance`'s action, the event or its format | Never repeats it; goes on without, if it can |
-| 5 | `restore` alone, also with `--check`: the backup is whole, but of a newer release than this one. Nothing was changed | Never repeats it with that backup |
+| 5 | The database, or for `restore` the backup, is of a newer release than this one, or of one with other parts. Nothing was changed | Never repeats it with that database or backup |
+| 6 | The database lacks migrations of this release. Nothing was changed | Has `migrate` run first: waiting does not help |
 | Any other | It is not known whether anything was done: the command was killed (137), or Podman or a shell could not start it (125 to 127). No command of Sync's gives one of these itself | As for 1 |
 
 So each command may be given again after any end: none does its work twice,
@@ -578,23 +583,43 @@ the host stops what passes it:
 | `maintenance off` | In the running container, or a one-off while Sync is stopped | 60 s |
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
-| `schema-fingerprint` | A one-off with the data volume and the file, whether Sync runs or not | 60 s |
+| `schema-fingerprint`, `check-database` | A one-off with the data volume and the file, whether Sync runs or not | 60 s |
 | `backup` | A one-off, whether Sync runs or not | 1,800 s |
 | `restore` | A one-off, while Sync is stopped. It first looks as `--check` does, and then changes nothing if the answer is no | 1,800 s |
 | `restore --check` | A one-off, whether Sync runs or not | 1,800 s |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
 
-**Only the older release can tell a newer database.** Its `migrate` passes over a
-migration that it does not know and ends with 0, and its code would then run on tables
-of a newer release. So every release has `restore --check` from the first one on.
-Each module's newest saved settings count too, by the version of their form: a newer
-release may change that with no migration, and the older one could not read them. A
-module that this release does not have is not judged by its settings.
+**Only the older release can tell a newer database.** Django passes over a migration
+that it does not know, and the older release's code would then run on tables of a
+newer one. So every release asks itself, from the first one on, whether it knows all
+that is in a database (`dbcopy.unknown`): `restore` of the copy, and a start of the
+live one. Each module's newest saved settings count too, by the version of their
+form: a newer release may change that with no migration, and the older one could not
+read them. A module that this release does not have is not judged by its settings.
+
+**Sync does not start on a database that it does not know.** *Decided (2027-01-02,
+the Administrator).* `serve` asks before anything writes to the database, and then
+ends with 2, as with everything that stops it from starting. Each other command that
+writes (`migrate`, `recover`, `setup`, `rotate-key`, `delete-key` and `host-event`)
+asks right before it begins, and ends with 5. One that lacks migrations of this
+release is refused too, with 6, but for `migrate`, which brings them. `backup` saves
+any database, and `restore` looks at the copy, not at what it replaces. A refusal is
+one line for a person, on standard error, and leaves the database as it is: no audit
+record, no log record, no crash of a job. Only SQLite itself takes back what a power
+cut left unfinished, as at every opening.
+
+**A migration never just disappears.** A database keeps the row of each one it ever
+had. So when a module leaves Sync, or a package does, or later migrations replace
+older ones, the older files stay, or their names go on a list of those that left
+(`dbcopy.LEFT`). Without that, a release would refuse its own database, and its own
+snapshot when an update goes back. A test holds the list against every migration that
+was ever in Sync, Django's and allauth's too, each with its file's sha256: one that
+was edited after it ran somewhere would leave two forms of the same database.
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
-mounts and no other (`bootstrap` needs the last alone, and `schema-fingerprint` not
-the second; in place of the second, `backup` has a directory of the image's user at
+mounts and no other (`bootstrap` needs the last alone, and `schema-fingerprint` and
+`check-database` not the second; in place of the second, `backup` has a directory of the image's user at
 `/parishkit/backup`, and `restore` has root's, which the image's user can read, at
 `/parishkit/restore`, read-only):
 
@@ -631,10 +656,13 @@ know gives 1, not 4, while the file cannot be read.
   empty write-ahead log (`-wal`) and its index (`-shm`) beside it, which the next to
   open the database uses or removes. It fails (1), and names the object, if it cannot
   take a definition apart: that is never an answer without the object.
-- **`migrate`** only goes forward. On the database of a newer release it
-  changes nothing and still exits 0, so 0 does not say that the database is
-  this release's. To go back, restore the snapshot taken before the update
-  first, and then run the older release's `migrate`.
+- **`check-database`** is for a Sync that gives no answer: one that refuses its
+  database has no job that could run. It gives 0, 5 or 6, or 1 if the database can't
+  be read or is not there. Like `schema-fingerprint` it may leave an empty `-wal`
+  and its `-shm`.
+- **`migrate`** only goes forward. The database of a newer release it refuses (5). To
+  go back, restore the snapshot taken before the update first, and then run the older
+  release's `migrate`.
 - **`maintenance`** needs neither Django nor the database. The flag is the
   file `maintenance_file` names, on the data volume; the image's user writes
   it, so root never writes where that user can (R-OTH-11). `changed` is false

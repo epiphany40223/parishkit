@@ -2482,15 +2482,21 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
    margin must be free.
 3. A one-off of the release that ran, with no network and no key, runs Sync's own
    `backup` into `snapshotting/`, a directory of Sync's user made for it.
-4. Root copies that file, flushes its copy, and only then gives it the name
+4. **The same release is asked whether it can use that copy** (`restore --check`),
+   in a second one-off that can write neither the copy nor the database. In going back
+   it would be too late to learn that it refuses its own database. Root's copy gets the
+   same bytes, so this needs no third one. If the answer is no, nothing has changed
+   yet: the update ends, and the old Sync starts. Status 5 is told in words of the
+   update's own, as the image speaks of a backup that somebody chose.
+5. Root copies that file, flushes its copy, and only then gives it the name
    `snapshot.sqlite3`. As for [`backup DIR`](#backup-and-restore), Sync's user could
    still write to the first copy, so root never uses that one. It must be a plain file
    of that user's with one name.
-5. Root reads its copy again: it must be an SQLite database of the size that its own
+6. Root reads its copy again: it must be an SQLite database of the size that its own
    header gives, and its sha256 is taken. Sync's copy must still have that size too.
-6. **`snapshot.for` is written last**, with the release, its image, and the copy's size
+7. **`snapshot.for` is written last**, with the release, its image, and the copy's size
    and sha256. Only this makes the snapshot count.
-7. `snapshotting/` is removed.
+8. `snapshotting/` is removed.
 
 `change` later adds to `snapshot.for` which maintenance flag is up, for
 [going back](#going-back).

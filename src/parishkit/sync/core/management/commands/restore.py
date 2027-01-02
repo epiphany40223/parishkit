@@ -17,9 +17,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from parishkit.sync import dbcopy, runtime
-
-# The status for a whole backup that only a newer release can use.
-NEWER = 5
+from parishkit.sync.maintenance_flag import NEWER
 
 
 class Command(BaseCommand):

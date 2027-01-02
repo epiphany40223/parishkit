@@ -70,13 +70,19 @@ def stays(host, said):
     log says why and what a person can do."""
     assert together(host) == "new", said
     assert host.read(preflight.DATABASE) == of(TWO)
-    assert not [each for each in host.podman.started if each[3][:1] == ("restore",)]
+    assert not put_back(host)
     assert "Sync 2.0.0 stays, as its jobs may have begun" in said
     assert "no job of its starts" not in said and "stays stopped" not in said
     assert "--record-running" in said and "--resume" in said
     told = said[said.index("Sync 2.0.0 stays") :]
     assert "What failed: " in told and "an upgrade of Sync's settings failed" in told
     return True
+
+
+def put_back(host):
+    """The one-offs that wrote a copy over the database: not those that looked."""
+    asked = [each[3] for each in host.podman.started]
+    return [each for each in asked if each[0] == "restore" and len(each) == 2]
 
 
 def lowered(host):
@@ -299,7 +305,9 @@ def test_an_update_that_fails_after_its_migration_goes_back_whole(host, what):
     assert host.stat(paths.RESTORING) is None
     assert host.read(paths.SNAPSHOT) == of(ONE)
     made = [(each[3][0], each[1]) for each in host.podman.started if each[3]]
-    after = made[made.index(("restore", ONE.image)) :]
+    # The first one only looked, before anything was changed.
+    looked = made.index(("restore", ONE.image))
+    after = made[made.index(("restore", ONE.image), looked + 1) :]
     assert [name for name, _ in after][:3] == ["restore", "migrate", "collectstatic"]
     assert {image for _, image in after} == {ONE.image}
 
@@ -329,6 +337,8 @@ def test_the_database_goes_back_while_sync_is_held_and_before_its_files(host):
     real, seen = host.podman.answers["restore"], []
 
     def restore(options, words):
+        if "--check" in words:
+            return real(options, words)
         new = b"# of TWO" in host.read(paths.CADDYFILE)
         seen.append((state.held(host.durable()), running(host) & BOTH, new))
         return real(options, words)
@@ -342,8 +352,7 @@ def test_the_way_back_is_on_the_disk_before_the_database_goes_back(host, monkeyp
     real, flushed = change.way_back, []
 
     def noted(context):
-        asked = [each[3][:1] for each in host.podman.started]
-        flushed.append(("restore",) in asked)
+        flushed.append(bool(put_back(host)))
         real(context)
 
     monkeypatch.setattr(change, "way_back", noted)
@@ -415,7 +424,7 @@ def test_a_command_of_the_old_release_that_fails_leaves_sync_held(host, name):
     real = host.podman.answers[name]
 
     def answer(options, words):
-        if host.podman.started[-1][1] != ONE.image:
+        if host.podman.started[-1][1] != ONE.image or "--check" in words:
             return real(options, words)
 
         def half(*_):

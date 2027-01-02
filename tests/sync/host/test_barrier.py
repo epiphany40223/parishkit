@@ -792,10 +792,11 @@ def longest(made):
 
 
 def longest_copy(host):
-    """What a snapshot of the largest database may take, its one-off left behind."""
+    """What a snapshot of the largest database may take, its last one-off left
+    behind."""
     with pytest.MonkeyPatch.context() as patched:
         patched.setitem(
-            host.podman.answers, "backup", lambda *_: Outcome(1, leaves=True)
+            host.podman.answers, "restore", lambda *_: Outcome(1, leaves=True)
         )
         host.calls.clear()
         with pytest.raises(HookFailed):

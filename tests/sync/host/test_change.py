@@ -3,7 +3,10 @@
 Whole runs of the shared engine over the fake host, from ONE to TWO, which ships other
 files. The fake database and pages say whose they are: each image's ``migrate`` and
 ``collectstatic`` write its own name. So after whatever ends a run, a test can see
-**whether Sync is held, or has files, a database and pages of one release**. No released
+**whether Sync is held, or has files, a database and pages of one release**. And as the
+real one (14.5d), **a Sync of these tests runs on no other release's database**, and its
+``migrate`` refuses a newer one's: so each whole run, each power cut and each boot here
+and in ``test_back*.py`` shows that no way starts it on one. No released
 updater gets this far before task 15.7: these tests lift the one refusal for themselves.
 After a change that fails, the old release comes back, with its database
 (``test_back.py``). No test reaches a real Sync, Podman or service.
@@ -57,10 +60,12 @@ from .test_hostfiles import ONE, SHIPPED, TWO, ships
 from .test_install_config import RUN_ID, bootstrap
 from .test_install_setup import BOTH, NAME, Killed, Steps, mine, running
 from .test_preflight_disk import database
+from .test_snapshot import of_a_newer_release
 from .test_update_published import THREE, engines, server
 
 PAGE = f"https://{NAME}{paths.HEALTH_PAGE}"
 PAGES = "/srv/pages"  # What the static volume has, for these tests.
+NEWER = b"parishkit-sync: Sync 1.0.0 does not use this database: a newer one\n"
 NEW_FILES = {name: data + b"\n# of TWO\n" for name, data in SHIPPED.items()}
 # A unit that only the new release has, and one that only the old one has.
 ADDED = paths.QUADLET_DIR / "parishkit-sync-added.volume"
@@ -102,33 +107,60 @@ def commands(host, tmp_path):
     podman = host.podman
     flag_file(host)
 
-    def writes(place, data):
-        return lambda _, command: Outcome(acts=lambda *_: host.plant(place, data()))
+    podman.starts = []
+
+    def fits(service, lines):
+        """Whether the database is that of the unit's own release."""
+        if service != "parishkit-sync.service":
+            return True
+        (image,) = [each[6:] for each in lines if each.startswith("Image=")]
+        release = {ONE.image: ONE, TWO.image: TWO}[image]
+        good = host.read(preflight.DATABASE) == of(release)
+        podman.starts.append((release, good))
+        return good
+
+    host.systemctl.fits = fits
 
     def image():
         return podman.started[-1][1]
 
     podman.answers["bootstrap"] = bootstrap(host, tmp_path)
 
-    def migrated():
-        """An older release knows none of a newer one's migrations, and leaves them."""
-        has = host.read(preflight.DATABASE)
-        return has if has == of(TWO) else of({ONE.image: ONE, TWO.image: TWO}[image()])
+    def refuses_newer():
+        """An older release knows none of a newer one's migrations."""
+        return image() == ONE.image and host.read(preflight.DATABASE) == of(TWO)
+
+    def migrate(options, command):
+        if refuses_newer():
+            return Outcome(calls.NEWER, NEWER)
+        release = {ONE.image: ONE, TWO.image: TWO}[image()]
+        return Outcome(acts=lambda *_: host.plant(preflight.DATABASE, of(release)))
+
+    def looked(options, command):
+        """``restore --check`` of Sync's own copy, before root has one."""
+        mount = f"{paths.SNAPSHOT_WORK}:{paths.IMAGE_RESTORE}:ro"
+        assert mount in options["--volume"]
+        assert host.stat(paths.SNAPSHOT) is None
+        assert host.read(paths.SNAPSHOT_WORK / paths.DATABASE) is not None
 
     def restored(options, command):
         assert f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro" in options["--volume"]
-        assert command[1] == str(paths.IMAGE_RESTORE / paths.DATABASE)
+        assert command[-1] == str(paths.IMAGE_RESTORE / paths.DATABASE)
         assert host.stat(paths.RESTORE_COPY)[1:] == (0o440, 0, 10001)
         host.plant(preflight.DATABASE, host.read(paths.RESTORE_COPY))
 
-    podman.answers["migrate"] = writes(preflight.DATABASE, migrated)
-    podman.answers["collectstatic"] = writes(PAGES, lambda: image().encode())
+    podman.answers["migrate"] = migrate
+    podman.answers["collectstatic"] = lambda *_: Outcome(
+        acts=lambda *_: host.plant(PAGES, image().encode())
+    )
     podman.answers["backup"] = lambda *_: Outcome(
         acts=lambda *given: test_backup.writes(host, host.read(preflight.DATABASE))(
             *given
         )
     )
-    podman.answers["restore"] = lambda *_: Outcome(acts=restored)
+    podman.answers["restore"] = lambda _, command: Outcome(
+        acts=looked if "--check" in command else restored
+    )
     return host
 
 
@@ -183,8 +215,9 @@ def like(made, host, tmp_path):
     made.curl.defaults, made.cosign.signed = host.curl.defaults, host.cosign.signed
     made.runs = getattr(host, "runs", 0)
     made.programs |= {k: v for k, v in host.programs.items() if k == str(paths.PYTHON)}
+    commands(made, tmp_path)
     made.systemctl.boot()
-    return commands(made, tmp_path)
+    return made
 
 
 def distinct(made, seen):
@@ -269,7 +302,10 @@ def test_an_update_ends_with_the_new_release_and_its_jobs_going_on(host):
     # Behind the barrier only the new release reads sync.yaml: the old one may not know
     # a key of a resume's.
     made = [(each[3][0], each[1]) for each in host.podman.started if each[3]]
-    after = made[made.index(("backup", ONE.image)) + 1 :]
+    # And the old one has looked at its own copy before.
+    begin = made.index(("backup", ONE.image)) + 1
+    assert made[begin] == ("restore", ONE.image)
+    after = made[begin + 1 :]
     assert ("bootstrap", TWO.image) in after and {image for _, image in after} == {
         TWO.image
     }
@@ -358,6 +394,22 @@ def test_a_network_that_somebody_removed_meanwhile_is_made_again(host):
 
 def fails(host, name, **how):
     host.podman.answers[name] = lambda *_: Outcome(**({"status": 1} | how))
+
+
+def test_a_sync_that_could_not_go_back_is_not_updated(host):
+    """It would refuse its own snapshot, so the old release goes on as it was."""
+    wrote = of_a_newer_release()
+    fails(host, "restore", status=calls.NEWER, output=wrote)
+    host.podman.started.clear()  # Its own installation's.
+    status, said = run(host)
+    assert status != 0 and "cannot use its own database" in said
+    # Its last line too, which is all that a notice has.
+    assert "cannot use its own database" in said.splitlines()[-1]
+    assert together(host) == "old" and running(host) >= BOTH
+    assert host.podman.flag is None and host.stat(paths.CHANGING) is None
+    assert host.stat(paths.SNAPSHOT) is None
+    assert json.loads(host.read(paths.STATE))["release"] == ONE.tag
+    assert "migrate" not in [each[3][0] for each in host.podman.started if each[3]]
 
 
 @pytest.mark.parametrize("name", ["migrate", "collectstatic"])

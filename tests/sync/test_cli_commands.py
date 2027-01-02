@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 from django.core.management.base import BaseCommand
 
-from parishkit.sync import cli, runtime
+from parishkit.sync import cli, maintenance_flag, runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 # Read, never imported: nothing outside tests/sync/host imports the host
@@ -339,6 +339,7 @@ CONTRACT = [
     ["bootstrap"],
     ["migrate"],
     ["collectstatic", "--noinput"],
+    ["check-database"],
 ]
 # A bootstrap as a later release might have it, and one it might leave.
 LATER = "drain_limit: 600\nbind: {address: x}\ntrusted_proxies: [nowhere]\n"
@@ -421,18 +422,30 @@ def test_settings_that_cannot_be_loaded_are_a_failure_too(tmp_path):
 
 
 def test_why_migrate_fails_is_in_the_last_line(tmp_path):
-    """The form that the host tools look for (their ``failed``)."""
-    (tmp_path / "sync.sqlite3").write_bytes(b"This is no database. " * 20)
+    """The two forms that the host tools look for (their ``failed``): a refusal's
+    one line, and what Django says of a migration that fails."""
+    database = tmp_path / "sync.sqlite3"
+    database.write_bytes(b"This is no database. " * 20)
+    done = real(tmp_path, "migrate")
+    assert done.returncode == 1
+    (line,) = done.stderr.splitlines()
+    assert line.startswith("parishkit-sync: ")
+    assert "file is not a database" in line
+    database.unlink()
+    with contextlib.closing(sqlite3.connect(database)) as connection:
+        connection.execute("CREATE TABLE django_content_type (id integer)")
     done = real(tmp_path, "migrate")
     assert done.returncode == 1
     lines = done.stderr.splitlines()
     assert lines[0] == "Traceback (most recent call last):"
-    assert lines[-1] == "django.db.utils.DatabaseError: file is not a database"
+    assert lines[-1] == (
+        'django.db.utils.OperationalError: table "django_content_type" already exists'
+    )
 
 
 def test_migrate_leaves_a_newer_releases_database_as_it_is(tmp_path):
-    """0, and nothing changed: it only goes forward, so an updater that goes
-    back restores the snapshot first."""
+    """A status of its own, and nothing changed: it only goes forward, so an updater
+    that goes back restores the snapshot first."""
     database = tmp_path / "sync.sqlite3"
 
     def dump():
@@ -448,8 +461,8 @@ def test_migrate_leaves_a_newer_releases_database_as_it_is(tmp_path):
         )
     newer = dump()
     done = real(tmp_path, "migrate")
-    assert done.returncode == 0, done.stderr
-    assert "No migrations to apply" in done.stdout
+    assert done.returncode == maintenance_flag.NEWER, done.stderr
+    assert done.stdout == "" and "sync_audit.9999_newer" in done.stderr
     assert dump() == newer
 
 

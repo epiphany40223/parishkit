@@ -23,10 +23,13 @@ from . import oneoff, paths, release, state
 # Sync's container, as its unit names it (deploy/sync/host).
 CONTAINER = "parishkit-sync"
 # What the image's own commands answer beside 0, a wrong call (2) and a
-# failure (1, and every other status): steps still run ("idle"), and an older
-# release that does not know the command or the event.
+# failure (1, and every other status): steps still run ("idle"); an older release
+# that does not know the command or the event; a database, or a copy of one, of a
+# newer release; and a database that needs ``migrate`` first ("check database").
 NOT_YET = 3
 UNKNOWN = 4
+NEWER = 5
+MIGRATE_FIRST = 6
 # The one container that files are copied out of, never started and always by
 # this name, so that the next run finds what a killed one left (R-PROC-11); no
 # one-off's name, which a run refuses to start beside.
@@ -179,11 +182,28 @@ CALLS = {
             *("--volume", f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro"),
         ),
     ),
+    # The same look at Sync's own copy, of which root's snapshot is made.
+    "snapshot check": one_off_call(
+        *("restore", "--check", str(paths.IMAGE_RESTORE / paths.DATABASE)),
+        mounts=(
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}:ro"),
+            *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+            *("--volume", f"{paths.SNAPSHOT_WORK}:{paths.IMAGE_RESTORE}:ro"),
+        ),
+    ),
     "migrate": one_off_call("migrate"),
     # It only reads; but a file beside the database is needed for that, which SQLite
     # makes if Sync does not run.
     "schema": one_off_call(
         "schema-fingerprint",
+        mounts=(
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+            *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
+        ),
+    ),
+    # Whether Sync would start on its database; the same mounts for the same reason.
+    "check database": one_off_call(
+        "check-database",
         mounts=(
             *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
             *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
@@ -232,7 +252,7 @@ CALLS = {
 LIMITS = {
     "pull": oneoff.PULL_LIMIT,
     **dict.fromkeys(("backup", "restore", "restore check"), 1800.0),
-    **dict.fromkeys(("migrate", "collectstatic"), 1800.0),
+    **dict.fromkeys(("snapshot check", "migrate", "collectstatic"), 1800.0),
     # Each of the pair's units has 45 s to stop (``TimeoutStopSec``), and Sync's
     # stops after Caddy's.
     "wait down": 90.0,

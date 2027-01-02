@@ -40,6 +40,10 @@ REASON_LENGTH = 200
 # wrong call alone, and UNKNOWN when this release does not know what it was
 # asked, so that asking again cannot help.
 DONE, FAILED, USAGE, UNKNOWN = 0, 1, 2, 4
+# Two that say of the database, or of a backup, that it is whole but not this
+# release's: a newer one's, and one that ``migrate`` has to bring up first. (3 is
+# the health check's: wait and ask again, which never helps here.)
+NEWER, MIGRATE_FIRST = 5, 6
 KEEP = "--keep"
 USAGE_TEXT = (
     f"usage: parishkit-sync maintenance on [REASON] | on {KEEP} REASON | off | reason"

@@ -417,7 +417,11 @@ def going_back(host, tmp_path):
     """The calls of a run that goes back, from the one that puts the database back."""
     whole = sends(again(host, tmp_path))
     run(not_well(whole))
-    first = next(n for n, each in enumerate(whole.calls) if "restore" in each.argv)
+    first = next(
+        n
+        for n, each in enumerate(whole.calls)
+        if "restore" in each.argv and "--check" not in each.argv
+    )
     return range(first, len(whole.calls))
 
 

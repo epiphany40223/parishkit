@@ -79,7 +79,7 @@ GO_ON = (
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
-LIMITS = {"barrier_on": 600.0, "quiesce": 14300.0}
+LIMITS = {"barrier_on": 600.0, "quiesce": 16100.0}
 # ``busy`` has the shared limit of 300. After so many it has no time for one call more.
 ENOUGH = 200.0
 
