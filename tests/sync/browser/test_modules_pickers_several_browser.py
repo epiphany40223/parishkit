@@ -400,6 +400,21 @@ def test_each_one_looked_up_is_kept(page, app, begun):  # noqa: F811
     assert chips(page) == ["Others", "Visitors"]
 
 
+def test_one_looked_up_that_is_on_the_list_too_isnt_kept_twice(page, app, begun):  # noqa: F811
+    """It is ticked in the list, and there it stays."""
+    show(page, app.url(known()))
+    opened(page, begun)
+    look_up(page, IDS["Ushers"])
+    answer_now(page, begun, 1, {IDS["Ushers"]: Found("Ushers")})
+    expect(box(page, "Ushers")).to_have_count(2)  # what was found, and the list's
+    look_up(page, 900)
+    answer_now(page, begun, 2, MORE)
+    expect(box(page, "Visitors")).to_be_checked()
+    expect(box(page, "Ushers")).to_have_count(1)
+    expect(box(page, "Ushers")).to_be_checked()
+    expect(line(page)).to_have_text("24 ministries. 2 chosen.")
+
+
 def test_a_late_answer_moves_no_row_and_drops_no_tick(page, app, begun):  # noqa: F811
     """What it found is ticked all the same: of several none displaces
     another. Done before it came says so."""
@@ -438,6 +453,119 @@ def test_ticks_and_focus_stay_when_the_list_is_drawn_again(page, app, begun):  #
     expect(box(page, "Lectors")).not_to_be_checked()
     press(page, "Done")
     assert chips(page) == ["Ushers"]
+
+
+def opened_again(page, app, begun, scroll=0):  # noqa: F811
+    """The list of the last opening stands there, scrolled, and the new one is
+    on its way."""
+    show(page, app.url(known()))
+    opened(page, begun)
+    press(page, "Cancel")
+    lookups.reset()
+    page.locator(f"{F}-change").click()
+    expect(line(page)).to_have_text("Loading ministries from ParishSoft…")
+    panel(page).locator(".picker-scroll").evaluate(
+        "(list, to) => { list.scrollTop = to; }", scroll
+    )
+    page.evaluate(STILL)
+
+
+def new_list(page, begun, more=(), gone=()):  # noqa: F811
+    """The new list comes, with some more and without some. How many it has."""
+    page.evaluate(f"document.querySelector('{F}-before ul').id = 'before'")
+    new = {number: Found(name) for number, name in enumerate(more, 1)} | LISTED
+    new = {each: found for each, found in new.items() if found.name not in gone}
+    answer_now(page, begun, 1, new)
+    expect(page.locator("#before")).to_have_count(0)
+    expect(line(page)).to_have_text(f"{len(new)} ministries. None chosen.")
+    return len(new)
+
+
+# (where the list is scrolled to, what the new one lacks, and the row that is
+# pressed: the first in view that both have). Rows are 32 px high.
+NEWER = {
+    "start": (0, (), "Bell Choir"),
+    "middle": (150, ("Greeters", "Team 05"), "Team 02"),
+    "gone": (150, ("Team 02",), "Team 03"),
+    "end": (9999, ("Team 19", "Team 20", "Ushers"), "Team 15"),
+}
+
+
+@pytest.mark.parametrize("case", list(NEWER))
+def test_the_first_row_in_view_stays_if_none_is_pointed_at(page, app, begun, case):  # noqa: F811
+    """A list that comes a while later, with two more at its start: who presses
+    that row just then ticks it, not its neighbour."""
+    scroll, gone, name = NEWER[case]
+    opened_again(page, app, begun, scroll)
+    row = box(page, name)
+    was = row.bounding_box()
+    number = new_list(page, begun, ["Altar Guild", "Archive"], gone)
+    assert row.bounding_box() == pytest.approx(was, abs=1)
+    page.mouse.click(was["x"] + 4, was["y"] + was["height"] - 4)
+    expect(row).to_be_checked()
+    expect(line(page)).to_have_text(f"{number} ministries. 1 chosen.")
+
+
+@pytest.mark.parametrize("by", ["pointer", "focus", "both"])
+def test_the_row_pointed_at_or_in_focus_stays(page, app, begun, by):  # noqa: F811
+    """Though one came between it and the first, with the list at its top. The
+    pointer goes before focus."""
+    opened_again(page, app, begun)
+    row = box(page, "Lectors")
+    was = row.bounding_box()
+    if by == "focus":
+        row.focus()
+    elif by == "both":
+        box(page, "Bell Choir").focus()
+    if by != "focus":
+        page.mouse.move(was["x"] + 4, was["y"] + 4)
+    number = new_list(page, begun, ["Deacons"])
+    assert row.bounding_box() == pytest.approx(was, abs=1)
+    page.mouse.click(was["x"] + 4, was["y"] + 4)
+    expect(row).to_be_checked()
+    expect(line(page)).to_have_text(f"{number} ministries. 1 chosen.")
+
+
+# Presses (x, y) once the rows of the last list are gone, before anything else.
+PRESS_THEN = """([before, x, y]) => {
+  new MutationObserver((_, seen) => {
+    seen.disconnect();
+    const at = document.elementFromPoint(x, y);
+    window.pressed = at.closest("li").textContent.trim();
+    at.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  }).observe(document.querySelector(before), { childList: true });
+}"""
+
+
+def test_a_press_as_the_rows_move_ticks_nothing(page, app, begun):  # noqa: F811
+    """The first one is gone with the list at its top, which can't scroll
+    above it: so the next row is under the pointer. A moment later a press
+    there counts again."""
+    opened_again(page, app, begun)
+    was = box(page, "Greeters").bounding_box()
+    spot = [was["x"] + 4, was["y"] + 4]
+    page.mouse.move(*spot)
+    page.evaluate(PRESS_THEN, [f"{F}-before", *spot])
+    number = new_list(page, begun, gone=["Bell Choir"])
+    assert page.evaluate("window.pressed").startswith("Lectors")
+    expect(panel(page).locator("[data-picker-choice]:checked")).to_have_count(0)
+    page.clock.run_for(500)
+    page.mouse.click(*spot)
+    expect(box(page, "Lectors")).to_be_checked()
+    expect(line(page)).to_have_text(f"{number} ministries. 1 chosen.")
+
+
+def test_what_was_still_read_ends_if_the_next_opening_gets_no_list(page, app, begun):  # noqa: F811
+    """Nothing says that it loads any more, or reads on."""
+    show(page, app.url(known()))
+    page.locator(f"{F}-change").click()
+    expect(page.locator(f"{F}-list [data-poll]")).to_have_count(1)
+    press(page, "Cancel")
+    page.route("**/choices/", lambda route: route.abort())
+    page.locator(f"{F}-change").click()
+    expect(page.locator(f"{F}-again")).to_be_visible()
+    expect(page.locator(f"{F}-list > *")).to_have_count(0)
 
 
 def test_the_list_from_before_stays_if_no_new_one_comes(page, app, begun):  # noqa: F811

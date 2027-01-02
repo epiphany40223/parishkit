@@ -29,7 +29,9 @@
  * person or as a look-up's answer, or null), pkLooked (the ID looked up
  * last, or null), pkPending (its answer is still to come), pkSince and
  * pkScrolled (the person selected something, or scrolled the list, since it
- * was asked for) and pkTop (where this script last left the list's scroll).
+ * was asked for), pkTop (where this script last left the list's scroll), and
+ * pkDrawn and pkMoved (when a new list last took the old one's place, and the
+ * rows that came into view or moved there with it).
  *
  * The list of the last opening stands in <id>-before, where it can be used,
  * until a new one came to <id>-list; if none comes, it stays (``listed``).
@@ -38,7 +40,8 @@
  *
  * - The field's chips are its value: ``write`` puts their IDs in the hidden
  *   input, one per line, and their proofs in the other. A chip that is
- *   removed stays in its place, struck out, until Done or a save.
+ *   removed stays in its place, struck out, until Done or an
+ *   answer that draws the form again (a save, a Preview).
  * - pkTicks holds what the person ticked or unticked since the panel opened,
  *   by the ID's key: {on, row}. An entry without one is ticked if the field
  *   holds it (``isTicked``). So ticks outlive a filter, and a list that is
@@ -53,6 +56,7 @@
   var sync = null;
   var COUNT_MS = 400; // after the last letter typed: then the count is said
   var counting = 0;
+  var AIM_MS = 400; // after rows moved: a press then was aimed before
   var NAME_MAX = 40; // letters of a name in a line, which then has room for it
   var FIRST = 12; // chips shown until Show all (picker.css, picker_chips.html)
   var wanted = []; // what waits to be asked: {root, what, id, actor, opening}
@@ -96,12 +100,10 @@
           }
         } else {
           answered(asked.root, region);
-          keepFocus(request);
         }
       },
       onFail: function (request) {
         unanswered(request.data.asked);
-        keepFocus(request);
       }
     });
     // What waits goes once nothing is in its way: any request of the page.
@@ -695,23 +697,70 @@
     count(root);
   }
 
-  /** Ticks and filters a list that came. It takes the place of the last
-      opening's, if that stands there, with the same scroll and focus. */
+  /** Where each row in ``place`` (the last opening's list, or the new one)
+      starts, from the top edge of what is in view, by its entry's key: all
+      that the filter leaves, or only those ``inView``. */
+  function rowsIn(root, place, inView) {
+    var view = listOf(root).getBoundingClientRect();
+    var rows = new Map();
+    place.querySelectorAll("li:not([hidden])").forEach(function (item) {
+      var box = item.getBoundingClientRect();
+      if (!inView || box.bottom >= view.top + 1 && box.top <= view.bottom - 1) {
+        rows.set(keyOf(root, item.querySelector("[data-picker-choice]").value), box.top - view.top);
+      }
+    });
+    return rows;
+  }
+
+  /**
+   * Ticks and filters a list that came. It takes the place of the last
+   * opening's, if that stands there, and focus stays. One row in view that
+   * both have stays where it is: the one under the pointer, as the person may
+   * be pressing it, or else the one in focus, or the first. What moved all the
+   * same is noted for ``onClick``.
+   */
   function dressList(root) {
     var before = part(root, "before");
     var focused = before.contains(document.activeElement) ? document.activeElement : null;
+    var pointed = before.querySelector("li:hover [data-picker-choice]");
     var top = listOf(root).scrollTop;
     var had = !!before.firstChild;
+    var were = rowsIn(root, before, true);
     before.replaceChildren();
     pick(root);
     filter(root);
     if (had) {
       listOf(root).scrollTop = top;
       leave(root);
+      var list = part(root, "list");
+      var now = rowsIn(root, list);
+      var stays = [pointed, focused].filter(Boolean).map(function (entry) {
+        return keyOf(root, entry.value);
+      }).concat(Array.from(were.keys())).filter(function (key) {
+        return were.has(key) && now.has(key);
+      })[0];
+      if (stays !== undefined) {
+        makeUp(root, now.get(stays) - were.get(stays));
+      }
+      root.pkDrawn = performance.now();
+      root.pkMoved = [];
+      rowsIn(root, list, true).forEach(function (at, key) {
+        if (!were.has(key) || Math.abs(at - were.get(key)) >= 1) {
+          root.pkMoved.push(key);
+        }
+      });
     }
     if (focused) {
       sync.refocus(standIn(root, focused));
     }
+  }
+
+  /** Whether a press (``event``) was aimed at what stood there before: its row
+      came there with the new list, a moment ago. A key aims at no place. */
+  function missed(root, event) {
+    var item = event.detail && root.pkMoved && performance.now() - root.pkDrawn < AIM_MS &&
+      part(root, "list").contains(event.target) && event.target.closest("li");
+    return !!item && root.pkMoved.indexOf(keyOf(root, item.querySelector("[data-picker-choice]").value)) >= 0;
   }
 
   /** An entry's name for a line, cut to what fits there. */
@@ -747,15 +796,6 @@
       return keyOf(root, entry.value) === keyOf(root, was.value);
     })[0];
     return sync.focusable(same) ? same : part(root, "filter");
-  }
-
-  /** If a request took away the entry that had focus, says where
-      module-requests.js gives it back (``giveFocusBack``). */
-  function keepFocus(request) {
-    var was = request.focus && request.focus.el;
-    if (was && !was.isConnected && was.hasAttribute("data-picker-choice")) {
-      request.target = standIn(request.data.asked.root, was);
-    }
   }
 
   /** Selects what the person selected since the panel opened, in a list
@@ -797,8 +837,9 @@
     root.pkTop = listOf(root).scrollTop;
   }
 
-  /** Makes up for ``height`` added at the top of the list, so that no row
-      moves; one too short to scroll so far gets room under it. */
+  /** Makes up for ``height`` added above the rows in view (or taken away, if
+      it is negative), so that they don't move; a list too short to scroll so
+      far gets room under it. */
   function makeUp(root, height) {
     var list = listOf(root);
     var to = list.scrollTop + height;
@@ -905,6 +946,11 @@
 
   function onClick(event) {
     var button = event.target.closest ? event.target.closest("button") : null;
+    var picker = rootOf(event.target);
+    if (picker && missed(picker, event)) {
+      event.preventDefault(); // it ticks nothing
+      return;
+    }
     if (button && button.hasAttribute("data-cf-remove")) {
       holdSave(); // an item went, with its panel
       return;
