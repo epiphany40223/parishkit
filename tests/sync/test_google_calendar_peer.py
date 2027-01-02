@@ -21,7 +21,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from parishkit.sync.modules import google_calendar, lookups
+from parishkit.sync.modules import bounded, google_calendar, lookups
 from parishkit.sync.modules.lookups import Failed, TimedOut
 
 from .test_google_calendar import PRIVATE, ROOM, credential  # noqa: F401
@@ -105,6 +105,12 @@ class Peer:
         self.stopped.set()
         self.listener.close()
         self.thread.join(5)
+
+
+@pytest.fixture(autouse=True)
+def in_the_clear(monkeypatch):
+    """A peer on this computer may do without TLS."""
+    monkeypatch.setattr(bounded, "SCHEMES", ("https", "http"))
 
 
 @pytest.fixture
@@ -254,8 +260,8 @@ def test_silent_addresses_share_the_time(
         time.sleep(timeout)
         raise TimeoutError
 
-    monkeypatch.setattr(google_calendar, "create_connection", connect)
-    monkeypatch.setattr(google_calendar, "CONNECT", SECONDS * 0.4)
+    monkeypatch.setattr(bounded, "create_connection", connect)
+    monkeypatch.setattr(bounded, "CONNECT", SECONDS * 0.4)
     assert SECONDS <= timed_out(credential) < SECONDS * 1.5
     assert len(waits) < 8 and sum(waits) <= SECONDS
 
@@ -307,7 +313,7 @@ def test_a_pool_keeps_one_class_of_connections():
             adapter.get_connection_with_tls_context(request, True).ConnectionCls
             for _ in range(2)
         )
-    assert first is second and issubclass(first, google_calendar.Watched)
+    assert first is second and issubclass(first, bounded.Watched)
 
 
 def test_a_lookup_in_time_lets_everything_go(peer, credential):  # noqa: F811

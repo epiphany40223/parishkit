@@ -15,23 +15,17 @@ the wanted calendars: each failure is one of the sentences here
 (``lookups.Failed``), raised without the error that caused it.
 """
 
-import contextlib
 import json
-import socket
-import threading
-import time
 from collections.abc import Collection, Iterator
 from types import SimpleNamespace
-from typing import NamedTuple
 from urllib.parse import quote
 
-import requests
 from google.auth import exceptions as google_errors
 from google.oauth2 import service_account
-from requests.adapters import HTTPAdapter
-from urllib3.util.connection import create_connection
 
-from .lookups import Answer, Failed, TimedOut
+from . import bounded
+from .bounded import Reply
+from .lookups import Answer, Failed
 from .names import Found
 from .references import KINDS
 
@@ -48,8 +42,6 @@ TOKEN = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/calendar/v3"
 PAGE = 250  # the most calendars that Google lists at once
 MOST_PAGES = 20
-MOST_BYTES = 2 * 1024 * 1024  # of one answer
-CONNECT = 10  # seconds
 BUSY_CODES = (408, 429)
 # The reasons Google gives with a 403 that only means "too much for now".
 TOO_MUCH = {
@@ -75,135 +67,15 @@ NO_CALENDARS = (
     "Choose another account for it."
 )
 BUSY = "Google Calendar can't answer now. Try again in a few minutes."
-UNREACHABLE = "Sync couldn't reach Google Calendar. Check this server's connection."
-UNCLEAR = "Google Calendar gave an answer that Sync can't read. Try again later."
+UNREACHABLE = bounded.unreachable("Google Calendar")
+UNCLEAR = bounded.unclear("Google Calendar")
 
 
-class Reply(NamedTuple):
-    """An answer, read whole."""
-
-    status_code: int
-    headers: dict
-    content: bytes
-
-
-class Watched:
-    """What makes a pool's connections ones that their ``session`` can end."""
-
-    session: "Session"
-
-    def _new_conn(self) -> socket.socket:
-        """Connect, before any TLS or proxy is spoken, to the first of the
-        name's addresses that answers. urllib3 would give each of them the
-        whole timeout; here they share the time that is left."""
-        failed = OSError("The name has no address.")
-        for *_, address in socket.getaddrinfo(
-            self._dns_host, self.port, type=socket.SOCK_STREAM
-        ):
-            try:
-                made = create_connection(
-                    address[:2],
-                    min(self.timeout, self.session.left()),
-                    socket_options=self.socket_options,
-                )
-            except OSError as error:
-                failed = error
-            else:
-                self.session.watch(made)
-                return made
-        raise failed
-
-
-class Adapter(HTTPAdapter):
-    """Shows a ``Session`` every connection that is made for it."""
-
-    def __init__(self, session: "Session"):
-        super().__init__()
-        self.session = session
-
-    def get_connection_with_tls_context(self, *args, **kwargs):
-        """The pool a request takes its connection from."""
-        pool = super().get_connection_with_tls_context(*args, **kwargs)
-        made = pool.ConnectionCls
-        if not issubclass(made, Watched):  # the pool serves several requests
-            pool.ConnectionCls = type(
-                made.__name__, (Watched, made), {"session": self.session}
-            )
-        return pool
-
-
-class Session(requests.Session):
-    """Sends every request of a lookup, the one for its token too: to
-    Google's two addresses only, following no redirect, and reading no more
-    than ``MOST_BYTES`` or past the time at which the lookup ``ends``
-    (``time.monotonic``).
-
-    A timeout of ``requests`` starts anew with every byte that comes, so a
-    peer that sends one now and then could hold the thread for ever. So a
-    timer ends every connection when the time is over, whatever is waited
-    for then: TLS, headers or the body. Connecting, which comes before, takes
-    no more than the time left either, however many addresses a name has
-    (``Watched``). Only finding those (DNS) has no limit of Sync's own.
-    ``last`` is the newest answer."""
+class Session(bounded.Session):
+    """The connection to Google's two addresses, for its token too."""
 
     def __init__(self, ends: float):
-        super().__init__()
-        self.ends = ends
-        self.last: Reply | None = None
-        self.lock = threading.Lock()
-        self.connections: list[socket.socket] = []
-        for scheme in list(self.adapters):
-            self.mount(scheme, Adapter(self))
-        self.timer = threading.Timer(max(0, ends - time.monotonic()), self.cut)
-        self.timer.daemon = True
-        self.timer.start()
-
-    def watch(self, made: socket.socket) -> None:
-        """Keep a second handle on a new connection: the first one becomes
-        TLS's own, which only its thread may touch."""
-        with self.lock:
-            self.connections.append(made.dup())
-        if time.monotonic() >= self.ends:
-            self.cut()
-
-    def cut(self) -> None:
-        """End every connection, which wakes the thread that waits for one."""
-        with self.lock:
-            for connection in self.connections:
-                with contextlib.suppress(OSError):  # the peer was first
-                    connection.shutdown(socket.SHUT_RDWR)
-
-    def close(self) -> None:
-        """Let everything go."""
-        self.timer.cancel()
-        super().close()
-        with self.lock:
-            for connection in self.connections:
-                connection.close()
-            self.connections.clear()
-
-    def request(self, method, url, *, timeout=None, **kwargs) -> Reply:
-        """One request, its errors told apart without their words, which
-        hold the address and so a calendar's ID."""
-        if url != TOKEN and not url.startswith(API + "/"):
-            raise Failed(UNCLEAR)
-        left = self.left()
-        try:
-            with super().request(
-                method,
-                url,
-                timeout=(min(CONNECT, left), left),
-                allow_redirects=False,
-                stream=True,
-                **kwargs,
-            ) as response:
-                self.last = Reply(
-                    response.status_code, dict(response.headers), self.body(response)
-                )
-                return self.last
-        except requests.RequestException:
-            self.left()
-            raise Failed(UNREACHABLE) from None
+        super().__init__(ends, "Google Calendar", (TOKEN, API + "/"))
 
     def for_google_auth(self, url, method="GET", body=None, headers=None, **_):
         """One request as google-auth makes it (``google.auth.transport``).
@@ -213,24 +85,6 @@ class Session(requests.Session):
         return SimpleNamespace(
             status=reply.status_code, headers=reply.headers, data=reply.content
         )
-
-    def body(self, response) -> bytes:
-        """The answer's body, unless it is too large or comes too slowly."""
-        found = bytearray()
-        for part in response.iter_content(64 * 1024):
-            found += part
-            self.left()
-            if len(found) > MOST_BYTES:
-                raise Failed(UNCLEAR)
-        self.left()  # one that was cut off can look like one that ended
-        return bytes(found)
-
-    def left(self) -> float:
-        """The seconds left; raises ``TimedOut`` when there are none."""
-        left = self.ends - time.monotonic()
-        if left <= 0:
-            raise TimedOut()
-        return left
 
 
 def read(credential: str, ids: Collection[str], ends: float) -> Answer:
