@@ -513,36 +513,43 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
 
 [Prototype](prototypes/shell.html). The page, top to bottom:
 
-- **Heading:** a data line (module count, runs in progress, version), then
-  a reserved refresh line.
+- **Heading:** a data line (module count, version), and beside it the
+  refresh line, which on a phone is below it with its space kept. Each part
+  below the heading updates itself.
 - **Alerts:** one notice per problem, most severe first, each linking to
-  where it is fixed. The catalogue covers:
-  - a failed run;
+  where it is fixed. Each stays for as long as its problem does. The
+  catalogue covers:
+  - no job can run: Sync isn't in its own container, or doesn't know the
+    saved time zone;
+  - a job whose last run failed, timed out or stalled, until one goes well.
+    *Proposed:* jobs that were skipped for it have no alert of their own
+    until the third time in a row;
+  - a [paused](../jobs/spec.md#paused-after-three-crashes) job, in place of
+    the alert that it failed;
   - rules that use a reference Sync can no longer find, in
     [the words for it](../modules/spec.md#missing-references), not the
     prototype's "no longer in ParishSoft";
-  - a job skipped three times in a row, with the reason
-    ([jobs](../jobs/spec.md#datasets));
-  - a stopped run that may still be running, so its job stays locked
-    ([jobs](../jobs/spec.md#never-twice-at-once));
+  - jobs skipped three times in a row, one alert for all with the same
+    reason ([jobs](../jobs/spec.md#datasets));
+  - a job that could not be stopped, which stays locked until Sync is
+    restarted ([jobs](../jobs/spec.md#never-twice-at-once));
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;
   - automatic updates off;
   - an update installing.
 
-  With no problems, one quiet line replaces the stack.
-- **Modules table:**
-  - **Columns:** module (linking to its configuration), state
-    (On/Off/Broken, with the reason), last run, next run, and Run now.
-  - **Run now** is unavailable, with its reason, while the module runs or
-    when it is off.
+  The last three come with updates. With no problems, one quiet line
+  replaces the stack.
+- **Modules table:** module (linking to its configuration), state (On, Off,
+  Broken or Paused), last run and next run.
 - **Running now:** one row per step, showing its phase, a progress bar
-  with a text value ("31 of 76 sheets"), counts, its start time and Cancel.
-  - Cancel asks first in a dialog with Keep running and Cancel run.
-  - A queued row says why it waits.
-  - A Preview row carries a Preview badge.
-- **Recent runs:** the last five, with a link to All runs.
+  with a text value ("31 of 76 sheets"), then how many runs wait.
+- **Recent runs:** the last five, with a link to all past runs.
+
+*Proposed:* the Dashboard shows, and the [Runs page](#runs) acts: Run now and
+Cancel run are there alone, where a run's whole state is in view. The
+prototype has them here too.
 
 ### Sign-in
 

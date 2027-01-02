@@ -171,3 +171,9 @@ def one_run(request, number):
         "took": views.took(run),
     }
     return inplace.respond(request, "sync/jobs/run.html", context, regions={})
+
+
+def latest(entries, most: int = 5) -> list[dict]:
+    """The last runs that ended, for the Dashboard."""
+    ended = Run.objects.filter(ended_at__isnull=False).prefetch_related("steps")
+    return [summary(run, entries) for run in ended.order_by("-pk")[:most]]

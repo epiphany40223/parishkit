@@ -167,10 +167,10 @@
                 <td class="run-cell"><button class="btn btn-sm" type="button" aria-disabled="true" aria-describedby="cal-off" title="Turn on Calendar reservations to run it"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-play"/></svg>Run now<span class="visually-hidden"> Calendar reservations</span></button></td>
               </tr>
               <tr>
-                <td><a class="primary-cell" href="#">ParishSoft download</a><span class="cell-sub">every hour</span></td>
+                <td><a class="primary-cell" href="#">ParishSoft download</a></td>
                 <td><div class="dash-state"><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>On</span></div></td>
                 <td><span class="nowrap">Nov 29, 3:30 PM</span><span class="cell-sub"><span class="badge badge-success"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-ok"/></svg>Succeeded</span></span></td>
-                <td class="nowrap">Nov 29, 4:30 PM</td>
+                <td>When its data is needed</td>
                 <td class="run-cell"><button class="btn btn-sm" type="button" title="Run ParishSoft download now"><svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-play"/></svg>Run now<span class="visually-hidden"> ParishSoft download</span></button></td>
               </tr>
             </tbody>
@@ -364,7 +364,7 @@
         </div>
         <div class="notice notice-danger">
           <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-error"/></svg>
-          <div class="notice-body"><p class="notice-title">A Ministry rosters run may still be running after the restart</p><p>Sync couldn't confirm it stopped, so Ministry rosters won't run again until it does. Ask your IT administrator to restart Sync on the server.</p></div>
+          <div class="notice-body"><p class="notice-title">Ministry rosters could not be stopped</p><p>It may still be running, so it won't run again until Sync is restarted. Ask your IT administrator to do that.</p></div>
           <a class="notice-action" href="#">Open run</a>
         </div>
         <div class="notice notice-danger">
@@ -379,7 +379,7 @@
         </div>
         <div class="notice notice-warning">
           <svg class="icon" aria-hidden="true"><use href="static/icons.svg#i-warning"/></svg>
-          <div class="notice-body"><p class="notice-title">Constant Contact sync was skipped 3 times in a row</p><p>Each time, the ParishSoft download was still running from the run before. Its data is out of date.</p></div>
+          <div class="notice-body"><p class="notice-title">Constant Contact sync was skipped three times in a row</p><p>ParishSoft download failed: ParishSoft refused the API key. Replace it in Credentials.</p></div>
           <a class="notice-action" href="runs.html">Open Runs</a>
         </div>
         <div class="notice notice-warning">
@@ -407,7 +407,7 @@
             <p class="proto-label">Running now: nothing running</p>
             <div class="panel">
               <div class="panel-header"><h3>Running now</h3></div>
-              <div class="panel-body"><p class="muted">Nothing is running. Next: ParishSoft download at 4:30 PM.</p></div>
+              <div class="panel-body"><p class="muted">Nothing is running.</p></div>
             </div>
           </div>
           <div>

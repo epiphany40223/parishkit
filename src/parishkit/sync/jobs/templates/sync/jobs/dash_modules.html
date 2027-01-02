@@ -1,0 +1,16 @@
+{% load sync_time %}{% comment %}
+The modules (jobs/dashboard.py, ``modules``). The roles are written out
+because runs.css stacks the cells on a phone.
+{% endcomment %}<div class="table-wrap" tabindex="0" role="region" aria-label="Modules">
+  <table class="table runs-modules" role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Module</th><th role="columnheader" scope="col">State</th><th role="columnheader" scope="col">Last run</th><th role="columnheader" scope="col">Next run</th></tr></thead>
+    <tbody role="rowgroup">{% for module in modules %}
+      <tr role="row">
+        <th class="primary-cell" role="rowheader" scope="row"><a id="dash-module-{{ module.name }}" href="{{ module.url }}">{{ module.title }}</a></th>
+        <td role="cell">{% include "sync/jobs/badge.html" with badge=module.badge %}{% if module.paused %} {% include "sync/jobs/badge.html" with badge=module.paused %}{% endif %}</td>
+        <td role="cell"><div class="runs-last">{% if module.last %}{% include "sync/jobs/badge.html" with badge=module.last.badge %}<span class="small muted">{% if module.last.step.ended_at %}{% local_time module.last.step.ended_at %}{% elif module.last.step.started_at %}since {% local_time module.last.step.started_at %}{% endif %}</span>{% else %}<span class="muted">No recent run</span>{% endif %}</div></td>
+        <td role="cell">{% if module.next %}{% local_time module.next %}{% elif module.needed %}<span class="muted">When its data is needed</span>{% else %}<span class="muted">Not scheduled</span>{% endif %}</td>
+      </tr>{% empty %}<tr role="row"><td class="empty" role="cell" colspan="4"><strong>No modules are installed</strong>Modules come with Sync itself; an update can add more.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>

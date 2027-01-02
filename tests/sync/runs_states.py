@@ -11,8 +11,11 @@ from parishkit.sync.jobs.models import JobCrashes, Kind, Run, State, Step
 from parishkit.sync.jobs.protocol import Counts, Progress
 from parishkit.sync.jobs.supervise import Live
 from parishkit.sync.logbook.models import LogRecord
+from parishkit.sync.modules.models import EntityName
+from parishkit.sync.modules.references import Use
 
 from .planned_jobs import CALENDARS, CONTACTS, DOWNLOAD, GROUPS, ROSTERS, turn_on
+from .revisions import plant_revision
 
 PAT = "pat@example.org"
 LONG = "communications-and-records-coordinator@parish-office.example.org"
@@ -256,10 +259,42 @@ def past(loop, settings):
     well(loop, settings)
 
 
+def gone(loop, settings):
+    """A rule of Google Groups uses a ministry that ParishSoft no longer
+    shows, and the download failed."""
+    failed(loop, settings)
+    lectors = Use("ps_ministry", 4417)
+    rule = {
+        "id": "a" * 12,
+        "group": "lectors",
+        "enabled": True,
+        "notify": "",
+        "sources": [{"type": "ministries", "ministries": [lectors.id]}],
+    }
+    plant_revision(
+        module=GROUPS.module,
+        number=1,
+        actor=PAT,
+        config_version=1,
+        document={"leader_roles": [], "rules": [rule]},
+        kind="save",
+        collections=["rules"],
+    )
+    now = timezone.now()
+    at = {"registered_at": now, "answered_at": now}
+    EntityName.objects.create(
+        kind="google_group", key="lectors", name="lectors@example.org", **at
+    )
+    EntityName.objects.create(
+        kind=lectors.kind, key=lectors.id, name="Lectors", missing_since=now, **at
+    )
+
+
 STATES = {
     each.__name__: each
     for each in (
         past,
+        gone,
         nothing,
         well,
         running,

@@ -119,6 +119,26 @@
   .runs-past td:nth-child(6) { grid-area: 2 / 3; }
 }
 
+/* ---- The Dashboard ---------------------------------------------------------- */
+/* Whether the reads fail is said beside the heading's line, or on a phone in
+   a line kept for it, so that saying it moves nothing. */
+@media (min-width: 48rem) {
+  .dash-head { display: flex; align-items: baseline; gap: var(--s4); }
+  .dash-head .status-line { flex: 1 1 0; margin: 0; }
+}
+.runs-modules { table-layout: fixed; }
+.runs-modules th:nth-child(1) { width: 28%; }
+.runs-modules th:nth-child(2) { width: 22%; }
+@media (max-width: 47.99rem) {
+  .runs-modules, .runs-modules tbody { display: block; }
+  .runs-modules thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .runs-modules tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+  .runs-modules tbody tr:last-child { border-bottom: 0; }
+  .table.runs-modules tbody th, .table.runs-modules tbody td { width: auto; padding: .15rem var(--s3); border-bottom: 0; }
+  .runs-modules tbody td:nth-child(n + 3), .runs-modules tbody .empty { grid-column: 1 / -1; }
+  .runs-modules td:nth-child(4)::before { content: "Next run: "; color: var(--text-muted); }
+}
+
 /* ---- The log --------------------------------------------------------------- */
 .runs-log-panel { margin-top: var(--s4); }
 /* Large text on a phone: the button's words take two lines. */
