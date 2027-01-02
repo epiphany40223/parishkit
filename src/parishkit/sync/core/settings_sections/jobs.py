@@ -56,6 +56,7 @@ def context(request, form: dict) -> dict:
         ],
         "memory": memory_words(),
         "small": small_words(CoreSettings.run_limit()) if small else "",
+        "lowered_at": limits.lowered_at(),
         "at_once_error": form["errors"].get(AT_ONCE, ""),
     }
 

@@ -324,6 +324,8 @@ Only a Linux test can show these:
   - [x] **12.1** Each of them runs alone until it succeeds (`JobCrashes.alone`), and the crash counts for none: `queue.count_sync_crash`, `no_company` and `waits_alone`. After the third within a week Sync runs one at a time (`SharedCrash`, `count_shared_crash`).
     _Spec: spec.md#crashed-beside-others_
   - [x] **12.2** Tests (any machine), in `test_jobs_beside.py`, and the notice in `test_jobs_scheduler.py`.
+  - [x] **12.3** A restart of the server isn't counted among the three (`scheduler.boot_id`), and Settings says when Sync went back to one at a time (`limits.lowered_at`).
+    _Spec: spec.md#crashed-beside-others, ../ui/spec.md_
 
 ## Decided questions
 

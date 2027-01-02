@@ -1061,6 +1061,35 @@ def test_change_how_many_jobs_run_at_once(configured, monkeypatch):
     assert len(woken) == 2
 
 
+def test_why_one_at_a_time_when_sync_itself_went_back_to_it(configured):
+    """With the time. It goes once a person chooses, not for another change."""
+    from parishkit.sync.jobs import queue
+
+    def told():
+        """What the page says of it."""
+        body = configured.get("/settings/jobs/").content.decode()
+        found = re.search(r'id="s-at-once-lowered">(.*?)</p>', body)
+        assert ("s-at-once-help s-at-once-lowered " in body) is bool(found)
+        return found and re.sub(r"<[^>]+>", "", found[1])
+
+    assert told() is None
+    drain(configured, "60", at_once="2")
+    for _ in range(queue.SHARED_CRASHES):
+        assert told() is None
+        queue.count_shared_crash(timezone.now(), sure=True)
+    assert CoreSettings.run_limit() == 1
+    assert re.fullmatch(
+        r"Sync set this to one at a time on \w{3} \d+, \d{4}, \d+:\d\d [AP]M, as it "
+        r"went down three times\.",
+        told(),
+    )
+    drain(configured, "30")
+    assert told()
+    for many in ("2", "1"):
+        drain(configured, "30", at_once=many)
+        assert told() is None
+
+
 @pytest.mark.parametrize("many", ["0", "4", "", "two"])
 def test_no_other_number_of_jobs_at_once(configured, many):
     """A page sends none of these; nothing else of the form is saved."""

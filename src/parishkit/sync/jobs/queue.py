@@ -87,6 +87,10 @@ PAUSED = "is paused, as it crashed three times in a row."
 # So many crashes of Sync in this time, each while several steps ran, and it
 # runs one at a time again (jobs spec, Crashed beside others).
 SHARED_CRASHES, SHARED_WITHIN = 3, timedelta(days=7)
+OR_REBOOT = (
+    "Or the server itself went down, in a power cut or a restart: Sync can't tell "
+    "that here. "
+)
 ALONE = "runs alone this time, as Sync went down while it ran beside other jobs."
 # Who the audit trail names for what the scheduler does by itself.
 SCHEDULE = "schedule"
@@ -859,12 +863,15 @@ def line(
 # ---- After a restart ---------------------------------------------------------
 
 
-def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
+def settle(
+    now: datetime, *, crashed: bool = False, rebooted: bool | None = False
+) -> list[Step]:
     """End what the last container left, and return the steps that were
     running in it: nothing of them is left to stop.
 
     If Sync ``crashed``, or the server went down, each of them may be why
-    (``count_sync_crash``). A stuck one has been counted already.
+    (``count_sync_crash``). A stuck one has been counted already. ``rebooted``:
+    whether the server went down, or None if nobody knows.
 
     The caller does this once, before the first ``tick`` and ``start_next``.
     Until then a step left ``running`` holds its job and a slot, or the later
@@ -876,8 +883,8 @@ def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
     """
     with transaction.atomic():
         left = running_steps()
-        if crashed and slots_taken(left) > 1:
-            count_shared_crash(now)
+        if crashed and slots_taken(left) > 1 and not rebooted:
+            count_shared_crash(now, sure=rebooted is not None)
         for step in left:
             # A stuck step's own reason says more: it was being stopped.
             reason = PREVIEW_LEFT if step.preview else LEFT_RUNNING
@@ -1050,11 +1057,13 @@ def count_sync_crash(step: Step, left: list[Step]) -> bool:
     return False
 
 
-def count_shared_crash(now: datetime) -> None:
+def count_shared_crash(now: datetime, *, sure: bool) -> None:
     """Note a crash of Sync while several steps ran. After the third within a
     week Sync runs one at a time, with an alert and an audit record: jobs that
     are fine alone, but too much for the server together, would else bring it
-    down again and again, and none would ever be paused."""
+    down again and again, and none would ever be paused. A restart of the server
+    isn't counted here, as a power cut says nothing of the jobs. ``sure``: this
+    was none."""
     if CoreSettings.run_limit() == 1:
         return  # It was lowered as they ran.
     SharedCrash.objects.filter(at__lt=now - SHARED_WITHIN).delete()
@@ -1068,7 +1077,8 @@ def count_shared_crash(now: datetime) -> None:
         logging.ERROR,
         "Sync runs one job at a time again",
         "Sync went down three times within a week while several jobs were running. "
-        "Together they may need more memory than this server has. So from now on "
+        "Together they may need more memory than this server has. "
+        f"{'' if sure else OR_REBOOT}So from now on "
         "one job runs at a time. You can change that in Settings, under Jobs.",
     )
 

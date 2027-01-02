@@ -35,6 +35,7 @@ from parishkit.sync.jobs.models import (
     Kind,
     PreviewDocument,
     Run,
+    SharedCrash,
     State,
     Step,
 )
@@ -125,7 +126,7 @@ class Thread:
 class Stage:
     """A loop, and what it deals with."""
 
-    def __init__(self, limit=1, after_a_crash=False):
+    def __init__(self, limit=1, after_a_crash=False, rebooted=False):
         self.up, self.seconds, self.start = True, 1_000_000.0, NOW
         self.threads, self.given_up, self.no_thread = [], [], False
         self.limit = limit
@@ -134,6 +135,7 @@ class Stage:
             alive=lambda: self.up,
             limit=lambda: self.limit,
             after_a_crash=after_a_crash,
+            rebooted=rebooted,
             step_thread=self.thread,
             clock=lambda: self.seconds,
             now=self.now,
@@ -1490,6 +1492,36 @@ def test_the_notice_after_a_crash_beside_others_says_what_runs_alone(
     )
     assert (words in body) is crashed
     assert ("runs alone" in body) is crashed
+
+
+def test_the_notice_when_the_neighbour_was_a_preview(stage, sent):
+    """Two were running, so the one that is named can't be blamed."""
+    turn_on(CALENDARS)
+    planted(CALENDARS)
+    planted(CONTACTS, kind=Kind.PREVIEW)
+    stage(after_a_crash=True).look()
+    ((_, body),) = sent
+    assert "\nSeveral were running, so Sync can't tell which" in body
+    assert "runs alone until it succeeds: Calendars sync.\n" in body
+    assert "Constant Contact" not in body
+
+
+def test_the_notice_after_a_restart_of_the_server(stage, sent):
+    """It doesn't say that one of the jobs brought Sync down. Nor does it count
+    among the crashes that take Sync back to one at a time."""
+    turn_on(CALENDARS, ROSTERS)
+    CoreSettings.load()
+    CoreSettings.objects.update(concurrent_runs=2)
+    planted(CALENDARS)
+    planted(ROSTERS)
+    stage(after_a_crash=True, rebooted=True).look()
+    ((_, body),) = sent
+    assert (
+        "\nThe server itself restarted, as in a power cut. In case one of these jobs "
+        "was the cause, each runs alone until it succeeds: Calendars sync, Ministry "
+        "rosters sync.\n"
+    ) in body
+    assert "brought it down" not in body and not SharedCrash.objects.exists()
 
 
 def test_the_notice_after_a_crash_alone_says_nothing_of_others(stage, sent):

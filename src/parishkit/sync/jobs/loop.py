@@ -103,6 +103,7 @@ class Loop:
         *,
         alive: Callable[[], bool],
         after_a_crash: bool = False,
+        rebooted: bool | None = False,
         limit: Callable[[], int] = limits.in_force,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
@@ -116,6 +117,7 @@ class Loop:
         self._paths = paths
         self._alive = alive
         self._after_a_crash = after_a_crash
+        self._rebooted = rebooted  # the server, at that crash; None: unknown
         self._limit = limit
         self._step_thread = step_thread
         self._clock = clock
@@ -457,7 +459,9 @@ class Loop:
         was running. Those processes are gone, so nothing is signalled. The
         administrators are told of them, but not of a Preview: it has changed
         nothing that anyone should check."""
-        left = queue.settle(self._now(), crashed=self._after_a_crash)
+        left = queue.settle(
+            self._now(), crashed=self._after_a_crash, rebooted=self._rebooted
+        )
         self._left = [step for step in left if not step.preview]
         self._several = len(left) > 1
         self._settled = True
@@ -496,11 +500,14 @@ class Loop:
             entries[key].title for key in keys if key in entries and entries[key].alone
         ]
         if alone and self._several:
-            lines.append(
-                "Several were running, so Sync can't tell which of them brought it "
-                "down. Each of these runs alone until it succeeds: "
-                f"{', '.join(alone)}."
+            why = (
+                "The server itself restarted, as in a power cut. In case one of these "
+                "jobs was the cause, each"
+                if self._rebooted
+                else "Several were running, so Sync can't tell which of them brought "
+                "it down. Each of these"
             )
+            lines.append(f"{why} runs alone until it succeeds: {', '.join(alone)}.")
         if not self._ticked:
             lines.append(
                 "An update is under way. Once it has ended, Sync decides which jobs "

@@ -27,9 +27,9 @@ class Loop:
     made: list = []
     owes = False
 
-    def __init__(self, paths, *, alive, after_a_crash):
+    def __init__(self, paths, *, alive, after_a_crash, rebooted):
         self.paths, self.alive, self.calls = paths, alive, []
-        self.after_a_crash = after_a_crash
+        self.after_a_crash, self.rebooted = after_a_crash, rebooted
         Loop.made.append(self)
 
     def start(self):
@@ -64,6 +64,8 @@ def container(monkeypatch, tmp_path):
     monkeypatch.setattr(Loop, "made", [])
     monkeypatch.setattr(scheduler, "_loop", None)
     monkeypatch.setattr(scheduler, "_lock", None)
+    monkeypatch.setattr(scheduler, "BOOT_ID", tmp_path / "boot_id")
+    (tmp_path / "boot_id").write_text("one\n")
     monkeypatch.setattr(scheduler, "_ending", threading.Event())
     yield SimpleNamespace(ppid=1, alive=True)
     if scheduler._lock is not None:
@@ -195,14 +197,60 @@ def test_a_crash_that_is_not_counted_yet_is_kept_for_the_next_start(
 
     monkeypatch.setattr(os, "fsync", fsync)
     scheduler.start(container)
-    assert synced == [(1, 0)]
+    assert synced == [(len("one"), 0)]
+    path = tmp_path / scheduler.LOCK_FILE
+    # The server restarts, and the next start ends before it has settled that.
+    restart(tmp_path, "another")
+    scheduler.start(container)
+    assert path.read_text() == "another"
     monkeypatch.setattr(Loop, "owes", True)
     scheduler.stop(normal=True)
-    path = tmp_path / scheduler.LOCK_FILE
-    assert path.stat().st_size == 1
+    assert path.read_text() == "one"
     monkeypatch.setattr(Loop, "owes", False)
     scheduler.stop(normal=True)
     assert path.stat().st_size == 0
+
+
+def restart(tmp_path, boot=None):
+    """The container starts again, on a server whose kernel has this boot ID;
+    None: it shows none."""
+    os.close(scheduler._lock)
+    scheduler._lock = None
+    file = tmp_path / "boot_id"
+    file.unlink(missing_ok=True)
+    if boot is not None:
+        file.write_text(f"{boot}\n")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "rebooted"),
+    [
+        ("one", "one", False),
+        ("one", "another", True),
+        ("a-long-one", "one", True),
+        ("one", None, None),
+        (None, "one", None),  # also the byte that an older version wrote
+        (None, None, None),
+        ("one", "", None),
+    ],
+)
+def test_it_tells_a_restart_of_the_server_from_a_crash(
+    container, tmp_path, before, after, rebooted
+):
+    """By the kernel's boot ID, or not at all where there is none to read."""
+    scheduler.start(container)
+    for boot in (before, after):
+        restart(tmp_path, boot)
+        scheduler.start(container)
+    assert Loop.made[0].rebooted is None  # the first start ever
+    assert Loop.made[-1].after_a_crash and Loop.made[-1].rebooted is rebooted
+    told = (tmp_path / scheduler.LOCK_FILE).read_text()
+    assert told == (after or scheduler.NO_BOOT.decode())
+
+
+def test_where_the_kernel_shows_its_boot_id():
+    """Linux's own place, which a container doesn't get one of its own for."""
+    assert str(scheduler.BOOT_ID) == "/proc/sys/kernel/random/boot_id"
 
 
 def test_gunicorn_waits_longer_than_the_scheduler_needs():

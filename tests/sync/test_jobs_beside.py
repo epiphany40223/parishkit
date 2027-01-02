@@ -42,11 +42,11 @@ def sent(monkeypatch, planned):
     return found
 
 
-def crash(*keys, now=NOW, **values):
-    """Sync crashes while these run."""
+def crash(*keys, now=NOW, rebooted=False, **values):
+    """Sync crashes while these run, or the server restarts."""
     for key in keys:
         planted(key, **values)
-    queue.settle(now, crashed=True)
+    queue.settle(now, crashed=True, rebooted=rebooted)
 
 
 def suspects():
@@ -242,6 +242,19 @@ def test_while_it_waits_for_its_data_others_go_on():
     assert start() == ROSTERS
 
 
+def test_the_first_of_two_that_run_alone_is_the_one_waited_for():
+    """Not the one behind it, nor what is before both and can start. Here by a
+    Preview, which could start otherwise."""
+    crash(CALENDARS, DOWNLOAD)
+    planted(ROSTERS)
+    planted(DOWNLOAD, State.QUEUED, kind=Kind.PREVIEW)
+    first = ask(CALENDARS)
+    ask(DOWNLOAD)
+    last = planted(CALENDARS, State.QUEUED, kind=Kind.PREVIEW).run
+    words = f"Waits until Calendars sync in run {first.pk} has run. {ALONE}"
+    assert reason(last) == words
+
+
 def test_a_preview_of_its_settings_need_not_run_alone():
     """Only its own work is under suspicion."""
     crash(CALENDARS, DOWNLOAD)
@@ -321,6 +334,37 @@ def test_shared_crashes_over_more_than_a_week_change_nothing(sent):
         JobCrashes.objects.all().delete()
     assert CoreSettings.run_limit() == 2 and sent == []
     assert SharedCrash.objects.count() == 2
+
+
+@pytest.mark.parametrize(("days", "limit"), [(6.5, 1), (7.5, 2)])
+def test_a_week_is_counted_in_time_not_in_dates(days, limit):
+    """Up to its very end."""
+    for day in (0, 3, days):
+        crash(CALENDARS, ROSTERS, now=NOW + day * DAY)
+        JobCrashes.objects.all().delete()
+    assert CoreSettings.run_limit() == limit
+
+
+def test_a_restart_of_the_server_is_no_shared_crash(sent):
+    """A power cut says nothing of the jobs. Yet they run alone once, as one of
+    them may have taken the server down."""
+    for _ in range(4):
+        JobCrashes.objects.all().delete()
+        crash(CALENDARS, ROSTERS, rebooted=True)
+    assert not SharedCrash.objects.exists() and sent == []
+    assert CoreSettings.run_limit() == 2
+    assert suspects() == {CALENDARS, ROSTERS} and crashes(CALENDARS) == 0
+
+
+@pytest.mark.parametrize("rebooted", [False, None])
+def test_the_alert_names_a_power_cut_only_if_sync_cannot_tell(sent, rebooted):
+    """It counts then, and the person who reads it may know better."""
+    for _ in range(3):
+        crash(CALENDARS, ROSTERS, rebooted=rebooted)
+    ((_, body),) = sent
+    words = " Or the server itself went down, in a power cut or a restart: Sync "
+    assert (words in body) is (rebooted is None)
+    assert CoreSettings.run_limit() == 1
 
 
 def test_only_what_ran_at_the_same_time_counts_as_shared():
