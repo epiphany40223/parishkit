@@ -189,6 +189,17 @@ def test_a_file_that_is_no_database_is_refused(site, command):
     assert held(database) == before
 
 
+def test_migrate_makes_the_database_of_a_new_server(tmp_path):
+    """With no file there at all, which stops every other command."""
+    database = tmp_path / "sync.sqlite3"
+    assert list(tmp_path.iterdir()) == []
+    assert startcheck.UNOPENED in refused(run(tmp_path, "check-database"), 1)
+    assert not database.exists()
+    done = run(tmp_path, "migrate")
+    assert done.returncode == 0 and startcheck.UNOPENED not in done.stderr
+    assert database.exists() and run(tmp_path, "check-database").returncode == 0
+
+
 def test_a_new_empty_database_gets_its_tables_from_migrate_alone(tmp_path):
     """As on a first installation: ``migrate`` makes the file, and is let in."""
     (tmp_path / "sync.sqlite3").touch()

@@ -294,6 +294,16 @@ def test_the_statuses_of_a_database_that_does_not_fit_are_in_the_contract():
     ):
         (row,) = re.findall(rf"^\| {status} \| (.*)$", spec, re.M)
         assert row.startswith(says)
+    # A tool may be built from the sentences too.
+    newer, first = ours
+    text = " ".join(spec.split())
+    for sentence in (
+        f"It gives 0, {newer} or {first}, or {flag.FAILED} if the database can't be",
+        f"The database of a newer release it refuses ({newer}).",
+        f"right before it begins, and ends with {newer}. One that lacks migrations of "
+        f"this release is refused too, with {first}, but for `migrate`",
+    ):
+        assert sentence in text
     # Podman's own are from 125 up, a shell's too; and a signal's from 128.
     assert len({0, 1, 2, calls.NOT_YET, calls.UNKNOWN, *ours}) == 7
     assert max(ours) < 125

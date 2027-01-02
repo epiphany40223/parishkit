@@ -657,7 +657,7 @@ know gives 1, not 4, while the file cannot be read.
   open the database uses or removes. It fails (1), and names the object, if it cannot
   take a definition apart: that is never an answer without the object.
 - **`check-database`** is for a Sync that gives no answer: one that refuses its
-  database has no job that could run. It gives 0, 3 or 5, or 1 if the database can't
+  database has no job that could run. It gives 0, 5 or 6, or 1 if the database can't
   be read or is not there. Like `schema-fingerprint` it may leave an empty `-wal`
   and its `-shm`.
 - **`migrate`** only goes forward. The database of a newer release it refuses (5). To
