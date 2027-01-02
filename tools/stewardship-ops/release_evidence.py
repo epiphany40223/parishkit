@@ -405,6 +405,7 @@ FAST_TESTS = {
         "tests/test_ui_duid_wording.py",
         "tests/test_host_cosign_pins.py",
         "tests/test_aead.py",
+        "tests/test_calendar_first_look.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",
