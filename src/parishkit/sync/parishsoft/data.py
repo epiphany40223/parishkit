@@ -37,7 +37,9 @@ back with ``load``, and reads it in no other way::
 * **A roster that can't be used is never an empty one.** One that is gone
   raises ``MissingReference``, and so does one that names nobody, or few, whom
   ParishSoft's own lists have (``Unusable``, which is one). One that this
-  download wasn't asked for raises ``NotLoaded``. Nothing lists the rosters there
+  download wasn't asked for raises ``NotLoaded``, if the module's settings were
+  saved after it was asked. Otherwise it is a mistake in Sync, which ends the
+  step (``Overlooked``). Nothing lists the rosters there
   are, as it would leave out those that weren't loaded.
 """
 
@@ -64,11 +66,12 @@ from parishkit.parishsoft import (
 from parishkit.sync.jobs.context import Context, StepFailed
 from parishkit.sync.jobs.datasets import Writer
 from parishkit.sync.jobs.missing import MissingReference
+from parishkit.sync.jobs.wanted import Wanted
 from parishkit.sync.modules.references import Use, numbered
 
 LOGGER = logging.getLogger(__name__)
 DATASET = "parishsoft.core"
-COLLECTIONS = ("asked", "families", "members", "rosters", "rows")
+COLLECTIONS = ("asked", "families", "members", "rosters", "rows", "settings")
 # What ParishSoft must give of a ministry's rows. Without the dates no term
 # counts, and without the role nobody leads anything.
 TERM = frozenset({"startDate", "endDate", "ministryRoleName"})
@@ -257,6 +260,20 @@ class NotLoaded(StepFailed):
         super().__init__(f"{entity} wasn't part of this run's ParishSoft download.")
 
 
+class Overlooked(StepFailed):
+    """The roster wasn't loaded although the settings that the download went by
+    are the job's own. That is a mistake in Sync, and it would be so in every
+    run. So no job catches it: it isn't ``NotLoaded``, for which a rule is left
+    alone until the next run."""
+
+    def __init__(self, kind: str, entity_id: int):
+        entity = numbered(Use(kind, entity_id))
+        super().__init__(
+            f"{entity} wasn't part of this run's ParishSoft download, although the "
+            "settings name it. This is a mistake in Sync."
+        )
+
+
 def left_alone(rules: int) -> list[str]:
     """What a job's summary says of the rules that met ``NotLoaded``, or nothing
     if there were none."""
@@ -284,7 +301,9 @@ class Rosters:
         asked: Iterable[int],
         found: Mapping[int, Roster],
         unusable: Mapping[int, str],
+        newer: bool,
     ):
+        self._newer = newer  # the job's settings, than those the download had
         self._unusable = unusable  # by ID: "all" or "most", who is unknown
         self._kind = kind
         self._asked = frozenset(asked)
@@ -292,15 +311,17 @@ class Rosters:
 
     def __contains__(self, entity_id: int) -> bool:
         """Whether there is one in ParishSoft, usable or not. That one is gone
-        fails nothing here, but ``NotLoaded`` is raised as elsewhere."""
+        fails nothing here, but ``NotLoaded`` or ``Overlooked`` is raised as
+        elsewhere."""
         if type(entity_id) is not int:
             raise TypeError("A ParishSoft ID is a whole number.")
         if entity_id not in self._asked:
-            raise NotLoaded(self._kind, entity_id)
+            kind_of = NotLoaded if self._newer else Overlooked
+            raise kind_of(self._kind, entity_id)
         return entity_id in self._found
 
     def __getitem__(self, entity_id: int) -> Roster:
-        """The roster, or ``MissingReference``, ``Unusable`` or ``NotLoaded``."""
+        """The roster, or one of the errors above, or ``MissingReference``."""
         if entity_id not in self:
             raise MissingReference(self._kind, entity_id)
         if how := self._unusable.get(entity_id):
@@ -380,24 +401,32 @@ def make(
     ctx: Context,
     client: ParishSoftClient,
     *,
-    rosters: RosterChoice,
     today: dt.date,
     progress: Callable[[str, int], None] | None = None,
 ) -> Counts:
-    """Load from ParishSoft what ``rosters`` names, and write the dataset. This
-    is the only way to make it, so that what is loaded and what ``store`` takes
-    it for can't differ. ``today`` is the parish's day, by which the terms of a
-    ministry count: the container's own clock may be a day ahead."""
+    """Load from ParishSoft what the readers want (``ctx.wanted``), and write the
+    dataset. This is the only way to make it, so that what is loaded and what
+    ``store`` takes it for can't differ. ``today`` is the parish's day, by which
+    the terms of a ministry count: the container's own clock may be a day ahead."""
     loaded = load_families_and_members(
         client,
         active_only=True,
         parishioners_only=False,
-        rosters=rosters,
+        rosters=choice(ctx.wanted),
         today=today,
         rows_follow_member=True,
         progress=progress,
     )
     return store(ctx, loaded, today=today)
+
+
+def choice(wanted: Wanted) -> RosterChoice:
+    """The rosters that the readers' settings name."""
+    return RosterChoice(
+        ministries=wanted.of(MINISTRY),
+        member_workgroups=wanted.of(MEMBER_WORKGROUP),
+        family_workgroups=wanted.of(FAMILY_WORKGROUP),
+    )
 
 
 def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
@@ -427,6 +456,8 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
 
     counts, all_rows = Counts(), Strangers("ministries and workgroups")
     with ctx.datasets.write(DATASET, *COLLECTIONS) as out:
+        for module, number in ctx.wanted.settings.items():
+            out.add("settings", {"module": module, "number": number})
         # By the loader's own numbers: a record may have its ID as text.
         for number, family in data.families.items():
             out.add("families", {"id": number, "record": kept(family, Family.KEPT)})
@@ -618,11 +649,14 @@ def load(ctx: Context) -> Parish:
         found[kind][entity_id] = Roster(entity_id, each["name"], given)
         if each["unusable"]:
             unusable[kind][entity_id] = each["unusable"]
+    looked_at = {each["module"]: each["number"] for each in read("settings")}
+    # A module that the download didn't know of would be left alone in every run.
+    newer = (ctx.config_revision or 0) > (looked_at.get(ctx.module) or 0) > 0
     return Parish(
         families,
         members,
         *(
-            Rosters(kind, asked[kind], found[kind], unusable[kind])
+            Rosters(kind, asked[kind], found[kind], unusable[kind], newer)
             for kind in (MINISTRY, MEMBER_WORKGROUP, FAMILY_WORKGROUP)
         ),
     )

@@ -1,6 +1,7 @@
 """A made-up ParishSoft, a download of it, and a module that reads the result
-(#2219). ``ANSWERS`` is what ParishSoft says for each list, ``CHOICE`` and
-``TODAY`` are what the download asks for. ``FILLED`` is who the reader put in
+(#2219). ``ANSWERS`` is what ParishSoft says for each list, and ``TODAY`` the
+day that the download asks for. It asks for the rosters of ``CHOICE``, or if that
+is None for those that the settings name. ``FILLED`` is who the reader put in
 each choir, and ``WRITTEN`` the rules for which it did. Two rules may fill one
 choir. All names and addresses are made up.
 """
@@ -13,8 +14,13 @@ from pydantic import Field
 
 from parishkit.parishsoft import RosterChoice, load_families_and_members
 from parishkit.sync.jobs.context import Context, MissingReference
+from parishkit.sync.jobs.wanted import Wanted
 from parishkit.sync.modules.manifest import Job, Manifest
-from parishkit.sync.modules.references import PSMemberWorkgroupRef, PSMinistryRef
+from parishkit.sync.modules.references import (
+    PSMemberWorkgroupRef,
+    PSMinistryRef,
+    Use,
+)
 from parishkit.sync.modules.schema import ConfigModel, Record
 from parishkit.sync.parishsoft import data
 
@@ -147,9 +153,30 @@ def loaded(**changes):
     return load_families_and_members(Client(), **options | changes)
 
 
+def chosen(wanted: Wanted) -> Wanted:
+    """What the download goes by if it is to load ``CHOICE``. Where that lacks a
+    roster that the settings name, those were saved while it ran: it has seen
+    only the ones before."""
+    uses = {
+        Use(kind, each)
+        for kind, ids in (
+            (data.MINISTRY, CHOICE.ministries),
+            (data.MEMBER_WORKGROUP, CHOICE.member_workgroups),
+            (data.FAMILY_WORKGROUP, CHOICE.family_workgroups),
+        )
+        for each in ids
+    }
+    settings = wanted.settings
+    if wanted.uses - uses:
+        settings = {module: number - 1 for module, number in settings.items()}
+    return Wanted(frozenset(uses), settings)
+
+
 def download(ctx: Context) -> str:
     """Make the data."""
-    return str(data.make(ctx, Client(), rosters=CHOICE, today=TODAY))
+    if CHOICE is not None:
+        ctx.wanted = chosen(ctx.wanted)
+    return str(data.make(ctx, Client(), today=TODAY))
 
 
 class ChoirRule(Record):

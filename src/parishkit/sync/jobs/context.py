@@ -122,6 +122,7 @@ from .protocol import (
     scrub,
 )
 from .traces import where
+from .wanted import Wanted, wanted
 
 # Progress, counts and heartbeats are each sent at most this often, in
 # seconds. It is well under the shortest stall timeout, 1 second.
@@ -547,6 +548,9 @@ class Context:
     run made, and what this one makes; see the docstring of ``datasets.py``.
     ``state``: see ``State``. ``mail``: see ``Mail``. ``zone``: the parish's
     time zone.
+    ``module``: the module's name. ``config_revision``: the number of the
+    settings in ``config``, or None for a Preview's edits.
+    ``wanted``: for a job that makes data, what the jobs that read it want.
     ``preview``: whether this is a dry run, which changes nothing.
     ``preview_record``: the id of the record a Preview is of, for the job to
     limit itself to it. None for one of the module's own settings, in a job
@@ -570,6 +574,7 @@ class Context:
         outbox: Outbox,
         *,
         run: int,
+        config_revision: int | None = None,
         preview: bool = False,
         preview_record: str | None = None,
     ):
@@ -578,7 +583,11 @@ class Context:
         self._counts = dict.fromkeys(
             ("added", "removed", "updated", "unchanged", "errors"), 0
         )
+        self._manifest = manifest
+        self._run = run
+        self.module = manifest.name
         self.config = config
+        self.config_revision = config_revision
         self.preview = preview
         self.preview_record = preview_record
         self.credentials = Credentials(manifest, outbox, preview)
@@ -599,6 +608,14 @@ class Context:
             return schedule.zone(saved.zone)
         except schedule.UnknownZone as unknown:
             raise StepFailed(str(unknown)) from None
+
+    @cached_property
+    def wanted(self) -> Wanted:
+        """What the jobs of this run that read this module's data want of it
+        (``jobs.wanted``). It is worked out when it is first asked for, and
+        stays the same for the whole step."""
+        self._outbox.check()
+        return wanted(self._run, self._manifest)
 
     def phase(self, name: str, total: int | None = None, unit: str = "") -> Phase:
         """Begin the next part of the work, in place of the last. ``total``
@@ -737,6 +754,7 @@ def context_for(step: Step, outbox: Outbox) -> Context:
         config,
         outbox,
         run=step.run_id,
+        config_revision=step.config_revision,
         preview=step.preview,
         preview_record=record,
     )
