@@ -77,7 +77,7 @@ def refusal(module: str, actor: str = "") -> Refused | None:
     themselves are ``storage.draft``'s to refuse, and an update is too."""
     if words := busy(module, actor):
         return Refused("blocked", words)
-    if words := lacking(module):
+    if words := lacking(module, can_be_used):
         return Refused("credential", words)
     return None
 
@@ -94,16 +94,22 @@ def busy(module: str, actor: str) -> str:
     )
 
 
-def lacking(module: str) -> str:
-    """Which credential a Preview of this module lacks, or nothing."""
+def can_be_used(owner: str, name: str) -> bool:
+    """Whether a job would be given this slot's credential. It opens it."""
+    return slots.status(owner, name).state in USABLE
+
+
+def lacking(module: str, there=slots.filled) -> str:
+    """Which credential a Preview of this module lacks, or nothing. A page asks
+    only whether one is chosen, as to open it is for the press."""
     for key in graph.plan([first_job(module)]):
-        if missing := missing_credential(key.module):
+        if missing := missing_credential(key.module, there):
             return missing
     return ""
 
 
-def missing_credential(module: str) -> str:
-    """Which credential a module's job can't do without and doesn't have, or
+def missing_credential(module: str, there=can_be_used) -> str:
+    """Which credential a module's job can't do without and isn't ``there``, or
     nothing. Whether the service takes it is seen as the job runs."""
     manifest = registry.get(module)
     needed = [(slots.CORE, name) for name in manifest.core_credentials]
@@ -111,7 +117,7 @@ def missing_credential(module: str) -> str:
         (module, name) for name, slot in manifest.credentials.items() if slot.required
     ]
     for owner, name in needed:
-        if slots.status(owner, name).state not in USABLE:
+        if not there(owner, name):
             return (
                 f"{manifest.title} has no credential that it can use for "
                 f"{slots.declared(owner, name).label}. Choose one on the Credentials "

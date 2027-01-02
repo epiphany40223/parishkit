@@ -49,7 +49,7 @@ MISSING = previews.missing_credential
 @pytest.fixture(autouse=True)
 def filled(monkeypatch):
     """Every slot has its credential, but where a test says otherwise."""
-    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
 
 
 @pytest.fixture
@@ -244,6 +244,21 @@ def test_a_credential_that_is_missing_refuses_it(rule, monkeypatch):
     with pytest.raises(storage.Refused, match="Google Groups has .* Google Workspace"):
         ask(rule)
     assert not Run.objects.exists()
+
+
+def test_a_page_sees_only_that_a_credential_is_chosen(monkeypatch):
+    """To open it, and so to find that it can't be read, is for the press."""
+    monkeypatch.setattr(previews, "missing_credential", MISSING)
+    module = DOWNLOAD.module
+    assert "has no credential" in previews.lacking(module)
+    value = {"key": "ps-api-key-0123456789abcdef"}
+    key, _ = credentials.save("api_key", value, label="PS", actor=PAT)
+    slots.bind(slots.CORE, "parishsoft", key, actor=PAT)
+    opened, unreadable = [], slots.SlotStatus(slots.UNREADABLE)
+    monkeypatch.setattr(slots, "status", lambda *a: opened.append(a) or unreadable)
+    assert previews.lacking(module) == "" and opened == []
+    assert "has no credential that it can use" in MISSING(module)
+    assert opened == [(slots.CORE, "parishsoft")]
 
 
 def test_only_a_previews_context_gets_credentials_of_a_module_that_is_off():

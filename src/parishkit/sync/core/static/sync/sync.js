@@ -2269,9 +2269,13 @@
      * both what happened and why the control is unavailable, and the line
      * stays the control's description (UI-R-013). ``signIn``: the outcome
      * is that the session ended; a control inside an open dialog then
-     * gets the sign-in link on its own line (saySignInHere).
+     * gets the sign-in link on its own line (saySignInHere). A button that
+     * doesn't save says so in words of its own (data-inplace-ended).
      */
     function report(text, kind, signIn) {
+      if (text === SESSION_ENDED_SAVE) {
+        text = control.getAttribute("data-inplace-ended") || text;
+      }
       var target = (control.id && document.getElementById(control.id)) || control;
       var own = statusLineOf(target) || line;
       if (signIn && own && own.closest("dialog[open]")) {

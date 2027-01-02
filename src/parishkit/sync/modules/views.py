@@ -488,8 +488,7 @@ def form(
 
 def draws_the_form(request, name: str) -> bool:
     """Whether an answer has the form in it, and not one table, History's
-    paging or the switch. Only then are the slots' states read, as each read
-    opens its credential."""
+    paging or the switch. Only then is it asked what Preview needs."""
     return regions(name).get(inplace.region(request), REGION) == REGION
 
 

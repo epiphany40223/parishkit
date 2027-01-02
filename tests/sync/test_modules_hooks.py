@@ -673,6 +673,7 @@ def test_only_what_shows_the_slots_reads_their_states(
     monkeypatch.setattr(slots, "status", status)
     headers = {**SCRIPT, "X-ParishKit-Region": region} if region else {}
     html = body(signed_in.get(PAGE, headers=headers))
-    # Once for its section, and once for why Preview can't be used.
+    # Each once, for its section. The Preview button opens none.
     assert (asked.count((GROUPS, "google")), bool(asked)) == (asks, bool(asks))
+    assert len(asked) == len(set(asked))
     assert ("cf-credentials" in html) is bool(asks)

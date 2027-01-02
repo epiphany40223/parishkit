@@ -22,7 +22,6 @@ from parishkit.sync.modules import (
     pickers,
     references,
     registry,
-    runs,
     storage,
 )
 from parishkit.sync.modules.lookups import Answer
@@ -757,9 +756,7 @@ def test_every_picker_on_the_page_has_its_own_ids(signed_in):
 
 
 def test_each_credential_is_opened_once_for_a_page(signed_in, monkeypatch):
-    """However many pickers it has. Preview looks once more, for its button
-    (test_modules_hooks.py)."""
-    monkeypatch.setattr(runs, "preview_lacking", lambda name: "")
+    """However many pickers it has, and its Preview button opens none."""
     opened, status = [], slots.status
     monkeypatch.setattr(slots, "status", lambda *a: opened.append(a) or status(*a))
     signed_in.get(address(building()))

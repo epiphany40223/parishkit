@@ -31,7 +31,7 @@ PAT = "pat@example.org"
 @pytest.fixture
 def rule(monkeypatch):
     """A stored rule's id, with every credential there."""
-    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
     return storage.add_record(GROUPS.module, "rules", RULE, actor=PAT)[1]
 
 
@@ -185,7 +185,7 @@ def test_a_new_record_is_previewed_and_added_under_one_id(
 ):
     """The id is the page's: a second Preview replaces the first, and after
     Add the panel is on the record's page."""
-    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
     add = f"/modules/{fake_module.name}/rules/new/"
     html = body(tell(signed_in, add, group="choir@example.org"))
     record = PreviewResult.objects.get().record
@@ -224,7 +224,7 @@ def test_problems_are_marked_in_words_for_a_preview(
     signed_in, loop, fake_module, monkeypatch, page
 ):
     """As a save marks them, and nothing is queued."""
-    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "")
     name, rule = fake_module.name, {"group": "choir@example.org"}
     record = storage.add_record(name, "rules", rule, actor=PAT)[1]
     wrong = {"retries": "99"} if not page else {"group": ""}
