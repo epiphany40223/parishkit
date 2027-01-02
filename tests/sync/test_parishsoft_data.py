@@ -16,7 +16,9 @@ from parishkit.sync.jobs import datasets, missing, protocol, queue
 from parishkit.sync.jobs.context import MissingReference, StepFailed
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import State
+from parishkit.sync.jobs.wanted import Wanted
 from parishkit.sync.modules.models import ModuleState
+from parishkit.sync.modules.references import Use
 from parishkit.sync.parishsoft import data
 
 from .fake_module import parish
@@ -56,12 +58,11 @@ def run_next():
     return step, result
 
 
-def begin(*rules):
-    """Ask for the reader, whose rules are each a choir and a ministry, and run
-    the download: its step and result."""
+def save(*rules, number=1):
+    """Save the reader's rules, each a choir and a ministry."""
     plant_revision(
         module="choirs",
-        number=1,
+        number=number,
         actor="pat@example.org",
         config_version=1,
         document={
@@ -73,6 +74,12 @@ def begin(*rules):
         kind="save",
         collections=[],
     )
+
+
+def begin(*rules):
+    """Save these rules, ask for the reader and run the download: its step and
+    result."""
+    save(*rules)
     queue.run_now(JobKey("choirs", "sync"), "pat@example.org", NOW)
     return run_next()
 
@@ -84,10 +91,19 @@ def read():
     return given_to(step)
 
 
-def given_to(step):
-    """What a module gets in the run of this step."""
+def given_to(step, number=1, module="choirs"):
+    """What a module gets in the run of this step, with its settings of this
+    number. The download went by those before, if it left out a roster that they
+    name (``parish.chosen``)."""
     given = datasets.Datasets(parish.CHOIRS, step.run_id, lambda: None)
-    return data.load(SimpleNamespace(datasets=given))
+    ctx = SimpleNamespace(datasets=given, module=module, config_revision=number)
+    return data.load(ctx)
+
+
+def saved_meanwhile():
+    """What a module gets whose settings were saved while the download ran."""
+    step, _ = begin()
+    return given_to(step, number=2)
 
 
 def people(roster):
@@ -276,7 +292,7 @@ def test_a_roster_that_is_gone_raises_and_fails_the_step():
 def test_a_roster_that_was_not_asked_for_raises_whether_it_exists_or_not(number):
     """The download can't know, so it isn't called missing either."""
     parish.CHOICE = RosterChoice(ministries={300})
-    given = read()
+    given = saved_meanwhile()
     for ask in (
         given.ministries.__getitem__,
         lambda x: given.ministries.get(x, []),
@@ -285,7 +301,8 @@ def test_a_roster_that_was_not_asked_for_raises_whether_it_exists_or_not(number)
         with pytest.raises(data.NotLoaded) as raised:
             ask(number)
         assert raised.value.reason == (
-            f"Ministry {number} wasn't part of this run's ParishSoft download."
+            f"Ministry {number} wasn't part of this run's ParishSoft download. It was "
+            "chosen while the data was loaded. The next run has it."
         )
     assert not missing._noted
 
@@ -293,7 +310,7 @@ def test_a_roster_that_was_not_asked_for_raises_whether_it_exists_or_not(number)
 def test_each_kind_has_its_own_ids():
     """A workgroup's ID says nothing about a ministry with the same one."""
     parish.CHOICE = RosterChoice(member_workgroups={200})
-    given = read()
+    given = saved_meanwhile()
     assert people(given.member_workgroups[200]) == [(11, "")]
     with pytest.raises(data.NotLoaded, match="Family workgroup 200"):
         given.family_workgroups[200]
@@ -336,7 +353,7 @@ def ctx_of():
     queue.run_now(JobKey("choirs", "sync"), "pat@example.org", NOW)
     step = queue.start_next(NOW, 1)
     given = datasets.Datasets(parish.DOWNLOAD, step.run_id, lambda: None)
-    return SimpleNamespace(datasets=given)
+    return SimpleNamespace(datasets=given, wanted=Wanted(frozenset(), {"choirs": 1}))
 
 
 def test_rows_of_somebody_unknown_are_left_out_and_counted():
@@ -755,8 +772,8 @@ def test_data_without_a_choice_is_refused():
 
 
 def test_what_is_loaded_is_fixed(monkeypatch):
-    """Only the rosters and the day are the caller's, and the day is the same
-    for both halves."""
+    """Only the day is the caller's, and it is the same for both halves. The
+    rosters are those that the readers want, each among its own kind."""
     asked, day = [], dt.date(2031, 5, 4)
     monkeypatch.setattr(
         data,
@@ -764,18 +781,20 @@ def test_what_is_loaded_is_fixed(monkeypatch):
         lambda client, **options: asked.append((client, options)) or "loaded",
     )
     monkeypatch.setattr(data, "store", lambda ctx, loaded, today: (ctx, loaded, today))
-    assert data.make("ctx", "client", rosters=ALL, today=day, progress=print) == (
-        "ctx",
-        "loaded",
-        day,
-    )
+    uses = {Use("ps_ministry", 300), Use("ps_member_workgroup", 200)}
+    uses |= {Use("ps_family_workgroup", 100), Use("google_group", "a@example.org")}
+    ctx = SimpleNamespace(wanted=Wanted(frozenset(uses), {}))
+    given = data.make(ctx, "client", today=day, progress=print)
+    assert given == (ctx, "loaded", day)
     assert asked == [
         (
             "client",
             {
                 "active_only": True,
                 "parishioners_only": False,
-                "rosters": ALL,
+                "rosters": RosterChoice(
+                    ministries={300}, member_workgroups={200}, family_workgroups={100}
+                ),
                 "today": day,
                 "rows_follow_member": True,
                 "progress": print,
@@ -835,8 +854,9 @@ def test_data_with_somebody_inactive_is_refused(who):
 def test_a_rule_that_was_changed_meanwhile_is_left_alone_without_a_failure():
     """With the rest of what fills the same choir. The others go on, and the
     summary says so."""
-    parish.CHOICE = RosterChoice(ministries={300, 302})
-    begin(("morning", 300), ("morning", 301), ("noon", 300), ("evening", 302))
+    parish.CHOICE = None  # what the settings name as the download starts
+    begin(("morning", 300), ("noon", 300), ("evening", 302))
+    save(("morning", 300), ("morning", 301), ("noon", 300), ("evening", 302), number=2)
     step, result = run_next()
     assert result.status == "succeeded"
     assert result.summary == (
@@ -845,6 +865,50 @@ def test_a_rule_that_was_changed_meanwhile_is_left_alone_without_a_failure():
     )
     names = ["Annie Example", "Annie Example", "Bob Example"]
     assert {"noon": names, "evening": []} == parish.FILLED
+
+
+def test_only_what_the_settings_name_is_asked_for(monkeypatch):
+    """The whole way, without a choice of the test's own."""
+    parish.CHOICE, asked = None, []
+    get = parish.Client.get
+    monkeypatch.setattr(
+        parish.Client, "get", lambda *args, **more: asked.append(args[1]) or get(*args)
+    )
+    monkeypatch.setattr(parish.Client, "get_paginated", parish.Client.get)
+    _, result = begin(("morning", 300), ("noon", 999))
+    assert result.status == "succeeded", result.reason
+    assert "ministry/300/minister/list" in asked
+    assert not [each for each in asked if "30" in each and "300" not in each]
+    assert not [each for each in asked if "workgroup" in each]
+
+
+@pytest.mark.parametrize(
+    ("number", "module"), [(1, "choirs"), (None, "choirs"), (5, "somebody")]
+)
+def test_a_roster_that_was_overlooked_fails_the_step(number, module):
+    """The download went by these same settings, or didn't know of the module.
+    Left alone, the rule would be so in every run."""
+    parish.CHOICE = None
+    step, _ = begin(("morning", 300))
+    given = given_to(step, number, module)
+    assert people(given.ministries[300])
+    with pytest.raises(data.Overlooked) as raised:
+        given.ministries[301]
+    assert not isinstance(raised.value, data.NotLoaded)
+    assert raised.value.reason == (
+        "Ministry 301 wasn't part of this run's ParishSoft download, although this "
+        "job needs it. This is a mistake in Sync."
+    )
+
+
+def test_an_overlooked_roster_ends_the_readers_step(monkeypatch):
+    """Although it catches ``NotLoaded``."""
+    parish.CHOICE = None
+    monkeypatch.setattr(data, "choice", lambda wanted: RosterChoice())
+    begin(("morning", 300))
+    _, result = run_next()
+    assert result.status == "failed" and not result.crashed
+    assert "This is a mistake in Sync." in result.reason and parish.FILLED == {}
 
 
 def test_a_rule_whose_ministry_is_gone_fails_the_step_after_the_others():

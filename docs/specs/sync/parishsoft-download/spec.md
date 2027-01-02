@@ -26,6 +26,13 @@ Measured: about 77 seconds (network-bound) and a 106 MB child peak for a
 parish of about 1,300 families; the serialized dataset was 7.4 MB (see
 [Footprint](../spec.md#footprint)).
 
+## Which rosters
+
+Only the ministries and workgroups that a setting of a reader refers to are
+loaded ([`ctx.wanted`](../jobs/spec.md#module-api)). `data.make` works that out
+itself, so that no caller can choose others. Families, members and contacts are
+always loaded whole.
+
 ## The data
 
 One shared function makes the data and one rebuilds it for every module that reads
@@ -70,11 +77,10 @@ options of the load and the parish's day can't differ from what is stored.
   with the others. Its summary says: "1 rule was changed while the ParishSoft
   data was loaded. It is used from the next run on, and until then what it
   fills stays as it is." It is no failure.
-  - The dataset says which version of each module's settings the download
-    used. If the job's own version is no newer and still names a roster that
-    wasn't loaded, that is a mistake in Sync, and the step fails. Otherwise the
-    rule would be left alone in every run. (This comes with the download
-    itself.)
+  - The dataset says which version of each module's settings the download went
+    by. If the job's own version is no newer and still names a roster that wasn't
+    loaded, that is a mistake in Sync, and the step fails (`Overlooked`).
+    Otherwise the rule would be left alone in every run.
 - **The member alone decides about a member's rows.** A roster's row can name a
   family that the member has left. Today's tools for Google Groups and for
   rosters keep such a person. The one for Constant Contact loses them if that

@@ -20,6 +20,7 @@ from urllib.parse import unquote, urlsplit
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.connection import create_connection
+from urllib3.util.wait import wait_for_read
 
 from .lookups import Failed, TimedOut
 
@@ -113,6 +114,15 @@ class Adapter(HTTPAdapter):
         return pool
 
 
+def stays_open(response) -> bool:
+    """Whether the connection of an answer can serve another request: with
+    HTTP/1.0 only if the service says so, and else unless it says no."""
+    said = response.headers.get("Connection", "").lower()
+    if response.raw.version == 10:
+        return "keep-alive" in said
+    return "close" not in said
+
+
 class Session(requests.Session):
     """Sends every request of a lookup, one for a token too: to the
     ``service``'s own ``addresses`` only, following no redirect, and reading
@@ -128,6 +138,11 @@ class Session(requests.Session):
     (``Watched``). Only finding those (DNS) has no limit of Sync's own.
     ``last`` is the newest answer.
 
+    A job has more time than a lookup, and asks more. So it gives its own
+    ``most`` bytes for one answer, and the ``seconds`` that one request may
+    take within that time: the connections are then ended when those are over,
+    and the next request makes new ones.
+
     Mind when using it:
 
     - Its headers, such as a key, go to every one of the addresses. So one
@@ -139,7 +154,15 @@ class Session(requests.Session):
     - What the libraries log is kept out by ``lookups.quiet`` alone, which
       ``lookups.attempt`` uses. Whoever uses a session elsewhere does too."""
 
-    def __init__(self, ends: float, service: str, addresses: Collection[str]):
+    def __init__(
+        self,
+        ends: float,
+        service: str,
+        addresses: Collection[str],
+        *,
+        most: int | None = None,
+        seconds: float | None = None,
+    ):
         if isinstance(addresses, str):  # any part of it would be allowed
             raise ValueError("The addresses are a list, not one text")
         for each in addresses:
@@ -150,6 +173,8 @@ class Session(requests.Session):
                 raise ValueError("An address can't have a part that is . or ..")
         super().__init__()
         self.ends, self.service = ends, service
+        self.most, self.seconds = most, seconds
+        self.until = ends  # the end of the request under way
         self.addresses = addresses
         self.under = tuple(each for each in addresses if each.endswith("/"))
         self.last: Reply | None = None
@@ -157,16 +182,38 @@ class Session(requests.Session):
         self.connections: list[socket.socket] = []
         for scheme in list(self.adapters):
             self.mount(scheme, Adapter(self))
-        self.timer = threading.Timer(max(0, ends - time.monotonic()), self.cut)
-        self.timer.daemon = True
-        self.timer.start()
+        self.start_timer()
+
+    def start_timer(self) -> None:
+        """End every connection at ``until``."""
+        timer = threading.Timer(max(0, self.until - time.monotonic()), self.cut)
+        timer.daemon = True
+        timer.start()
+        # Only one that runs: ``begin`` waits for it, which one that never began
+        # would refuse, if no thread was to be had or a stop came in between.
+        self.timer = timer
+
+    def begin(self, seconds: float) -> None:
+        """Give the next request its own time, and let go of the connections
+        that have ended: a job could otherwise use up the numbers for files."""
+        self.timer.cancel()
+        self.timer.join()  # it may be ending the connections just now
+        with self.lock:
+            for connection in self.connections[:]:
+                # One that isn't in use has nothing to read but its end. That
+                # is how urllib3 knows it too, and then it makes a new one.
+                if wait_for_read(connection, timeout=0):
+                    connection.close()
+                    self.connections.remove(connection)
+        self.until = min(self.ends, time.monotonic() + seconds)
+        self.start_timer()
 
     def watch(self, made: socket.socket) -> None:
         """Keep a second handle on a new connection: the first one becomes
         TLS's own, which only its thread may touch."""
         with self.lock:
             self.connections.append(made.dup())
-        if time.monotonic() >= self.ends:
+        if time.monotonic() >= min(self.ends, self.until):
             self.cut()
 
     def cut(self) -> None:
@@ -195,6 +242,19 @@ class Session(requests.Session):
         known = url in self.addresses or url.startswith(self.under)
         if not known or climbs(url):
             raise Failed(unclear(self.service))
+        if self.seconds is None:
+            return self.send_one(method, url, **kwargs)
+        self.begin(self.seconds)
+        try:
+            return self.send_one(method, url, **kwargs)
+        except BaseException:
+            # The session goes on, and this connection must not: the second
+            # handle would keep it open.
+            self.cut()
+            raise
+
+    def send_one(self, method, url, **kwargs) -> Reply:
+        """Send it, in the time that is left."""
         left = self.left()
         try:
             with super().request(
@@ -208,6 +268,10 @@ class Session(requests.Session):
                 self.last = Reply(
                     response.status_code, dict(response.headers), self.body(response)
                 )
+                if self.seconds is not None and not stays_open(response):
+                    # The service may wait for this end before it ends its own,
+                    # and the second handle would keep that from it.
+                    self.cut()
                 return self.last
         except requests.RequestException:
             self.left()
@@ -219,14 +283,15 @@ class Session(requests.Session):
         for part in response.iter_content(64 * 1024):
             found += part
             self.left()
-            if len(found) > MOST_BYTES:
+            if len(found) > (MOST_BYTES if self.most is None else self.most):
                 raise Failed(unclear(self.service))
         self.left()  # one that was cut off can look like one that ended
         return bytes(found)
 
     def left(self) -> float:
-        """The seconds left; raises ``TimedOut`` when there are none."""
-        left = self.ends - time.monotonic()
+        """The seconds left for the request under way; raises ``TimedOut`` when
+        there are none."""
+        left = min(self.ends, self.until) - time.monotonic()
         if left <= 0:
             raise TimedOut()
         return left

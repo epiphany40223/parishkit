@@ -518,6 +518,19 @@ reference for a module's author; this is what it holds:
   `.add(collection, record)` adds one record, and `.read(name, collection)`,
   which gives one record at a time. Only datasets that the manifest declares
   (see [Datasets](#datasets)).
+- `ctx.wanted` — for a job that makes data for others: what those that read it
+  want. It holds every reference in their settings, and the number of the
+  settings that were looked at, for each module.
+  - The readers are the modules with a job in the same run. After Run now on the
+    producer itself, which has none, they are all readers that are on. In a
+    Preview the edits count in place of the saved settings.
+  - It is worked out when the job first asks for it. A job that doesn't ask, or
+    whose data nobody reads, costs nothing.
+  - A record that is turned off counts too, as a Preview may be of it.
+  - A reader takes its own settings when it starts, which may be newer. Only
+    such a one may meet an entity that wasn't loaded.
+- `ctx.module`, `ctx.config_revision` — the module's name, and the number of
+  the settings in `ctx.config`, which is `None` for a Preview's edits.
 - `ctx.state` — the module's
   [key-value state store](../modules/spec.md#storage), with `get`, `set`,
   `delete` and `keys`. A change is stored at once and stays if the job fails
@@ -691,8 +704,11 @@ The child writes newline-delimited JSON to a dedicated pipe (not stdout):
 | `result` | `status`, `summary`, `reason`, `where` (the place in Sync's code of an unexpected exception), `crashed` (whether there was one; without it, no) |
 
 A heartbeat is sent by working code (a page fetched, a request answered),
-never by a timer, which would hide a hung call from the stall timeout. A step
-succeeds only when it sent a successful `result` and exited with status 0.
+never by a timer, which would hide a hung call from the stall timeout. The one
+exception is a wait that the job itself has chosen and that has its own end,
+such as the pause that a service asks for before the next request: the job may
+send heartbeats while it waits, as it really is waiting. A step succeeds only
+when it sent a successful `result` and exited with status 0.
 
 The summary of a `result`, its reason when it failed, and a `progress` message
 hold no personal data, such as a person's name or address, with
