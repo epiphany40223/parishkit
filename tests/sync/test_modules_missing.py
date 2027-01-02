@@ -36,6 +36,7 @@ from parishkit.sync.modules import missing, names, references, registry, schema
 from parishkit.sync.modules.models import EntityName, ModuleState
 from parishkit.sync.modules.names import Found
 from parishkit.sync.modules.references import Use
+from parishkit.sync.parishsoft import data
 from parishkit.sync.settings.base import SYNC_MODULES
 
 from . import references_gone
@@ -120,24 +121,42 @@ def test_that_check_finds_a_module_that_does_it_wrong(settings, path, why):
         check("google-groups", GROUPS)
 
 
-@pytest.mark.parametrize("way", ["take_away", "leave_out"])
+@pytest.mark.parametrize("way", ["take_away", "leave_out", "unusable"])
 def test_that_check_finds_a_target_that_is_filled_from_half_its_rules(
     settings, monkeypatch, way
 ):
     """Whom only the other rule brings would be removed. That is so for a
-    roster that is gone, and for one that wasn't loaded."""
+    roster that is gone, for one that wasn't loaded and for one that can't be
+    used."""
     settings.SYNC_MODULES = parish.WRONG
-    other = {"take_away": "leave_out", "leave_out": "take_away"}[way]
-    monkeypatch.setattr(references_gone, other, lambda *args: None)
+    for other in {"take_away", "leave_out", "unusable"} - {way}:
+        monkeypatch.setattr(references_gone, other, lambda *args: None)
     with pytest.raises(AssertionError, match="its rule changed something"):
         check("choirs", CHOIRS)
 
 
-def test_that_check_wants_a_roster_left_out(settings):
+def test_that_check_wants_an_unusable_roster_to_fail_the_step(settings, monkeypatch):
+    """Else a group could stay out of date for months, and nobody be told."""
+    settings.SYNC_MODULES = parish.PATHS
+    harmless = type("Harmless", (data.NotLoaded,), {"why": data.Unusable.why})
+    monkeypatch.setattr(data, "Unusable", harmless)
+    with pytest.raises(AssertionError, match="unusable: the step didn't fail"):
+        check("choirs", CHOIRS)
+
+
+@pytest.mark.parametrize("name", ["leave_out", "spoil"])
+def test_that_check_wants_a_roster_left_out_and_one_spoiled(settings, name):
     """From every module that reads the ParishSoft data."""
     settings.SYNC_MODULES = parish.PATHS
-    with pytest.raises(AssertionError, match="needs leave_out"):
-        check("choirs", dataclasses.replace(CHOIRS, leave_out=None))
+    with pytest.raises(AssertionError, match=f"needs {name}"):
+        check("choirs", dataclasses.replace(CHOIRS, **{name: None}))
+
+
+def test_that_check_finds_a_module_that_takes_an_unusable_roster_for_empty(settings):
+    """Everyone would leave the choir."""
+    settings.SYNC_MODULES = parish.CREDULOUSLY
+    with pytest.raises(AssertionError, match="unusable: its rule changed something"):
+        check("choirs", CHOIRS)
 
 
 def test_that_check_wants_the_summary_to_say_what_was_left_alone(settings):
@@ -169,16 +188,17 @@ def test_that_check_goes_through_every_record_that_fills_the_target(
 ):
     """Not only the first one's references."""
     settings.SYNC_MODULES = parish.PATHS
-    gone, missed = [], []
+    gone, missed, spoiled = [], [], []
     world = dataclasses.replace(
         CHOIRS,
         take_away=lambda use: gone.append(use) or CHOIRS.take_away(use),
         leave_out=lambda use: missed.append(use) or CHOIRS.leave_out(use),
+        spoil=lambda use: spoiled.append(use) or CHOIRS.spoil(use),
     )
     check("choirs", world)
     wanted = [LECTORS._replace(id=300)]
     wanted += [Use("ps_member_workgroup", each) for each in (200, 201)]
-    assert gone == missed == wanted
+    assert gone == missed == spoiled == wanted
 
 
 @pytest.mark.parametrize("trouble", ["refuse_group", "fail_group"])
@@ -300,6 +320,51 @@ def test_a_long_list_is_cut():
     assert reason.count(GONE) == missing.NAMED
     assert reason.endswith("And 3 more can't be found.")
     assert "rule 'Google Group g2' and 2 more." in reason
+
+
+def unusable(*uses):
+    """A job that meets these, which are there and can't be used."""
+
+    def job():
+        """Meet them one by one."""
+        for use in uses:
+            with suppress(MissingReference):
+                raise data.Unusable(*use)
+
+    return job
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_what_is_there_and_can_not_be_used_is_not_called_gone(monkeypatch, locked):
+    """Beside something that is, each has its own words, also without the names
+    that a locked database would give."""
+
+    def both():
+        """A gone one, and one of strangers."""
+        swallowed(LECTORS)()
+        unusable(LECTORS._replace(id=2))()
+
+    if locked:
+        monkeypatch.setattr(missing, "users", raises(OperationalError))
+    reason = step(both).reason
+    assert f"Ministry 1 is {GONE}." in reason
+    assert f"Ministry 2 {data.Unusable.why}." in reason
+    assert reason.count(GONE) == 1
+
+
+@pytest.mark.parametrize(
+    ("gone", "spoiled", "verb"), [(6, 0, "found"), (5, 1, "used"), (1, 5, "used")]
+)
+def test_the_rest_of_a_long_list_is_named_as_what_it_is(gone, spoiled, verb):
+    """Only what is gone can't be found."""
+    uses = [Use("ps_ministry", n) for n in range(1, gone + spoiled + 1)]
+
+    def both():
+        """The gone ones first."""
+        swallowed(*uses[:gone])()
+        unusable(*uses[gone:])()
+
+    assert step(both).reason.endswith(f"And 1 more can't be {verb}.")
 
 
 def test_one_too_many_is_counted_too(monkeypatch):

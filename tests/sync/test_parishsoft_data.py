@@ -2,6 +2,7 @@
 by ID, and what raises so that nothing that is missing reads as empty."""
 
 import copy
+import dataclasses
 import datetime as dt
 import logging
 from types import SimpleNamespace
@@ -346,6 +347,12 @@ def test_rows_of_somebody_unknown_are_left_out_and_counted():
     )
 
 
+def test_a_ministrys_ended_terms_count_among_the_rows_too():
+    """ParishSoft's lists are judged by all that it says."""
+    ended = parish.term(99, "x", "2000-01-01", "2001-01-01")
+    assert counted("ministry/301/minister/list", ended) == data.Counts(8, 1)
+
+
 def test_an_inactive_or_deceased_person_on_a_roster_stops_nothing():
     """Every old roster has some. Nor does a roster with nobody else."""
     for number, status in ((15, "Inactive"), (16, "Deceased")):
@@ -468,6 +475,125 @@ def test_a_kind_of_roster_that_names_three_unknown_and_nobody_known_fails(
     else:
         unknown = sum(each is not None for each in numbers)
         assert f"unknown={unknown}," in result.summary
+
+
+def strangers(kind, number, *who, start="2000-01-01", end=None):
+    """Have one roster name these."""
+    endpoint, name, _ = KINDS[kind]
+    parish.ANSWERS[endpoint.format(number)] = [
+        parish.term(each, "x", start, end) | {name: each} for each in who
+    ]
+
+
+UNUSABLE = (
+    "can't be used: ParishSoft's own lists of active people have nobody of those on it"
+)
+
+
+@pytest.mark.parametrize(
+    ("kind", "number", "held", "title"),
+    [
+        ("ministries", 300, "ministries", "Ministry"),
+        ("member workgroups", 200, "member_workgroups", "Member workgroup"),
+        ("family workgroups", 100, "family_workgroups", "Family workgroup"),
+    ],
+)
+def test_one_roster_of_nobody_but_strangers_can_not_be_used(kind, number, held, title):
+    """The download succeeds and counts it. Whoever asks for the roster gets an
+    error, and never one without rows. The others are as usual."""
+    parish.ANSWERS["families/workgroup/list"].append(
+        {"workgroupDUID": 101, "workgroupID": 101, "workgroupName": "More"}
+    )
+    parish.ANSWERS["families/workgroup/101/list"] = [{"familyId": 1}]
+    both = dataclasses.replace(ALL, family_workgroups={100, 101})
+    parish.CHOICE = both
+    strangers(kind, number, 97, 98, 99, 97)
+    step, result = begin()
+    assert result.status == "succeeded", result.reason
+    assert "unknown=4," in result.summary and "unusable=1)" in result.summary
+    rosters = getattr(given_to(step), held)
+    assert number in rosters and not missing._noted
+    for ask in (rosters.__getitem__, lambda each: rosters.get(each, [])):
+        missing._noted.clear()
+        with pytest.raises(data.Unusable, match=f"{title} {number}"):
+            ask(number)
+        assert missing._noted
+    other = {300: 301, 200: 201, 100: 101}[number]
+    assert len(rosters[other].rows) == 1
+
+
+def test_the_log_names_a_roster_that_can_not_be_used(caplog):
+    """With its name, and nobody who is on it."""
+    strangers("ministries", 300, 97, 98, 99, 97)
+    parish.ANSWERS["ministry/300/minister/list"].append(
+        parish.term(96, "x", "2000-01-01", "2001-01-01")
+    )
+    data.store(ctx_of(), parish.loaded(), today=parish.TODAY)
+    (said,) = [line for line in caplog.messages if "can't be used" in line]
+    assert said == (
+        f"Ministry 300 ('Readers') {UNUSABLE}: 4 rows. What it fills is left alone."
+    )
+
+
+@pytest.mark.parametrize(
+    ("who", "usable"),
+    [([98, 99, 98, 99], True), ([97, 98, 99, 14], True), ([97, 98, 99], False)],
+)
+def test_two_strangers_or_somebody_known_leave_a_roster_usable(who, usable):
+    """As a parish may have one old roster."""
+    strangers("ministries", 300, *who)
+    given, known = read(), [14] if 14 in who else []
+    if usable:
+        assert [number for number, _ in people(given.ministries[300])] == known
+    else:
+        with pytest.raises(data.Unusable):
+            given.ministries[300]
+
+
+def test_a_ministry_is_judged_by_the_terms_that_count_today():
+    """Somebody known whose term has ended doesn't make it usable, as everyone
+    who is in it now would be removed. Nor do ended terms spoil one: nobody is in
+    it now."""
+    strangers("ministries", 300, 97, 98, 99)
+    parish.ANSWERS["ministry/300/minister/list"].append(
+        parish.term(11, "x", "2000-01-01", "2001-01-01")
+    )
+    strangers("ministries", 302, 97, 98, 99, end="2001-01-01")
+    given = read()
+    with pytest.raises(data.Unusable):
+        given.ministries[300]
+    assert given.ministries[302].rows == ()
+
+
+def test_a_ministry_whose_terms_have_all_ended_is_an_ordinary_empty_one():
+    """Everybody on it is known, and nobody is in it now. What it fills is
+    emptied, as it should be."""
+    strangers("ministries", 300, 11, 12, 14, end="2001-01-01")
+    _, made = begin(("morning", 300))
+    assert "unknown=0," in made.summary and "unusable=0)" in made.summary
+    step, result = run_next()
+    assert result.status == "succeeded", result.reason
+    assert parish.FILLED == {"morning": []}
+
+
+def test_eighty_people_of_one_ministry_do_not_vanish():
+    """They are few among the rows of all. What the ministry fills stays as it
+    is, with the rest of its choir, and the run says why."""
+    parish.ANSWERS["ministry/301/minister/list"] = [
+        parish.term(14, "x", "2000-01-01") for _ in range(900)
+    ]
+    strangers("ministries", 300, *range(1000, 1080))
+    _, made = begin(("morning", 300), ("morning", 302), ("noon", 302))
+    assert made.status == "succeeded" and "unknown=80," in made.summary
+    step, result = run_next()
+    assert result.status == "failed" and not result.crashed
+    assert result.reason == (
+        f"Ministry 300 {UNUSABLE}. It is used by a choir rule with no name."
+    )
+    # It is there, so nobody is told to look for it.
+    for gone in ("missing", "no longer found", "can't be found"):
+        assert gone not in result.reason
+    assert parish.FILLED == {"noon": []}
 
 
 def test_a_small_kind_does_not_hide_behind_a_large_one():

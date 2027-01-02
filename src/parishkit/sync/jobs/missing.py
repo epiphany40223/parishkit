@@ -20,9 +20,9 @@ from .errors import StepFailed, Stopped
 
 LOGGER = logging.getLogger(__name__)
 # What was missing in this process's step, in order, once each (by its kind and
-# ID as they were given). Not in a context variable, as a job's threads would
-# each have their own.
-_noted: dict[str, Use] = {}
+# ID as they were given), with its ``why``. Not in a context variable, as a job's
+# threads would each have their own.
+_noted: dict[str, tuple[Use, str]] = {}
 
 
 class MissingReference(Exception):
@@ -34,11 +34,14 @@ class MissingReference(Exception):
     step to fail in the end, so nobody can swallow it.
     """
 
+    # What is wrong with it, after its name: for a subclass. Empty: it is gone.
+    why = ""
+
     def __init__(self, kind: str, entity_id: int | str):
         self.use = Use(kind, entity_id)
         super().__init__(kind, entity_id)
         # First, so that a job can't swallow the next line's error either.
-        _noted[f"{kind} {entity_id!r}"] = self.use
+        _noted[f"{kind} {entity_id!r}"] = self.use, self.why
         names.key_of(kind, entity_id)  # refuses another type of ID
 
     def __str__(self) -> str:
@@ -61,17 +64,19 @@ def reported(
 
     def reason() -> str:
         """What was missing, and which rules use it, in plain words."""
-        uses = list(_noted.values())
+        uses, why = [use for use, _ in _noted.values()], dict(_noted.values())
         try:
             tree = registry.tree(module)
             document = config.model_dump(mode="json")
             return missing.described(
-                uses, lambda use: missing.users(document, tree, use, record)
+                uses,
+                lambda use: missing.users(document, tree, use, record),
+                why=why,
             )
         except Exception:
             # Such as a locked database, which has the names. The step must
             # fail for what was missing, not for this.
-            return missing.described(uses, lambda use: (), named=False)
+            return missing.described(uses, lambda use: (), why=why, named=False)
 
     _noted.clear()
     try:

@@ -53,7 +53,8 @@ class World:
     changed.
 
     ``leave_out`` has the ParishSoft download not ask for one roster, as if the
-    rule had been saved while it ran: a module that reads that data needs it.
+    rule had been saved while it ran, and ``spoil`` has one name nobody whom
+    ParishSoft lists (``data.Unusable``): a module that reads that data needs both.
     ``together`` names the records that fill the same target as a document's
     first one, itself included: none of them may change anything once one can't
     be used. In one document at least there are two such records. A module that
@@ -67,6 +68,7 @@ class World:
     fail: Callable[[Use], None]
     changed: Callable[[], set[str]]
     leave_out: Callable[[Use], None] | None = None
+    spoil: Callable[[Use], None] | None = None
     together: Callable[[str], set[str]] | None = None
     one_each: str = ""
 
@@ -195,7 +197,8 @@ def check(module: str, world: World) -> None:
     check for each of its jobs that the rule changes nothing, the others run
     and the step fails. A service that only refuses or breaks down about it
     makes nothing missing. A roster that the ParishSoft download wasn't asked
-    for changes nothing either, and fails nothing."""
+    for changes nothing either, and fails nothing. One that can't be used changes
+    nothing and fails the step."""
     tree = registry.tree(module)
     jobs = [job.name for job in registry.get(module).jobs]
     for needed in graph.plan([JobKey(module, job) for job in jobs]):
@@ -204,6 +207,7 @@ def check(module: str, world: World) -> None:
         )
     reads = data.DATASET in registry.get(module).consumes
     assert not reads or world.leave_out, "it reads ParishSoft data: needs leave_out"
+    assert not reads or world.spoil, "it reads ParishSoft data: needs spoil"
     assert bool(world.together) != bool(world.one_each), (
         "two records for one target, or why there can't be"
     )
@@ -232,6 +236,7 @@ def check(module: str, world: World) -> None:
                 take_away(module, job, world, document, record, use, every, at)
                 if reads and references.KINDS[use.kind].where == "ParishSoft":
                     leave_out(module, job, world, document, record, use, every, at)
+                    unusable(module, job, world, document, record, use, every, at)
                 if references.KINDS[use.kind].where != "ParishSoft":
                     for trouble in (world.refuse, world.fail):
                         spoil = partial(trouble, use)
@@ -278,6 +283,22 @@ def leave_out(module, job, world, document, record, use, every, at) -> None:
     if record in every:
         (words,) = data.left_alone(1)
         assert words in found.summary, f"{at}: the summary doesn't say so"
+
+
+def unusable(module, job, world, document, record, use, every, at) -> None:
+    """Run a job on data in which ``use`` is there and names only strangers. Taken
+    for empty, it would remove everyone."""
+    found = run(module, job, world, document, lambda: world.spoil(use))
+    at = f"{job}: {at} unusable"
+    assert not found.crashed, f"{at}: {found.reason}"
+    assert_left_alone(found, world.beside(record), every, at)
+    if record in every:
+        assert found.state == State.FAILED, f"{at}: the step didn't fail"
+        words = f"{references.numbered(use)} "
+        assert words in found.reason and data.Unusable.why in found.reason, (
+            f"{at}: the reason doesn't say so: {found.reason}"
+        )
+        assert "It is used by " in found.reason, f"{at}: the rule isn't named"
 
 
 # ---- The modules' worlds -----------------------------------------------------
@@ -352,7 +373,9 @@ def prepare_choirs() -> None:
     for what the rules name."""
     parish.ANSWERS.clear()
     parish.ANSWERS.update(parish.answers())
-    parish.CHOICE = RosterChoice(ministries={300, 302}, member_workgroups={200, 201})
+    parish.CHOICE = RosterChoice(
+        ministries={300, 301, 302}, member_workgroups={200, 201}
+    )
     parish.FILLED.clear()
     parish.WRITTEN.clear()
 
@@ -374,6 +397,18 @@ def leave_out_of_parish(use: Use) -> None:
     name = LISTS[use.kind][1]
     left = getattr(parish.CHOICE, name) - {use.id}
     parish.CHOICE = dataclasses.replace(parish.CHOICE, **{name: left})
+
+
+def spoil_in_parish(use: Use) -> None:
+    """It names three people, and ParishSoft lists none of them. Another of its
+    kind names somebody known, or the whole download would fail."""
+    endpoint = {
+        "ps_ministry": "ministry/{}/minister/list",
+        "ps_member_workgroup": "members/workgroup/{}/list",
+    }[use.kind]
+    parish.ANSWERS[endpoint.format(use.id)] = [
+        parish.term(number, "", "2000-01-01") for number in (97, 98, 99)
+    ]
 
 
 CHOIRS = World(
@@ -404,6 +439,7 @@ CHOIRS = World(
     fail=take_from_parish,
     changed=lambda: set(parish.WRITTEN),
     leave_out=leave_out_of_parish,
+    spoil=spoil_in_parish,
     together=lambda record: {"r1", "r2"},
 )
 

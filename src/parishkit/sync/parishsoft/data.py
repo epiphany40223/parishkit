@@ -11,7 +11,7 @@ back with ``load``, and reads it in no other way::
         try:
             rosters = [parish.ministries[rule.ministry] for rule in rules]
         except MissingReference:
-            continue  # the step fails for it in the end
+            continue  # gone or unusable: the step fails for it in the end
         except NotLoaded:
             changed += 1
             continue
@@ -35,12 +35,14 @@ back with ``load``, and reads it in no other way::
   code's ``"py ministries"`` and ``"py workgroups"``: those go by name, which
   two ministries may share, and hold only the rosters that were loaded.
 * **A roster that can't be used is never an empty one.** One that is gone
-  raises ``MissingReference``. One that this download wasn't asked for raises
-  ``NotLoaded``. Nothing lists the rosters there are, as it would leave out
-  those that weren't loaded.
+  raises ``MissingReference``, and so does one that names nobody whom
+  ParishSoft's own lists have (``Unusable``, which is one). One that this
+  download wasn't asked for raises ``NotLoaded``. Nothing lists the rosters there
+  are, as it would leave out those that weren't loaded.
 """
 
 import datetime as dt
+import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Self
@@ -64,13 +66,16 @@ from parishkit.sync.jobs.datasets import Writer
 from parishkit.sync.jobs.missing import MissingReference
 from parishkit.sync.modules.references import Use, numbered
 
+LOGGER = logging.getLogger(__name__)
 DATASET = "parishsoft.core"
 COLLECTIONS = ("asked", "families", "members", "rosters", "rows")
 # What ParishSoft must give of a ministry's rows. Without the dates no term
 # counts, and without the role nobody leads anything.
 TERM = frozenset({"startDate", "endDate", "ministryRoleName"})
 # So many rows, and more than this share of all, may not name people whom
-# ParishSoft doesn't list. Nor may so many people, if the rows name nobody else.
+# ParishSoft doesn't list. Nor may so many people, if the rows name nobody else:
+# those of one roster make it ``Unusable``, and those of a whole kind or of all
+# rosters end the download.
 # Proposed, until a real answer has shown what is usual.
 UNKNOWN_ROWS, UNKNOWN_SHARE = 10, 0.10
 UNKNOWN_PEOPLE = 3
@@ -212,6 +217,18 @@ class Roster:
     rows: tuple[Row, ...]
 
 
+class Unusable(MissingReference):
+    """The roster is there, and names several people of whom ParishSoft's own
+    lists have none. Without them it would be empty, and a module would remove
+    everyone from what it fills. So it is as good as gone: a job leaves the rule
+    and its target alone, and the step fails for it in the end."""
+
+    why = (
+        "can't be used: ParishSoft's own lists of active people have nobody of "
+        "those on it"
+    )
+
+
 class NotLoaded(StepFailed):
     """This download wasn't asked for the roster, as no setting used it when
     the download began. So it can't say who is in it, nor whether there is one.
@@ -247,14 +264,21 @@ class Rosters:
 
     __iter__ = None
 
-    def __init__(self, kind: str, asked: Iterable[int], found: Mapping[int, Roster]):
+    def __init__(
+        self,
+        kind: str,
+        asked: Iterable[int],
+        found: Mapping[int, Roster],
+        unusable: Iterable[int],
+    ):
+        self._unusable = frozenset(unusable)
         self._kind = kind
         self._asked = frozenset(asked)
         self._found = found
 
     def __contains__(self, entity_id: int) -> bool:
-        """Whether there is one in ParishSoft. That one is gone fails nothing
-        here, but ``NotLoaded`` is raised as elsewhere."""
+        """Whether there is one in ParishSoft, usable or not. That one is gone
+        fails nothing here, but ``NotLoaded`` is raised as elsewhere."""
         if type(entity_id) is not int:
             raise TypeError("A ParishSoft ID is a whole number.")
         if entity_id not in self._asked:
@@ -262,9 +286,11 @@ class Rosters:
         return entity_id in self._found
 
     def __getitem__(self, entity_id: int) -> Roster:
-        """The roster, or ``MissingReference`` or ``NotLoaded``."""
+        """The roster, or ``MissingReference``, ``Unusable`` or ``NotLoaded``."""
         if entity_id not in self:
             raise MissingReference(self._kind, entity_id)
+        if entity_id in self._unusable:
+            raise Unusable(self._kind, entity_id)
         return self._found[entity_id]
 
     def get(self, entity_id: int, default: object = None) -> Roster:
@@ -292,32 +318,37 @@ class Counts:
     """What the download says in the log of the rosters' rows, apart from who
     they are. ``rows`` is all of them. ``unknown`` name somebody who isn't among
     ParishSoft's active people, ``former`` a member with another family than the
-    member's own, and ``undated`` a ministry's member without any date."""
+    member's own, and ``undated`` a ministry's member without any date.
+    ``unusable`` are rosters, not rows (``Unusable``)."""
 
     rows: int = 0
     unknown: int = 0
     former: int = 0
     undated: int = 0
+    unusable: int = 0
 
 
 @dataclass
 class Strangers:
-    """Whom the rows of one kind of roster name, or of all: how many rows there
-    are, how many of them name somebody unknown, and who those are."""
+    """Whom the rows of one roster, of one kind of them or of all name: how many
+    rows there are, how many of them name somebody unknown, and who those are."""
 
     what: str
     rows: int = 0
     unknown: int = 0
     people: set[tuple[str, int]] = field(default_factory=set)
 
+    def nobody_known(self) -> bool:
+        """Whether several people are named, and none of them is known."""
+        return self.unknown == self.rows and len(self.people) >= UNKNOWN_PEOPLE
+
     def check(self) -> None:
         """End the step if these are so many that ParishSoft's lists can't
         belong together."""
-        nobody_known = self.unknown == self.rows and len(self.people) >= UNKNOWN_PEOPLE
         too_many = (
             self.unknown >= UNKNOWN_ROWS and self.unknown > UNKNOWN_SHARE * self.rows
         )
-        if nobody_known or too_many:
+        if self.nobody_known() or too_many:
             raise StepFailed(
                 f"ParishSoft's {self.what} name people or families whom its own "
                 f"lists of active ones don't have: {self.unknown} of {self.rows} "
@@ -355,7 +386,7 @@ def store(ctx: Context, data: ParishSoftData, *, today: dt.date) -> Counts:
 
     Whatever would make people vanish without a word ends the step instead. The
     rows that name somebody unknown are left out, as in today's tools, unless
-    they are too many.
+    they are too many. A roster whose rows name nobody else is ``Unusable``.
     """
     chosen = data.rosters
     if chosen is None:
@@ -457,11 +488,13 @@ def add_roster(
     counts: Counts,
     seen: Strangers,
 ) -> None:
-    """Write one roster and its rows, and count them."""
+    """Write one roster and its rows, and count them. Whether it can be used is
+    judged by the rows that count today: what ended long ago says nothing of
+    those who would be removed now."""
     who, people = "member", data.members
     if kind == FAMILY_WORKGROUP:
         who, people = "family", data.families
-    out.add("rosters", {"kind": kind, "id": entity_id, "name": roster["name"] or ""})
+    own = Strangers(who)
     for row in roster["membership"]:
         person = row.get(f"py {who} duid")
         if person is None:
@@ -470,20 +503,35 @@ def add_roster(
                 f"ParishSoft's list of who is in {numbered(Use(kind, entity_id))} "
                 f"has a row that names no {who}."
             )
-        seen.rows += 1
+        counted = kind != MINISTRY or ministry_membership_is_current(row, today=today)
+        for each in (seen, own) if counted else (seen,):
+            each.rows += 1
+            if person not in people:
+                each.unknown += 1
+                each.people.add((who, person))
         if person not in people:
-            seen.unknown += 1
-            seen.people.add((who, person))
             continue
         if who == "member":
             family = row.get("py family duid")
             counts.former += family not in (None, int(people[person]["familyDUID"]))
         if kind == MINISTRY:
             counts.undated += not (row.get("startDate") or row.get("endDate"))
-            if not ministry_membership_is_current(row, today=today):
-                continue
+        if not counted:
+            continue
         role = row.get("ministryRoleName") or ""
         out.add("rows", {"kind": kind, "id": entity_id, "person": person, "role": role})
+    name, unusable = roster["name"] or "", own.nobody_known()
+    if unusable:
+        counts.unusable += 1
+        LOGGER.warning(
+            "%s (%r) %s: %d rows. What it fills is left alone.",
+            numbered(Use(kind, entity_id)),
+            name,
+            Unusable.why,
+            own.rows,
+        )
+    record = {"kind": kind, "id": entity_id, "name": name, "unusable": unusable}
+    out.add("rosters", record)
 
 
 def complete(
@@ -536,15 +584,18 @@ def load(ctx: Context) -> Parish:
         row = Row(people[each["kind"]][each["person"]], each["role"])
         rows.setdefault((each["kind"], each["id"]), []).append(row)
     found: dict[str, dict[int, Roster]] = {kind: {} for kind in people}
+    unusable: dict[str, list[int]] = {kind: [] for kind in people}
     for each in read("rosters"):
         kind, entity_id = each["kind"], each["id"]
         given = tuple(rows.get((kind, entity_id), ()))
         found[kind][entity_id] = Roster(entity_id, each["name"], given)
+        if each["unusable"]:
+            unusable[kind].append(entity_id)
     return Parish(
         families,
         members,
         *(
-            Rosters(kind, asked[kind], found[kind])
+            Rosters(kind, asked[kind], found[kind], unusable[kind])
             for kind in (MINISTRY, MEMBER_WORKGROUP, FAMILY_WORKGROUP)
         ),
     )

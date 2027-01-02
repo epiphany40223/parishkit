@@ -13,7 +13,7 @@ entity with its ID and last name.
 
 import logging
 import threading
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import partial
 
@@ -105,19 +105,26 @@ def listed(parts: Collection[str], most: int) -> str:
 
 
 def described(
-    uses: Sequence[Use], used_by: Callable[[Use], Collection[str]], *, named=True
+    uses: Sequence[Use],
+    used_by: Callable[[Use], Collection[str]],
+    *,
+    why: Mapping[Use, str] | None = None,
+    named: bool = True,
 ) -> str:
     """A sentence or two for each missing entity: what it is, where it is
     missing, and what uses it (``used_by``, asked only of those that are
-    named). Without its name unless ``named``: that is in the database."""
+    named). ``why`` has other words for one that is there and can't be used.
+    Without its name unless ``named``: that is in the database."""
+    why = why or {}
     found = []
     for use, title in titles(uses[:NAMED], named=named).items():
-        text = f"{title} is {names.words(use.kind)}."
+        text = f"{title} {why.get(use) or f'is {names.words(use.kind)}'}."
         if users := used_by(use):
             text += f" It is used by {listed(users, USERS)}."
         found.append(text)
     if len(uses) > NAMED:
-        found.append(f"And {len(uses) - NAMED} more can't be found.")
+        verb = "used" if any(why.get(use) for use in uses[NAMED:]) else "found"
+        found.append(f"And {len(uses) - NAMED} more can't be {verb}.")
     return " ".join(found)
 
 

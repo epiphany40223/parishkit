@@ -24,6 +24,7 @@ HERE = "sync.fake_module.parish"
 PATHS = [f"{HERE}.DOWNLOAD", f"{HERE}.CHOIRS"]
 WRONG = [f"{HERE}.DOWNLOAD", f"{HERE}.HASTY"]
 QUIETLY = [f"{HERE}.DOWNLOAD", f"{HERE}.QUIET"]
+CREDULOUSLY = [f"{HERE}.DOWNLOAD", f"{HERE}.CREDULOUS"]
 ANSWERS: dict[str, list[dict]] = {}
 CHOICE = RosterChoice()
 TODAY = dt.date(2031, 5, 4)
@@ -226,6 +227,23 @@ def sing_hastily(ctx: Context) -> str:
     return " ".join(["Done.", *data.left_alone(changed)])
 
 
+def sing_credulously(ctx: Context) -> str:
+    """Wrong: a roster that can't be used counts as one without anybody."""
+    usual = data.Rosters.__getitem__
+
+    def taken_for_empty(self, entity_id):
+        """A module that looks past the error."""
+        if entity_id in self._unusable:
+            return data.Roster(entity_id, "", ())
+        return usual(self, entity_id)
+
+    data.Rosters.__getitem__ = taken_for_empty
+    try:
+        return sing(ctx)
+    finally:
+        data.Rosters.__getitem__ = usual
+
+
 DOWNLOAD = Manifest(
     name="made-up-parishsoft",
     title="ParishSoft (made up)",
@@ -247,6 +265,10 @@ CHOIRS = Manifest(
 HASTY = dataclasses.replace(
     CHOIRS,
     jobs=(Job("sync", "Choirs", "every 1h", 600, 120, f"{HERE}.sing_hastily"),),
+)
+CREDULOUS = dataclasses.replace(
+    CHOIRS,
+    jobs=(Job("sync", "Choirs", "every 1h", 600, 120, f"{HERE}.sing_credulously"),),
 )
 QUIET = dataclasses.replace(
     CHOIRS,
