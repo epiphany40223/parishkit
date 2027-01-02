@@ -18,7 +18,9 @@ its own:
 An expression is kept as its tokens (``tokens``), in which quotes, case, comments and
 spaces do not count, unless they mean something. SQLite takes a word in double quotes
 for a text where it finds no such name, so such a word keeps its case unless it is
-surely a name (``settled``).
+surely a name (``settled``). A known limit: in a view or trigger it counts as a name if
+any table or alias of the same statement has it, even where SQLite can't see that one,
+so a change of only such a text's case isn't seen.
 
 **What cannot be taken apart is an error that names the object** (``Unreadable``), never
 "no difference". So the reader knows only the clauses that Sync's own tables can have:

@@ -613,8 +613,8 @@ know gives 1, not 4, while the file cannot be read.
 - **`schema-fingerprint`** prints names and digests, never data or a definition. It
   opens the database for reading only. While Sync is stopped, SQLite may still leave an
   empty write-ahead log (`-wal`) and its index (`-shm`) beside it, which the next to
-  open the database uses or removes. It fails (1), and names the object, if it cannot take a definition apart: that is never
-  an answer without the object.
+  open the database uses or removes. It fails (1), and names the object, if it cannot
+  take a definition apart: that is never an answer without the object.
 - **`migrate`** only goes forward. On the database of a newer release it
   changes nothing and still exits 0, so 0 does not say that the database is
   this release's. To go back, restore the snapshot taken before the update

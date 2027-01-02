@@ -2880,12 +2880,13 @@ decision, *Proposed* until the Administrator approves them.
     text is read only for the facts that no pragma reports: checks,
     triggers, views, whether a foreign key is deferred,
     `AUTOINCREMENT`, a column's collation, an index's expressions, a
-    partial one's condition, and a full-text table's definition. That text keeps each object as
-    it was typed, and `ALTER TABLE`, a rename or Django's rebuilding of
-    a table leave other text in an equal schema. So each of these facts
-    is read into a form of its own, and no table's whole text is ever
-    compared. A text that the reader cannot take apart is an error that
-    names the object, never "no difference".
+    partial one's condition, and a full-text table's definition. That
+    text keeps each object as it was typed, and `ALTER TABLE`, a rename
+    or Django's rebuilding of a table leave other text in an equal
+    schema. So each of these facts is read into a form of its own, and
+    no table's whole text is ever compared. A text that the reader
+    cannot take apart is an error that names the object, never "no
+    difference".
     Each reader renders and hashes each object; the container and the
     comparison are the core's (`parishkit.schema_fingerprint`).
   - **The comparison:** two fingerprints are equal when their `objects`

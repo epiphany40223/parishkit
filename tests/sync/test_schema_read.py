@@ -417,6 +417,7 @@ def test_a_text_in_double_quotes_keeps_its_case(form):
         PROGRAM.format("1", 'SELECT RAISE(ABORT, "{}") FROM t'),
         PROGRAM.format("1", 'INSERT INTO t (name) VALUES ("{}")'),
         PROGRAM.format("1", 'DELETE FROM t; INSERT INTO t (a) VALUES ("{}")'),
+        PROGRAM.format("1", 'DELETE FROM t; SELECT "{}"'),
     ],
 )
 def test_a_text_that_is_spelled_as_a_column_elsewhere_keeps_its_case(form):
@@ -552,6 +553,12 @@ def test_tokens_in_their_one_form():
         *("0x1f", "0x1f", "1.5e3", ".5"),
         *('"a ""b"', '"c`d"', '"e""f"', "'it''s'"),
     ]
+
+
+def test_a_no_break_space_is_no_space():
+    """To SQLite it is a letter, so these are not two words."""
+    with pytest.raises(schema_read.Unreadable, match="it cannot be read at 1"):
+        schema_read.tokens("a\u00a0b", "it")
 
 
 def test_a_name_with_quotes_in_it_is_read():

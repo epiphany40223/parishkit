@@ -2426,7 +2426,9 @@ ends the run with status 2, and the update waits for a person.
 
 **What a word in double quotes means** SQLite decides by what names there are: a text, if
 there is no such name. So the reader keeps the case of such a word, unless it is surely a
-name.
+name. **A known limit:** in a view or trigger a word counts as a name if any table or
+alias of the same statement has it, even where SQLite can't see it, so a change of only
+such a text's case isn't seen.
 
 ### The snapshot
 
