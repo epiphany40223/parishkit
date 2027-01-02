@@ -138,7 +138,7 @@ phonenumbers==9.0.39
     # via
     #   -c requirements/dev.txt
     #   parishkit (pyproject.toml)
-pillow==13.0.0
+pillow==13.1.0
     # via
     #   -c requirements/dev.txt
     #   parishkit (pyproject.toml)
