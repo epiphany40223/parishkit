@@ -8,7 +8,8 @@ last. A cut leaves Sync held, or started with files and a database that belong
 together, and the next run does it all again. A Sync that ``setup`` did not stop is
 left alone.
 
-The other three only look. None shows, asks for or logs a setup code: ``handoff``
+The other three only look, but for a maintenance mode of a repair's that is still on,
+which ``health`` turns off. None shows, asks for or logs a setup code: ``handoff``
 names the command that does.
 """
 
@@ -32,8 +33,9 @@ from .install_questions import NAME, SHOWN
 # ``first_start``'s limit, which a test adds up from every call in it (the deployment
 # plan's "The time limits of the hooks that wait").
 LIMITS = {"first_start": 6000.0}
-# The calls of ``calls.CALLS`` that ``health`` makes, unheld.
-LOOKS = ("running", "health", "flag")
+# The calls of ``calls.CALLS`` that ``health`` makes, unheld. The last is for a flag of
+# a repair's that ``first_start`` could not see or lower: it does no harm twice.
+LOOKS = ("running", "health", "flag", "maintenance off")
 # The commands of the release's image that come before its start, in this order, and
 # what each does, in words.
 PREPARE = (
@@ -153,12 +155,7 @@ def health(context, answers):
     if not isinstance(found, dict):
         found = {}
     if found.get("maintenance") is True:
-        context.note(
-            "Sync is in maintenance mode, so no job starts in it and nobody can change "
-            f"its settings ({drain.because(drain.flag(context))}). No repair turned "
-            "that on, so this one leaves it as it is. Once nobody needs it any more, "
-            f"turn it off: sudo {' '.join(OFF)}"
-        )
+        _maintenance(context)
     if found.get("storage") == "warning":
         context.note(
             "Sync has little room left for its logs. After you sign in, its pages say "
@@ -171,6 +168,30 @@ def health(context, answers):
     if found.get("status") != "ok":  # A reason that only a later release knows.
         return [_not_well("Sync says that it is not well")]
     return []
+
+
+def _maintenance(context):
+    """Turn off a maintenance mode that a repair turned on, and say so; of any other,
+    and of one that stays on, say what to do."""
+    reason = drain.flag(context)
+    begins = (
+        "Sync is in maintenance mode, so no job starts in it and nobody can change its "
+        f"settings ({drain.because(reason)})."
+    )
+    off = f"turn it off: sudo {' '.join(OFF)}"
+    if reason is None:
+        context.note(
+            f"{begins} It may be from a repair. Unless somebody needs it, {off}"
+        )
+    elif not drain.repairs(reason):
+        context.note(
+            f"{begins} No repair turned that on, so this one leaves it as it is. Once "
+            f"nobody needs it any more, {off}"
+        )
+    elif why := drain.lower(context):
+        context.note(f"{begins} A repair turned that on. {why}, or {off}")
+    else:
+        context.note(drain.OFF_AGAIN)
 
 
 def page(context, answers):

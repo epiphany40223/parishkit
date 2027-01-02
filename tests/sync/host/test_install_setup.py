@@ -799,12 +799,15 @@ def removals(made):
 
 def draining():
     """The most that a wait for a job adds to its first calls: the longest limit that
-    Sync's settings have, with a last turn that begins just before its end; and, before
-    and behind the flag, a Sync that is silent for as long as it is asked again."""
-    asks = 2 * (oneoff.CALL_LIMIT + oneoff.GRACE)
-    turn = asks / 2 + calls.limit("drain") + oneoff.GRACE
-    silent = drain.PATIENCE + drain.AGAIN + asks
-    return drain.MOST + drain.SLACK + turn + 2 * silent
+    Sync's settings have, with a last turn that begins just before its end; and a Sync
+    that is silent three times, each for as long as it is asked again. It answers at the
+    last moment when it is asked first and when the flag is raised, and not at all after
+    the last turn. A silence begins with the question whether Sync is stopped; only then
+    does its minute, and a last round may begin just before the minute's end."""
+    short = oneoff.CALL_LIMIT + oneoff.GRACE
+    answers = short + drain.PATIENCE + drain.AGAIN + short
+    turn = calls.limit("drain") + oneoff.GRACE
+    return 2 * answers + drain.MOST + drain.SLACK + turn + answers + short
 
 
 def both(host):

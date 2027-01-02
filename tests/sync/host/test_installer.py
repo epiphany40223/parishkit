@@ -39,6 +39,7 @@ from parishkit.hosttools.durable import leftover_of
 from parishkit.hosttools.supervise import Call, Interrupted, Supervisor
 from parishkit.sync.host import (
     calls,
+    drain,
     install_host,
     install_questions,
     install_setup,
@@ -1150,6 +1151,17 @@ def watched(host, asked):
     return {name: watch(name, each) for name, each in installer.INSTALL.hooks.items()}
 
 
+def left_on(host):
+    """A repair's maintenance mode, whose reason can be read only the second time."""
+    name = str(paths.IMAGE_FLAG)
+
+    def once(*_):
+        del host.podman.answers[name]
+        return Outcome(126, b"no head\n")
+
+    host.podman.flag, host.podman.answers[name] = drain.REASON.format(60), once
+
+
 def test_the_tables_have_every_look_that_the_hooks_make_and_no_other(tmp_path, base):
     """Each hook's looks against its own part of the table, both ways."""
     asked = set()
@@ -1160,6 +1172,8 @@ def test_the_tables_have_every_look_that_the_hooks_make_and_no_other(tmp_path, b
         (lambda: copy(base), None),
         # Somebody turned the maintenance mode on.
         (lambda: copy(base), lambda host: setattr(host.podman, "flag", "by hand")),
+        # A repair was killed, and the first start cannot read whose the mode is.
+        (lambda: copy(base), left_on),
         # Something listens, and the disk is short but for the images.
         (lambda: copy(base), lambda host: host.listens.append(("*:80", [("x", 7)]))),
         (lambda: copy(base), lambda host: host.space.update({0: full})),

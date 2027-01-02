@@ -2027,6 +2027,8 @@ server's locks until it ends.
 |---|---|
 | A repair that was cut off | takes it over, and lowers it at the end, also if nothing has to stop now. It says so |
 | A person, or anything else | waits behind it, and leaves it up, with its reason. It says so before the wait and at the end, with the command that lowers it |
+| A person, in the second between `/health` and this repair's own flag | takes that for its own: its reason replaces the person's, and it lowers the flag at the end |
+| A person, during the wait, in place of this repair's | leaves it up if it refuses: it reads the reason again before it lowers a flag |
 | An update that was cut short | does not begin: its `changing` record refuses the run. Without that record, as anything else; the updater's next firing lowers its own |
 
 **If the run ends while it waits**, Sync goes on with its jobs:
@@ -2036,8 +2038,11 @@ server's locks until it ends.
   flag was just being raised, that may still happen afterwards: the signal ends Podman's
   client, but not the command in the container. So the call then lowers the flag again
   every second, for 7 s. The process tests show it with the real lock holder.
-- **A kill, a power cut, or a signal just between two calls**, or in the second between
-  the job's end and the hold, leaves the flag up, so Sync starts no job. The reason on its pages says what to do: run the installer again.
+- **A kill, a power cut, or a signal between two calls** leaves the flag up, so Sync
+  starts no job. Such a moment is mostly short, as between the job's end and the hold.
+  But while Sync gives no answer, the repair pauses for 10 s at a time, for up to a
+  minute. So the terminal promises nothing for Ctrl-C. It says what Sync's pages say
+  too: if changes are still paused, run the installer again.
   No timer does it, as one does for an update.
 
 ### The server itself
@@ -2259,15 +2264,22 @@ A cut leaves Sync held, or let go with its database and pages ready and `restart
 pending. A test does this at every operation and every call, as for `setup`, and lets
 the next run finish.
 
-**`health`** only looks. It is not healthy if it does not run, if it runs another image
-than this release's, or if `/health`, asked inside the container, says that the
-database cannot be used, that an upgrade of its settings failed, or a reason that only
-a later release knows. If Sync gives no answer, it is asked once more after 10 s. One
-reason is given, with the command that shows Sync's log.
-That is systemd's journal: Podman may give a unit's container a log driver that
-`podman logs` cannot read. Maintenance mode that is still on, which then somebody else
-turned on, is only said, with its reason and how to turn it off; so is little room for
-the logs.
+**`health`** only looks, but for a repair's maintenance mode (below). Sync is not healthy
+if it does not run, if it runs another image than this release's, or if `/health`, asked
+inside the container, says that the database cannot be used, that an upgrade of its
+settings failed, or a reason that only a later release knows. If Sync gives no answer,
+it is asked once more after 10 s. One reason is given, with the command that shows
+Sync's log. That is systemd's journal: Podman may give a unit's container a log driver
+that `podman logs` cannot read. Little room for the logs is only said.
+
+Maintenance mode that is still on is told apart by its reason:
+
+- **A repair's**, which `first_start` leaves if Sync gives it no answer, or if the
+  reason cannot be read then: `health` turns it off. If that fails, it says that a
+  repair turned it on, and what to do.
+- **Anybody else's** stays on. `health` says its reason and how to turn it off.
+- **One whose reason cannot be read** stays on too. `health` says that it may be a
+  repair's, and how to turn it off.
 
 **`page`** is the portal's own `/health`, which answers 200 whenever Sync is well: also
 before its setup is finished, and in maintenance mode. If no certificate comes, the

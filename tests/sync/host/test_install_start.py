@@ -357,7 +357,8 @@ def test_a_sync_that_is_well_has_no_reasons_and_nothing_changes(host):
     assert reasons == [] and hook.notes == [] and host.snapshot() == before
     made = {calls.argv(name) for name in install_start.LOOKS}
     # Why the flag is up is asked only if it is.
-    assert {call.argv for call in host.calls} == made - {calls.argv("flag")}
+    flag = {calls.argv("flag"), calls.argv("maintenance off")}
+    assert {call.argv for call in host.calls} == made - flag
 
 
 @pytest.mark.parametrize(

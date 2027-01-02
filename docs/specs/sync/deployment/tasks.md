@@ -1200,7 +1200,7 @@ today's values, in seconds:
 |---|---|---|---|
 | `fetch` | the release's two images (each looked for, pulled in at most 3,600, and inspected), and six short calls that take out the host files and the updater, and try the units | 7,920 | 8,000 |
 | `prune` | an old extraction container removed, the list of images, and for each of the eight old releases that it tries its label read and two images removed, in at most 120 each | 2,780 | 2,900 |
-| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 7,925 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 200; and a Sync that is silent for a minute, 210, once before the flag and once behind it | 10,497 | 10,700 |
+| `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,135 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 210 before its first answer, 210 while the flag is raised, and 280 after the last turn | 10,707 | 10,900 |
 | `barrier_off` | the flag (2 short calls), and the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's | 1,360 | 1,500 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
@@ -1556,8 +1556,10 @@ also use; it merges outside the nightly release cutoff.
     installs, the firewall it opens, and the update timer if it turns that on.
   - **A server with a Stewardship site is refused**, also while that is stopped. One
     with only the older command-line tools in `/opt/parishkit` is not.
-  - **Left to the shared tools,** after 2027-01-12, both in `parishkit.hosttools`:
+  - **Left to the shared tools,** after 2027-01-12, all in `parishkit.hosttools`:
     - the words after a download that failed;
+    - the words after Ctrl-C, "The site may not work until a repair finishes", which are
+      wrong while a repair only waits for a job;
     - a directory or file of a run that was killed before it flushed the parent. The
       next run finds it there and does not flush it, so a later power cut can lose it
       (the answers' directory in `questions`, `cosign`, `selfupdate.install_units`).

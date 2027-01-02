@@ -13,11 +13,12 @@ goes on to its end, or to the limit in Sync's own settings, at which Sync stops 
 **Whose the flag is** decides who lowers it. A repair's own has a reason of one form
 (``MINE``), so also a later run knows it. That is lowered when this gives up, and at the
 end, by ``finish``: by this run, or by the next one if this is cut off. Anybody else's
-stays as it is, with its reason.
+stays as it is, with its reason. What ``finish`` cannot tell or do, the installer's
+``health``, which comes after it, does or says.
 
 **A signal** ends a run with nothing more started, so the waiting call itself lowers the
-flag then. A cut between two calls, a kill and a power cut leave it up: the reason says
-what to do.
+flag then. A signal between two calls, as while this pauses for a Sync that gives no
+answer, a kill and a power cut leave it up: the reason says what to do.
 
 Pure logic over the run and the pauses that the context gives.
 """
@@ -49,6 +50,7 @@ REASON = (
 )
 MINE = re.compile(re.escape(REASON).replace(r"\{\}", "[0-9]{1,3}"))
 RESTART = f"sudo systemctl restart {SYNC}"
+STOP = f"sudo systemctl stop {SYNC}"
 THEN = "Then run the installer again."
 STUCK = (
     "a job of Sync's could not be stopped",
@@ -58,13 +60,15 @@ CANNOT_SAY = (
     "Sync cannot say whether a job runs, as it has not been able to use its database "
     "for some time",
     "See whether this server's disk is full (df -h), and make room if it is. Then "
-    f"restart Sync: {RESTART}. {THEN}",
+    f"restart Sync: {RESTART}. {THEN} If it says this again, stop Sync ({STOP}), and "
+    "run the installer once more.",
 )
 LOWERED = (
     "somebody turned Sync's maintenance mode off while this waited for a job",
     "Run the installer again.",
 )
 OVERDUE = ("a job of Sync's goes on after its time limit", STUCK[1])
+OFF_AGAIN = "Sync's maintenance mode, which a repair turned on, is off again."
 
 
 @dataclass(frozen=True)
@@ -125,10 +129,11 @@ def minutes(seconds):
 
 class Drain:
     """One wait, by the hook's ``context``. ``reason`` is the flag's, once it is a
-    repair's own; for anybody else's it stays empty."""
+    repair's own; for anybody else's it stays empty. ``began`` is what the hook had left
+    when the flag was last raised: Sync counts a job's limit from then."""
 
     def __init__(self, context):
-        self.context, self.reason = context, ""
+        self.context, self.reason, self.began = context, "", None
 
     def ask(self, name):
         """Make the call ``name``, and again until Sync gives an answer: the
@@ -141,6 +146,8 @@ class Drain:
             ended = calls.result(context.run, name, what, **fields)
             found = read(ended.output or b"") if status(ended) == 0 else None
             if found:
+                if name == "drain begin":
+                    self.began = context.pause(0)
                 return found
             what = "asking whether Sync is stopped"
             down = calls.result(context.run, "service", what)
@@ -168,7 +175,7 @@ class Drain:
         if found is None:
             return
         reason = flag(context) if found.up else ""
-        if not found.up or MINE.fullmatch(reason):
+        if not found.up or repairs(reason):
             self.reason = REASON.format(-(-found.limit // 60))
         self.hold_to(judge(found, False))  # Its words come before any wait.
         if self.reason:
@@ -180,9 +187,10 @@ class Drain:
                 "on."
             )
             following = "drain theirs"
-        began, told = context.pause(0), False
+            self.began = context.pause(0)
+        told = False
         while found:
-            waited = began - context.pause(0)
+            waited = self.began - context.pause(0)
             verdict = judge(found, True)
             self.hold_to(verdict)
             if verdict[0] == DONE:
@@ -192,16 +200,22 @@ class Drain:
             if waited > found.limit + SLACK:
                 self.hold_to((REFUSED, OVERDUE))
             left = minutes(found.limit - waited)
+            runs = f"{found.running} job{' runs' if found.running == 1 else 's run'}"
+            if found.unsure:  # The count is of when its database last answered.
+                runs = "Sync cannot say at the moment whether a job runs"
             if told:
-                count = f"{found.running} job{'' if found.running == 1 else 's'}"
-                runs = "runs" if found.running == 1 else "run"
-                context.note(f"Still waiting: {count} {runs}, at most {left} more.")
+                context.note(f"Still waiting: {runs}, at most {left} more.")
             else:
                 told = True
+                begins = (
+                    f"{runs}. Waiting until none does, for at most {left}."
+                    if found.unsure
+                    else "A job is running. Waiting until it has ended, for at most "
+                    f"{left}. To go on sooner, cancel it on Sync's Runs page."
+                )
                 context.note(
-                    "A job is running. Waiting until it has ended, for at most "
-                    f"{left}. To go on sooner, cancel it on Sync's Runs page. Ctrl-C "
-                    "stops waiting and changes nothing of Sync's."
+                    f"{begins} Ctrl-C stops waiting. If Sync's pages then still say "
+                    "that changes are paused, run the installer again."
                 )
             found = self.ask(following)
 
@@ -215,8 +229,12 @@ class Drain:
             )
 
     def give_up(self):
-        """Lower the flag, if it is a repair's own. If that fails it is only said."""
-        if self.reason and (why := lower(self.context)):
+        """Lower the flag, if it is a repair's own: also by its reason now, if that can
+        be read, as somebody may have put another there. If that fails it is only
+        said."""
+        if not self.reason or not repairs(flag(self.context) or self.reason):
+            return
+        if why := lower(self.context):
             self.context.note(f"{why}. Until then Sync starts no job.")
 
 
@@ -226,15 +244,23 @@ def stopped(output):
 
 
 def flag(context):
-    """The reason that the flag which is up has, or nothing if it cannot be read."""
+    """The reason that the flag which is up has, or None if it cannot be read."""
     what = "reading why Sync is in maintenance mode"
     ended = calls.result(context.run, "flag", what)
-    found = (ended.output or b"") if status(ended) == 0 else b""
-    return found.decode("utf-8", "replace").strip()
+    if status(ended) != 0:
+        return None
+    return (ended.output or b"").decode("utf-8", "replace").strip()
+
+
+def repairs(reason):
+    """Whether a flag with this ``reason`` is a repair's."""
+    return reason is not None and MINE.fullmatch(reason) is not None
 
 
 def because(reason):
     """``reason``, for a message."""
+    if reason is None:
+        return "its reason could not be read"
     return f"the reason given is “{shown(reason, 200)}”" if reason else "with no reason"
 
 
@@ -268,8 +294,8 @@ def finish(context):
         context.pause(AGAIN)
         ended = calls.result(context.run, "health", "asking Sync")
     found = read(ended.output or b"") if status(ended) == 0 else None
-    if found is None or not found.up or not MINE.fullmatch(flag(context)):
+    if found is None or not found.up or not repairs(flag(context)):
         return
     if why := lower(context):
         raise HookFailed(why)
-    context.note("Sync's maintenance mode, which a repair turned on, is off again.")
+    context.note(OFF_AGAIN)

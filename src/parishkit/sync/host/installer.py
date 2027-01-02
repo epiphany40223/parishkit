@@ -66,7 +66,8 @@ PROGRAMS = {
 BESIDE = ("netavark", "aardvark-dns", "iptables", "ca-certificates")
 
 # Every call of each hook that only looks, the shared modules' own aside (``asks``), and
-# the lookup of the portal's name, which ``asks`` reads itself.
+# the lookup of the portal's name, which ``asks`` reads itself. ``health`` also lowers a
+# flag that a repair raised, unheld like its looks, once it has read whose that is.
 LOOKS = {
     "running_release": (calls.CALLS["running"],),
     "host_checks": (

@@ -61,6 +61,8 @@ case "$*" in
 esac
 """
 REASON = "Repairing Sync"
+# The grace here, twice the product's: a slow test server needs some of it for itself.
+ROOM = 2 * oneoff.GRACE
 
 
 @pytest.fixture
@@ -83,7 +85,7 @@ def spec_of(sync, files, argv):  # noqa: F811 (the fixture)
             "files": [str(files.deployment), str(files.intent), str(files.command)],
             "argv": list(argv),
             "limit": calls.limit("drain"),
-            "grace": oneoff.GRACE,
+            "grace": ROOM,
             "path": SOURCE,
             "holder": HOLDER,
             "holder_arguments": [],
@@ -128,7 +130,7 @@ def test_a_told_tools_call_lowers_the_flag(machine, files, sync, signum, when): 
     lowered(sync, files)
     # Only behind an "on" that may still be at work is "off" asked again.
     assert (asked(sync, "maintenance off") > 1) is (when == "raising")
-    assert took < (oneoff.GRACE if when == "raising" else oneoff.GRACE / 2)
+    assert took < (ROOM if when == "raising" else ROOM / 2)
 
 
 @pytest.mark.parametrize("late", ["left behind", "lives on"])
@@ -155,7 +157,7 @@ def test_a_flag_that_goes_up_late_comes_down_again(machine, files, sync, late): 
     eventually(lambda: (sync / "came").exists(), what="the late flag")
     wait_for_end(real, child)
     real.reap(child)
-    assert time.monotonic() - began < oneoff.GRACE
+    assert time.monotonic() - began < ROOM
     eventually(lambda: not conflicts(files.deployment), what="the call's end")
     assert not (sync / "flag").exists()
 

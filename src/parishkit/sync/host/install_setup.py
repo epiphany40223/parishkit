@@ -41,7 +41,7 @@ from .install_questions import NAME
 
 # The limits of these two hooks, which a test adds up from every call in them (the
 # deployment plan's "The time limits of the hooks that wait").
-LIMITS = {"fetch": 8000.0, "setup": 10700.0}
+LIMITS = {"fetch": 8000.0, "setup": 10900.0}
 # The pair's containers, by their units' names.
 PAIR = tuple(unit.removesuffix(".container") for unit in hostfiles.CONTAINERS)
 

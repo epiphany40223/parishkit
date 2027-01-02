@@ -140,6 +140,7 @@ def test_the_waiting_call_asks_what_the_image_knows():
         (),
         (oneoff.LOWER,),
         (oneoff.LEAVE, "0", "x"),
+        (oneoff.LEAVE, "0"),
         (oneoff.LOWER, "55", "x"),
         (oneoff.LOWER, "7200"),
         (oneoff.LOWER, "a[$(reboot)]", "x"),
@@ -249,6 +250,8 @@ def test_a_job_ends_and_none_of_those_in_line_starts(host, length):
     assert jobs.now - (length + 3) <= 5 and len(jobs.line) == 2
     first, *more, last = [each for each in hook.notes if "job" in each.lower()]
     assert "for at most 60 minutes. To go on sooner, cancel it on" in first
+    # No promise that Ctrl-C leaves all as it was: it may come between two calls.
+    assert "Ctrl-C stops waiting. If Sync's pages then still say that changes" in first
     assert last == "No job runs any more. Stopping Sync."
     assert more == [
         f"Still waiting: 1 job runs, at most {60 - turn * 55 // 60} minutes more."
@@ -319,6 +322,32 @@ def test_a_sync_that_cannot_say_what_runs_refuses_with_nothing_stopped(host):
     assert "df -h" in refused(host, "cannot say whether a job runs").advice
 
 
+def test_while_sync_cannot_say_what_runs_no_job_is_said_to_run(host):
+    jobs = Jobs(host, 9000)
+    real, unsure = host.podman.passes, [60, 120, 0]
+
+    def passes(seconds):
+        if unsure:
+            host.podman.healthy["steps_unsure"] = unsure.pop(0)
+        real(seconds)
+        if not unsure:
+            jobs.left = 1
+
+    host.podman.passes, host.podman.healthy["steps_unsure"] = passes, 30
+    hook, _ = waited(host, jobs)
+    held(host)
+    first, *more = [each for each in hook.notes if "aiting" in each]
+    assert first.startswith("Sync cannot say at the moment whether a job runs. ")
+    assert "until none does, for at most 60 minutes" in first and "cancel" not in first
+    assert ["cannot say" in each for each in more] == [True, True, False]
+
+
+@pytest.mark.parametrize("words", [drain.STUCK, drain.CANNOT_SAY])
+def test_what_to_do_is_shown_whole(words):
+    assert len(f"{words[0]}, so nothing of Sync's was stopped. {words[1]}") < 600
+    assert words != drain.CANNOT_SAY or "sudo systemctl stop parishkit-sync" in words[1]
+
+
 def test_somebody_who_lowers_the_flag_ends_the_wait(host):
     jobs = Jobs(host, 9000)
     real = host.podman.passes
@@ -371,6 +400,25 @@ def test_a_sync_that_answers_again_is_waited_for_with_the_flag_up_again(host):
     waited(host, jobs)
     held(host)
     assert host.podman.flag == MINE
+
+
+def test_a_flag_that_is_raised_again_gives_the_job_its_whole_time_again(host):
+    # Sync counts the limit from when the flag went up last.
+    jobs = Jobs(host, 100_000, limit=600)
+    real, turns = host.podman.drain, []
+
+    def drained(argv, call):
+        turns.append(argv)
+        if len(turns) == 8:
+            host.podman.flag = None
+            jobs.tick(1)
+            return ended(Outcome(-15, b"lowered\n", timed_out=True), call)
+        return real(argv, call)
+
+    host.podman.drain = drained
+    waited(host, jobs)
+    held(host)
+    assert jobs.events[1][0] == "interrupted" and jobs.now > 600 + drain.SLACK
 
 
 def test_a_sync_that_is_down_is_not_waited_for(host):
@@ -439,6 +487,78 @@ def test_a_refusal_leaves_anybody_elses_flag(host):
         install_setup.setup(hook, given())
     untouched(host, before)
     assert host.podman.flag == TOLD
+
+
+def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host):
+    jobs = Jobs(host, 9000, stuck=100)
+    real = host.podman.passes
+
+    def passes(seconds):
+        real(seconds)
+        host.podman.flag = TOLD
+
+    host.podman.passes = passes
+    hook, before = fetched(host)
+    jobs.hook = hook
+    with pytest.raises(HookFailed, match="could not be stopped"):
+        install_setup.setup(hook, given())
+    untouched(host, before)
+    assert host.podman.flag == TOLD
+
+
+def test_a_refusal_lowers_its_own_flag_though_its_reason_cannot_be_read(host):
+    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    refused(host, "could not be stopped", Jobs(host, 9000, stuck=100))
+
+
+def test_once_sync_is_held_a_failed_stop_leaves_the_flag_to_the_next_run(host):
+    hook, _ = fetched(host)
+    host.systemctl.stubborn = {SYNC}
+    with pytest.raises(HookFailed, match="did not stop within"):
+        install_setup.setup(hook, given())
+    assert state.held(host.durable()) and host.podman.flag == MINE
+
+
+@pytest.mark.parametrize("answers", [1, 2])
+def test_a_sync_that_is_slow_to_answer_after_its_start_is_asked_twice(host, answers):
+    """And what the first start could not see, ``health`` turns off."""
+    install(host)
+    real, silent = host.podman._exec, [True] * answers
+
+    def answer(name, words):
+        if words[-1] == "--json" and silent:
+            silent.pop()
+            return Outcome(1, b"healthcheck: no HTTP\n")
+        return real(name, words)
+
+    host.podman._exec = answer
+    hook = start(host)
+    assert (host.podman.flag is None) is (answers == 1)
+    assert (drain.OFF_AGAIN in hook.notes) is (answers == 1)
+    hook = Hook(host)
+    assert install_start.health(hook, given()) == [] and host.podman.flag is None
+    assert hook.notes == ([] if answers == 1 else [drain.OFF_AGAIN])
+
+
+def test_a_repairs_flag_that_stays_up_is_said_to_be_a_repairs(host):
+    host.podman.flag = MINE
+    host.podman.answers["off"] = lambda *_: Outcome(1, b"No space left\n")
+    hook = Hook(host)
+    assert install_start.health(hook, given()) == []
+    (said,) = hook.notes
+    assert "A repair turned that on" in said and "No space left" in said
+    assert "run the installer again, or turn it off: sudo podman exec" in said
+    assert "No repair" not in said
+
+
+def test_a_flag_whose_reason_cannot_be_read_is_nobodys_for_sure(host):
+    host.podman.flag = MINE
+    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    hook = Hook(host)
+    assert install_start.health(hook, given()) == [] and host.podman.flag == MINE
+    (said,) = hook.notes
+    assert "could not be read" in said and "may be from a repair" in said
+    assert "No repair" not in said and "turn it off: sudo podman exec" in said
 
 
 def test_a_flag_whose_reason_cannot_be_read_stays(host):
