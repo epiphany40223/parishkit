@@ -765,7 +765,9 @@ def test_each_hook_has_time_for_every_call_in_it(host):
     )
     host.calls.clear()
     silent(host, 1)
-    barrier.barrier_off(hook)
+    host.podman.answers["off"] = lambda *_: Outcome(1)  # It then asks how Sync is.
+    with pytest.raises(HookFailed):
+        barrier.barrier_off(hook)
     sums["barrier_off"] = longest(host.calls)
     sums["quiesce"] = made + sums["barrier_off"]
     for name, total in sums.items():

@@ -20,6 +20,7 @@ import re
 import pytest
 from hosttools.fakecurl import scripted
 from hosttools.fakefs import PowerCut
+from hosttools.fakeprogram import ended
 
 from parishkit.hosttools import durable, engine, hooks
 from parishkit.hosttools.hooks import HookFailed
@@ -574,6 +575,24 @@ def test_what_is_owed_stays_so_while_caddy_is_down(host):
     assert change.serving(hook, TWO) == []
     assert state.read_pending(host.durable()) == ("restart",)
     assert "run the installer" in hook.notes[-1]
+
+
+def test_what_is_owed_stays_so_if_systemd_cannot_be_asked(host, monkeypatch):
+    """Its silence says that nothing is down, and is no answer."""
+    assert run(host)[0] == 0
+    state.record_pending(host.durable(), ["restart"])
+    real = type(host).run
+
+    def failing(self, call):
+        if call.argv[:3] == oneoff.NOT_ACTIVE[:3]:
+            return ended(Outcome(1), call)
+        return real(self, call)
+
+    monkeypatch.setattr(type(host), "run", failing)
+    hook = Hook(host)
+    assert change.serving(hook, TWO) == []
+    assert state.read_pending(host.durable()) == ("restart",)
+    assert "is not known" in hook.notes[-1]
 
 
 def test_a_reload_that_is_owed_is_done_before_it_is_cleared(host):

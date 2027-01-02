@@ -19,26 +19,33 @@ looks at what is there, so the next run does them all again.
 """
 
 from parishkit.hosttools.hooks import FAILED, HookFailed
+from parishkit.hosttools.supervise import Interrupted, Unfinished, status
 
-from . import calls, change, hostfiles, oneoff, paths, state, units
+from . import barrier, calls, change, hostfiles, oneoff, paths, state, units
 
 # The limits of these hooks, in seconds, which tests add up.
 LIMITS = {"undo": 1750.0, "rollback": 2900.0}
 TOOL = "sudo parishkit-sync-update"
+RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HELP}"
 
 
 def rollback(context, failure, report):
     """Have the old release back and running, after ``failure``."""
     if context.record["migrations"] != "none":
-        now = (
-            f"Sync {context.target.version} was started, in maintenance mode, so no "
-            "job of its starts."
-        )
-        if state.held(context.store):
-            now = "Sync stays stopped. Do not start it or lift its hold by hand."
+        new = context.target.version
+        if _is_off(context):
+            context.note(
+                f"Sync {new} runs, and its maintenance mode is off. Somebody may have "
+                "turned it off. So its jobs may have begun, and going back would lose "
+                "what they did. If it works well, record its release: "
+                f"{TOOL} --record-running. If not, {RESUME}"
+            )
+            raise HookFailed(
+                "Nothing goes back, as jobs of the new release may have run already"
+            )
         context.note(
-            f"{now} To go on with the new release: {TOOL} --resume. Or ask for help: "
-            f"{state.HELP}"
+            f"{_stays(context) or _in_maintenance(new)} Put right what failed, then "
+            f"{RESUME}"
         )
         raise HookFailed(
             "The database may be the new release's already, and this updater cannot "
@@ -49,11 +56,12 @@ def rollback(context, failure, report):
         _removed(context)
         _files(context)
         units.start(context)
-    except (HookFailed, OSError) as error:  # The second as on a full disk.
+    except (Interrupted, Unfinished):
+        raise
+    except Exception as error:  # Whatever it is, a person has to know what to do.
         context.note(
-            f"{_left(context, 'could not be brought back', error)} Put that right, "
-            f"then go on to the new release: {TOOL} --resume. Or ask for help: "
-            f"{state.HELP}"
+            f"{_left(context, 'could not be brought back', error)}Put that right, then "
+            f"{RESUME}"
         )
         raise
     context.note(
@@ -73,9 +81,11 @@ def undo(context):
         if names := _listed(context):
             raise HookFailed(". ".join(oneoff.left(names)))
         _files(context)
-    except (HookFailed, OSError) as error:
+    except (Interrupted, Unfinished):
+        raise
+    except Exception as error:
         context.note(
-            f"{_left(context, 'was not brought back yet', error)} Once that is put "
+            f"{_left(context, 'was not brought back yet', error)}Once that is put "
             "right, the timer's next run brings it back. If a run says that the change "
             f"is marked failed, go on to the new release: {TOOL} --resume"
         )
@@ -84,11 +94,42 @@ def undo(context):
 
 def _left(context, what, error):
     """What the log says first when the old Sync is not back, for ``error``."""
-    stays = "Sync stays stopped. " if state.held(context.store) else ""
+    stays = _stays(context)
     return (
-        f"Sync {context.running.version} {what}: {str(error).rstrip('.')}. {stays}"
-        "Do not start it or lift its hold by hand."
+        f"Sync {context.running.version} {what}: {str(error).rstrip('.')}. "
+        f"{stays + ' ' if stays else ''}"
     )
+
+
+def _stays(context):
+    """What the log says of a Sync that is held. One that is not has all its files of
+    one release, so nobody is told not to start it."""
+    if state.held(context.store):
+        return f"Sync stays stopped. {barrier.HANDS_OFF}"
+    return ""
+
+
+def _in_maintenance(version):
+    return f"Sync {version} was started, in maintenance mode, so no job of its starts."
+
+
+def _is_off(context):
+    """Whether Sync runs with its maintenance mode off. One that is held has been down
+    since the flag went up. Of one that gives no answer the flag's own file tells, if
+    it can be asked: 1 is ``head``'s own "no such file", and Podman's failures have
+    other statuses."""
+    if state.held(context.store):
+        return False
+    sync = barrier.Update(context)
+    found, _ = sync.once("health")
+    if found is None and sync.down():
+        return False
+    if found is None:
+        found, _ = sync.once("health again")
+    if found is not None:
+        return not found.up
+    what = "looking whether Sync's maintenance mode is on"
+    return status(sync.make("flag", what)) == 1
 
 
 def _listed(context):
@@ -116,8 +157,10 @@ def _removed(context):
 
 def _files(context):
     """Have every host file the old release's, its network up and trusted in
-    ``sync.yaml``, with Sync held and down. A Sync that runs as the old release with
-    nothing owed is left alone: only the end of going back was cut."""
+    ``sync.yaml``, with Sync held and down. A Sync that has all of the old release's and
+    is not held is left alone: only the end of going back was cut. A restart may still
+    be owed, which ``barrier_off`` ends. To stop it here could cut off a job, if
+    somebody turned maintenance mode off since."""
     store, run = context.store, context.run
     made = calls.OneOffs(context.run_id)
     old = hostfiles.with_caddy(run, context.running)
@@ -125,7 +168,7 @@ def _files(context):
     files = hostfiles.take(run, store, paths.UPDATE_WORK_DIR, old, name).files
     if (
         not state.held(store)
-        and not state.read_pending(store)
+        and set(state.read_pending(store)) <= {"restart"}
         and not hostfiles.differences(store, files).needs
     ):
         return

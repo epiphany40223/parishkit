@@ -15,10 +15,11 @@ import pytest
 from hosttools.fakefs import PowerCut
 from hosttools.fakeprogram import ended
 
-from parishkit.hosttools import engine, timer
+from parishkit.hosttools import durable, engine, timer
 from parishkit.hosttools.hooks import FAILED, HookFailed
 from parishkit.sync.host import (
     back,
+    barrier,
     before,
     hostfiles,
     needs,
@@ -30,7 +31,7 @@ from parishkit.sync.host import (
 )
 
 from .fakepodman import Container, Outcome
-from .test_barrier import OURS, PLAN, SHORT, TOLD, Hook, Source, longest
+from .test_barrier import OURS, PLAN, SHORT, TOLD, Hook, Source, longest, silent
 from .test_change import (
     NEW_FILES,
     SHIPPED,
@@ -173,18 +174,47 @@ def test_a_sync_yaml_that_the_old_release_cannot_read_changes_nothing(host, name
     assert "new_key" in hook.notes[-1]
 
 
+BROKEN = {
+    "a full disk": OSError(errno.ENOSPC, "No space left on device"),
+    "a disk that cannot be written": durable.NotFlushed("it", "x", "I/O error", ["x"]),
+    "anything else": ValueError("odd"),
+}
+
+
 @pytest.mark.parametrize("name", ASKS)
-def test_a_full_disk_is_said_with_what_to_do(host, monkeypatch, name):
-    def full(*_):
-        raise OSError(errno.ENOSPC, "No space left on device")
+@pytest.mark.parametrize("what", BROKEN)
+def test_a_failure_of_any_kind_is_said_with_what_to_do(host, monkeypatch, name, what):
+    def broken(*_):
+        raise BROKEN[what]
 
     hook = changing(host)
-    monkeypatch.setattr(hostfiles, "install", full)
-    with pytest.raises(OSError, match="No space left"):
+    monkeypatch.setattr(hostfiles, "install", broken)
+    with pytest.raises(type(BROKEN[what])):
         ASKS[name](hook)
     said = hook.notes[-1]
-    assert "No space left" in said and "--resume" in said and "stays stopped" in said
+    assert str(BROKEN[what]).rstrip(".") in said and "--resume" in said
+    assert "Sync stays stopped. Do not start it or lift its hold by hand." in said
     assert state.held(host.durable())
+
+
+@pytest.mark.parametrize("name", ASKS)
+def test_sync_is_down_before_any_file_changes(host, monkeypatch, name):
+    """Also where the new one was up."""
+    hook, real = changing(host), hostfiles.install
+    state.lift_hold(host.durable())
+    for unit, image in zip(sorted(BOTH), (TWO.image, TWO.image), strict=True):
+        host.podman.containers[unit] = Container(image)
+        host.systemctl.active.add(f"{unit}.service")
+    host.plant(paths.CADDYFILE, NEW_FILES[paths.CADDYFILE.name])
+    seen = []
+
+    def installs(*given):
+        seen.append((state.held(host.durable()), running(host) & BOTH))
+        return real(*given)
+
+    monkeypatch.setattr(hostfiles, "install", installs)
+    ASKS[name](hook)
+    assert seen == [(True, set())]
 
 
 @pytest.mark.parametrize("migrations", ["partial", "finished"])
@@ -227,6 +257,45 @@ def test_a_new_release_that_is_not_well_is_said_to_run(host):
     assert "stays stopped" not in said and "update --resume" in said
 
 
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_maintenance_mode_that_somebody_turned_off_is_the_reason_then(
+    host, monkeypatch, answers
+):
+    """Its jobs may run already, also if Sync gives no answer just now."""
+    real = before.HOOKS["rollback"]
+
+    def turned_off(*given):
+        host.podman.flag = None
+        if not answers:
+            silent(host)
+        host.calls.clear()
+        real(*given)
+
+    monkeypatch.setitem(before.HOOKS, "rollback", turned_off)
+    host.podman.healthy["status"] = "unavailable"
+    _, said = run(host)
+    assert together(host) == "new" and running(host) >= BOTH
+    assert "Sync 2.0.0 runs, and its maintenance mode is off" in said
+    assert "would lose what they did" in said and "no job of its starts" not in said
+    assert "--record-running" in said and "--resume" in said
+    # And the record can then be made, once Sync is well.
+    host.podman.healthy["status"] = "ok"
+    host.podman._exec = type(host.podman)._exec.__get__(host.podman)
+    assert run(host, engine.RECORD)[0] == 0 and updated(host)
+
+
+def test_a_new_release_that_keeps_crashing_is_not_said_to_run_jobs(host):
+    """It has no container just now, so nothing tells of its flag."""
+    hook = Hook(host, {"migrations": "finished", "failed": False})
+    host.podman.containers.pop("parishkit-sync")
+    with pytest.raises(HookFailed, match="cannot put the old one back"):
+        back.rollback(hook, FAILURE, None)
+    assert "was started, in maintenance mode" in hook.notes[-1]
+    host.systemctl.active.clear()
+    with pytest.raises(HookFailed, match="cannot put the old one back"):
+        back.rollback(hook, FAILURE, None)
+
+
 def test_an_old_sync_that_does_not_start_again_is_not_said_to_be_held(
     host, monkeypatch
 ):
@@ -238,6 +307,39 @@ def test_an_old_sync_that_does_not_start_again_is_not_said_to_be_held(
     _, said = run(breaks(host))
     assert "Sync 1.0.0 could not be brought back: it was not healthy" in said
     assert "stays stopped" not in said and "--resume" in said
+    # Its files are all of one release, and the updater's next refusal says how to start
+    # one that is stopped.
+    assert "Do not start it" not in said
+
+
+def test_an_undo_by_hand_whose_start_fails_says_what_is_true(
+    host, tmp_path, monkeypatch
+):
+    """A Sync that does not run cannot be recorded."""
+    whole = again(host, tmp_path)
+    run(whole)
+    at = [each.argv[-3:-1] for each in whole.calls].index(("on", "--keep"))
+    made = again(host, tmp_path)
+    made.at, made.how = at, "before"
+    with pytest.raises(Killed):
+        run(made)
+    real = state.lift_hold
+
+    def starts(context):
+        if lifted:
+            real(context.store)
+        raise HookFailed("it did not start")
+
+    monkeypatch.setattr(units, "start", starts)
+    for lifted, words in (
+        (False, "Sync stays stopped. Do not start it"),
+        (True, "sudo systemctl start parishkit-sync.service"),
+    ):
+        after = again(made, tmp_path)
+        _, said = run(after)
+        assert words in said and "--resume" in said, said
+        assert barrier.RECORD_IT not in said
+        assert ("Do not start it" in said) is not lifted
 
 
 @pytest.mark.parametrize("name", ["x", "1-2", ""])
@@ -245,6 +347,7 @@ def test_only_a_whole_name_of_the_run_is_its_own(name):
     assert oneoff.is_of(oneoff.name(1, RUN_ID), RUN_ID)
     assert not oneoff.is_of(oneoff.name(1, RUN_ID), "00000000000000ff")
     assert not oneoff.is_of(f"{oneoff.PREFIX}{name}-{RUN_ID}", RUN_ID)
+    assert not oneoff.is_of(oneoff.name(1, RUN_ID), RUN_ID[1:])
 
 
 # ``undo``.
@@ -303,6 +406,28 @@ def test_a_cut_at_the_end_of_going_back_does_not_stop_sync_again(host, tmp_path)
     assert not [each for each in after.calls if each.argv[-2:-1] == ("stop",)]
 
 
+def test_a_job_that_began_since_is_not_cut_off(host, tmp_path):
+    """The run was killed while it waited for the old Sync, and somebody then turned its
+    maintenance mode off."""
+    whole = breaks(again(host, tmp_path))
+    run(whole)
+    (at,) = [
+        at
+        for at, each in enumerate(whole.calls)
+        if each.what.startswith("starting parishkit-sync")
+    ]
+    made = breaks(again(host, tmp_path))
+    made.at, made.how = at, "after"
+    with pytest.raises(Killed):
+        run(made)
+    assert state.read_pending(made.durable()) == ("restart",)
+    made.podman.flag = None
+    made.podman.healthy["steps_running"] = 1
+    after, (status, said) = undone(made, tmp_path)
+    assert status == 0 and was_put_back(after), said
+    assert not [each for each in after.calls if each.argv[-2:-1] == ("stop",)]
+
+
 def by_timer(host):
     """What the timer's run does first with a change that was cut short."""
     made = engines(host, Source())
@@ -349,9 +474,12 @@ def test_each_way_out_of_a_key_that_the_old_release_does_not_know(
         assert was_put_back(after)
 
 
-@pytest.mark.parametrize("owed", ["nothing", "the hold", "a restart", "a file"])
-def test_only_a_sync_that_owes_nothing_is_left_running(host, owed):
-    """Each of these is from a cut before its start was done."""
+@pytest.mark.parametrize(
+    "owed", ["nothing", "a restart", "the hold", "a reload", "a file"]
+)
+def test_only_a_sync_that_has_all_its_files_is_left_running(host, owed):
+    """Each of these is from a cut before its start was done. One that only waits to be
+    found healthy may run a job, if somebody turned its maintenance mode off."""
     store, hook = host.durable(), changing(host)
     back.undo(hook)
     units.start(hook)
@@ -359,11 +487,14 @@ def test_only_a_sync_that_owes_nothing_is_left_running(host, owed):
         state.place_hold(store)
     elif owed == "a restart":
         state.record_pending(store, ["restart"])
+    elif owed == "a reload":
+        state.record_pending(store, ["daemon-reload", "restart"])
     elif owed == "a file":
         host.plant(paths.CADDYFILE, NEW_FILES[paths.CADDYFILE.name])
     back.undo(hook)
     stopped = not running(host) & BOTH
-    assert stopped is (owed != "nothing") and state.held(store) is stopped
+    left = owed in ("nothing", "a restart")
+    assert stopped is not left and state.held(store) is stopped
     assert host.read(paths.CADDYFILE) == SHIPPED[paths.CADDYFILE.name]
 
 
@@ -434,14 +565,19 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
             made.failures[at] = OSError(errno.ENOSPC, "No space left on device")
         else:
             made.cut_at = at
+        said = ""
         with contextlib.suppress(PowerCut):
-            run(made)
+            _, said = run(made)
         for found in distinct(made, seen) if how == "power cut" else [made.killed()]:
             after = like(found, made, tmp_path)
             ends.add(together(after))
             record = json.loads(after.read(paths.CHANGING) or b"{}")
             if record.get("failed"):  # A person goes on with the new release.
                 assert how == "full disk", at
+                # With what to do, and never to start one that is held.
+                assert "--resume" in said or "--record-running" in said, at
+                if state.held(after.durable()):
+                    assert "Sync stays stopped. Do not start it" in said, at
                 after.podman.answers.pop("maintenance", None)
                 run(after, engine.RESUME)
                 assert updated(after), at

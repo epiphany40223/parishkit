@@ -1155,16 +1155,16 @@ goes through its rows. In the engine:
 
   That makes 4,215 s with the default, and 7,815 with the longest setting. A
   `--resume` may also make [the snapshot](../host-tooling/spec.md#the-snapshot) here,
-  4,580 more, and start the old Sync again if that fails, 1,635. A hook's limit is a
-  constant, which can follow neither a setting nor the record. So **it is 14,200 s**,
-  for the longest of all, with a margin of 170;
+  4,580 more, and start the old Sync again if that fails, 1,705. A hook's limit is a
+  constant, which can follow neither a setting nor the record. So **it is 14,300 s**,
+  for the longest of all, with a margin of 200;
   what ends the wait for a shorter setting is the wait's own limit. Podman's 30 s in
   the pair's stop, `PodmanArgs=--stop-timeout=30` in the quadlet, come with the pull request of the
   job runner that also gives gunicorn its `graceful_timeout = 20`. Tests compute the
   limit from the jobs' constants.
 - **The wait leaves enough for the stop.** It ends at the limit and 105 s, so at
-  the longest setting 6,895 of the 14,200 s remain for the rest, which takes at most
-  6,725 with the snapshot and a start.
+  the longest setting 6,995 of the 14,300 s remain for the rest, which takes at most
+  6,795 with the snapshot and a start.
 - **The asking every 5 s is one held call**, as [above](#how-the-hooks-wait): an
   update's hook is given no `pause`.
 - **Nothing shared cuts it short.** The updater's unit has no start limit
@@ -1205,9 +1205,9 @@ today's values, in seconds:
 | `setup` | its looks (the data volume, `sync.yaml` as it is and as it will be, read by two one-offs, the network and its subnet), the server itself (the account, the swapfile and `multipathd`), [the wait for a running job](#a-repair-of-a-running-sync), Sync held and stopped, the first key in a one-off, host files with a unit that goes, and the portal's name (two one-offs); each one-off with its removal. Of the sum 8,395 are the longest wait: the longest limit, 7,200, and 105 beyond it; a last turn, 130; and a Sync that is silent for a minute three times: 205 before its first answer, 275 while the flag is raised, and 480 after the last turn, with one more try to raise it | 10,967 | 11,100 |
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
-| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 14,030 | 14,200 |
+| `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped; and in some runs with `--resume` the snapshot, as in `backup`, and if that fails the start, as in `barrier_off` | 14,100 | 14,300 |
 | `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
-| `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
+| `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered; and if that fails, whether Sync is stopped | 1,705 | 1,800 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then the start as in `barrier_off` | 1,880 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start`, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
 | `change` | the portal's name read by a one-off, host files with a unit that goes, the flag raised by a one-off, `migrate` and `collectstatic`, and one removal | 4,420 | 4,600 |

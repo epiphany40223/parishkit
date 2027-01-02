@@ -26,7 +26,7 @@ import re
 
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import SHOWN_LIMIT, shown
-from parishkit.hosttools.supervise import said, status
+from parishkit.hosttools.supervise import Interrupted, Unfinished, said, status
 
 from . import calls, drain, failed, hostfiles, oneoff, paths, snapshot, state, units
 
@@ -50,12 +50,19 @@ BY_HAND = (
 )
 RECORD_IT = (
     "If a later run then says that the change is marked failed, record the release "
-    "that runs: sudo parishkit-sync-update --record-running"
+    "that runs, once Sync is well: sudo parishkit-sync-update --record-running"
+)
+# What a person must not do with a Sync that is held, and what to do with one that is
+# stopped after all.
+HANDS_OFF = "Do not start it or lift its hold by hand."
+GO_ON = (
+    "The timer's next run tries again. If a run says that the change is marked failed, "
+    "go on to the new release: sudo parishkit-sync-update --resume"
 )
 # The limits of these hooks, in seconds, which tests add up. ``quiesce``'s is for the
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
-LIMITS = {"barrier_on": 500.0, "quiesce": 14200.0}
+LIMITS = {"barrier_on": 500.0, "quiesce": 14300.0}
 
 
 def preflight(context, target):
@@ -236,11 +243,14 @@ def _started_again(context, ran):
                 )
                 return
             why = "Sync stays stopped, as its files may be partly the new release's"
-        except (HookFailed, OSError) as error:
+        except (Interrupted, Unfinished):
+            raise
+        except Exception as error:
             why = f"Sync may be stopped, as it could not be brought back: {error}"
+    hands_off = f" {HANDS_OFF}" if state.held(store) else ""
     context.note(
-        f"{why}. Do not start it or lift its hold by hand. Put right what the copy "
-        f"failed on, then go on with --resume, or ask for help: {state.HELP}"
+        f"{why.rstrip('.')}.{hands_off} Put right what the copy failed on, then go on "
+        f"with --resume, or ask for help: {state.HELP}"
     )
 
 
@@ -308,14 +318,35 @@ def _wait(update):
 def barrier_off(context):
     """Have Sync run as before the barrier: started, if it was held or its start was cut
     off, and with no flag of an update's. It fails if Sync gives no answer for a minute,
-    and the log then has the command for a person: in the timer's run its next run
-    tries again, but one by hand is then marked failed, and every later one refuses."""
+    and the log then says how Sync is and what a person can do: in the timer's run its
+    next run tries again, but one by hand is then marked failed, and every later one
+    refuses."""
     try:
         _undo(context)
-    except (HookFailed, OSError):  # The second as on a full disk.
-        context.note(BY_HAND)
-        context.note(RECORD_IT)
+    except (Interrupted, Unfinished):
         raise
+    except Exception:  # Whatever it is, a person has to know what to do.
+        if state.held(context.store):
+            context.note(f"Sync stays stopped. {HANDS_OFF} {GO_ON}")
+        elif _stopped(context):
+            context.note(
+                "Sync is stopped. Once what stopped it is put right, it can be "
+                f"started: sudo systemctl start {calls.CONTAINER}.service"
+            )
+            context.note(BY_HAND)
+            context.note(GO_ON)
+        else:
+            context.note(BY_HAND)
+            context.note(RECORD_IT)
+        raise
+
+
+def _stopped(context):
+    """Whether systemd says that Sync is stopped; not if it can't be asked."""
+    try:
+        return Update(context).down()
+    except HookFailed:
+        return False
 
 
 def _undo(context):

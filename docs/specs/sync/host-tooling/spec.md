@@ -2337,7 +2337,7 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
 | `busy` | asks `/health`, again for up to a minute if there is no answer. A job that runs is no reason; one that cannot be stopped is | put off |
 | `barrier_on` | raises the flag. The reason on Sync's pages says to which release it updates and how long it waits at most | put off |
 | `quiesce` | waits until no job runs, looks for one-offs again, then holds and stops Sync. In some runs with `--resume` it then makes [the snapshot](#the-snapshot), and starts Sync again if it can't | given up: nothing was stopped, and the next try is in the next window |
-| `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log has the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
+| `barrier_off` | starts Sync if it is held or its start was cut off, asks `/health` as `busy` does, then lowers the flag | the log says how Sync is and what to do: for one that is held, to leave it alone; for one that is stopped, how to start it; for one that runs, the command that turns maintenance mode off. In the timer's run its next run tries again; after one by hand every later run refuses |
 
 - **A Sync that gives no answer is never stopped**, unlike by a repair. The wait goes on
   to its end, the limit in Sync's settings and 105 s, and the update is given up. Before
@@ -2491,7 +2491,9 @@ If the change or the new release fails, `back` has the old Sync running again. I
 only while the record's `migrations` is `none`: the database was not touched then, and
 only the host files go back. From `migrate` on it changes nothing yet, and the failed
 change is left for a person (13.4b restores the snapshot). The log then says whether Sync
-is stopped or the new one was started in maintenance mode, and names `--resume`.
+is stopped or the new one was started in maintenance mode, and names `--resume`. It asks
+Sync first. If somebody turned that mode off, its jobs may have begun: the log gives that
+as the reason why nothing goes back, and names `--record-running` too.
 
 | Hook | When | What it does |
 |---|---|---|
@@ -2518,8 +2520,13 @@ failed, so the timer does not try it again.
   release does not know a key in it, going back stops at step 2 and names the key.
 - **The updater stays the newer one**, and so does every other tool: it may be the one
   that can install the next release.
-- **A Sync that runs as the old release already**, with nothing owed, is left alone.
-  Then only the end of an `undo` was cut.
+- **A Sync that has all of the old release's files and is not held** is left alone. Then
+  only the end of going back was cut. Its restart may still be owed, which `barrier_off`
+  ends without a stop. Somebody may have turned maintenance mode off since, so a stop
+  here could cut off a job.
+- **Whatever makes either hook fail**, a disk that can't be written too, the log says what
+  to do. Only for a Sync that is held it says not to start it. One that is not held has
+  its files, its database and its pages of one release, so a person may start it.
 - **If `rollback` fails,** the change and the release are marked failed and Sync stays as
   it is. The way out is `--resume`, which goes on to the new release, or with `--to` to
   a newer one. If the old Sync runs and only its flag is left, the log has the command
