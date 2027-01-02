@@ -11,8 +11,9 @@
  *   (UI-R-018); a typed time the clocks skipped is refused at its field
  *   (UI-R-015);
  * - From and To are unavailable, with their reason, unless the range is
- *   custom, and Step until a run is entered; they stay in place, since
- *   hiding them would move the fields after them (UI-R-014, UI-R-011);
+ *   custom; they stay in place, since hiding them would move the fields
+ *   after them (UI-R-014, UI-R-011). Step loses its list as the run is
+ *   edited, until that run is applied;
  * - Clear filters is unavailable, with its reason, while what is shown
  *   and every field are at the defaults, re-checked on each edit
  *   (UI-R-013);
@@ -247,9 +248,8 @@
   /**
    * Makes a field available or not, in place: unavailable is read-only
    * (still focusable) with sync.js's "prerequisite" reason, said on its
-   * help line (its data-reason-line), which sync.js draws: the reason's
-   * words (Step's "Enter a run first."), else the help's own hint (From's
-   * and To's "For a custom range.", which is also why).
+   * help line (its data-reason-line), which sync.js draws: the help's own
+   * hint (From's and To's "For a custom range.", which is also why).
    */
   function setAvailable(input, available) {
     input.readOnly = !available;
@@ -262,8 +262,9 @@
 
   /**
    * From and To apply only to a custom range: otherwise they are
-   * unavailable and their sent fields disabled, so not sent. Step needs a
-   * run: until one is entered it is unavailable, and its help says why.
+   * unavailable and their sent fields disabled, so not sent. Step lists the
+   * steps of the run that was applied: with another run typed, or none, it
+   * has only "Any step", and its help says what to do.
    */
   function syncAvailability() {
     var range = view.querySelector("[data-range]");
@@ -275,8 +276,13 @@
     var run = view.querySelector("[data-run]");
     var step = view.querySelector("[data-step]");
     if (run && step) {
-      var hasRun = run.value.trim() !== "";
-      setAvailable(step, hasRun);
+      // Its list is that of the run that was applied.
+      var typed = run.value.trim();
+      if (typed !== step.getAttribute("data-step")) {
+        step.length = 1;
+        step.setAttribute("data-step", "");
+        document.getElementById("lf-step-help").textContent = typed ? "Apply the run first." : "Enter a run first.";
+      }
     }
     syncClear();
   }
@@ -350,12 +356,6 @@
       // apply from here (sendLocal).
       field.pkShown = null;
       sendLocal(field);
-    }
-    if (field.hasAttribute("data-run") && field.value.trim() === "") {
-      var step = view.querySelector("[data-step]");
-      if (step) {
-        step.value = "";
-      }
     }
     syncAvailability();
     if (field.id === "logs-size" && event.type === "change") {

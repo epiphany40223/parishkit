@@ -20,9 +20,11 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.db import connections
 from django.db.migrations.executor import MigrationExecutor
+from django.utils import timezone
 
 from parishkit.sync import notify, runtime
 from parishkit.sync.core.models import MAX_AGE_DAYS, CoreSettings
+from parishkit.sync.jobs.models import Run, Step
 from parishkit.sync.logbook import health, lease, retention, writer
 from parishkit.sync.secrets import reencrypt
 from parishkit.sync.settings.base import JOURNAL_SIZE_LIMIT, sqlite_database
@@ -296,6 +298,32 @@ def test_logs_go_at_their_age_and_audit_records_outlive_them(db_file):
     assert count(db_file, f"{AUDIT}_fts_docsize") == 4
     assert execute(db_file, "SELECT open FROM sync_audit_gate") == [(0,)]
     assert count(db_file, "sync_logs_lease") == 0
+
+
+def test_runs_go_at_the_logs_age(db_file):
+    """With their steps, by when they ended. One without an end stays, and
+    none goes for the size of the database."""
+    now = timezone.now()
+    made = []
+    for days in [*[91] * (retention.RUNS + 5), 89, None]:
+        ended_at = None if days is None else now - timedelta(days=days)
+        run = Run.objects.using(ALIAS).create(
+            kind="schedule", queued_at=now - timedelta(days=100), ended_at=ended_at
+        )
+        Step.objects.using(ALIAS).create(
+            run_id=run.pk,
+            position=1,
+            module="m",
+            job=f"j{run.pk}",
+            asked=True,
+            preview=False,
+        )
+        made.append(run.pk)
+    result = retention.run_pass(ALIAS)
+    assert result.finished and result.runs_by_age == retention.RUNS + 5
+    kept = Run.objects.using(ALIAS).order_by("pk")
+    assert [run.pk for run in kept] == made[-2:]
+    assert count(db_file, "sync_jobs_step") == 2
 
 
 def test_the_size_cap_shrinks_the_file_and_keeps_audit_records(db_file):

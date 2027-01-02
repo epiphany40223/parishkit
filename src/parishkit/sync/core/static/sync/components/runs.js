@@ -1,6 +1,6 @@
 /*
  * The Runs page (#2214): adds to the log what is logged, and counts how long
- * each running step has run.
+ * each running step has run. On the Past runs page, its filters.
  *
  * The server sends the moment a step started (<time data-runs-since>), as an
  * answer that held the elapsed time would differ at every read (UI spec,
@@ -184,8 +184,66 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", initLog);
-  document.addEventListener("DOMContentLoaded", count);
+  /**
+   * The past runs: a filter applies as it is changed, and the address is
+   * that of what is shown, so that a reload shows the same. What is shown is
+   * always what the filters say in the end, whichever answers come late.
+   */
+  function initPast(region) {
+    var sync = window.ParishKitSync;
+    var filters = document.getElementById("history-filters");
+    var sent = ""; // the filters that were sent last
+    var own = false; // whether the region's next change is their answer
+
+    /** The filters as they are now. */
+    function chosen() {
+      return new URLSearchParams(new FormData(filters)).toString();
+    }
+    /** Sends them, unless they are out: then again once that has ended. */
+    function apply() {
+      if (!sync.hasReason(filters, "busy")) {
+        sent = chosen();
+        filters.requestSubmit();
+      }
+    }
+    filters.addEventListener("change", apply);
+    filters.addEventListener("parishkit:ended", function (event) {
+      own = event.detail.swapped;
+      // The same ones aren't sent again, or a failure would have no end.
+      if (chosen() !== sent) {
+        apply();
+      }
+    });
+    new MutationObserver(function () {
+      var query = region.querySelector("[data-runs-query]").getAttribute("data-runs-query");
+      window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : ""));
+      if (own) {
+        own = false;
+        return;
+      }
+      // Newer or Older, which may have been pressed before a filter changed.
+      var shown = new URLSearchParams(query);
+      var differs = Array.from(new FormData(filters)).some(function (pair) {
+        return pair[1] !== (shown.get(pair[0]) || "");
+      });
+      if (differs) {
+        apply();
+      } else if (region.getBoundingClientRect().top < 0) {
+        region.scrollIntoView();
+      }
+    }).observe(region, { childList: true });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    var past = document.getElementById("history");
+    if (past) {
+      initPast(past);
+    }
+    if (document.getElementById("runs-log")) {
+      initLog();
+    }
+    count();
+  });
   document.addEventListener("parishkit:drawn", count);
   window.setInterval(count, 1000);
 })();

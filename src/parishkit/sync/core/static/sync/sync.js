@@ -588,7 +588,7 @@
    * or cleared with one. Drawn only on a line with nothing else, it never
    * makes the line longer than its outcome, so nothing below it moves.
    * Settings' provider form says this way whether Save signs everyone
-   * out; a field's help line (the Logs page's Step) declares its hint in
+   * out; a field's help line (the Logs page's From) declares its hint in
    * the page (data-hint), its reason's words replacing it while the field
    * is unavailable.
    */

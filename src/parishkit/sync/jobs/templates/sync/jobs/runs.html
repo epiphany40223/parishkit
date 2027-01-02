@@ -8,7 +8,7 @@ first: what comes and goes is below them, so no button of theirs moves.
 {% endcomment %}
 {% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
 <script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
-{% block data_line %}<p class="data-line">Each job's last result and next run. This page updates itself.</p>{% endblock %}
+{% block data_line %}<p class="data-line">Each job's last result and next run. This page updates itself. <a href="{% url 'sync:past-runs' %}">Past runs</a></p>{% endblock %}
 {% block content %}
 <section class="section" aria-labelledby="runs-jobs-h" data-lines-declared>
   <h2 class="runs-h" id="runs-jobs-h" tabindex="-1">Jobs</h2>

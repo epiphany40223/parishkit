@@ -82,6 +82,43 @@
 .runs-figures dt { color: var(--text-muted); }
 .runs-figures dd { margin: 0; font-variant-numeric: tabular-nums; }
 
+/* ---- Past runs, and one of them -------------------------------------------- */
+.runs-filters { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.runs-filters .field { flex: 0 1 16rem; margin: 0; }
+/* Its columns are as wide as they are: an e-mail address breaks anywhere. */
+.runs-past { table-layout: fixed; overflow-wrap: anywhere; }
+.runs-past th:nth-child(1) { width: 11rem; }
+.runs-past th:nth-child(4) { width: 7.5rem; }
+.runs-past th:nth-child(5) { width: 12rem; }
+.runs-past th:nth-child(6) { width: 6rem; }
+.runs-past td { vertical-align: top; }
+.runs-past tbody th { vertical-align: top; font-variant-numeric: tabular-nums; }
+/* The start of a reason, in two lines at most. */
+.runs-past td .runs-line { display: -webkit-box; margin-top: var(--s1); white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.runs-pager { justify-content: flex-end; }
+.runs-none { padding: var(--s5) var(--s4); }
+.runs-none p { margin: 0; }
+.runs-title { font-size: var(--text-lg); }
+.runs-head + .panel { margin-top: var(--s4); }
+/* Six columns need a wide window, as the sidebar takes its part. */
+@media (max-width: 79.99rem) {
+  .runs-past, .runs-past tbody { display: block; }
+  .runs-past thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .runs-past tbody tr { display: block; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+  .runs-past tbody tr:last-child { border-bottom: 0; }
+  .table.runs-past tbody th, .table.runs-past tbody td { display: block; width: auto; padding: .15rem var(--s3); border-bottom: 0; text-align: start; }
+  .runs-past tbody td:empty { display: none; }
+  .runs-past td:nth-child(4), .runs-past td:nth-child(5), .runs-past td:nth-child(6) { font-size: var(--text-sm); color: var(--text-muted); }
+  .table.runs-past td:nth-child(n + 4) { display: inline-block; padding-inline-end: 0; }
+}
+/* Between the two: each run in two lines, its figures below. */
+@media (min-width: 48rem) and (max-width: 79.99rem) {
+  .runs-past tbody tr { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 1fr); }
+  .runs-past td:nth-child(4) { grid-area: 2 / 1; }
+  .runs-past td:nth-child(5) { grid-area: 2 / 2; }
+  .runs-past td:nth-child(6) { grid-area: 2 / 3; }
+}
+
 /* ---- The log --------------------------------------------------------------- */
 .runs-log-panel { margin-top: var(--s4); }
 /* Large text on a phone: the button's words take two lines. */

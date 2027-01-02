@@ -231,6 +231,7 @@ def page_context(request, kind, applied, shown, found, errors) -> dict:
     else:
         rows = [audit_row(row, labels) for row in rows]
     count = found.count
+    steps, run_found = labels.step_choices(applied.run, applied.step)
     return {
         "title": "Logs" if kind == LOGS else "Audit",
         "current": kind,
@@ -267,6 +268,8 @@ def page_context(request, kind, applied, shown, found, errors) -> dict:
         ],
         "modules": labels.module_choices(applied.module),
         "jobs": labels.job_choices(applied.job),
+        "steps": steps,
+        "run_found": run_found,
         "actors": actor_choices(applied.actor),
         "sizes": query.SIZES,
         "size": shown.size,
@@ -352,6 +355,21 @@ class Labels:
         if chosen and chosen not in names:
             groups.append(("Other", [(chosen, chosen)]))
         return groups
+
+    def step_choices(self, run: str, chosen: str) -> tuple[list, bool]:
+        """The Step filter: the steps of ``run``, by their jobs, and a chosen
+        one that it doesn't have as itself: the run was deleted with the logs
+        of its time, or the address was edited by hand. And whether there is
+        such a run, as each has a step."""
+        from parishkit.sync.jobs.models import Step
+
+        known = run.isdigit() and len(run) < 19
+        steps = Step.objects.filter(run=run).order_by("position") if known else ()
+        choices = [(str(step.pk), self.job(step.module, step.job)) for step in steps]
+        found = bool(choices)
+        if chosen and chosen not in dict(choices):
+            choices.append((chosen, chosen))
+        return choices, found
 
 
 def actor_choices(chosen: str) -> list[tuple[str, str]]:

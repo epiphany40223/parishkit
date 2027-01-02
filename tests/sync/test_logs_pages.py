@@ -32,6 +32,8 @@ from parishkit.sync.logbook.models import LogRecord
 
 from .leaks import leaked
 from .lines import parts
+from .planned_jobs import DOWNLOAD, GROUPS
+from .runs_states import ended
 
 pytestmark = pytest.mark.django_db
 
@@ -148,16 +150,32 @@ def test_filters_come_from_the_address(signed_in, fake_module):
     assert ">Fake module</td>" in page and ">Sync</td>" in page
 
 
-def test_steps_help_says_what_the_run_allows(signed_in):
-    """Step's help line is rendered as logs.js would draw it: why Step is
-    unavailable without a run (none, or only spaces: logs.js trims the
-    run), its hint with one."""
-    page = html(signed_in.get("/logs/"))
-    assert parts("lf-step-help", reason="Enter a run first.") in page
-    page = html(signed_in.get("/logs/", {"run": "  "}))
-    assert parts("lf-step-help", reason="Enter a run first.") in page
-    page = unescape(html(signed_in.get("/logs/", {"run": "7"})))
-    assert parts("lf-step-help", outcome="Type the step's name.") in page
+def test_the_step_filter_lists_the_runs_steps(signed_in, planned):
+    """By their jobs. Without a run there are none, and its help says why; a
+    step chosen in the address stays when its run is deleted."""
+
+    def shown(**filters):
+        """The choices below Any step, the one chosen, and the help."""
+        page = unescape(html(signed_in.get("/logs/", filters)))
+        found = re.search(r'id="lf-step".*?</select>', page, re.S)[0]
+        options = re.findall(r'value="(.*?)"( selected)?>(.*?)<', found)
+        assert options[0] == ("", "", "Any step")
+        words = re.search(r'id="lf-step-help">(.*?)<', page)[1]
+        return [(value, text) for value, _, text in options[1:]], words
+
+    assert shown() == ([], "Enter a run first.")
+    assert shown(run="  ") == ([], "Enter a run first.")
+    assert shown(run="x") == ([], "Sync has no such run any more.")
+    run = ended((DOWNLOAD, "succeeded", 5, {}), (GROUPS, "succeeded", 5, {}))
+    first, second = (str(step.pk) for step in run.steps.order_by("position"))
+    steps = [(first, "ParishSoft download"), (second, "Google Groups sync")]
+    assert shown(run=run.pk, step=second) == (steps, f"The steps of run {run.pk}.")
+    page = html(signed_in.get("/logs/", {"run": run.pk, "step": second}))
+    assert f'value="{second}" selected' in page
+    number = run.pk
+    run.delete()
+    gone = ([(second, second)], "Sync has no such run any more.")
+    assert shown(run=number, step=second) == gone
 
 
 def test_the_custom_range_is_sent_with_its_offset_and_kept_as_sent(signed_in):

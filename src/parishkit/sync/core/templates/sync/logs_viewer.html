@@ -73,13 +73,15 @@ data-logs-state element holds the address logs.js writes back
         <input class="input" id="lf-run" name="run" type="text" inputmode="numeric" placeholder="Any run" value="{{ form.run }}" data-run data-default="" aria-describedby="lf-run-error"{% if errors.run %} aria-invalid="true"{% endif %}>
         {% include "sync/logs_field_error.html" with id="lf-run" message=errors.run %}
       </div>
-      {% comment %}Step needs a run (prototype): unavailable, with its reason, until
-      one is entered; its help line is sync.js's to draw (the reason's words,
-      else its hint). Steps are typed until #2214 lists a run's steps.{% endcomment %}
+      {% comment %}Step lists the steps of the run that was applied, whose
+      number ``data-step`` holds; logs.js empties it as the run is edited.{% endcomment %}
       <div class="field">
         <label class="label" for="lf-step">Step</label>
-        <input class="input" id="lf-step" name="step" type="text" placeholder="Any step" value="{{ form.step }}" data-step data-default="" data-reason-line="lf-step-help" data-reason-prerequisite="Enter a run first." aria-describedby="lf-step-help lf-step-error">
-        <p class="help" id="lf-step-help" data-hint="Type the step's name." data-line-parts><span class="status-words"><span id="lf-step-help-outcome" data-line-part="outcome" role="status">{% if form.run.strip %}Type the step's name.{% endif %}</span><span id="lf-step-help-reason" data-line-part="reason">{% if not form.run.strip %}Enter a run first.{% endif %}</span></span></p>
+        <select class="select" id="lf-step" name="step" data-step="{{ form.run.strip }}" data-default="" aria-describedby="lf-step-help lf-step-error">
+          <option value="">Any step</option>
+          {% for value, text in steps %}<option value="{{ value }}"{% if value == form.step %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        <p class="help" id="lf-step-help">{% if not form.run.strip %}Enter a run first.{% elif run_found %}The steps of run {{ form.run.strip }}.{% else %}Sync has no such run any more.{% endif %}</p>
         {% include "sync/logs_field_error.html" with id="lf-step" message=errors.step %}
       </div>
       {% endif %}

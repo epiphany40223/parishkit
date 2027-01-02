@@ -1,0 +1,22 @@
+{% extends "sync/base.html" %}
+{% load static sync_time %}
+{% comment %}
+One run that has ended (jobs/history.py): what the Runs page showed of it, and
+when it ended.
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">{% endblock %}
+{% block data_line %}<p class="data-line"><a href="{% url 'sync:past-runs' %}">All past runs</a></p>{% endblock %}
+{% block content %}
+<section aria-labelledby="run-h">
+  <div class="runs-head">
+    <div>
+      <h2 class="runs-title" id="run-h">{{ each.title }}</h2>
+      {% include "sync/jobs/run_facts.html" with named=True %}
+      <p class="runs-facts">{% if took %}Took {{ took }}{% else %}Did not start{% endif %} · Ended {% local_time each.run.ended_at %}{% if each.run.cancel_actor %} · Cancelled by {{ each.run.cancel_actor }}{% endif %}</p>
+      {% if each.logs %}<p class="runs-facts"><a href="{% url 'sync:logs' %}?run={{ each.run.pk }}&amp;range=all">Logs of this run</a>, or of one step: {% for step in each.logs %}<a href="{% url 'sync:logs' %}?run={{ each.run.pk }}&amp;step={{ step.step.pk }}&amp;range=all">{{ step.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </div>
+    <div class="actions">{% include "sync/jobs/badge.html" with badge=each.badge %}</div>
+  </div>
+  {% include "sync/jobs/steps.html" %}
+</section>
+{% endblock %}

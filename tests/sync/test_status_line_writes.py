@@ -172,7 +172,7 @@ def test_the_rule_finds_the_lines():
         "switch-status-fake-module-reason",
     ):
         assert ids.match(each), each
-    assert ids.match("lf-step-help")  # Step's reasons are said there
+    assert ids.match("lf-from-help")  # From's reasons are said there
     assert not ids.match("f-retries-error")
     assert not ids.match("s-kind-help")
     assert SCRIPTS, "no Sync scripts found"
@@ -455,7 +455,7 @@ def test_no_reason_is_ever_drawn_in_a_live_region():
     for each in (
         "rev-reload-reason",
         "reset-open-reason",
-        "lf-step-help",
+        "lf-from-help",
         "cf-status",
         "ct-dialog-status-{{ table.key }}",
         "switch-status-{{ module.name }}",

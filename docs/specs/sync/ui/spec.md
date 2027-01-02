@@ -277,7 +277,7 @@ no dependencies and no build step
     so a request that didn't finish while the page was away keeps saying
     so, and it never makes the line longer than its outcome. A field's
     help line declares its hint in the page (`data-hint`, the Logs page's
-    Step), the field's reason replacing it while the field is unavailable.
+    From), the field's reason replacing it while the field is unavailable.
   - A control whose reason another control says (the wizard's ways off a
     step while its primary says "Saving…") is quiet: unavailable with no
     words and no line of its own.
@@ -858,8 +858,28 @@ its module's schema. The example's fields are illustrative; the
     steps never started say so. What it does depends on whether the run has
     started. So if one in line starts while the person is asked about it,
     nothing is cancelled, and they are asked again with what is true then.
-- **History:** started, trigger, jobs, outcome, duration, changes, peak
-  memory, and a link to the run's logs.
+- **Past runs** (*proposed:* a page of its own, linked from this one and the
+  Dashboard, so that nothing live moves it) lists the runs that have ended,
+  newest first, 50 at a time: when, the jobs, how it was started, the result with
+  the start of its reason, how long it took, what changed and the most memory.
+  (The prototype still has this as History, below the live run.)
+  - Its filters are the job and the result. Each applies as it is changed,
+    in place, and the address follows. One that changes while the last answer
+    is still awaited is sent once that has come.
+  - With a job chosen, the result is that job's own, in the filter and in the
+    rows. A row says how the run as a whole went if that is something else.
+  - A run that succeeded, but skipped a job that was asked for, says which.
+  - They are in the order of their numbers, in which they came into the
+    queue. They start in that order too, unless several jobs may run at
+    once and one has to wait for its data.
+  - Older and Newer go on from a run's number, so that no run that ends
+    meanwhile moves the page. They show the list from its start.
+  - Each row leads to **the run's own page**: its steps, with their whole
+    reasons, and links to its log and to each step's. A run that has not
+    ended leads to this page instead.
+  - A run is deleted once it ended longer ago than logs are kept. So a job
+    without a run says "No recent run": Sync can't tell whether it ever had
+    one.
 - **Step states** match the [jobs spec](../jobs/spec.md#model), plus the
   page-only state "Cancel requested": a run may still succeed after that.
 
@@ -917,8 +937,7 @@ pages read and send is in the logging spec's
     logging spec's
     [search syntax](../logging/spec.md#search-syntax).
   - From and To stay in place, unavailable with their reason, unless the
-    range is custom, and Step until a run is entered: hiding them would
-    move the fields after them
+    range is custom: hiding them would move the fields after them
     ([UI-R-014](../../ui-conventions/spec.md#controls-and-saving)). Their
     help lines reserve the room of the longest one, so changing the range
     moves nothing. Either end of a custom range may be left out, for a
@@ -926,9 +945,9 @@ pages read and send is in the logging spec's
     [filters](../logging/spec.md#filters) allow; with both, From can't be
     after To. A part-typed date is refused at its field ("Finish the date
     and time, or clear it for no limit."), never taken as an open end.
-    Steps are typed until
-    [#2214](https://github.com/epiphany40223/parishkit/issues/2214) lists
-    a run's steps.
+    Step lists the steps of the run that was applied. With none, or while
+    another is typed, it has only "Any step", and its help line says to enter
+    or apply the run first.
   - One reserved line under the bar holds Search's error or the result of
     Apply or Clear (a refusal empties the result), then Clear's reason. It
     reserves two lines on a narrow screen, where the longest message
