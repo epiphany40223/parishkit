@@ -74,6 +74,13 @@ def failed(lookup, words):
         lookups.settle(lookup, lookups.FAILED, words)
 
 
+def read_now(page):
+    """Let the page read how the check stands now, in place of after its wait.
+    Its clock must be installed (``page.clock``). The waits themselves are in
+    test_polling_browser.py."""
+    page.clock.run_for(3000)
+
+
 def tops(page):
     """Where the button, the toolbar's line and the table are."""
     page.evaluate(STILL)
@@ -225,6 +232,7 @@ def test_no_state_moves_the_table(browser_engine, app, begun, width):
     app.sign_in(context)
     page = context.new_page()
     try:
+        page.clock.install()
         visit(page, app.url(PAGE))
         before = tops(page)
         # The button that isn't shown keeps its place, but no line on a phone.
@@ -236,6 +244,7 @@ def test_no_state_moves_the_table(browser_engine, app, begun, width):
         assert tops(page) == pytest.approx(before, abs=0.5)
         for words in LONGEST:
             failed(begun[-1][0], words)
+            read_now(page)
             expect(page.locator(OUTCOME)).to_have_text(words)
             if not phone:
                 assert tops(page) == pytest.approx(before, abs=0.5), words
@@ -245,6 +254,7 @@ def test_no_state_moves_the_table(browser_engine, app, begun, width):
             assert tops(page) == pytest.approx(before, abs=0.5)
         both = {ROOM.id: Found("Room 1"), HALL.id: Found("Hall")}
         answered(begun[-1][0], Answer(both))
+        read_now(page)
         expect(page.locator(OUTCOME)).to_have_text("Checked with Google Calendar.")
         expect(page.locator(NOTICE)).to_contain_text("No calendar is missing.")
         if not phone:
@@ -254,6 +264,7 @@ def test_no_state_moves_the_table(browser_engine, app, begun, width):
         page.locator(BUTTON).click()
         expect(page.locator(OUTCOME)).to_have_text(CHECKING)
         answered(begun[-1][0], Answer({}, unsure={ROOM.id}))
+        read_now(page)
         expect(page.locator(OUTCOME)).to_contain_text("no clear answer")
         assert tops(page) == pytest.approx(before, abs=0.5)
     finally:
