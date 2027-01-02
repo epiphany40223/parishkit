@@ -15,6 +15,8 @@ answers what only Google can (docs/specs/sync/calendar-reservations/spec.md,
 
 * whether Sync's own narrow permissions are enough;
 * whether a calendar's own answer comes along when the guests are left out;
+* whether Google marks the calendar's own entry, and if that is always the one
+  with the calendar's address;
 * whether Sync would do as today's tool does, but for the written differences;
 * how long it takes, and how much memory.
 
@@ -109,6 +111,44 @@ def own_answers(events, calendar: str) -> dict[str, str]:
     }
 
 
+def marks(events, calendar: str) -> Counter:
+    """How the two ways to know the calendar's own entry agree: Google's mark
+    on it, and its address."""
+    from parishkit.sync.calendar_reservations.events import own_entries
+
+    found = Counter(
+        dict.fromkeys(
+            (
+                "own entry by mark and address",
+                "own entry by mark alone",
+                "own entry by address alone",
+                "own entry differs by mark and address",
+            ),
+            0,
+        )
+    )
+    for event in events:
+        marked, addressed = own_entries(event, calendar)
+        if marked and addressed:
+            how = "by" if marked is addressed else "differs by"
+            found[f"own entry {how} mark and address"] += 1
+        elif marked or addressed:
+            found[f"own entry by {'mark' if marked else 'address'} alone"] += 1
+    return found
+
+
+def addressed(event, calendar: str):
+    """The event as today's tool would know it, which goes by the address
+    alone: with the calendar's own entry under that address."""
+    from parishkit.sync.calendar_reservations.events import own_entry
+
+    own = own_entry(event, calendar)
+    if not own:
+        return event
+    # First, as an entry that isn't marked may have that address too.
+    return event | {"attendees": [own | {"email": calendar}, *event["attendees"]]}
+
+
 def compared(raw, calendar, config, now) -> Counter:
     """What today's tool and Sync would do with these events, as numbers.
     ``unexplained`` counts what none of the written differences covers."""
@@ -139,7 +179,7 @@ def compared(raw, calendar, config, now) -> Counter:
         found[f"today's tool {theirs.response}"] += 1
     # What is over is no business of Sync's: answered or in another's way.
     ahead = [
-        event
+        addressed(event, calendar.calendar_id)
         for event in raw
         if not (end := kept[event["id"]].end) or end > now - decide.LOOK_BACK
     ]
@@ -184,6 +224,7 @@ def look(calendar, config, google, now, say) -> Counter:
         with_guests.get(event) != answer
         for event, answer in own_answers(few, calendar.calendar_id).items()
     )
+    found.update(marks(many, calendar.calendar_id))
     for name, number in found.items():
         say(f"  {name.replace('_', ' ')}: {number}")
     return found

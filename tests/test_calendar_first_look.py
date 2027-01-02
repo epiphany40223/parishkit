@@ -100,7 +100,8 @@ class Google(BaseHTTPRequestHandler):
             found = {"items": [one, one | {"id": "choir@example.org"}]}
         else:
             items = server.events if "hall@" in name else []
-            if parse_qs(parts.query).get("maxAttendees") == ["1"]:
+            few = parse_qs(parts.query).get("maxAttendees") == ["1"]
+            if few and not server.keeps_all:
                 keep = slice(1, 2) if server.keeps_own else slice(0, 1)
                 items = [e | {"attendees": e["attendees"][keep]} for e in items]
             found = {"accessRole": server.role, "items": items}
@@ -138,13 +139,21 @@ def look(tmp_path):
     (tmp_path / "damaged.json").write_text("{")
     (tmp_path / "list.json").write_text("[]")
 
-    def run(*events, keeps_own=True, role="writer", change=(), say="--yes"):
+    def run(
+        *events,
+        keeps_own=True,
+        keeps_all=False,
+        role="writer",
+        change=(),
+        say="--yes",
+    ):
         """One whole run. ``change`` puts one text of the configuration in
         another's place; ``say`` is the option or what the person types."""
         config.write_text(CONFIG.replace(*change) if change else CONFIG)
         option = [say] if say == "--yes" else []
         with ThreadingHTTPServer(("127.0.0.1", 0), Google) as server:
             server.events, server.keeps_own = events, keeps_own
+            server.keeps_all = keeps_all  # Google may send more than asked for
             server.role, server.seen = role, []
             thread = threading.Thread(target=server.serve_forever, args=(0.01,))
             thread.start()
@@ -199,10 +208,44 @@ def test_it_compares_and_names_nobody(look):
         "over: 1",
         "unexplained: 0",
         "own answer differs without guests: 0",
+        "own entry by mark and address: 0",
+        "own entry by mark alone: 0",
+        "own entry by address alone: 6",
+        "own entry differs by mark and address: 0",
     ):
         assert line in lines, said
     assert "Names, for the picker: 2 of 2 found." in said
     assert said.rstrip().endswith("As planned.") and "NOT" not in said
+
+
+def test_it_counts_how_the_calendars_own_entry_is_known(look):
+    """By Google's mark or by its address. That today's tool knows only the
+    second, and an event without either, are written differences."""
+    hall = {"email": "hall@example.org", "responseStatus": "needsAction"}
+    marked = {"self": True, "responseStatus": "needsAction"}
+    other = marked | {"email": "pat@example.org"}
+    guest = {"email": "guest@example.org", "responseStatus": "accepted"}
+    code, said = look(
+        event("a", 2, attendees=[guest, hall | marked]),
+        event("bb", 3, attendees=[guest, other]),
+        event("ccc", 4, attendees=[other | {"responseStatus": "declined"}, hall]),
+        event("dddd", 5, attendees=[guest, guest]),
+        event("eeeee", 5),
+        keeps_all=True,
+    )
+    hall = said.partition("Calendar 1:")[2].partition("Calendar 2:")[0]
+    for line in (
+        "own entry by mark and address: 1",
+        "own entry by mark alone: 1",
+        "own entry by address alone: 1",
+        "own entry differs by mark and address: 1",
+        "own entry missing: 1",
+        "sync accepted: 2",
+        "sync left for a person: 1",
+        "unexplained: 0",
+    ):
+        assert f"  {line}\n" in hall, said
+    assert code == 0
 
 
 def test_it_finds_a_difference_that_isnt_written_down(look):

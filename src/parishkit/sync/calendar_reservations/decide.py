@@ -34,6 +34,7 @@ class Why(StrEnum):
     MAY_NOT_BOOK = "Who booked isn't among those who may."
     NO_TIME = "Its time can't be read."
     TAKEN = "The calendar already has something then."
+    UNSURE = "Sync can't tell whether the calendar already has something then."
     OPEN = "The calendar is open then."
     NOT_CHECKED = "This calendar isn't checked for conflicts."
 
@@ -71,8 +72,9 @@ class Plan:
     be decided, the calendar is ``blocked``: it is left alone, and ``decisions``
     is empty.
 
-    ``unlisted`` are the events of which it can't be told whether they wait, as
-    Google didn't send the calendar's own entry. They take the room.
+    ``unlisted`` are the events of which it can't be told whether they wait, or
+    were declined, as Google didn't send the calendar's own entry. A booking
+    that only such an event is in the way of is left for a person.
     """
 
     decisions: tuple[Decision, ...] = ()
@@ -108,7 +110,7 @@ def decide(
             continue
         if event.unlisted:
             unlisted.append(event)
-        if event.status != WAITING:
+        elif event.status != WAITING:
             if event.status != DECLINED and not event.free:
                 taken.append(event)
         elif not (domain := domain_of(event.booker)):
@@ -123,6 +125,7 @@ def decide(
         if unreadable and any(one.start is not None for one in waiting):
             return Plan((), unreadable, True, tuple(unlisted))
         waiting.sort(key=lambda event: event.created)
+    unsure = [one for one in unlisted if not one.free]
     for event in waiting:
         if event.start is None:
             decision = Decision(event, UNREADABLE_TIME, Why.NO_TIME)
@@ -130,6 +133,10 @@ def decide(
             decision = Decision(event, Answer.ACCEPT, Why.NOT_CHECKED)
         elif other := next((one for one in taken if overlap(event, one)), None):
             decision = Decision(event, Answer.DECLINE, Why.TAKEN, other)
+        elif other := next((one for one in unsure if may_overlap(event, one)), None):
+            decision = Decision(event, Answer.LEAVE, Why.UNSURE, other)
+            if not event.free:
+                unsure.append(event)  # it was made before those that follow
         else:
             decision = Decision(event, Answer.ACCEPT, Why.OPEN)
             if not event.free:
@@ -158,6 +165,11 @@ def domain_of(address: str) -> str:
 def overlap(one: Event, other: Event) -> bool:
     """Whether two events, whose times can be read, want the room at once."""
     return other.end - one.start >= OVERLAP and one.end - other.start >= OVERLAP
+
+
+def may_overlap(one: Event, other: Event) -> bool:
+    """The same, where the time of ``other`` may be one that can't be read."""
+    return other.start is None or overlap(one, other)
 
 
 def declined(plans: Iterable[Plan]) -> int:

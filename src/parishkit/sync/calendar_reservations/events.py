@@ -38,7 +38,8 @@ class Event:
     time of its last change, in UTC, as Google writes it.
 
     ``unlisted`` is an event that has guests and comes from somebody else, while
-    the calendar's own entry isn't there. It can't be told whether it waits.
+    the calendar's own entry isn't there. It can't be told whether it waits, or
+    was declined.
 
     ``cancelled`` is an event that is no more. Google may send little else of it.
 
@@ -110,13 +111,29 @@ def shown(text: str) -> str:
 
 
 def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
-    """The calendar's own entry among those invited, or an empty one."""
-    wanted = calendar.casefold()
+    """The calendar's own entry among those invited, or an empty one: the one
+    that Google marks as such, else the one with the calendar's address. The
+    two differ if the room was invited by another of its addresses."""
+    marked, addressed = own_entries(raw, calendar)
+    return marked or addressed
+
+
+def own_entries(
+    raw: Mapping[str, Any], calendar: str
+) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """The entry that Google marks as the calendar's, and the one with its
+    address, each empty if there is none. One without an address is none, as
+    it couldn't be answered."""
+    marked, addressed, wanted = {}, {}, calendar.casefold()
     for entry in raw.get("attendees") or ():
         email = entry.get("email") if isinstance(entry, Mapping) else None
-        if isinstance(email, str) and email.casefold() == wanted:
-            return entry
-    return {}
+        if not isinstance(email, str) or not email:
+            continue
+        if entry.get("self") is True:
+            marked = marked or entry
+        if email.casefold() == wanted:
+            addressed = addressed or entry
+    return marked, addressed
 
 
 def organizes(raw: Mapping[str, Any]) -> bool:

@@ -28,6 +28,7 @@ tool exists.
 | Its time can't be read | none: left for a person |
 | Check for conflicts is off for this calendar | accepted |
 | It overlaps an event that takes the room | declined |
+| It overlaps an event of which Sync can't tell whether it does | none: left for a person |
 | Otherwise | accepted, and it takes the room |
 
 - **What takes the room:** every event on the calendar that it hasn't declined
@@ -86,6 +87,17 @@ From today's tool. The Administrator approved 1, 2 and the limit on 2027-01-02.
 9. **An event whose time zone is a folder's name,** such as "America", has a time
    that can't be read, as with any unknown zone. On a server that takes its time
    zones from Python's own package, today's tool stops at such an event.
+10. **If Sync can't tell whether an event is in the way, the booking is left for a
+    person.** That is an event of somebody else's that has guests, but not the
+    calendar's own entry: the calendar may have declined it. Nobody is declined for
+    it, and a later booking doesn't get the time of the one that is left. Today's
+    tool declines such a booking.
+11. **The calendar's own entry is the one that Google marks as such** (`self`:
+    "whether this entry represents the calendar on which this copy of the event
+    appears"). Only without a mark it is the one with the calendar's address, which
+    is all that today's tool goes by. The two differ if the room was invited by
+    another of its addresses. Today's tool then leaves it waiting, and declines
+    others for it.
 
 **A run that would decline more than a set number of reservations answers
 nothing at all,** and says so. A wrong domain would otherwise decline
@@ -105,8 +117,9 @@ limit.
   never a failure and never an alert. The summary counts them, and the log names
   each once for each version of the event.
 - **An event of somebody else's that has guests, but not the calendar's own
-  entry,** can't be answered, as it can't be told whether it waits. It takes the
-  room. The summary counts these and names them by day and time.
+  entry,** can't be answered, as it can't be told whether it waits. The summary
+  counts these and names them by day and time. A booking that only such an event
+  is in the way of is left for a person.
 - **The log has one line for each answer:** the room, the event's day and time,
   its title, who booked, the answer and the reason (the Administrator,
   2027-01-02). So an administrator can tell a person what became of a booking.
@@ -144,7 +157,7 @@ limit.
   single dates, in pages of 250. Of each event Sync asks for its ID, version and
   series, who booked and when, its last change, whether it is cancelled, start and
   end, free or busy, its title, whether it is the calendar's own, whether guests
-  were left out, and the calendar's own answer. Google is asked to
+  were left out, and the calendar's own entry with its answer. Google is asked to
   leave the guests out. Descriptions and places aren't asked for.
 - **Answering:** one request for one event, which sets the calendar's own answer
   and leaves every other guest as they are. It counts only if the event still has
@@ -188,6 +201,8 @@ It shows:
 
 - whether the three narrow scopes are enough;
 - whether a calendar's own answer comes along when the guests are left out;
+- how often Google marks the calendar's own entry, and whether that is the one with
+  its address;
 - whether Sync would do as the CLI tool does, but for the
   [differences](#differences);
 - the time, requests and memory it takes.

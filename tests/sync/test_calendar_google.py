@@ -197,7 +197,8 @@ def test_little_is_asked_for(google, made_up):
         "fields": [
             "nextPageToken,accessRole,items(id,etag,status,recurringEventId,"
             "creator/email,created,updated,start,end,transparency,"
-            "organizer/self,attendeesOmitted,attendees(email,responseStatus),summary)"
+            "organizer/self,attendeesOmitted,"
+            "attendees(email,responseStatus,self),summary)"
         ],
     }
 
@@ -252,7 +253,12 @@ def series(google, made_up, monkeypatch):
     """Three dates of a series, as they were read, and another event. Each
     answer to one of them changes the version of all."""
     made_up.items = [
-        event(f"s{day}", start=f"2027-03-0{day}", end=f"2027-03-0{day}", **more)
+        event(
+            f"s{day}",
+            start=f"2027-03-0{day}T19:00:00-05:00",
+            end=f"2027-03-0{day}T20:00:00-05:00",
+            **more,
+        )
         for day, more in ((4, SERIES), (5, SERIES), (6, SERIES), (7, {}))
     ]
     reply = made_up.reply
@@ -306,6 +312,8 @@ def test_an_event_in_two_rooms_is_answered_in_both(google, made_up, series):
     "change",
     [
         {"start": {"dateTime": "2027-03-05T08:00:00-05:00"}},
+        # By seconds, so that the words for its time stay the same.
+        {"start": {"dateTime": "2027-03-05T19:00:30-05:00"}},
         {"end": {"dateTime": "2027-03-05T23:30:00-05:00"}},
         {"attendees": [{"email": ROOM, "responseStatus": "accepted"}]},
         {"creator": {"email": "sam@example.org"}},

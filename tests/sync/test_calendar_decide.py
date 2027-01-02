@@ -360,7 +360,9 @@ class Made:
             created=f"2027-02-{rng.randint(1, 5):02}T08:00:00Z",
         )
         if status is None:
+            # The calendar's own event. Another's would be difference 10.
             made["attendees"] = rng.choice([[], made["attendees"][:1]])
+            made["organizer"] = {"self": True}
         else:
             made["attendees"][1]["responseStatus"] = status
             made["attendees"][1]["email"] = rng.choice([ROOM, "Room@Example.ORG"])
@@ -496,6 +498,62 @@ def test_difference_9_a_time_zone_that_is_a_folders_name(monkeypatch):
     assert one(event) == (Answer.LEAVE, Why.NO_TIME)
     with pytest.raises(IsADirectoryError):
         both([event], True)
+
+
+GUEST = {"email": "guest@example.org", "responseStatus": "accepted"}
+
+
+def test_difference_10_an_event_that_may_not_be_in_the_way():
+    """Its guests are there, and not the room's own answer: it may have been
+    declined. Nobody is declined for it, and nobody gets the room."""
+    unsure = raw("unsure", attendees=[GUEST])
+    booking, late = raw("booking"), raw("late", created="2027-02-02T00:00:00Z")
+    left = (Answer.LEAVE, Why.UNSURE)
+    old, new = both([unsure, booking], True)
+    assert [d.response for d in old] == ["declined"]
+    assert [(d.answer, d.why) for d in new.decisions] == [left]
+    assert new.decisions[0].taken_by is new.unlisted[0]
+    assert declined([new]) == 0
+    # Another that is surely there decides, before or after it in the list.
+    held = raw("held", status="accepted")
+    for events in ([unsure, held], [held, unsure]):
+        assert answers(*events, booking) == [("booking", Answer.DECLINE, Why.TAKEN)]
+    # One that is left was made before the next, which doesn't get its time.
+    half = {"start": "2027-03-04T19:30:00-05:00", "end": "2027-03-04T21:00:00-05:00"}
+    later = raw("later", created="2027-02-02T00:00:00Z", **half)
+    early = raw("early", "2027-03-04T18:00:00-05:00", "2027-03-04T19:40:00-05:00")
+    unsure |= {"end": {"dateTime": "2027-03-04T19:10:00-05:00"}}
+    assert answers(unsure, early, later) == [("early", *left), ("later", *left)]
+    free = early | {"transparency": "transparent"}
+    assert answers(unsure, free, later)[1] == ("later", Answer.ACCEPT, Why.OPEN)
+    # It may be at any time if its own can't be read.
+    assert answers(unsure | {"start": None}, late) == [("late", *left)]
+    # And it is in nobody's way when it is free, or nothing is checked.
+    unsure |= {"transparency": "transparent"}
+    assert answers(unsure, booking) == [("booking", Answer.ACCEPT, Why.OPEN)]
+    del unsure["transparency"]
+    assert answers(unsure, booking, conflicts=False)[0][1] is Answer.ACCEPT
+
+
+@pytest.mark.parametrize(
+    "status, old, new",
+    [
+        ("needsAction", ["declined"], ["accepted", "declined"]),
+        ("declined", ["declined"], ["accepted"]),
+        ("accepted", ["declined"], ["declined"]),
+    ],
+)
+def test_difference_11_the_room_by_another_of_its_addresses(status, old, new):
+    """Google marks the entry as the calendar's own. Today's tool goes by the
+    address alone, so that it takes each such event to be in the way."""
+    own = {"email": "alias@example.org", "responseStatus": status, "self": True}
+    first = raw("first", attendees=[GUEST, own])
+    second = raw("second", created="2027-02-02T00:00:00Z")
+    theirs, ours = both([first, second], True)
+    assert [d.response for d in theirs] == old
+    assert [d.answer.value for d in ours.decisions] == new
+    if status == "needsAction":  # an answer repeats the address that is there
+        assert ours.decisions[0].event.address == "alias@example.org"
 
 
 def test_difference_6_the_night_the_clocks_are_put_forward():

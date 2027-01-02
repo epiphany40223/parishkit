@@ -11,7 +11,7 @@ from parishkit.sync.calendar_reservations.decide import (
 )
 from parishkit.sync.calendar_reservations.events import read
 
-from .test_calendar_decide import NOW, ROOM, ZONE, raw
+from .test_calendar_decide import GUEST, NOW, ROOM, ZONE, raw
 
 
 def test_an_answer_gets_what_it_needs():
@@ -48,9 +48,6 @@ def test_a_title_is_one_short_line(title, kept):
     assert read(raw(summary=title), ROOM, ZONE).title == kept
 
 
-GUEST = {"email": "guest@example.org", "responseStatus": "accepted"}
-
-
 @pytest.mark.parametrize(
     "more, unlisted",
     [
@@ -68,6 +65,21 @@ def test_an_event_without_the_rooms_own_entry(more, unlisted):
     plan = decide([event], domains=["example.org"], conflicts=True, now=NOW)
     assert plan.unlisted == ((event,) if unlisted else ())
     assert plan.decisions == ()
+
+
+def test_googles_mark_goes_before_the_address():
+    """The room's own entry, whatever its place in the list."""
+    marked = {"email": "alias@example.org", "responseStatus": "declined", "self": True}
+    named = {"email": ROOM, "responseStatus": "needsAction"}
+    for entries in ([marked, named], [named, marked]):
+        event = read(raw(attendees=[GUEST, *entries]), ROOM, ZONE)
+        assert (event.address, event.status) == ("alias@example.org", "declined")
+    for other in (False, None, "true", 1):
+        event = read(raw(attendees=[marked | {"self": other}, named]), ROOM, ZONE)
+        assert event.address == ROOM
+    # It couldn't be answered without an address.
+    event = read(raw(attendees=[{"self": True, "responseStatus": "x"}]), ROOM, ZONE)
+    assert event.unlisted and event.status == ""
 
 
 def test_little_is_kept_and_less_is_shown():

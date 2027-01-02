@@ -54,7 +54,7 @@ MOST_PAGES = 400  # of one calendar: a page may hold fewer events than asked for
 # without. Guests, descriptions and places are never asked for.
 FIELDS = (
     "id,etag,status,recurringEventId,creator/email,created,updated,start,end,"
-    "transparency,organizer/self,attendeesOmitted,attendees(email,responseStatus)"
+    "transparency,organizer/self,attendeesOmitted,attendees(email,responseStatus,self)"
 )
 # The form of Google's mark of an event's state. Another, such as "*", could
 # mean any state.
