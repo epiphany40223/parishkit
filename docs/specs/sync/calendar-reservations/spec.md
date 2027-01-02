@@ -32,7 +32,8 @@ tool exists.
 | Otherwise | accepted, and it takes the room |
 
 - **What takes the room:** every event on the calendar that it hasn't declined
-  and that isn't marked as free. One that is left for a person doesn't.
+  and that isn't marked as free. One that is left for a person doesn't, but a
+  later booking for its time is left too, if its time can be read.
 - **The booking made first gets the room.**
 - **Domains match exactly,** in any case: `staff.example.org` isn't
   `example.org`, and is entered by itself. Both sides are compared as mail servers
@@ -61,7 +62,8 @@ From today's tool. The Administrator approved 1, 2 and the limit on 2027-01-02.
    still answered.
 2. **An invitation is left for a person when it doesn't say who booked, or when
    its time can't be read.** Today's tool declines both. A decline goes out by
-   mail, and isn't looked at again.
+   mail, and isn't looked at again. Where nobody is named, a booking made later for
+   the same time is left for a person too, as the first may still get the room.
 3. **If the time of an event that takes the room can't be read, its whole
    calendar is left alone** and the run fails, as any booking might be on top of
    it. The others are answered
@@ -95,9 +97,10 @@ From today's tool. The Administrator approved 1, 2 and the limit on 2027-01-02.
 11. **The calendar's own entry is the one that Google marks as such** (`self`:
     "whether this entry represents the calendar on which this copy of the event
     appears"). Only without a mark it is the one with the calendar's address, which
-    is all that today's tool goes by. The two differ if the room was invited by
-    another of its addresses. Today's tool then leaves it waiting, and declines
-    others for it.
+    is all that today's tool goes by. If the room was invited by another of its
+    addresses, today's tool leaves it waiting, and declines others for it. If one
+    entry has the mark and another the address, either may be somebody else's. Then
+    the event counts as one without the calendar's own entry, and isn't answered.
 
 **A run that would decline more than a set number of reservations answers
 nothing at all,** and says so. A wrong domain would otherwise decline
@@ -202,7 +205,8 @@ It shows:
 - whether the three narrow scopes are enough;
 - whether a calendar's own answer comes along when the guests are left out;
 - how often Google marks the calendar's own entry, and whether that is the one with
-  its address;
+  its address. If another entry has the address, this isn't as planned. If none
+  has, a person should look before the first real answer;
 - whether Sync would do as the CLI tool does, but for the
   [differences](#differences);
 - the time, requests and memory it takes.

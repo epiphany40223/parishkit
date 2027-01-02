@@ -73,7 +73,7 @@ class Plan:
     is empty.
 
     ``unlisted`` are the events of which it can't be told whether they wait, or
-    were declined, as Google didn't send the calendar's own entry. A booking
+    were declined, as Google didn't show the calendar's own entry. A booking
     that only such an event is in the way of is left for a person.
     """
 
@@ -104,6 +104,7 @@ def decide(
     waiting: list[Event] = []
     taken: list[Event] = []
     unlisted: list[Event] = []
+    unnamed: list[Event] = []
     for event in newest(events):
         over = event.end is not None and event.end <= now - LOOK_BACK
         if event.cancelled or over:
@@ -115,6 +116,8 @@ def decide(
                 taken.append(event)
         elif not (domain := domain_of(event.booker)):
             decisions.append(Decision(event, UNKNOWN_BOOKER, Why.NOBODY_BOOKED))
+            if UNKNOWN_BOOKER is Answer.LEAVE and event.start and not event.free:
+                unnamed.append(event)
         elif domain not in domains:
             decisions.append(Decision(event, Answer.DECLINE, Why.MAY_NOT_BOOK))
         else:
@@ -127,16 +130,20 @@ def decide(
         waiting.sort(key=lambda event: event.created)
     unsure = [one for one in unlisted if not one.free]
     for event in waiting:
+        # A person may still accept what is left, and it was made before this one.
+        before = [one for one in unnamed if one.created <= event.created]
         if event.start is None:
             decision = Decision(event, UNREADABLE_TIME, Why.NO_TIME)
         elif not conflicts:
             decision = Decision(event, Answer.ACCEPT, Why.NOT_CHECKED)
         elif other := next((one for one in taken if overlap(event, one)), None):
             decision = Decision(event, Answer.DECLINE, Why.TAKEN, other)
-        elif other := next((one for one in unsure if may_overlap(event, one)), None):
+        elif other := next(
+            (one for one in (*unsure, *before) if may_overlap(event, one)), None
+        ):
             decision = Decision(event, Answer.LEAVE, Why.UNSURE, other)
             if not event.free:
-                unsure.append(event)  # it was made before those that follow
+                unsure.append(event)  # in the way of those that follow
         else:
             decision = Decision(event, Answer.ACCEPT, Why.OPEN)
             if not event.free:

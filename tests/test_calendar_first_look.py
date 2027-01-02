@@ -228,7 +228,6 @@ def test_it_counts_how_the_calendars_own_entry_is_known(look):
     code, said = look(
         event("a", 2, attendees=[guest, hall | marked]),
         event("bb", 3, attendees=[guest, other]),
-        event("ccc", 4, attendees=[other | {"responseStatus": "declined"}, hall]),
         event("dddd", 5, attendees=[guest, guest]),
         event("eeeee", 5),
         keeps_all=True,
@@ -238,14 +237,26 @@ def test_it_counts_how_the_calendars_own_entry_is_known(look):
         "own entry by mark and address: 1",
         "own entry by mark alone: 1",
         "own entry by address alone: 1",
-        "own entry differs by mark and address: 1",
+        "own entry differs by mark and address: 0",
         "own entry missing: 1",
         "sync accepted: 2",
         "sync left for a person: 1",
         "unexplained: 0",
     ):
         assert f"  {line}\n" in hall, said
-    assert code == 0
+    assert code == 0 and "A person should look before the first real answer" in said
+
+
+def test_a_mark_and_an_address_on_two_entries_isnt_as_planned(look):
+    """One of the two is somebody else's, and nothing says which."""
+    hall = {"email": "hall@example.org", "responseStatus": "needsAction"}
+    other = {"email": "pat@example.org", "responseStatus": "accepted", "self": True}
+    code, said = look(event("a", 2, attendees=[other, hall]), keeps_all=True)
+    in_all = said.partition("In all:")[2]  # where nothing that is 0 stands
+    assert "own entry differs by mark and address: 1" in in_all
+    assert "unexplained" not in in_all and "sync accepted" not in in_all
+    assert code == 1 and "NOT as planned" in said
+    assert "A person should look" not in said
 
 
 def test_it_finds_a_difference_that_isnt_written_down(look):

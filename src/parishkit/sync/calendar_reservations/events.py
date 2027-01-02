@@ -38,8 +38,8 @@ class Event:
     time of its last change, in UTC, as Google writes it.
 
     ``unlisted`` is an event that has guests and comes from somebody else, while
-    the calendar's own entry isn't there. It can't be told whether it waits, or
-    was declined.
+    the calendar's own entry isn't there, or can't be told from another. So
+    nobody knows whether it waits, or was declined.
 
     ``cancelled`` is an event that is no more. Google may send little else of it.
 
@@ -112,9 +112,11 @@ def shown(text: str) -> str:
 
 def own_entry(raw: Mapping[str, Any], calendar: str) -> Mapping[str, Any]:
     """The calendar's own entry among those invited, or an empty one: the one
-    that Google marks as such, else the one with the calendar's address. The
-    two differ if the room was invited by another of its addresses."""
+    that Google marks as such, else the one with the calendar's address. If
+    these are two, either may be somebody else's, and there is none."""
     marked, addressed = own_entries(raw, calendar)
+    if marked and addressed and marked is not addressed:
+        return {}
     return marked or addressed
 
 

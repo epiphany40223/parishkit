@@ -145,7 +145,6 @@ def addressed(event, calendar: str):
     own = own_entry(event, calendar)
     if not own:
         return event
-    # First, as an entry that isn't marked may have that address too.
     return event | {"attendees": [own | {"email": calendar}, *event["attendees"]]}
 
 
@@ -185,7 +184,10 @@ def compared(raw, calendar, config, now) -> Counter:
     ]
     found["over"] = len(raw) - len(ahead)
     for theirs in tool.reservation_decisions(ahead, calendar, config):
-        answer = sync.get(theirs.event["id"])
+        name = theirs.event["id"]
+        answer = sync.get(name)
+        if kept[name].unlisted:  # the address alone is no proof for Sync
+            continue
         if not plan.blocked and answer is not decide.Answer.LEAVE:
             found["unexplained"] += answer is None or answer.value != theirs.response
     return found
@@ -277,7 +279,17 @@ def main(argv=None, say=print) -> int:
         f"{google.requests} requests for events, {google.bytes:,} bytes, "
         f"{time.monotonic() - began:.0f} seconds, {memory} MB of memory."
     )
-    wrong = ("unusable", "unexplained", "own answer differs without guests")
+    if total["own entry by mark alone"]:
+        say(
+            "A person should look before the first real answer: Google marks an "
+            "entry as the calendar's own that has another address."
+        )
+    wrong = (
+        "unusable",
+        "unexplained",
+        "own answer differs without guests",
+        "own entry differs by mark and address",
+    )
     good = not any(total[name] for name in wrong)
     say("As planned." if good else "NOT as planned: see the lines above.")
     return 0 if good else 1

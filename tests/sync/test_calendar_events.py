@@ -67,13 +67,17 @@ def test_an_event_without_the_rooms_own_entry(more, unlisted):
     assert plan.decisions == ()
 
 
-def test_googles_mark_goes_before_the_address():
-    """The room's own entry, whatever its place in the list."""
+def test_the_rooms_own_entry_is_the_one_that_google_marks():
+    """Whatever its place in the list. Without a mark it is the one with the
+    room's address. If these are two, nobody knows which one it is."""
     marked = {"email": "alias@example.org", "responseStatus": "declined", "self": True}
     named = {"email": ROOM, "responseStatus": "needsAction"}
+    for entries in ([marked, GUEST], [GUEST, marked]):
+        event = read(raw(attendees=entries), ROOM, ZONE)
+        assert (event.address, event.status) == ("alias@example.org", "declined")
     for entries in ([marked, named], [named, marked]):
         event = read(raw(attendees=[GUEST, *entries]), ROOM, ZONE)
-        assert (event.address, event.status) == ("alias@example.org", "declined")
+        assert event.unlisted and (event.address, event.status) == ("", "")
     for other in (False, None, "true", 1):
         event = read(raw(attendees=[marked | {"self": other}, named]), ROOM, ZONE)
         assert event.address == ROOM
