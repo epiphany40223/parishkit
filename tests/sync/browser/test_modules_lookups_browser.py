@@ -10,7 +10,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from parishkit.sync.modules import lookups, names, references
+from parishkit.sync.modules import google_calendar, lookups, names, references
 from parishkit.sync.modules.lookups import Answer
 from parishkit.sync.modules.names import Found
 from parishkit.sync.secrets import slots
@@ -213,8 +213,7 @@ def test_without_a_credential_it_says_where_to_choose_one(page, app, begun):
 
 # The longest words of each tone the line can be given.
 LONGEST = [
-    "Google doesn't let this credential read calendars. Grant it the two "
-    "read-only calendar scopes.",
+    google_calendar.NO_GRANT,
     "The Google Calendar API is off in this credential's Google Cloud project. "
     "Turn it on there.",
 ]

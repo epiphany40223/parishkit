@@ -182,7 +182,8 @@
 
 @media (width < 40rem) {
   /* A notice's action goes under its text in the family layer (#2643). */
-  .cf-actions .cf-return { margin-inline-start: 0; }
+  /* A module's name can be longer than a phone is wide. */
+  .cf-actions .cf-return { margin-inline-start: 0; white-space: normal; text-align: center; }
   .cf-actions .cf-preview-reason { min-height: 3em; }
   .cf-actions .btn { flex: 1 1 auto; }
   .cf-diff li { flex-direction: column; gap: 0; }

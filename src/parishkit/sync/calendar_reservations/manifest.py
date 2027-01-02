@@ -1,8 +1,4 @@
-"""The module's manifest and its settings.
-
-It isn't in ``SYNC_MODULES`` yet: that comes with a later slice
-(docs/specs/sync/calendar-reservations/tasks.md).
-"""
+"""The module's manifest and its settings."""
 
 import re
 from typing import Annotated
@@ -14,6 +10,7 @@ from parishkit.sync.modules.references import CalendarRef
 from parishkit.sync.modules.schema import ConfigModel, Record
 from parishkit.sync.secrets.slots import Slot
 
+from . import trial
 from .domains import plain
 
 # Two or more labels of letters, digits and dashes, in the form in which domains
@@ -90,7 +87,7 @@ MANIFEST = Manifest(
     title="Calendar reservations",
     version="1.0.0",
     description="Accepts or declines the invitations that wait on the parish's "
-    "room calendars.",
+    "room calendars." + (f" {trial.WORDS}" if trial.TRIAL else ""),
     config_model=Config,
     jobs=(
         Job(

@@ -1,35 +1,30 @@
 """The job of the calendar reservations module, as a whole step (#2223).
 
-Nothing here reaches Google: ``rooms`` is the small server of
-``test_calendar_google``, with a list of events for each calendar. It takes
-over the answers that it gets, as Google does.
+Nothing here reaches Google: ``rooms`` is the made-up one of
+``calendar_rooms``.
 """
 
-import json
 import logging
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from parishkit.sync.calendar_reservations import job
+from parishkit.sync.calendar_reservations import job, trial
 from parishkit.sync.calendar_reservations.google import Google
-from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import queue
-from parishkit.sync.jobs.context import Context, Outbox, context_for
+from parishkit.sync.jobs.context import Context, Outbox, StepFailed, context_for
 from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State
 from parishkit.sync.jobs.protocol import Change, Counts, Log
-from parishkit.sync.modules import google_calendar, names, references, storage
-from parishkit.sync.modules.models import ConfigRevision, ModuleState
-from parishkit.sync.modules.names import Found
+from parishkit.sync.modules import google_calendar, references, storage
+from parishkit.sync.modules.models import ConfigRevision
 from parishkit.sync.modules.references import Use
-from parishkit.sync.secrets import credentials, slots
 
+from .calendar_rooms import ACTOR, HALL, LIBRARY, NAME, connected, settings_of
 from .references_gone import perform
 from .revisions import plant_revision
-from .test_calendar_decide import ROOM
 from .test_calendar_google import (  # noqa: F401
     CUT,
     NOW,
@@ -39,10 +34,7 @@ from .test_calendar_google import (  # noqa: F401
 )
 from .test_google_calendar import PRIVATE, credential, error  # noqa: F401
 
-NAME = "calendar-reservations"
 ANSWER = JobKey(NAME, "answer")
-ACTOR = "admin@example.org"
-HALL, LIBRARY = ROOM, "library@example.org"
 WHEN = "Mar 4, 2027, 7:00 PM"
 OPEN = "The calendar is open then."
 TAKEN = "The calendar already has something then."
@@ -51,94 +43,13 @@ MAY_NOT = "Who booked isn't among those who may."
 pytestmark = pytest.mark.django_db
 
 
-class Rooms:
-    """What Google holds, by calendar, and what it was asked to change."""
-
-    def __init__(self, server):
-        self.server, self.held = server, {HALL: [], LIBRARY: []}
-        self.before = server.reply
-        server.reply = self.reply
-
-    def reply(self, method, name, query, headers, body):
-        """What Google says of one calendar. An answer changes its event."""
-        if name == "token":
-            return self.before(method, name, query, headers, body)
-        calendar = name.split("/")[1]
-        if calendar not in self.held:
-            return error(404, "notFound")
-        self.server.items = self.held[calendar]
-        found = self.before(method, name, query, headers, body)
-        if method == "PATCH" and found[0] == 200:
-            (told,) = body["attendees"]
-            one = next(e for e in self.held[calendar] if name.endswith(f"/{e['id']}"))
-            own = next(a for a in one["attendees"] if a["email"] == calendar)
-            own["responseStatus"] = told["responseStatus"]
-            one["etag"] = one["etag"][:-1] + '+"'
-        return found
-
-    def book(self, calendar, name, clock="19:00-20:00", day="2027-03-04", **more):
-        """Somebody invites a calendar to an event of theirs."""
-        begins, ends = clock.split("-")
-        begins, ends = (f"{day}T{at}:00-05:00" for at in (begins, ends))
-        one = event(name, start=begins, end=ends, **more)
-        for guest in one["attendees"]:
-            guest["email"] = guest["email"].replace(ROOM, calendar)
-        self.held[calendar].append(one)
-        return one
-
-    @property
-    def answers(self):
-        """Each answer that Google was sent, in order."""
-        return [
-            (
-                name.split("/")[1],
-                name.split("/")[3],
-                body["attendees"][0]["responseStatus"],
-            )
-            for name, _, _, body in self.server.changes
-        ]
-
-
 @pytest.fixture
-def rooms(made_up, credential, settings, monkeypatch):  # noqa: F811
-    """Two calendars, and the module, on, with its credential."""
-    settings.SYNC_MODULES = ["parishkit.sync.calendar_reservations.manifest.MANIFEST"]
+def rooms(made_up, credential, monkeypatch):  # noqa: F811
+    """Two calendars, and the module, on, with its credential, as it is once
+    ``trial`` holds it no more."""
     monkeypatch.setattr(job, "timezone", SimpleNamespace(now=lambda: NOW))
-    CoreSettings.objects.update_or_create(
-        pk=1, defaults={"timezone": "America/New_York"}
-    )
-    stored = json.loads(credential)
-    fields = {"key_json": json.dumps(stored["key"]), "subject": stored["subject"]}
-    name, wrong = credentials.save(
-        "google_service_account", fields, label="Google", actor=ACTOR
-    )
-    assert wrong == {}
-    ModuleState.objects.create(module=NAME, enabled=True)
-    slots.bind(NAME, "google", name, actor=ACTOR)
-    uses = {Use("calendar", HALL), Use("calendar", LIBRARY)}
-    names.register(uses)
-    names.saw(
-        "calendar",
-        {HALL: Found("Parish Hall"), LIBRARY: Found("Library")},
-        asked=NOW.replace(year=2026),
-        complete=False,
-    )
-    return Rooms(made_up)
-
-
-def settings_of(*calendars, domains=("example.org",), most=25):
-    """The module's settings, with these calendars, or both."""
-    calendars = calendars or (HALL, LIBRARY)
-    return {
-        "domains": list(domains),
-        "most_declines": most,
-        "calendars": [
-            {"id": one.split("@")[0], "calendar": one, "conflicts": True}
-            if isinstance(one, str)
-            else one
-            for one in calendars
-        ],
-    }
+    monkeypatch.setattr(trial, "TRIAL", False)
+    return connected(made_up, credential)
 
 
 def started(document, preview=False, record=""):
@@ -332,6 +243,164 @@ def test_too_many_declines_stop_the_run(rooms):
     assert "But a run would answer nothing, as it would decline 4" in result.summary
     step(settings_of(most=4))
     assert len(rooms.answers) == 7
+
+
+@pytest.fixture
+def held(rooms, monkeypatch):
+    """The same calendars, while Sync is held to one answer in one of them."""
+    monkeypatch.setattr(trial, "TRIAL", True)
+    return rooms
+
+
+SPENT = f"Nothing was answered. {trial.USED}"
+
+
+def another():
+    """A step with the settings as they are, that has started."""
+    queue.run_now(ANSWER, ACTOR, NOW)
+    return queue.start_next(NOW, 1)
+
+
+def again():
+    """A run a quarter of an hour later, with the settings as they are."""
+    one = another()
+    status, events, result = perform(one)
+    queue.finish(one, State.FAILED if status else State.SUCCEEDED, NOW)
+    return result, events
+
+
+def test_one_answer_is_sent_while_it_is_held_and_then_no_more(held):
+    """The Administrator's made-up event, and what others book afterwards: a run
+    comes every 15 minutes. They end well, as each failure would make an alert."""
+    held.book(HALL, "choir")
+    held.book(HALL, "blank", "10:00-11:00", booker="")  # left for a person
+    result, _ = step(settings_of(HALL))
+    assert held.answers == [(HALL, "choir", "accepted")]
+    assert result.status == "succeeded" and trial.WORDS not in result.summary
+    assert result.summary.startswith("Accepted 1 and declined 0 in 1 calendar.")
+    for name, clock in (("club", "12:00-13:00"), ("band", "14:00-15:00")):
+        held.book(HALL, name, clock)
+        result, events = again()
+        assert (result.status, result.summary) == ("succeeded", SPENT)
+        assert logged(events, reading=True) == []
+    assert len(held.answers) == 1
+
+
+def test_a_preview_says_that_the_one_answer_was_sent(held):
+    """Though only one waits, in one calendar."""
+    held.book(HALL, "choir")
+    step(settings_of(HALL))
+    held.book(HALL, "club", "12:00-13:00")
+    result, events = step(settings_of(HALL), preview=True)
+    assert len(listed(events)) == 1
+    assert result.summary.endswith(f"But a run would answer nothing. {trial.USED}")
+
+
+def test_settings_that_are_saved_again_allow_one_more(held):
+    """Somebody did that on purpose. Settings without a calendar in between
+    don't bring it back, and the mark goes once the hold ends."""
+    held.book(HALL, "choir")
+    step(settings_of(HALL))
+    held.book(HALL, "club", "12:00-13:00")
+    mark = storage.state.get(NAME, trial.KEY)
+    step({**settings_of(), "calendars": []})
+    assert storage.state.get(NAME, trial.KEY) == mark
+    result, _ = step(settings_of(HALL, most=24))
+    assert result.status == "succeeded" and len(held.answers) == 2
+    held.book(HALL, "band", "14:00-15:00")
+    assert again()[0].summary == SPENT and len(held.answers) == 2
+
+
+def test_the_mark_goes_with_the_hold(held, monkeypatch):
+    """Everything is answered then, with the settings as they were."""
+    held.book(HALL, "choir")
+    step(settings_of(HALL))
+    held.book(HALL, "club", "12:00-13:00")
+    monkeypatch.setattr(trial, "TRIAL", False)
+    assert again()[0].summary.startswith("Accepted 1")
+    assert storage.state.keys(NAME) == []
+
+
+@pytest.mark.parametrize(
+    "told, spent",
+    [
+        ([(500, "")], True),  # nobody knows whether Google took it
+        ([(200, "{}")], True),
+        ([error(412, "conditionNotMet")], False),
+        ([(400, "")], False),
+        ([(401, "")], False),
+    ],
+)
+def test_an_answer_in_doubt_was_the_one(held, told, spent):
+    """One that Google surely didn't take wasn't."""
+    held.book(HALL, "choir")
+    held.server.first[f"calendars/{HALL}/events/choir"] = told
+    step(settings_of(HALL))
+    assert told == []  # it was asked
+    result, _ = again()
+    assert (result.summary == SPENT) is spent
+    # The stand-in keeps only what it took itself.
+    assert len(held.answers) == (0 if spent else 1)
+
+
+def test_the_answer_is_marked_before_it_is_sent(held, monkeypatch):
+    """A job that is killed while it sends leaves the mark. Without the mark
+    nothing is sent."""
+    held.book(HALL, "choir")
+    found = []
+    real = Google.answer
+    monkeypatch.setattr(
+        Google,
+        "answer",
+        lambda *args, **more: (
+            found.append(storage.state.get(NAME, trial.KEY)) or real(*args, **more)
+        ),
+    )
+    step(settings_of(HALL))
+    assert found == [1]
+    with pytest.raises(StepFailed, match="until somebody changes"):
+        trial.use(context_for(another(), Outbox(lambda data: None)))
+
+
+def test_what_cant_be_used_is_named_while_it_is_held(held):
+    """In a run, which has one calendar then, and in a Preview of two beside why
+    a run would answer nothing."""
+    held.book(LIBRARY, "choir")
+    del held.held[HALL]
+    result, _ = step(settings_of(HALL))
+    assert result.status == "failed" and "Parish Hall" in result.reason
+    result, _ = step(settings_of(), preview=True)
+    assert result.summary.startswith(f"Parish Hall ({HALL}) was left alone.")
+    assert "But a run would answer nothing." in result.summary
+
+
+@pytest.mark.parametrize("booker", ["pat@example.org", "sam@elsewhere.example"])
+def test_two_answers_are_refused_before_the_first(held, booker):
+    """Accepting and declining alike. A Preview lists both, and says so."""
+    held.book(HALL, "choir")
+    held.book(HALL, "club", "10:00-11:00", booker=booker)
+    why = f"{trial.WORDS} 2 invitations would be answered."
+    result, events = step(settings_of(HALL))
+    assert held.answers == [] and logged(events) == []
+    assert result.reason == f"Nothing was answered. {why}"
+    result, events = step(settings_of(HALL), preview=True)
+    assert result.status == "succeeded" and len(listed(events)) == 2
+    assert result.summary.endswith(f"But a run would answer nothing. {why}")
+
+
+@pytest.mark.parametrize("record", ["", "hall"])
+def test_two_calendars_are_refused_before_google_is_asked(held, record):
+    """Though one invitation waits in all. A Preview of one calendar says so
+    too, as a run goes over both."""
+    held.book(HALL, "choir")
+    why = f"{trial.WORDS} The settings have 2 calendars."
+    result, _ = step(settings_of())
+    assert held.server.asked == []
+    assert result.reason == f"Nothing was answered. {why}"
+    record = record and settings_of()["calendars"][0]["id"]
+    result, events = step(settings_of(), preview=True, record=record)
+    assert len(listed(events)) == 1 and held.answers == []
+    assert result.summary.endswith(f"But a run would answer nothing. {why}")
 
 
 @pytest.mark.parametrize("preview", [False, True])

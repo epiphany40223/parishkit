@@ -199,6 +199,15 @@ minutes, Sync doesn't see it, and may still accept an invitation for that time.
   console (domain-wide delegation). The CLI tool's full scope stays beside them
   until that tool is off: Google doesn't document whether a wider scope that is
   granted covers a narrower one.
+- **When such a credential is saved,** Sync asks Google for one token, and refuses
+  the save if Google doesn't accept the key or the account. A scope that isn't
+  granted is no reason to refuse: the modules that use this kind of credential need
+  different ones, and the Administrator may grant them later. A Preview and a run
+  say when this module's is missing, with its name and where it is granted. No
+  calendar is asked for, and the check ends after 20 seconds. If Google can't be
+  reached, the credential isn't saved, and the words are to try again later.
+- The Administrator's steps are in the
+  [guide](../../../guides/sync-calendar-reservations.md).
 
 ### Asking Google
 
@@ -229,6 +238,8 @@ minutes, Sync doesn't see it, and may still accept an invitation for that time.
   the next run tries.
 - **Limits:** 30 seconds for one request; 2 MB for one page; 20,000 events and 400
   pages for one calendar.
+- **Memory:** on Linux, a run over 18 calendars of 2,000 events each took 8 MB: 3 MB
+  for the module's code and 5 MB for its work (a made-up Google, 2027-01-02).
 - **One calendar alone is left,** with a reason, and the others go on: when Google
   doesn't have it, when the account may only read it, when it holds too much, or
   when any part of its list can't be read. A part of a list is never used, as the
@@ -257,6 +268,11 @@ It shows:
   [differences](#differences);
 - the time, requests and memory it takes.
 
+The Administrator ran it on 2027-01-02, and all was as planned. The three scopes are
+enough, and every calendar's own entry had both the mark and the address. But no
+invitation waited at that moment, so accepting and declining weren't compared on
+real ones.
+
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
 his word at that time, as Google sends mail for it.
@@ -268,6 +284,24 @@ event. So the made-up event has at least two other guests, and afterwards each m
 still be there, with the answer that they gave. Until then the module's settings
 have that one room, where nobody else has an invitation waiting. If a guest is
 missing, the module stays off, and the way of answering changes.
+
+**Sync holds itself to that** (`calendar_reservations/trial.py`). Until the constant
+there is changed, Sync answers one invitation in one calendar, and then no more:
+
+- With more calendars in the settings a run fails before it asks Google, and with
+  more to answer before the first answer, each with the reason.
+- As the module runs every 15 minutes, the answer is marked as used before it is
+  sent. The mark is taken away only if Google surely didn't take the answer: one
+  in doubt was the one.
+- The mark belongs to the number of the module's saved settings. Another answer
+  needs somebody who changes the settings and saves them. Until then each run ends
+  well, asks Google nothing, and says why: one that fails every 15 minutes would
+  only make alerts.
+- A Preview lists everything, and says that a run would answer nothing. The
+  module's page tells of the hold for as long as it lasts.
+
+The CLI tool's schedule is off during this test, as it could answer first: the run
+must say "Accepted 1" and its log have the event's line.
 
 Another question is whether answering one date of a
 series changes the version of its other dates, and one room's answer that of the

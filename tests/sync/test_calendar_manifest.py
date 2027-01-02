@@ -1,13 +1,14 @@
-"""The calendar reservations module's settings and their forms (#2223).
+"""The calendar reservations module's settings and their forms (#2223)."""
 
-``SYNC_MODULES`` doesn't list the module yet, so the tests do.
-"""
+import html as markup
 
 import pytest
 from pydantic import ValidationError
 
+from parishkit.sync.calendar_reservations import trial
 from parishkit.sync.calendar_reservations.manifest import MANIFEST, Calendar, Config
 from parishkit.sync.modules import manifest, registry, schema, storage
+from parishkit.sync.modules.models import ModuleState
 
 from .test_modules_table import body
 
@@ -114,6 +115,29 @@ def test_the_forms_are_generated(signed_in, listed):
     page = body(signed_in.get(f"{PAGE}calendars/new/"))
     assert "Check for conflicts" in page
     assert "bookings may overlap" in page
+
+
+@pytest.mark.django_db
+def test_the_page_says_that_a_run_is_held_while_it_is(signed_in, listed):
+    """To the very constant that the job goes by (``trial``), as it stands."""
+    for page in (PAGE, "/modules/"):
+        words = markup.unescape(body(signed_in.get(page)))
+        assert (trial.WORDS in words) is trial.TRIAL
+    assert bool(trial.too_much(2)) is bool(trial.too_much(1, 2)) is trial.TRIAL
+    assert trial.too_much(1, 1) == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("enabled", [False, True])
+def test_it_runs_every_15_minutes_and_its_schedule_says_so(signed_in, listed, enabled):
+    """As today's tool does (the Administrator, 2027-01-02). The tab once said
+    that nothing here runs, even while the module is on."""
+    (job,) = MANIFEST.jobs
+    assert (job.name, job.schedule) == ("answer", "every 15m")
+    ModuleState.objects.create(module=NAME, enabled=enabled)
+    page = markup.unescape(body(signed_in.get(f"{PAGE}?tab=schedule")))
+    assert "Default: every 15 minutes" in page
+    assert "nothing here runs" not in page.lower()
 
 
 @pytest.mark.django_db
