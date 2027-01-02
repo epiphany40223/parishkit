@@ -75,8 +75,12 @@ def running_release(context):
     """The image of the Sync that runs: its container's, whatever state that is in.
     Between two restarts there is none, and then it is the installed unit's, while
     systemd keeps the service up. A Sync that is held, or that somebody stopped, is
-    refused. (The engine shows 200 characters of a refusal.)"""
+    refused. (The engine shows 200 characters of a refusal.)
+
+    It is the first hook of ``--resume`` and ``--record-running``, which may end a
+    change that was cut. So what nobody has told of that is kept first."""
     store = context.store
+    back.cut(context)
     if state.held(store):
         raise HookFailed(_held(context))
     found = _asked(context, "container", "asking for Sync's container").split()
@@ -311,6 +315,18 @@ def may_install(context, target):
     ]
 
 
+def notify(context, given):
+    """``notice.notify``, once a change that was cut is said and kept."""
+    back.cut(context)
+    notice.notify(context, given)
+
+
+def renotify(context, given):
+    """``notice.renotify``, likewise."""
+    back.cut(context)
+    notice.renotify(context, given)
+
+
 def refuses(context, *inputs):
     """What a hook that is not written yet does."""
     raise HookFailed("This updater cannot do that yet")
@@ -335,7 +351,7 @@ HOOKS = {
     "barrier_off": barrier.barrier_off,
     "rollback": back.rollback,
     "undo": back.undo,
-    "notify": notice.notify,
-    "renotify": notice.renotify,
+    "notify": notify,
+    "renotify": renotify,
     **dict.fromkeys(REFUSES, refuses),
 }

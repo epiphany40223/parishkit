@@ -14,8 +14,18 @@ import pytest
 
 from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.supervise import Interrupted
 from parishkit.sync.audit import hostevents
-from parishkit.sync.host import before, calls, notice, oneoff, paths, preflight, state
+from parishkit.sync.host import (
+    back,
+    before,
+    calls,
+    notice,
+    oneoff,
+    paths,
+    preflight,
+    state,
+)
 
 from .fakepodman import Outcome
 from .test_back import breaks, not_well, was_put_back
@@ -78,7 +88,9 @@ def nothing_left(host):
 
 
 def next_night(host):
-    """A run that finds nothing newer."""
+    """A run that finds nothing newer. The servers that ``again`` makes share what is
+    published, so this one gets its own."""
+    host.curl.defaults = dict(host.curl.defaults)
     listed(host, ONE)
     return run(host)
 
@@ -159,8 +171,10 @@ def test_a_change_whose_run_was_killed_is_kept_by_the_next_one(host, tmp_path):
         run(made)
     made = sends(again(made, tmp_path))
     with pytest.raises(HookFailed):  # A change that is not marked may yet be undone.
-        notice.notify(Hook(made), told("refused"))
-    assert owed(made) == []
+        hook = Hook(made)
+        hook.report = None
+        before.HOOKS["notify"](hook, told("refused"))
+    assert owed(made) == [] and hook.notes == []
     record = json.loads(made.read(paths.CHANGING))
     made.plant(paths.CHANGING, json.dumps(record | {"run": "earlier"}).encode() + b"\n")
     _, said = run(made)
@@ -182,7 +196,7 @@ def test_a_record_that_may_still_be_made_is_sent_again(host):
     sends(host, 1, b"host-event: not recorded: database is locked\n")
     status, said = run(host)
     assert status == 0 and updated(host) and owed(host) == [(DONE, RUN_ID)]
-    assert "database is locked. The next run tries again" in said
+    assert "database is locked. A later run tries again" in said
     sends(host)
     assert next_night(host)[0] == 0 and nothing_left(host)
     assert sent(host) == [(TWO.image, DONE, RUN_ID)]
@@ -254,7 +268,17 @@ def told(outcome, message="It broke.", step="change", held=False):
 
 
 @pytest.mark.parametrize(
-    "content", [b"{", b"[]\n", b'{"events": 1}\n', b'{"events": [1]}\n']
+    "content",
+    [
+        b"{",
+        b"[]\n",
+        b'{"events": 1}\n',
+        b'{"events": [1]}\n',
+        b'{"events": [{"id": "x"}]}\n',
+        b'{"events": [{"event": "update.done"}]}\n',
+        b'{"events": [{"event": "update.done", "id": "x", "tried": 1}]}\n',
+        b'{"events": [{"event": "update.done", "id": "x", "tried": {"times": 1}}]}\n',
+    ],
 )
 def test_a_damaged_file_is_said_and_replaced(host, content):
     host.plant(NOTICE, content)
@@ -280,21 +304,22 @@ def test_only_the_newest_are_kept_and_each_fits(host):
     assert len(sent(host)) == notice.MOST and nothing_left(host)
 
 
-def test_the_rest_waits_if_one_cannot_be_recorded(host):
-    """So they stay in order, and a run asks no more than once for nothing."""
+def test_at_most_two_fail_in_one_run(host):
+    """Each may take the whole limit of its call."""
     state.place_hold(host.durable())
     hook = Hook(host)
-    for hook.run_id in ("1" * 16, "2" * 16):
+    for hook.run_id in ("1" * 16, "2" * 16, "3" * 16):
         with pytest.raises(HookFailed):
             notice.notify(hook, told("failed", held=True))
     state.lift_hold(host.durable())
     sends(host, 1)
     with pytest.raises(HookFailed, match="tries again"):
         notice.renotify(hook, told("none"))
-    assert len(sent(host)) == 1 and [run for _, run in owed(host)] == [
-        "1" * 16,
-        "2" * 16,
-    ]
+    assert [run[0] for _, _, run in sent(host)] == ["1", "2"]
+    with pytest.raises(HookFailed, match="tries again"):
+        notice.renotify(hook, told("none"))  # The least tried comes first.
+    assert [run[0] for _, _, run in sent(host)] == ["1", "2", "3", "1"]
+    assert [run[0] for _, run in owed(host)] == ["1", "2", "3"]
 
 
 def test_a_hand_over_cut_short_is_only_in_the_log(host):
@@ -327,4 +352,260 @@ def test_a_damaged_record_of_a_change_keeps_everything_back(host):
 def test_one_event_has_time_in_the_hook():
     """Its call, and the removal of a container that stayed."""
     both = calls.limit("host event") + calls.limit("remove") + 2 * oneoff.GRACE
-    assert both == 140 < hooks.SHORT
+    assert both == 140 and notice.MOST_FAILED * both < hooks.SHORT
+
+
+# A change that was cut, and that no run has told of.
+
+CUT = "after it had begun to change Sync's database."
+
+
+def going_back(host, tmp_path):
+    """The calls of a run that goes back, from the one that puts the database back."""
+    whole = sends(again(host, tmp_path))
+    run(not_well(whole))
+    first = next(n for n, each in enumerate(whole.calls) if "restore" in each.argv)
+    return range(first, len(whole.calls))
+
+
+def cut_at(host, tmp_path, how, at):
+    """The server after a run that was cut ``how`` at the call ``at``."""
+    made = sends(not_well(again(host, tmp_path)))
+    made.at, made.how = at, how
+    with contextlib.suppress(Killed):
+        run(made)
+    return sends(again(made, tmp_path))
+
+
+@pytest.mark.parametrize("how", ["after", "signal"])
+def test_what_to_do_after_a_shutdown_or_a_kill_is_said_once(host, tmp_path, how):
+    """A shutdown sends a signal: the run then marks the change itself, and calls no
+    hook that could say it."""
+    after = cut_at(host, tmp_path, how, going_back(host, tmp_path)[0])
+    _, said = run(after)
+    assert said.count(CUT) == 1 and "--resume" in said
+    assert "Sync stays stopped. Do not start it" in said
+    assert [name for name, _ in owed(after)] == [FAILED]
+    _, said = run(after)
+    assert CUT not in said and len(owed(after)) == 1
+
+
+def test_what_to_do_is_said_again_if_it_may_not_have_been(host, tmp_path, monkeypatch):
+    """The event is kept last."""
+    after = cut_at(host, tmp_path, "signal", going_back(host, tmp_path)[0])
+    with monkeypatch.context() as cut:
+        cut.setattr(back, "_say", lambda *_: (_ for _ in ()).throw(Interrupted(15)))
+        with contextlib.suppress(Interrupted):
+            run(after)
+    _, said = run(sends(again(after, tmp_path)))
+    assert CUT in said
+
+
+def test_a_cut_before_the_database_was_touched_is_not_said_to_have_changed_it(
+    host, tmp_path
+):
+    whole = sends(again(host, tmp_path))
+    run(whole)
+    at = [each.argv[-3:-1] for each in whole.calls].index(("on", "--keep"))
+    made = sends(again(host, tmp_path))
+    made.at, made.how = at, "signal"
+    run(made)
+    record = json.loads(made.read(paths.CHANGING))
+    assert record["failed"] and record["migrations"] == "none"
+    _, said = run(sends(again(made, tmp_path)))
+    assert "after it had begun to change Sync. Sync stays stopped. Do not" in said
+
+
+def test_an_earlier_failure_of_the_release_does_not_hide_a_cut(host, tmp_path):
+    """A person tried it once more, and then the server shut down."""
+    after = cut_at(host, tmp_path, "signal", going_back(host, tmp_path)[0])
+    fields = json.loads(after.read(paths.STATE))
+    fields["failed"] = {
+        "release": TWO.tag,
+        "time": "2020-01-01T00:00:00Z",
+        "step": "change",
+        "outcome": "rolled back",
+    }
+    after.plant(paths.STATE, json.dumps(fields).encode() + b"\n")
+    _, said = run(after)
+    assert CUT in said and len(owed(after)) == 1
+
+
+@pytest.mark.parametrize("kind", [engine.RESUME, engine.RECORD])
+@pytest.mark.parametrize("how", ["before", "after", "signal"])
+def test_a_persons_command_right_after_a_cut_keeps_the_event(host, tmp_path, how, kind):
+    """The log names both commands, so nothing else runs first."""
+    ended = 0
+    for at in going_back(host, tmp_path):
+        made = cut_at(host, tmp_path, how, at)
+        if made.stat(paths.CHANGING) is None:
+            continue
+        cut = json.loads(made.read(paths.CHANGING))["run"]
+        made.podman.healthy["config_upgrades"] = "ok"
+        if kind == engine.RECORD:
+            made.podman.flag = None
+        if run(made, kind)[0] != 0:
+            continue
+        ended += 1
+        after = sends(again(made, tmp_path))
+        next_night(after)
+        found = [(name, each) for _, name, each in sent(made) + sent(after)]
+        assert found.count((FAILED, cut)) == 1 and nothing_left(after), (at, found)
+    # A Sync that is held cannot be recorded.
+    assert ended >= (16 if kind == engine.RESUME else 6)
+
+
+def test_an_update_that_succeeded_is_never_recorded_as_failed(
+    host, tmp_path, monkeypatch
+):
+    """A signal came between its end and the removal of its record, which then fails."""
+    store = type(host.durable())
+    real, wrong = store.remove, Interrupted(15)
+
+    def remove(self, at, *given, **more):
+        if at == paths.CHANGING:
+            raise wrong
+        return real(self, at, *given, **more)
+
+    monkeypatch.setattr(store, "remove", remove)
+    with contextlib.suppress(Interrupted):
+        run(host)
+    assert json.loads(host.read(paths.CHANGING))["failed"] is True
+    after, wrong = sends(again(host, tmp_path)), OSError(errno.EIO, "I/O error")
+    _, said = run(after)
+    assert owed(after) == [] and CUT not in said
+    monkeypatch.setattr(store, "remove", real)
+    last = sends(again(after, tmp_path))
+    run(last)
+    assert sent(last) == [] and updated(last) and last.stat(paths.CHANGING) is None
+
+
+def test_an_old_sync_that_is_back_is_not_said_to_be_changed(host, tmp_path):
+    """Only the lowering of its flag was cut."""
+    whole = sends(again(host, tmp_path))
+    run(not_well(whole))
+    at = max(n for n, each in enumerate(whole.calls) if each.argv[-1] == "off")
+    made = sends(not_well(again(host, tmp_path)))
+    made.at, made.how = at, "signal"
+    run(made)
+    after = sends(again(made, tmp_path))
+    _, said = run(after)
+    assert "Sync 1.0.0 is back" in said and "had begun to change" not in said
+    assert "--record-running" in said and "Do not start it" not in said
+
+
+def test_a_failure_that_was_said_is_no_cut(host, tmp_path, monkeypatch):
+    """Only its event could not be written then."""
+    store = type(host.durable())
+    real = store.write
+
+    def write(self, at, *given, **more):
+        if at == NOTICE:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, at, *given, **more)
+
+    fails(host, "migrate", output=b"CommandError: it is broken\n")
+    with monkeypatch.context() as full:
+        full.setattr(store, "write", write)
+        run(host)
+    assert owed(host) == []
+    after = sends(again(host, tmp_path))
+    _, said = run(after)
+    assert owed(after) == [(FAILED, RUN_ID)] and "had begun to change" not in said
+
+
+# How long an event is tried.
+
+
+def test_an_event_is_tried_for_a_week_and_then_given_up(host):
+    """Three times at first, then once a day; each failure is said, and nothing else."""
+    sends(host, 1, b"no such table\n")
+    hook, begun = Hook(host), host.now()
+    tries, told_of = [], 0
+    for quarter in range(9 * 96):
+        now = begun + quarter * 900
+        hook.clock = lambda now=now: now
+        before_it = len(host.events)
+        try:
+            notice.notify(hook, told("done")) if not quarter else notice.renotify(
+                hook, told("none")
+            )
+        except HookFailed as error:
+            told_of += 1
+            assert "A later run tries again" in str(error)
+        tries += [quarter] * (len(host.events) - before_it)
+    assert tries == [0, 1, 2, *(2 + 96 * day for day in range(1, 8))]
+    assert told_of == len(tries) - 1 and nothing_left(host)
+    assert [note for note in hook.notes if "after 7 days" in note] == hook.notes[-1:]
+
+
+def test_an_event_that_fails_holds_no_newer_one_back(host):
+    """A clock that was put back does not stop the tries either."""
+    sends(host, 1)
+    hook = Hook(host)
+    with pytest.raises(HookFailed):
+        notice.notify(hook, told("done"))
+    answer = host.podman.answers["host-event"]
+
+    def takes(options, words):
+        event = json.loads(host.read(paths.EVENT))
+        kept = answer(options, words)
+        return Outcome(0, b"{}\n") if event["id"] == "2" * 16 else kept
+
+    host.podman.answers["host-event"] = takes
+    hook.run_id = "2" * 16
+    with pytest.raises(HookFailed):
+        notice.notify(hook, told("done"))
+    assert owed(host) == [(DONE, RUN_ID)] and "tried" not in host.events[-1][1]
+    sends(host, 1)
+    for _ in range(3):
+        with contextlib.suppress(HookFailed):
+            notice.renotify(hook, told("none"))
+    assert len(host.events) == 1  # The third try; then one a day.
+    hook.clock = lambda: host.now() - 10 * notice.DAY
+    with contextlib.suppress(HookFailed):
+        notice.renotify(hook, told("none"))
+    assert len(host.events) == 2
+
+
+def test_a_damaged_file_is_said_once(host):
+    host.plant(NOTICE, b"{")
+    hook = Hook(host)
+    for _ in range(3):
+        notice.renotify(hook, told("none"))
+    assert ["cannot be used" in note for note in hook.notes] == [True]
+    assert host.stat(NOTICE) is None
+
+
+def test_a_signal_while_an_event_is_kept_ends_the_run(host, monkeypatch):
+    def write(*_):
+        raise Interrupted(15)
+
+    monkeypatch.setattr(statefiles, "write_notice", write)
+    with pytest.raises(Interrupted):
+        notice.notify(Hook(host), told("done"))
+    assert sent(host) == []
+
+
+def test_a_file_that_cannot_be_read_or_removed_costs_no_record(host, monkeypatch):
+    """A read error keeps no new event back, and one that was recorded is not sent
+    again for a file that stays."""
+    store = type(host.durable())
+    real = store.remove
+
+    def remove(self, at, *given, **more):
+        if at == paths.EVENT:
+            raise OSError(errno.EIO, "I/O error")
+        return real(self, at, *given, **more)
+
+    def load(*_):
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(store, "remove", remove)
+    monkeypatch.setattr(statefiles, "read_notice", load)
+    hook = Hook(host)
+    notice.notify(hook, told("done"))
+    assert [name for _, name, _ in sent(host)] == [DONE]
+    assert host.stat(NOTICE) is None
+    assert any("cannot be read" in note for note in hook.notes)
+    assert any("was not removed" in note for note in hook.notes)

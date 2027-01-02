@@ -371,19 +371,24 @@ def barrier_off(context):
     except (Interrupted, Unfinished):
         raise
     except Exception:  # Whatever it is, a person has to know what to do.
-        if state.held(context.store):
-            context.note(f"Sync stays stopped. {HANDS_OFF} {GO_ON}")
-        elif _stopped(context):
-            context.note(
-                "Sync is stopped. Once what stopped it is put right, it can be "
-                f"started: sudo systemctl start {calls.CONTAINER}.service"
-            )
-            context.note(BY_HAND)
-            context.note(GO_ON)
-        else:
-            context.note(BY_HAND)
-            context.note(RECORD_IT)
+        say_what_to_do(context)
         raise
+
+
+def say_what_to_do(context):
+    """Say how Sync is, with its old files, and what a person can do."""
+    if state.held(context.store):
+        context.note(f"Sync stays stopped. {HANDS_OFF} {GO_ON}")
+    elif _stopped(context):
+        context.note(
+            "Sync is stopped. Once what stopped it is put right, it can be "
+            f"started: sudo systemctl start {calls.CONTAINER}.service"
+        )
+        context.note(BY_HAND)
+        context.note(GO_ON)
+    else:
+        context.note(BY_HAND)
+        context.note(RECORD_IT)
 
 
 def _stopped(context):

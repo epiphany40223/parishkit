@@ -159,7 +159,14 @@ def changing(host, migrations="none", **fields):
     for name in BOTH:
         host.podman.containers.pop(name)
     host.systemctl.active.clear()
-    return Hook(host, {"migrations": migrations, "failed": False} | fields)
+    record = {
+        "migrations": migrations,
+        "failed": False,
+        "run": "cut",
+        "stage": "change",
+    }
+    record |= {"from_release": ONE.tag, "to_release": TWO.tag}
+    return Hook(host, record | fields)
 
 
 FAILURE = engine.Failure("change", FAILED, "It broke.")

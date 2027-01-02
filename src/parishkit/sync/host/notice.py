@@ -9,9 +9,14 @@ that runs by then, the old one or the new (``parishkit-sync host-event``).
 (``state.unfinished``): until then Sync's database may be half migrated, or half put
 back. So while a change is left for a person, only the log and the journal say so.
 
-What is not recorded yet is kept in ``notice.json``, and each later run tries again. An
-event that was sent before is recorded only once. One that the release that runs does
-not take is never sent again.
+What is not recorded yet is kept in ``notice.json``, and later runs try again: each of
+the next two, then one a day, for a week (``_due``). An event that was sent before is
+recorded only once. One that the release that runs does not take is never sent again.
+One that fails holds no other back.
+
+**A change that a signal, a kill or a power cut ended** was told by nobody. The first
+run that finds it keeps its event (``untold``, ``keep``), before a person's command can
+end it.
 
 **Nothing here changes how a run ended.** Whatever fails is only said, and the one call
 of an event is bounded.
@@ -33,6 +38,9 @@ RECORDED, WRONG = 0, 2
 # character may take 12 bytes. So they stay within what ``host-event`` takes (16 KiB)
 # and what a state file may have (64 KiB).
 MOST, MESSAGE = 4, 1000
+# How often an event is tried before it is once a day, how long in all, in seconds, and
+# the most that may fail in one run, as each may take ``calls.limit``'s time.
+OFTEN, DAY, WEEK, MOST_FAILED = 3, 86400, 7 * 86400, 2
 # The engine's notice of a hand-over cut short that a later run cleared, by its step.
 HAND_OVER = "handoff"
 UNTOLD = "so far only this log and the journal say so, as Sync cannot tell anybody else"
@@ -54,21 +62,95 @@ def renotify(context, notice):
     _tell(context, notice)
 
 
-def _tell(context, notice):
-    """Keep this run's event, if it has one, and send all that are kept, oldest first;
-    whether they could be sent yet."""
+def untold(context):
+    """The record of a change that is marked failed and of which no event is kept, as no
+    run lived to tell how it ended; or None. One whose release ``state.json`` names
+    ended well, and only its record's removal failed. A damaged record is the
+    engine's to say."""
+    try:
+        record = statefiles.read_changing(context.store, paths.FILES)
+    except (FileNotFoundError, ValueError):
+        return None
+    if not record["failed"] or context.state.get("release") == record["to_release"]:
+        return None
+    told = (DID_NOT, record["run"]) in map(_name, _recall(context))
+    return None if told else record
+
+
+def was_said(context, record):
+    """Whether the run that made the change said itself how it failed: it then marked
+    the release too. Only its event is lost, as on a full disk."""
+    mark = context.state.get("failed") or {}
+    named = mark.get("release") == record["to_release"]
+    return named and mark.get("time", "") >= record["time"]
+
+
+def keep(context, record, message):
+    """Keep the event of the change of ``record``, which was left for a person."""
+    _add(
+        context,
+        _fields(
+            *(context, DID_NOT, record["run"]),
+            *(record["from_release"], record["to_release"]),
+            *(record["stage"], message, True),
+        ),
+    )
+
+
+def _add(context, new):
+    """Keep ``new`` with the others, unless it is there; all of them."""
     kept = _recall(context)
-    new = _event(context, notice)
     if new and _name(new) not in map(_name, kept):
         kept = [*kept, new][-MOST:]
         _keep(context, kept)
+    return kept
+
+
+def _tell(context, notice):
+    """Keep this run's event, if it has one, and send those that are due, the least
+    tried and then the oldest first; whether they could be sent yet."""
+    kept = _add(context, _event(context, notice))
     if not _ended(context):
         return False
-    while kept:
-        _send(context, kept[0])
-        kept = kept[1:]
+    now, failed = int(context.clock()), []
+    for event in sorted(kept, key=lambda each: _tried(each)["times"]):
+        if len(failed) == MOST_FAILED:
+            break
+        if not _due(event, now):
+            continue
+        # Counted before it is sent: a call that cannot be stopped ends the run.
+        first = min(_tried(event).get("first", now), now)
+        times = _tried(event)["times"] + 1
+        event["tried"] = {"times": times, "first": first, "last": now}
         _keep(context, kept)
+        try:
+            _send(context, event)
+        except (Interrupted, Unfinished):
+            raise
+        except Exception as error:
+            why = error_words(error)
+            if now - first < WEEK:
+                failed.append(f"{why}. A later run tries again")
+                continue
+            context.note(
+                f"{why}. It is not tried again after 7 days, so only this log has it."
+            )
+        _remove(context, paths.EVENT)
+        kept = [each for each in kept if each is not event]
+        _keep(context, kept)
+    if failed:
+        raise HookFailed(". ".join(failed))
     return True
+
+
+def _tried(event):
+    return event.get("tried", {"times": 0})
+
+
+def _due(event, now):
+    """Whether to try an event now. A clock that was put back makes it due."""
+    tried = _tried(event)
+    return tried["times"] < OFTEN or not 0 <= now - tried["last"] < DAY
 
 
 def _name(event):
@@ -80,28 +162,26 @@ def _ended(context):
     """Whether no change is left unfinished, so that Sync's database may be written."""
     try:
         return state.unfinished(context.store) is None
-    except state.Refused:
+    except (state.Refused, OSError):
         return False
 
 
 def _event(context, notice):
-    """The event of this run's update, or None if it made none. One that finds a change
-    marked failed gives that change's own: the run that made it may have been killed
-    before it could."""
-    try:
-        record = statefiles.read_changing(context.store, paths.FILES)
-    except (FileNotFoundError, ValueError):
-        record = None
-    run, before, to = context.run_id, notice.running, notice.target
+    """The event of this run's update, or None if it made none."""
     if notice.outcome == DONE:
         name = DID
     elif notice.outcome == FAILED:
         name = DID_NOT if notice.held_for_person else WENT_BACK
-    elif record is not None and record["failed"]:
-        name, run = DID_NOT, record["run"]
-        before, to = record["from_release"], record["to_release"]
     else:
         return None
+    return _fields(
+        *(context, name, context.run_id, notice.running, notice.target),
+        *(notice.step, notice.message, notice.held_for_person),
+    )
+
+
+def _fields(context, name, run, before, to, step, message, held):
+    """An event as ``host-event`` takes it."""
     updater = context.state.get("updater")
     fields = {
         "format": FORMAT,
@@ -111,42 +191,46 @@ def _event(context, notice):
         "to": to,
         "from": before,
         "updater": updater.get("release") if isinstance(updater, dict) else None,
-        "step": notice.step,
-        "message": notice.message[:MESSAGE],
-        "held": notice.held_for_person,
+        "step": step,
+        "message": message[:MESSAGE],
+        "held": held,
     }
     # ``host-event`` refuses a null: what is not known is left out.
     return {field: value for field, value in fields.items() if value is not None}
 
 
 def _send(context, event):
-    """Have the release that runs record the event; ``HookFailed`` if a later run is to
-    try again."""
+    """Have the release that runs record the event; an error if it did not."""
     what = f"recording {event['event']} of run {event['id']} on the Audit page"
     image = hostfiles.unit_image(context.store)
-    context.store.write(paths.EVENT, records.dumped(event, lambda found: None))
+    given = {field: value for field, value in event.items() if field != "tried"}
+    context.store.write(paths.EVENT, records.dumped(given, lambda found: None))
     made = calls.OneOffs(context.run_id)
     ended = made.result(context.run, "host event", what, image=image)
     answer = status(ended)
     if answer not in (RECORDED, WRONG, calls.UNKNOWN):
         why = said(ended, "podman")
-        raise HookFailed(f"{what} failed: {why}. The next run tries again")
+        raise HookFailed(f"{what} failed: {why}")
     if answer == RECORDED:
         context.note("Sync's Audit page has this update.")
     else:
         why = said(ended, "podman")
         context.note(f"{what} failed: {why}. It is not tried again.")
-    context.store.remove(paths.EVENT)
 
 
 def _recall(context):
-    """The events kept; a file that cannot be used is said, and taken for none."""
+    """The events kept; a file that cannot be used is said, and taken for none. A
+    damaged one goes, so that it is said once."""
     try:
         kept = statefiles.read_notice(context.store, paths.FILES, _problem)
     except FileNotFoundError:
         return []
+    except OSError as error:
+        context.note(f"{paths.FILES.notice} cannot be read: {error_words(error)}.")
+        return []
     except ValueError as error:
-        context.note(f"{paths.FILES.notice} cannot be used: {error}.")
+        context.note(f"{paths.FILES.notice} cannot be used: {error}. It is removed.")
+        _remove(context, paths.FILES.notice)
         return []
     return kept["events"]
 
@@ -154,16 +238,25 @@ def _recall(context):
 def _keep(context, events):
     """Keep what is not recorded yet. If that fails, as on a full disk, it is said, and
     the events are sent all the same: each is recorded only once."""
+    if not events:
+        return _remove(context, paths.FILES.notice)
     try:
-        if events:
-            fields = {"events": events}
-            statefiles.write_notice(context.store, paths.FILES, fields, _problem)
-        else:
-            context.store.remove(paths.FILES.notice)
+        fields = {"events": events}
+        statefiles.write_notice(context.store, paths.FILES, fields, _problem)
     except (Interrupted, Unfinished):
         raise
     except Exception as error:
         context.note(f"{paths.FILES.notice} was not written: {error_words(error)}.")
+
+
+def _remove(context, path):
+    """Remove a file of these; if that fails it is said, and costs nothing else."""
+    try:
+        context.store.remove(path)
+    except (Interrupted, Unfinished):
+        raise
+    except Exception as error:
+        context.note(f"{path} was not removed: {error_words(error)}.")
 
 
 def _problem(fields):
@@ -172,7 +265,18 @@ def _problem(fields):
     if not isinstance(events, list) or not all(
         isinstance(each, dict)
         and all(isinstance(each.get(name), str) for name in ("event", "id"))
+        and _counted(each)
         for each in events
     ):
         return "it has no list of events"
     return None
+
+
+def _counted(event):
+    """Whether what is noted of an event's tries is in its form."""
+    if "tried" not in event:
+        return True
+    tried, names = event["tried"], ("times", "first", "last")
+    return isinstance(tried, dict) and all(
+        isinstance(tried.get(name), int) for name in names
+    )

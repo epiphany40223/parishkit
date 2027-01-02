@@ -1870,12 +1870,14 @@ updater still refuses, so a host that took it over stays as it was.
     ([Q1](#questions-for-the-administrator)), and until then automatic installing is off
     by default.
   - **No record is written before the change has come to its end,** as Sync's database may
-    be half migrated until then. What is not recorded yet waits in `notice.json`, and each
-    later run tries again.
-  - **A record that can't be written never makes an update fail**, and no lock is kept for
-    it: the engine only logs what goes wrong here, and the call has its limit.
+    be half migrated until then. What is not recorded yet waits in `notice.json`. It is
+    tried three times, then once a day, and given up after 7 days.
+  - **A record that can't be written never makes an update fail**: the engine only logs what
+    goes wrong here. The updater keeps its locks meanwhile, for 140 s at most for one event
+    and 300 s in all.
   - **A stop of the server while an update goes back** leaves Sync held for a person. The
-    log of the next run names that case first, and then what to do.
+    log of the next run names that case, and then what to do. Its event is kept before
+    anything else, also by `--resume` and `--record-running`.
 - [ ] 13.5b **The Dashboard tells of an update that failed** (about 550; needs 13.5;
   shared paths: `deploy/sync/`; `Refs #2226`). Sync's quadlet mounts the status file's
   directory read-only. The installer makes it, and each tool that starts Sync looks for it

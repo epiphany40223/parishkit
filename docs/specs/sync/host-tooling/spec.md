@@ -2605,19 +2605,32 @@ one that went back. A run that changed nothing is not there.
 - **What is not recorded yet is in `notice.json`**, the newest four at most. It is written
   before the one-off is asked, so a run that is cut there loses nothing. An event may be
   sent twice, and Sync records it once.
-- **A change whose run was killed** is kept by the run that finds it marked failed, with
-  the ID and the releases of the run that made it.
+- **A change that was cut** (the server shut down, or the run was killed) had no run to
+  tell of it. The next run that finds it marked failed keeps its event, with the ID and the
+  releases of the run that made it. That comes first also in `--resume` and
+  `--record-running`, which the log tells a person to run, as they may end the change. A
+  change whose release `state.json` names ended well, and is no failure.
 - **A release that does not take an event** (status 2 or 4) is not asked again, and the log
-  says so once. After any other end the next run tries again.
+  says so once. After any other end, each of the next two runs tries again, then one a day.
+  After 7 days the event is given up, with one line in the log. An event that fails holds
+  no other back: the least tried goes first, then the oldest.
 - **Nothing here changes how an update ended.** Every failure is only logged, at the
-  journal's `crit`. One event takes 140 s at most, with its container's removal, and the
-  hook 300 s in all.
+  journal's `crit`. One event takes 140 s at most, with its container's removal. At most
+  two may fail in one run, and the hook has 300 s in all. The updater keeps its locks
+  meanwhile.
+- **A signal while an event is recorded** ends the run with the signal's exit status, though
+  the update is done. The next run sends the event.
+- **A `notice.json` that is damaged** is said once and removed. Of one that the disk cannot
+  give, the events may be lost.
 - **Two ends are in the log alone:** an update that the next run undid, as that run goes on
   with its own, and one whose run was cut after its end but before `notice.json` was there.
 
 **The log names the case** that a cut left for a person: the server was stopped or
-restarted, or the update killed, while the database changed or went back. Then it says
-whether Sync stays stopped, and what to do.
+restarted, or the update was stopped or killed, after it had begun to change Sync's
+database. Then it says whether Sync stays stopped, and what to do. The first run that finds
+the change says it, once. After a shutdown that is the first hook of that run (`back.cut`):
+the engine marks such a change failed itself, and never asks `undo`. If only the end of
+going back was cut, the log says that the old Sync is back.
 
 ### Cleaning up, room and releases
 

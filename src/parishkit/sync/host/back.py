@@ -28,10 +28,22 @@ somebody can lower the flag until then.
 release's again. Each step looks at what is there, so it can be done again.
 """
 
-from parishkit.hosttools.hooks import FAILED, HookFailed
+from parishkit.hosttools.hooks import FAILED, Context, HookFailed, Release
+from parishkit.hosttools.output import error_words
 from parishkit.hosttools.supervise import Interrupted, Unfinished
 
-from . import barrier, calls, change, hostfiles, oneoff, paths, snapshot, state, units
+from . import (
+    barrier,
+    calls,
+    change,
+    hostfiles,
+    notice,
+    oneoff,
+    paths,
+    snapshot,
+    state,
+    units,
+)
 
 # The limits of these hooks, in seconds, which tests add up.
 LIMITS = {"undo": 1750.0, "rollback": 11700.0}
@@ -39,8 +51,8 @@ TOOL = "sudo parishkit-sync-update"
 RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HELP}"
 
 CUT = (
-    "The server was stopped or restarted, or the update was killed, while the update "
-    "changed Sync's database or went back."
+    "The server was stopped or restarted, or the update was stopped or killed, after "
+    "it had begun to change"
 )
 
 
@@ -121,21 +133,61 @@ def undo(context):
         raise
 
 
+def cut(context):
+    """Say of a change that was left for a person what to do, if no run has told how it
+    ended, and keep that for Sync's Audit page (``notice.untold``).
+
+    The shared engine marks a change failed itself when a signal stops it, as when the
+    server shuts down, and then calls no hook. So the first hook of the next run says
+    it, whichever run that is. Whatever fails here is only said."""
+    try:
+        record = notice.untold(context)
+        if record is None:
+            return
+        old, new = (
+            Release(
+                *(record[f"{side}_{each}"] for each in ("release", "version", "image"))
+            )
+            for side in ("from", "to")
+        )
+        if notice.was_said(context, record):
+            message = "The update did not finish. The server's update log says why."
+            notice.keep(context, record, message)
+            return
+        _for_a_person(
+            Context(
+                *(context.run_id, old, new, context.state, record, context.run),
+                *(context.report, context.note, context.store, context.clock),
+            )
+        )
+    except (Interrupted, Unfinished):
+        raise
+    except Exception as error:
+        context.note(f"What to do about the last update: {error_words(error)}.")
+
+
 def _for_a_person(context):
-    """Say what to do about a change that was cut once its database was touched. If the
-    old release's unit is there and the hold is not, all of that release is back: the
-    hold goes last."""
+    """Say what to do about a change that was cut and is for a person, and then keep its
+    event, so that a run that is cut between the two says it again."""
+    touched = context.record["migrations"] != "none"
+    what = f"{CUT} {"Sync's database" if touched else 'Sync'}."
+    _say(context, what)
+    notice.keep(context, context.record, what)
+
+
+def _say(context, what):
+    """If the old release's unit is there and the hold is not, all of that release is
+    back: the hold goes last. Else ``what`` was cut, and how to go on."""
     if not state.held(context.store) and _installed(context) == context.running.image:
         context.note(
             f"Sync {context.running.version} is back, with its files and its database: "
             "only the end of going back was cut."
         )
-        context.note(barrier.BY_HAND)
-        context.note(barrier.RECORD_IT)
+        barrier.say_what_to_do(context)
         return
     stays = _stays(context)
     context.note(
-        f"{CUT} {stays + ' ' if stays else ''}To go on with the update, {RESUME}"
+        f"{what} {stays + ' ' if stays else ''}To go on with the update, {RESUME}"
     )
 
 
