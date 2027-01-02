@@ -779,8 +779,9 @@ its module's schema. The example's fields are illustrative; the
     not shown.
   - It says that a Preview saves nothing, or that it tried what is saved now,
     who asked for it and when it ended. It is shown for a day.
-  - It says so if the form was not drawn for it: to another administrator,
-    or after a reload, the form shows what is saved, and not what was tried.
+  - If the form was not drawn for it, it says that the form may show other
+    settings: to another administrator, or after a reload, the form shows
+    what is saved, and not what was tried.
   - It names people, so an answer with a Preview in it is `no-store`, and the
     panel is emptied as the page is left: a page back from the back/forward
     cache reads it again, which needs a session.

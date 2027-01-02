@@ -320,13 +320,13 @@ def test_the_form_is_not_taken_for_what_another_tried(page, rule):
     expect(other).to_be_hidden()
     ask_by_another(rule, notify="records@example.org")
     expect(other).to_be_visible(timeout=65_000)
-    expect(other).to_contain_text("This Preview tries other settings")
+    expect(other).to_contain_text("other settings than this Preview tries.")
     expect(line).to_contain_text(f"{PAT}'s Preview")
     page.locator(NOTIFY).fill("more@example.org")
     expect(since).to_be_hidden()
     end(2)
     expect(result).to_contain_text("Adds\xa02", timeout=15_000)
-    expect(other).to_contain_text("This Preview tried other settings")
+    expect(other).to_contain_text("other settings than this Preview tried.")
     expect(line).to_have_text("")
     page.locator(NOTIFY).fill(OURS)
     page.locator(BUTTON).click()
@@ -366,21 +366,26 @@ def test_one_of_another_page_has_a_link(page, app, rule):
 
 def test_a_page_that_is_left_keeps_no_names(page, rule):
     """The browser may keep the page as it is for Back. Then the panel reads
-    itself again."""
+    itself again, and the page is where it was."""
     press(page)
-    end()
+    end(50)
     result = page.locator("section.cf-preview")
     expect(result).to_contain_text("person-0@example.org", timeout=15_000)
+    page.locator("#cf-preview-run").scroll_into_view_if_needed()
+    at = page.evaluate("window.scrollY")
+    assert at > 1000
     page.evaluate(
         "() => window.dispatchEvent("
         "new PageTransitionEvent('pagehide', { persisted: true }))"
     )
-    expect(result).to_have_count(0)
+    expect(result).to_have_text("")
+    assert page.evaluate("window.scrollY") == at
     page.evaluate(
         "() => window.dispatchEvent("
         "new PageTransitionEvent('pageshow', { persisted: true }))"
     )
     expect(result).to_contain_text("person-0@example.org")
+    assert page.evaluate("window.scrollY") == at
     expect(page.locator(NOTIFY)).to_have_value(OURS)
 
 

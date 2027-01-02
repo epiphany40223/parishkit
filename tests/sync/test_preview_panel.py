@@ -16,6 +16,7 @@ from parishkit.sync.modules import storage
 from parishkit.sync.modules import views as module_views
 
 from .planned_jobs import DOWNLOAD, GROUPS, turn_on
+from .revisions import rewrite_revision
 from .runs_states import FakeLoop
 from .test_modules_table import SCRIPT, body, words
 from .test_modules_unions import sent
@@ -151,6 +152,10 @@ def test_no_browser_keeps_the_other_answers_with_a_preview(signed_in, rule, loop
             f"/runs/{run.pk}/cancel/", {"started": "no"}, headers=region
         )
         assert answer.status_code == 200 and KEPT in answer["Cache-Control"]
+    turn_on(DOWNLOAD, GROUPS)
+    for press in ("run", "turn-on"):
+        answer = signed_in.post(f"/runs/{GROUPS.module}/{GROUPS.job}/{press}/")
+        assert answer.status_code == 200 and KEPT in answer["Cache-Control"]
     for page in ("/runs/past/", f"/runs/{run.pk}/"):
         answer = signed_in.get(page)
         assert answer.status_code == 200 and KEPT in answer["Cache-Control"]
@@ -162,11 +167,17 @@ def test_a_page_says_when_its_form_is_not_what_was_tried(signed_in, rule, url, l
     pressed = body(tell(signed_in, url, notify="office@example.org"))
     assert OTHER.findall(pressed) == [" hidden"]
     html = signed_in.get(url).content.decode()
-    assert OTHER.findall(html) == [""] and "This Preview tries other" in html
+    assert (
+        OTHER.findall(html) == [""]
+        and "other settings than this Preview tries." in html
+    )
     finish(Run.objects.get(), added=1)
     html = signed_in.get(url).content.decode()
-    assert OTHER.findall(html) == [""] and "This Preview tried other" in html
-    assert html.index("This Preview tried") < html.index("A Preview saves nothing")
+    assert (
+        OTHER.findall(html) == [""]
+        and "other settings than this Preview tried." in html
+    )
+    assert html.index("than this Preview tried") < html.index("A Preview saves nothing")
     saved = sent(pressed)
     html = body(signed_in.post(url, saved, follow=True))
     assert OTHER.findall(html) == [" hidden"]
@@ -214,6 +225,113 @@ def test_out_of_date_is_said_once_the_settings_have_changed(signed_in, rule, url
     storage.save(GROUPS.module, {"leader_roles": ["Chair"]}, actor=PAT, base=module)
     html = signed_in.get(url).content.decode()
     assert "Out of date" in html and words_ in html and ">Finished" not in html
+
+
+def test_out_of_date_follows_the_record_itself(signed_in, rule, url, loop):
+    """A save of it, and not one that put back what the Preview tried."""
+    tell(signed_in, url)
+    finish(Run.objects.get(), added=1)
+    for notify, badge in (("a@example.org", "Out of date"), ("", "Finished")):
+        base = storage.record_base(GROUPS.module, rule)
+        data = {**RULE, "notify": notify}
+        storage.save_record(GROUPS.module, "rules", rule, data, actor=PAT, base=base)
+        html = signed_in.get(url).content.decode()
+        assert f"</svg>{badge}</span>" in html, badge
+        assert ("It tried what is saved now." in html) == (badge == "Finished")
+
+
+def test_out_of_date_follows_the_module_on_its_own_page(signed_in, rule, loop):
+    """Any save of it, as its Preview tries every rule. The form's token there
+    is that of the module's own settings, and not the newest revision's."""
+    page = f"/modules/{GROUPS.module}/"
+    html = body(tell(signed_in, page))
+    base = storage.module_base(GROUPS.module)
+    assert base != storage.newest(GROUPS.module).number
+    assert f' data-saved="{base}"' in html
+    finish(Run.objects.get(), added=1)
+    assert "Out of date" not in signed_in.get(page).content.decode()
+    more = {**RULE, "group": "choir@example.org"}
+    storage.add_record(GROUPS.module, "rules", more, actor=PAT)
+    assert "</svg>Out of date</span>" in signed_in.get(page).content.decode()
+
+
+def test_one_that_failed_says_so(signed_in, rule, url):
+    """In words and by its kind, with whether the form is what it tried. One
+    that was cancelled needs none of that."""
+    run = ask(rule, "admin@example.org")
+    step = queue.start_next(run.queued_at, 1)
+    queue.finish(step, "failed", timezone.now(), reason="ParishSoft gave no answer.")
+    html = body(signed_in.get(url))
+    assert "The Preview couldn't finish</p>" in html
+    assert 'data-said="The Preview couldn\'t finish." data-kind="error"' in html
+    assert "ParishSoft download: ParishSoft gave no answer." in html
+    assert OTHER.findall(html) == [""]
+    queue.cancel(ask(rule, "admin@example.org"), PAT, timezone.now())
+    html = body(signed_in.get(url))
+    assert 'data-said="The Preview was cancelled." data-kind=""' in html
+    assert "The Preview was cancelled</p>" in html and OTHER.findall(html) == []
+
+
+def test_damaged_settings_keep_the_panel(signed_in, rule, loop):
+    """The page has no form then to tell the Preview from."""
+    page = f"/modules/{GROUPS.module}/"
+    tell(signed_in, page)
+    revision = storage.newest(GROUPS.module)
+    revision.document["rules"] = "none"
+    rewrite_revision(revision)
+    answer = signed_in.get(page)
+    html = body(answer)
+    assert answer.status_code == 200 and 'id="cf-form"' not in html
+    assert "Next in line" in html and OTHER.findall(html) == [" hidden"]
+
+
+def test_a_form_fits_only_the_run_that_tries_it():
+    """Or what is saved, when the Preview tries that."""
+    fits = module_views.shows_what_it_tries
+    shown = {"each": {"run": Run(pk=7)}, "saved": False}
+    assert fits({"tried": 7, "refused": True}, shown)
+    assert not fits({"tried": 6, "refused": True}, shown)
+    assert not fits({"tried": None, "refused": False}, shown)
+    assert fits({"tried": None, "refused": False}, shown | {"saved": True})
+
+
+def test_the_whole_panel_of_one_that_finished(signed_in, rule, url):
+    """Its job's own words, its list, open, and for how long it is shown."""
+    result = finish(ask(rule))
+    html = signed_in.get(url).content.decode()
+    assert "<details" not in html.split('id="cf-preview-region-h"')[1]
+    assert "This would change nothing</p>" in html
+    result.changes, result.dropped = [["Add", "a", ""], ["Add", "b", ""]], 1200
+    result.save()
+    own = result.run.steps.get(module=GROUPS.module)
+    own.summary = "The group would have 55 members."
+    own.save()
+    html = signed_in.get(url).content.decode()
+    assert "Makes\xa01,202 changes</p>" in html
+    assert "The group would have 55 members.</p>" in html
+    assert '<details class="cf-preview-list" open>' in html
+    assert "Shown for a day." in html
+    assert "data-cf-preview-since hidden>" in html
+
+
+def test_the_button_keeps_what_else_is_in_the_way(signed_in, rule, url, monkeypatch):
+    """The credential that is missing, for when the Preview under way has
+    ended, and a locked form's own reason, without a link to Runs."""
+    monkeypatch.setattr(previews, "missing_credential", lambda *_: "No key.")
+    html = signed_in.get(url).content.decode()
+    assert 'data-lacking="No key." data-reason-prerequisite="No key."' in html
+    ask_ = previews.refusal
+    monkeypatch.setattr(previews, "refusal", lambda *_: None)
+    run = ask(rule)
+    monkeypatch.setattr(previews, "refusal", ask_)
+    html = signed_in.get(url).content.decode()
+    assert 'data-lacking="No key." data-reason-prerequisite="Your' not in html
+    assert f'data-lacking="No key." data-reason-prerequisite="{PAT}' in html
+    monkeypatch.setattr(module_views, "lock_reason", lambda _: "Locked.")
+    html = signed_in.get(f"/modules/{GROUPS.module}/").content.decode()
+    assert f"(run {run.pk})" in html  # it is under way, elsewhere
+    assert 'data-reason-prerequisite="Locked." aria-disabled="true"' in html
+    assert re.search(r'id="cf-preview-runs"[^>]* hidden>', html)
 
 
 def test_a_list_that_was_cut_says_so(signed_in, rule, url):

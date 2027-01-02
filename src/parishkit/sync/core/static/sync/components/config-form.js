@@ -726,12 +726,15 @@
   /**
    * On leaving the page: the browser may keep it as it is, and Back would
    * show the people in the panel to whoever is there then. The panel reads
-   * itself again when the page comes back, which needs a session.
+   * itself again when the page comes back, which needs a session. Its box
+   * stays as it is, so that the browser finds the place on the page again.
    */
   function forgetPreview() {
     var region = document.getElementById("cf-preview-region");
-    if (region && region.querySelector(".cf-preview")) {
-      region.replaceChildren();
+    var panel = region && region.querySelector(".cf-preview");
+    if (panel) {
+      panel.style.height = panel.getBoundingClientRect().height + "px";
+      panel.replaceChildren();
       region.pkShown = null; // so that sync.js draws the same answer again
     }
   }
