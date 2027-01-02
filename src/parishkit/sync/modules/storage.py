@@ -897,8 +897,9 @@ class Draft:
 
 def draft(edit: Edit) -> Draft:
     """What a save of this change would store. Refused as the save would be,
-    and also where a save may leave problems that another part has
-    (``toward_valid``), as no job runs with those."""
+    and also where a save may leave problems that were there before
+    (``toward_valid``), as no job runs with those: what the form shows is
+    marked there, as an edit of its own would be, and the rest is named."""
     with transaction.atomic():
         latest, _, document, _ = applied(
             edit.name, edit.apply, kind=edit.kind, items=edit.items
@@ -907,6 +908,13 @@ def draft(edit: Edit) -> Draft:
     try:
         validated(manifest, tree, copy.deepcopy(document))
     except Invalid as error:
+        own = of_part(error, document, tree, edit.record)
+        if own:
+            raise Invalid(
+                {path: error.errors[path] for path in own},
+                {path: error.types[path] for path in own},
+                document=error.document,
+            ) from None
         fields = ", ".join(schema.titled(path, tree) for path in error.errors)
         raise Refused(
             "invalid_config",
@@ -915,6 +923,36 @@ def draft(edit: Edit) -> Draft:
         ) from None
     mark = fingerprint(edit.name, document, edit.record)
     return Draft(edit.name, edit.record, document, latest.number, mark)
+
+
+def of_part(error: Invalid, document: dict, tree: schema.Node, record: str) -> list:
+    """The paths of the problems in one record, or in the module-level fields
+    if it is empty: what one form shows."""
+    collections = schema.collections(tree)
+    own = []
+    for path in error.errors:
+        name, _, rest = path.partition(".")
+        if name not in collections:
+            if not record:
+                own.append(path)
+            continue
+        place = rest.partition(".")[0]
+        if record and place.isdigit():
+            items = items_of(document, name)
+            if int(place) < len(items) and schema.id_of(items[int(place)]) == record:
+                own.append(path)
+    return own
+
+
+def saved_mark(name: str, record: str = "") -> str:
+    """The ``fingerprint`` of what is saved now, read as a save reads it: with
+    the defaults of fields that an update has added since (``renormalized``).
+    A document whose shape is broken has the mark of what is stored."""
+    manifest, tree, latest = registry.get(name), registry.tree(name), newest(name)
+    document = latest.document
+    if structurally_sound(manifest, document) is None:
+        document, _, _ = renormalized(manifest, tree, latest)
+    return fingerprint(name, document, record)
 
 
 def fingerprint(name: str, document: dict, record: str = "") -> str:

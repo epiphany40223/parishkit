@@ -31,6 +31,7 @@ class Migration(migrations.Migration):
                 ("record", models.CharField(blank=True, default="", max_length=200)),
                 ("number", models.PositiveIntegerField()),
                 ("mark", models.CharField(max_length=64)),
+                ("stuck_at", models.DateTimeField(blank=True, null=True)),
                 ("changes", models.JSONField(blank=True, default=list)),
                 ("dropped", models.PositiveIntegerField(default=0)),
                 (

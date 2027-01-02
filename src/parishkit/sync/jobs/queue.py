@@ -16,6 +16,8 @@ A job never runs twice at once, Previews aside, and the queue stays bounded:
 
 * As a run is made, a job that is due or asked for is skipped while an
   earlier run of it waits or runs. So each has at most one such step active.
+  If that one waits only for a Preview, the job isn't skipped: it keeps its
+  place in line, once (``behind_a_preview``).
 * A producer is added to a run for its data. That it waits or runs elsewhere
   is no reason to skip it: each run makes its own data, so there is at most
   one more step of it per run above.
@@ -61,6 +63,7 @@ from .models import (
     JobCrashes,
     Kind,
     PreviewDocument,
+    PreviewResult,
     Run,
     State,
     Step,
@@ -93,6 +96,8 @@ LEFT_RUNNING = (
     "Sync ended while it was running. It may have finished: check what it did "
     "before you run it again."
 )
+# The same for a Preview, which changes nothing.
+PREVIEW_LEFT = "Sync ended while it was running. Ask for it again if you still need it."
 # Why a Preview that waited through an update doesn't run (``is_outdated``).
 OUTDATED = (
     "Sync was updated while it waited, and reads these settings another way now. "
@@ -161,6 +166,13 @@ def key_of(step: Step) -> JobKey:
     return JobKey(step.module, step.job)
 
 
+def told(step: Step, words: str) -> str:
+    """What a log or a notification says of a step in the words of its job. A
+    Preview's own may name people, and are kept for a day only (``previews``).
+    A test finds every place that says such words without this."""
+    return PRIVATE if step.preview and words else words
+
+
 def title(key: JobKey, entries: dict[JobKey, Entry]) -> str:
     """A job's title, or its name once it is no longer installed."""
     return entries[key].title if key in entries else f"{key.module} {key.job}"
@@ -200,9 +212,10 @@ def synchronous(level: str) -> None:
 # ---- Making a run ------------------------------------------------------------
 
 
-def tick(now: datetime) -> Run | None:
+def tick(now: datetime, limit: int = CONCURRENCY) -> Run | None:
     """Queue one run of every job that is due, with the producers they need;
     None when none is. The caller makes sure no update is in progress.
+    ``limit`` is how many steps run at a time.
 
     The jobs whose missed time is let go are skipped steps of the same run,
     for the history, or of one that only says so. The run and the clocks
@@ -211,7 +224,7 @@ def tick(now: datetime) -> Run | None:
     zone = parish_zone()
     with flushed():
         entries = catalog.entries()
-        turns = due_jobs(entries, zone, now)
+        turns = due_jobs(entries, zone, now, limit)
         if not turns:
             return None
         due = [key for key, turn in turns.items() if not turn.let_go]
@@ -252,7 +265,7 @@ def alert(level: int, subject: str, body: str) -> None:
 
 
 def due_jobs(
-    entries: dict[JobKey, Entry], zone: ZoneInfo | None, now: datetime
+    entries: dict[JobKey, Entry], zone: ZoneInfo | None, now: datetime, limit: int
 ) -> dict[JobKey, Turn]:
     """The jobs whose schedule had a time since they were last settled, or
     that were interrupted, in the fixed order, and what becomes of each
@@ -272,10 +285,14 @@ def due_jobs(
     One with a step that waits in the queue, such as in a run that had not
     started when Sync ended, missed nothing either: that step stands for the
     times that passed. A time that comes just now is skipped as any is
-    (``weigh``).
+    (``weigh``), unless that step waits only for a Preview: then it stands for
+    this one too, and nothing is wrong with the job.
     """
     clocks = {JobKey(c.module, c.job): c for c in JobClock.objects.all()}
-    waiting = {key_of(step) for step in queued_steps() if not step.preview}
+    waiting: dict[JobKey, Step] = {}
+    for step in queued_steps():
+        if not step.preview:
+            waiting.setdefault(key_of(step), step)
     turns = {}
     for key, entry in entries.items():
         if not entry.on or entry.paused or entry.schedule is None:
@@ -302,7 +319,9 @@ def due_jobs(
         if last <= clock.settled_at and clock.interrupted == Cut.NO:
             continue
         turn = take_turn(entry.schedule, clock, last, zone, now)
-        if key not in waiting or turn == Turn():
+        if key not in waiting or (
+            turn == Turn() and not behind_a_preview(waiting[key], entries, limit)
+        ):
             turns[key] = turn
         # Never back, or the times that a clock put back shows again would run.
         clock.settled_at = max(now, clock.settled_at)
@@ -311,6 +330,21 @@ def due_jobs(
     # What is left is off, paused, no longer installed, or has no schedule now.
     JobClock.objects.filter(pk__in=[clock.pk for clock in clocks.values()]).delete()
     return turns
+
+
+def behind_a_preview(step: Step, entries: dict[JobKey, Entry], limit: int) -> bool:
+    """Whether a step that waits would have a place without the Previews that
+    run or stand before it, and nothing else keeps its run back."""
+    running = running_steps()
+    busy = [other for other in running if not other.stuck]
+    queued = list(queued_steps())
+    first = next(other for other in queued if other.run_id == step.run_id)
+    if hold_on(first, entries, running) is not None:
+        return False
+    if len(busy) >= limit:
+        return sum(not other.preview for other in busy) < limit
+    # None runs just now: one may be between two of its steps.
+    return any(other.preview and other.run_id < step.run_id for other in queued)
 
 
 def take_turn(
@@ -697,7 +731,8 @@ def settle(now: datetime, *, crashed: bool = False) -> list[Step]:
         left = running_steps()
         for step in left:
             # A stuck step's own reason says more: it was being stopped.
-            reason = None if step.stuck else LEFT_RUNNING
+            reason = PREVIEW_LEFT if step.preview else LEFT_RUNNING
+            reason = None if step.stuck else reason
             counts = crashed and not step.stuck
             finish(step, State.INTERRUPTED, now, reason=reason, crashed=counts)
         for run in Run.objects.filter(started_at__isnull=False, ended_at=None):
@@ -829,6 +864,8 @@ def stick(
         )
         if not changed:
             raise ValueError(f"step {step.pk} is not running")
+        # Its run may have no end for long, and a Preview's words go by this.
+        PreviewResult.objects.filter(run=step.run_id).update(stuck_at=now)
         step.refresh_from_db()
         paused = count_crash(step, now)
         follow(step, state, now)
@@ -882,10 +919,10 @@ def count_crash(step: Step, now: datetime) -> bool:
         skip_consumers(other, entries, now)
         end_if_done(other.run, now)
     body = (
-        f"Run {step.run_id}: {step.reason} It has now crashed, or Sync went down "
-        "while it ran, three times in a row. Sync doesn't run it by itself any more, "
-        "until you turn it back on, on the Runs page. You can still run it there by "
-        "hand, to see whether it works again."
+        f"Run {step.run_id}: {told(step, step.reason)} It has now crashed, or Sync "
+        "went down while it ran, three times in a row. Sync doesn't run it by "
+        "itself any more, until you turn it back on, on the Runs page. You can still "
+        "run it there by hand, to see whether it works again."
     )
     waiting = [
         entry.title
@@ -1003,7 +1040,7 @@ def log_skip(step: Step, reason: str) -> None:
         step=step.pk,
         source="scheduler",
     ):
-        LOGGER.warning("Skipped: %s", PRIVATE if step.preview else reason)
+        LOGGER.warning("Skipped: %s", told(step, reason))
 
 
 def waits_for_a_pause(key: JobKey, entries) -> bool:
@@ -1031,7 +1068,7 @@ def count_skip(step: Step, reason: str, now: datetime) -> None:
     # Either way round, so a clock put back can't hold alerts up for long.
     quiet = clock.alerted_at and abs(now - clock.alerted_at) < ALERT_EVERY
     if clock.skips >= SKIPS_ALERT and not quiet:
-        body = reason
+        body = told(step, reason)
         if clock.alerted_at:
             body += f" It was skipped {clock.unreported} times since the last alert."
         name = title(key, entries)

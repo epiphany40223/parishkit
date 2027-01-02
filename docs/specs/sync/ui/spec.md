@@ -555,7 +555,9 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
     none while that one is on and so has its own alert;
   - a job that could not be stopped, which stays locked until Sync is
     restarted ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is
-    turned off, as it may still be running;
+    turned off, as it may still be running. In a
+    [Preview](../jobs/spec.md#preview-runs) it blocks nothing, so its alert
+    says that it may still be running and that the jobs go on;
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;

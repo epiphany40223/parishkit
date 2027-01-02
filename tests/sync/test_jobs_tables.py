@@ -159,6 +159,7 @@ def test_no_column_can_hold_a_process_or_a_secret():
             "record",
             "number",
             "mark",
+            "stuck_at",
             "changes",
             "dropped",
         },

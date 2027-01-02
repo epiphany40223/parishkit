@@ -288,7 +288,7 @@ class PreviewResult(models.Model):
 
     It is made with the run, which says how it went, and names people, so it
     is deleted ``PREVIEW_RESULTS_KEPT`` after the run ended, and not shown
-    after that (``previews``).
+    after that (``previews.too_old``).
     """
 
     run = models.OneToOneField(
@@ -300,6 +300,9 @@ class PreviewResult(models.Model):
     # (``modules.storage.Draft``).
     number = models.PositiveIntegerField()
     mark = models.CharField(max_length=64)
+    # When a step of the run couldn't be stopped: from then on the run may have
+    # no end until Sync is restarted, and the day is counted from here.
+    stuck_at = models.DateTimeField(null=True, blank=True)
     # Each change as [what, whom, why], and how many more there were.
     changes = models.JSONField(default=list, blank=True)
     dropped = models.PositiveIntegerField(default=0)

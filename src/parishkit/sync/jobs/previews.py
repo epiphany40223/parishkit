@@ -4,15 +4,16 @@ A Preview is a run of a module's first job against edits that aren't saved.
 The queue runs it as any run. What is its own is here: its document, which goes
 with the end of the run, and its result, a list that names people.
 
-**No result is shown or kept for longer than a day.** ``shown`` asks for the
-time itself, so that it doesn't rely on ``forget_old``, which deletes: a
-database that was restored from a backup can hold old ones.
+**No result, and no word of a Preview's job, is shown or kept for longer than
+a day.** What shows them asks for the time itself (``too_old``), so that it
+doesn't rely on ``forget_old``, which deletes: a database that was restored
+from a backup can hold old ones.
 """
 
 from datetime import datetime
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from parishkit.sync import audit
 from parishkit.sync.modules import registry, storage
@@ -112,50 +113,71 @@ def under_way(module: str) -> Run | None:
 
 def keep(step: Step, changes: tuple[Change, ...], dropped: int) -> None:
     """Keep what a Preview's own job said that it would do, in the transaction
-    that records its end. Nothing if another Preview has taken its place."""
-    found = PreviewResult.objects.filter(run=step.run_id, module=step.module)
-    found.update(
+    that records its end, and not what a job said that makes its data. Nothing
+    if another Preview has taken its place."""
+    if not step.asked:
+        return
+    PreviewResult.objects.filter(run=step.run_id).update(
         changes=[[each.what, each.whom, each.why] for each in changes],
         dropped=dropped,
     )
 
 
-def is_recent(now: datetime) -> Q:
-    """The results that may be shown: those of a run that hasn't ended, or did
-    within the last day. An end that is well ahead of now was written by a
-    clock that has been put back since."""
-    return Q(run__ended_at=None) | Q(
-        run__ended_at__gt=now - PREVIEW_RESULTS_KEPT,
-        run__ended_at__lte=now + queue.CLOCK_SLACK,
-    )
+def too_old(run: Run, now: datetime) -> bool:
+    """Whether what a Preview's job said may not be shown any more: its run
+    ended more than a day ago, or had a step then that couldn't be stopped, as
+    such a run ends only with the next restart. An end that is well ahead of
+    now was written by a clock that has been put back since. A run without its
+    result has nothing to show. Never for another kind of run."""
+    if run.kind != Kind.PREVIEW:
+        return False
+    result = getattr(run, "preview_result", None)
+    if result is None:
+        return True
+    end = result.stuck_at or run.ended_at
+    first, last = now - PREVIEW_RESULTS_KEPT, now + queue.CLOCK_SLACK
+    return end is not None and not first < end <= last
+
+
+def are_old(now: datetime) -> Q:
+    """The results that ``too_old`` says it of, for the database."""
+    first, last = now - PREVIEW_RESULTS_KEPT, now + queue.CLOCK_SLACK
+    stuck = Q(stuck_at__lte=first) | Q(stuck_at__gt=last)
+    ended = Q(run__ended_at__lte=first) | Q(run__ended_at__gt=last)
+    return stuck | (Q(stuck_at=None) & ended)
 
 
 def shown(module: str, record: str, now: datetime) -> PreviewResult | None:
     """The last Preview of a record, or of the module's own settings, if it may
     be shown still."""
-    found = PreviewResult.objects.filter(is_recent(now), module=module, record=record)
-    return found.select_related("run").first()
+    found = PreviewResult.objects.filter(module=module, record=record)
+    result = found.select_related("run").first()
+    return None if result is None or too_old(result.run, now) else result
 
 
 def forget_old(now: datetime) -> int:
     """Delete the results that are too old, and say how many. It looks first,
-    as the scheduler asks in each pass and a transaction takes the lock."""
-    old = ~is_recent(now)
+    as the scheduler asks in each pass and a transaction takes the lock. One
+    whose run has a step that still goes on waits for that, which may yet say
+    something, and then nothing would find it."""
+    going = Step.objects.filter(run=OuterRef("run"), state__in=ACTIVE, stuck=False)
+    old = are_old(now) & ~Q(Exists(going))
     return forget(old) if PreviewResult.objects.filter(old).exists() else 0
 
 
 def forget(which: Q) -> int:
     """Delete these results, and what their runs' steps said in words, in case
-    a module put a name there after all. The runs stay in the history."""
+    a module put a name there after all; also those of a step that couldn't be
+    stopped, which counts as running. The runs stay in the history."""
     with transaction.atomic():
         runs = list(PreviewResult.objects.filter(which).values_list("run", flat=True))
         if runs:
             PreviewResult.objects.filter(run__in=runs).delete()
-            ended = Step.objects.filter(run__in=runs).exclude(state__in=ACTIVE)
-            ended.update(progress={}, reason="", summary="")
+            over = Step.objects.exclude(state__in=ACTIVE, stuck=False)
+            over.filter(run__in=runs).update(progress={}, reason="", summary="")
     return len(runs)
 
 
 def current_mark(module: str, record: str) -> str:
     """The mark of what is saved now, to compare a result's with."""
-    return storage.fingerprint(module, storage.newest(module).document, record)
+    return storage.saved_mark(module, record)

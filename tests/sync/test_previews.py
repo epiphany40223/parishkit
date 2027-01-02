@@ -9,11 +9,14 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from django.utils import timezone
 
+from parishkit.sync import jobs
 from parishkit.sync.audit.models import AuditRecord
-from parishkit.sync.jobs import history, previews, queue
+from parishkit.sync.jobs import alerts, history, previews, queue
 from parishkit.sync.jobs.catalog import entries
 from parishkit.sync.jobs.models import (
+    JobClock,
     Kind,
     PreviewDocument,
     PreviewResult,
@@ -29,13 +32,14 @@ from parishkit.sync.modules.models import ConfigRevision, ModuleState
 from parishkit.sync.secrets import credentials, slots
 
 from .planned_jobs import CALENDARS, DOWNLOAD, GROUPS, NOW, turn_on
+from .revisions import rewrite_revision
 from .test_jobs_scheduler import nothing_real, sent, stage  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("planned", "maintenance_flag")
 PAT, SAM = "pat@example.org", "sam@example.org"
 RULE = {"group": "lectors@example.org", "enabled": True, "notify": "", "sources": []}
 MODULE = GROUPS.module
-MINUTE, DAY = timedelta(minutes=1), timedelta(hours=24)
+MINUTE, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(hours=24)
 YAN = "Yan Example"
 CHANGES = (Change("Add a member", YAN, "Yan is a lector."),)
 # The real one, for the test of it.
@@ -118,6 +122,55 @@ def test_problems_of_another_part_refuse_it(rule, monkeypatch):
     monkeypatch.setattr(storage, "validated", fails)
     with pytest.raises(storage.Refused, match="Leader roles.*Fix them first"):
         storage.draft(edit(rule))
+
+
+def stored(**fields):
+    """Put values into the stored rule that no save would: None leaves one out."""
+    revision = storage.newest(MODULE)
+    kept = revision.document["rules"][0] | fields
+    revision.document["rules"][0] = {
+        name: value for name, value in kept.items() if value is not None
+    }
+    rewrite_revision(revision)
+
+
+def test_a_problem_that_the_record_had_before_is_marked_in_the_form(rule):
+    """A save leaves it, as it adds none. A Preview can't run with it, and it
+    isn't another part's."""
+    stored(enabled="perhaps")
+    change = edit(rule, enabled="perhaps", notify="office@example.org")
+    with pytest.raises(storage.Invalid) as wrong:
+        storage.draft(change)
+    assert list(wrong.value.errors) == list(wrong.value.types) == ["rules.0.enabled"]
+    other = {**RULE, "group": "ushers@example.org"}
+    added = storage.edit_new(MODULE, "rules", other, record_id="b" * 12)
+    with pytest.raises(storage.Refused, match="Other settings of this module"):
+        storage.draft(added)
+    whole = storage.edit_module(MODULE, {}, base=storage.module_base(MODULE))
+    with pytest.raises(storage.Refused, match="Other settings of this module"):
+        storage.draft(whole)
+
+
+def test_a_copy_is_refused_once_its_source_has_changed(rule):
+    """As its save is: the page shows the old one."""
+    data = {**RULE, "group": "ushers@example.org"}
+    base = storage.record_base(MODULE, rule)
+    new = {"record_id": "b" * 12, "source": (rule, base)}
+    assert storage.draft(storage.edit_new(MODULE, "rules", data, **new))
+    storage.save_record(
+        MODULE, "rules", rule, {**RULE, "enabled": False}, actor=SAM, base=base
+    )
+    with pytest.raises(storage.OutOfDate):
+        storage.draft(storage.edit_new(MODULE, "rules", data, **new))
+
+
+def test_a_field_that_an_update_added_makes_nothing_out_of_date(rule):
+    """What is saved is read with its default, as a save reads it."""
+    stored(notify=None)
+    assert "notify" not in storage.newest(MODULE).document["rules"][0]
+    draft = storage.draft(edit(rule))
+    assert draft.document["rules"][0]["notify"] == ""
+    assert previews.current_mark(MODULE, rule) == draft.mark
 
 
 def test_the_mark_is_of_what_would_be_saved(rule):
@@ -249,6 +302,111 @@ def test_the_words_of_a_list_are_limited(rule):
         assert len(getattr(long, name)) == TEXT[name] <= 500
 
 
+def test_one_that_left_something_behind_keeps_no_list(stage, rule):  # noqa: F811
+    """It reported success, and counts as failed."""
+    ask(rule)
+    play_out(stage(), stuck=True, reason="Left behind.", changes=CHANGES)
+    assert previews.shown(MODULE, rule, NOW).changes == []
+
+
+def test_a_list_of_the_download_is_not_the_previews(stage, rule):  # noqa: F811
+    """Only the module's own job says what would change."""
+    ask(rule)
+    play = stage()
+    play.look()
+    play.threads[-1].end(changes=CHANGES)
+    play.look(10)
+    assert previews.shown(MODULE, rule, NOW).changes == []
+
+
+# Where a log or a notification is made in words of its own, and what those are.
+OWN_WORDS = {
+    # A stop's: which limit was passed, or who cancelled it.
+    ("supervise.py", "_record"),
+    # It returns the reason, and logs how the process ended.
+    ("supervise.py", "_judge"),
+    # In the job's process: which ministry or group is missing, and for which rules.
+    ("missing.py", "reported"),
+    # It hands a stop's on, and logs a fault of its own.
+    ("supervise.py", "_supervise"),
+}
+
+
+def says(node):
+    """Whether this is a call that logs or tells something."""
+    if not isinstance(node, ast.Call):
+        return False
+    called = ast.unparse(node.func)
+    return called.startswith("LOGGER.") or called in (
+        "alert",
+        "tell",
+        "notify.send",
+    )
+
+
+def bare(node):
+    """A step's words below this that don't go through ``told``."""
+    if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("told"):
+        return
+    name = getattr(node, "attr", getattr(node, "id", None))
+    if name in ("reason", "summary") and isinstance(node.ctx, ast.Load):
+        yield ast.unparse(node)
+    for child in ast.iter_child_nodes(node):
+        yield from bare(child)
+
+
+def test_whatever_logs_or_tells_asks_first_whose_words_they_are():
+    """By the source: a function that logs or sends anything reads a step's
+    reason or summary only through ``queue.told``, whatever it does with it."""
+    found, seen = {}, set()
+    for path in sorted(Path(jobs.__file__).parent.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            if any(says(each) for each in ast.walk(node)):
+                seen.add((path.name, node.name))
+                if words := list(bare(node)):
+                    found[path.name, node.name] = words
+    assert {("loop.py", "_settle"), ("queue.py", "log_skip")} <= seen
+    assert set(found) == OWN_WORDS, found
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_no_name_is_said_wherever_it_ends(stage, sent, rule, caplog, stuck):  # noqa: F811
+    """Stopped with Sync before its end was recorded, or stuck, which is told,
+    and then found by the next start."""
+    caplog.set_level(logging.DEBUG)
+    ask(rule)
+    play = stage()
+    play.look()
+    play.threads[-1].end()
+    play.look(10)
+    words = {"reason": f"No {YAN}.", "summary": f"Added {YAN}."}
+    play.threads[-1].end(State.TIMED_OUT, stuck=stuck, **words)
+    if stuck:
+        play.look(10)
+        ((subject, body),) = sent
+        assert subject == "Google Groups sync could not be stopped in a Preview"
+        assert queue.PRIVATE in body and "All jobs go on, this one as well" in body
+        assert YAN in Step.objects.get(module=MODULE).reason
+    play.loop._say_what_is_lost()
+    stage().look()
+    assert ("before it could record" in caplog.text) is not stuck
+    assert "is interrupted. " in caplog.text
+    assert YAN not in caplog.text and YAN not in str(sent)
+
+
+def test_after_a_restart_nobody_is_told_of_a_preview(stage, sent, rule):  # noqa: F811
+    """There is nothing to check, as it changes nothing."""
+    ask(rule)
+    queue.start_next(NOW, 1)
+    turn_on(CALENDARS)
+    stage().look()
+    assert sent == []
+    step = Step.objects.get(module=DOWNLOAD.module)
+    assert step.reason == queue.PREVIEW_LEFT
+
+
 @pytest.mark.parametrize("state", [State.SUCCEEDED, State.FAILED])
 def test_no_name_reaches_the_log_or_a_notification(
     stage,  # noqa: F811
@@ -309,6 +467,98 @@ def test_a_day_after_its_end_it_is_neither_shown_nor_kept(stage, rule):  # noqa:
     assert Run.objects.get() == run
 
 
+def get_stuck(play):
+    """Its own step can't be stopped, after words with a name in them."""
+    play.look()
+    play.threads[-1].live = Live(Progress(f"At {YAN}", 1, None, "", ""))
+    play_out(
+        play, state=State.TIMED_OUT, stuck=True, reason=f"{YAN}.", summary=f"{YAN}."
+    )
+
+
+def kept():
+    """Everything that the steps say."""
+    return json.dumps(list(Step.objects.values()), default=str)
+
+
+def test_a_day_counts_for_one_that_could_not_be_stopped(stage, rule):  # noqa: F811
+    """From then on, as its run has no end until Sync is restarted. That gives
+    it no new day."""
+    ask(rule)
+    play = stage()
+    get_stuck(play)
+    at = PreviewResult.objects.get().stuck_at
+    assert previews.shown(MODULE, rule, at + DAY - MINUTE) and YAN in kept()
+    assert previews.shown(MODULE, rule, at + DAY) is None
+    play.seconds += DAY.total_seconds() - 600
+    queue.settle(play.now())
+    assert Run.objects.get().ended_at > at
+    assert previews.shown(MODULE, rule, at + DAY) is None
+    play.look(600)
+    assert not PreviewResult.objects.exists() and YAN not in kept()
+
+
+def test_without_a_restart_its_words_go_as_well(stage, rule):  # noqa: F811
+    """Though its step counts as running for as long."""
+    ask(rule)
+    play = stage()
+    get_stuck(play)
+    play.look(DAY.total_seconds())
+    assert not PreviewResult.objects.exists() and YAN not in kept()
+    step = Step.objects.get(module=MODULE)
+    assert step.stuck and step.state == State.RUNNING
+
+
+def test_the_next_one_clears_what_a_stuck_one_said(stage, rule):  # noqa: F811
+    """Or nothing would find it again."""
+    ask(rule)
+    play = stage()
+    get_stuck(play)
+    ask(rule, now=play.now())
+    assert YAN not in kept()
+
+
+def test_what_still_runs_behind_a_stuck_one_is_waited_for(stage, rule):  # noqa: F811
+    """It may yet say something."""
+    ask(rule)
+    get_stuck(stage())
+    PreviewResult.objects.update(stuck_at=NOW - 2 * DAY)
+    Step.objects.filter(module=DOWNLOAD.module).update(state=State.RUNNING)
+    assert previews.forget_old(NOW) == 0
+    Step.objects.filter(module=DOWNLOAD.module).update(state=State.SUCCEEDED)
+    assert previews.forget_old(NOW) == 1
+
+
+@pytest.mark.parametrize("stuck", [None, -DAY, -DAY + MINUTE, HOUR, HOUR + MINUTE])
+@pytest.mark.parametrize("ended", [None, -DAY, -DAY + MINUTE, HOUR, HOUR + MINUTE])
+def test_what_is_hidden_is_what_is_deleted(rule, stuck, ended):
+    """The same rule, once for a page and once for the database."""
+    run = ask(rule)
+    PreviewResult.objects.update(stuck_at=stuck and NOW + stuck)
+    Run.objects.update(ended_at=ended and NOW + ended)
+    run = Run.objects.get()
+    old = PreviewResult.objects.filter(previews.are_old(NOW)).exists()
+    assert previews.too_old(run, NOW) is old
+
+
+@pytest.mark.django_db
+def test_the_runs_own_pages_keep_to_the_day(stage, rule, signed_in):  # noqa: F811
+    """Also where nothing has deleted the words, as after a restore. The run
+    stays."""
+    run = ask(rule)
+    play_out(stage(), state=State.FAILED, reason=f"No {YAN}.")
+    now = timezone.now()
+    pages = (f"/runs/{run.pk}/", "/runs/past/")
+    for ago, there in ((DAY - HOUR, True), (DAY + HOUR, False)):
+        Run.objects.update(ended_at=now - ago)
+        for page in pages:
+            html = signed_in.get(page).content.decode()
+            assert (YAN in html) is there
+            assert "Google Groups sync" in html
+    other = Run.objects.create(kind=Kind.MANUAL, queued_at=NOW, ended_at=now - 9 * DAY)
+    assert not previews.too_old(other, now)
+
+
 def test_a_clock_that_was_put_back_keeps_none_for_long(stage, rule):  # noqa: F811
     """An end that is still to come is no reason to go on showing it."""
     ask(rule)
@@ -360,6 +610,77 @@ def test_it_never_makes_a_due_job_skipped(rule):
     due = queue.tick(NOW + timedelta(hours=1))
     assert {step.state for step in due.steps.all()} == {State.QUEUED}
     assert queue.start_next(NOW + timedelta(hours=1), 1) is None
+
+
+@pytest.mark.parametrize("limit", [1, 2])
+def test_a_job_stands_in_line_once_behind_a_long_one(rule, limit, monkeypatch):
+    """Its next times are neither skipped nor counted, nor in the history:
+    also between two steps of the Preview, and where the other place is taken
+    by another job."""
+    told = []
+    monkeypatch.setattr(queue, "alert", lambda *words: told.append(words))
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(NOW, limit)
+    ask(rule)
+    if limit == 2:
+        turn_on(DOWNLOAD, GROUPS, CALENDARS)
+        queue.run_now(CALENDARS, PAT, NOW)
+    for _ in range(limit):
+        running = queue.start_next(NOW, limit)
+    turn_on(DOWNLOAD, GROUPS)
+    step = Step.objects.get(preview=True, module=DOWNLOAD.module)
+    assert running is not None
+    first = queue.tick(NOW + HOUR, limit)
+    for hours in range(2, 6):
+        assert queue.start_next(NOW + hours * HOUR, limit) is None
+        assert queue.tick(NOW + hours * HOUR, limit) is None
+    queue.finish(step, State.SUCCEEDED, NOW + 5 * HOUR)
+    assert queue.tick(NOW + 6 * HOUR, limit) is None
+    step = queue.start_next(NOW + 6 * HOUR, limit)
+    assert step.preview and queue.key_of(step) == GROUPS
+    assert queue.tick(NOW + 7 * HOUR, limit) is None
+    clock = JobClock.objects.get(module=GROUPS.module)
+    assert (clock.skips, clock.settled_at, told) == (0, NOW + 7 * HOUR, [])
+    queue.finish(step, State.SUCCEEDED, NOW + 7 * HOUR)
+    assert queue.start_next(NOW + 7 * HOUR, limit).run_id == first.pk
+    # Behind its own run it is skipped as ever.
+    late = queue.tick(NOW + 8 * HOUR, limit)
+    assert [each.state for each in late.steps.all()] == [State.SKIPPED]
+
+
+def test_a_job_that_waits_for_more_than_a_preview_is_skipped(rule):
+    """One that stands behind it is no reason."""
+    turn_on(DOWNLOAD, GROUPS, CALENDARS)
+    queue.tick(NOW)
+    queue.run_now(CALENDARS, PAT, NOW)
+    queue.start_next(NOW, 1)
+    ask(rule)
+    queue.run_now(GROUPS, PAT, NOW)
+    due = queue.tick(NOW + HOUR)
+    reasons = {queue.key_of(each): each.reason for each in due.steps.all()}
+    assert "still waiting to start" in reasons[GROUPS]
+
+
+def test_a_stuck_one_blocks_no_run(rule, monkeypatch):
+    """And the Dashboard says what it is, not that the job can't run."""
+    monkeypatch.setattr(alerts, "of_scheduler", lambda entries: [])
+    ask(rule)
+    queue.finish(queue.start_next(NOW, 1), State.SUCCEEDED, NOW)
+    queue.stick(queue.start_next(NOW, 1), State.TIMED_OUT, NOW)
+    turn_on(DOWNLOAD, GROUPS)
+    queue.tick(NOW)
+    JobClock.objects.update(skips=3)
+    found = [(each.level, each.title) for each in alerts.standing(entries())]
+    assert found == [
+        ("warning", "Google Groups sync could not be stopped in a Preview"),
+        ("warning", "Google Groups sync was skipped three times in a row"),
+    ]
+    assert "can go ahead" in alerts.standing(entries())[1].text
+    run = queue.tick(NOW + HOUR)
+    for key in (DOWNLOAD, GROUPS):
+        step = queue.start_next(NOW + HOUR, 1)
+        assert (step.run_id, queue.key_of(step)) == (run.pk, key)
+        queue.finish(step, State.SUCCEEDED, NOW + HOUR)
 
 
 def test_it_waits_through_an_update(rule, stage, maintenance_flag):  # noqa: F811

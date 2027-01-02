@@ -377,12 +377,17 @@ counted, and it missed nothing. It runs at its next time.
   when that run ends.
 - A Preview run counts toward the maximum concurrent module runs and queues
   like any other run; the UI shows its place in the queue. So it may hold up
-  a scheduled job for its own length, but never makes it skipped.
+  a scheduled job for its own length, but never makes it skipped: while a job
+  waits only for a Preview, it stands in line once, and its next times are
+  neither skipped nor counted nor in the history.
 - **One at a time for each module**, whoever asks and whichever record it is
   of. Another is refused, and says whose is under way. Any administrator can
-  cancel it. One that could not be stopped holds up no other.
+  cancel it. One that could not be stopped holds up no other, and no run of
+  the job. It has a notification and an alert of its own, as it may still be
+  running.
 - **It is refused before it is queued** when its edits could not be saved,
-  when another part of the module's settings has to be fixed first, when the
+  when its settings or another part of the module's had a problem before that
+  a save would leave, when the
   module or one of its producers has no credential that it can use, and during
   an update.
 - **One that waits goes on after an update or a restart.** If the update
@@ -393,18 +398,27 @@ counted, and it missed nothing. It runs at its next time.
   settings) is asked for. Every administrator can see them.
   - An older one is never shown, whether or not it has been deleted yet. The
     scheduler deletes them in each pass, with the progress, reasons and
-    summaries of the run's steps. The run itself stays in the history.
+    summaries of the run's steps. The run itself stays in the history, whose
+    pages show those words no longer than that either.
+  - If a step could not be stopped, its run may have no end until Sync is
+    restarted. The 24 hours count from when that was found.
   - A backup of the database can hold them for longer, as long as the backup
     is kept. After a restore, those too old are not shown and the first pass
     deletes them.
   - A step that failed keeps no list, as it would be only the start of one.
   - The list, and what a Preview's job says in its reason and summary, go to
     no log, notification or audit record. The audit record holds who asked,
-    the run, the module and the record's id.
+    the run, the module and the record's id. A test finds every place that
+    logs or sends the words of a step.
+- **After a restart** a Preview that was running is not among the jobs that the
+  administrators are told of: it has changed nothing that they should check.
+- **It saves no revision of its edits.** As any run, it stores the defaults of
+  a module that has no config yet as that module's revision 1, its own or a
+  producer's: that is what the module runs with, and not an edit.
 - **A result is out of date** once what would be saved is no longer what was
   previewed: the record, or a module-level setting, which the job goes by too.
   A change of another record doesn't count, nor does another spelling of the
-  same values.
+  same values, or a field that an update has added with its default.
 
 ### Module API
 

@@ -10,12 +10,13 @@ from urllib.parse import urlencode
 
 from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from parishkit.sync import inplace, maintenance
 
-from . import catalog, queue, views
+from . import catalog, previews, queue, views
 from .alerts import both
 from .graph import JobKey
 from .models import Kind, Run, State, Step
@@ -90,7 +91,7 @@ def page(found, asked) -> tuple[list[Run], int | None, int | None]:
     or else the ones just ``after`` it. With it, the number to ask for newer
     ones after, and for older ones before, if there are any."""
     before, after = number(asked.get("before")), number(asked.get("after"))
-    found = found.prefetch_related("steps")
+    found = found.select_related("preview_result").prefetch_related("steps")
     rows = []
     if before is not None:
         rows = list(found.filter(pk__lt=before).order_by("-pk")[:PAGE])
@@ -126,12 +127,15 @@ def summary(run, entries, key=None) -> dict:
             counts[name] = counts.get(name, 0) + count
     asked = [queue.title(queue.key_of(step), entries) for step in steps if step.asked]
     differs = own and own.state != run.outcome
+    words = own.reason if own else reason(run, steps, entries)
+    if previews.too_old(run, timezone.now()):
+        words = ""
     return {
         "run": run,
         "title": ", ".join(asked),
         "badge": views.BADGES[result],
         "bad": result in views.BAD,
-        "words": own.reason if own else reason(run, steps, entries),
+        "words": words,
         "whole": views.BADGES[run.outcome][0].lower() if differs else "",
         "took": views.took(own or run),
         "changes": views.changes(counts),

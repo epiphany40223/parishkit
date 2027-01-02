@@ -32,7 +32,7 @@ from parishkit.sync.maintenance import maintenance_exempt
 from parishkit.sync.modules.storage import Refused
 from parishkit.sync.modules.views import actor
 
-from . import catalog, queue
+from . import catalog, previews, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, Run, State, Step
 
@@ -232,7 +232,7 @@ def why_not(key, entries, active) -> str:
 def runs(entries, updating) -> dict:
     """The runs that have started and the ones in line. With none under way,
     the last that ended stands in its place, so that its result can be read."""
-    every = Run.objects.prefetch_related("steps")
+    every = Run.objects.select_related("preview_result").prefetch_related("steps")
     unended = list(every.filter(ended_at=None).order_by("pk"))
     under_way = [run for run in unended if run.started_at is not None]
     started = under_way or last_run(every)
@@ -299,6 +299,7 @@ def shown(step, entries, run=None, waits=None) -> dict:
     else:
         badge = BADGES[step.state]
     live = scheduler.live(step.pk) if running else None
+    old = previews.too_old(run, timezone.now())
     return {
         "step": step,
         "title": queue.title(queue.key_of(step), entries),
@@ -312,7 +313,7 @@ def shown(step, entries, run=None, waits=None) -> dict:
         or bool(step.started_at and step.ended_at and step.state != State.SUCCEEDED),
         "took": took(step),
         # A reason is there only once it has ended badly; a summary if well.
-        "words": waits or step.reason or step.summary,
+        "words": waits or ("" if old else step.reason or step.summary),
         "progress": progress(step.progress) if running else None,
         "changes": changes(step.counts),
         "memory": megabytes(live.memory if live else step.peak_memory),
