@@ -1813,10 +1813,73 @@ def test_sync_tests_are_their_own_job_outside_validate():
         assert setup[name] == validate[name], name
     assert sync["steps"][0]["uses"] == validate["Check out repository"]["uses"]
     run = sync["steps"][-1]["run"]
-    assert run.startswith("python -m pytest tests ")
-    assert "--ds=parishkit.sync.settings.test" in run
-    assert "--require-no-skips" in run
+    (command,) = [line for line in run.splitlines() if "python -m pytest" in line]
+    assert '"$@"' in command
+    assert "--ds=parishkit.sync.settings.test" in command
+    assert "--require-no-skips" in command
+    # Two lanes at once (#4553). The second is the whole run without exactly
+    # the first's paths, so each test is in one of them, and in one only.
+    host, others = (
+        line.split()[2:-1]
+        for line in run.splitlines()
+        if line.startswith("lane ") and line.endswith(" &")
+    )
+    assert host == ["tests/hosttools", "tests/sync/host"]
+    assert others == ["tests", *(f"--ignore={path}" for path in host)]
+    assert all((ROOT / path).is_dir() for path in host)
+    assert run.splitlines()[-4:] == [
+        "status=0",
+        'wait "$host" || status=1',
+        'wait "$others" || status=1',
+        'exit "$status"',
+    ]
+    assert int(sync["steps"][-1]["env"]["LANE_LIMIT"]) < sync["timeout-minutes"] * 60
     assert needed_by(jobs, "sync-tests") == ["sync"]
+
+
+@pytest.mark.parametrize("failing", ["", "hosttools", "ignore", "both", "output"])
+def test_a_failure_in_either_lane_of_sync_tests_fails_it(tmp_path, failing):
+    """The step itself, as CI's bash runs it, with a pytest that only
+    answers: it waits for both lanes, and passes only if both did and the
+    output of both was kept."""
+    python = tmp_path / "python"
+    python.write_text(
+        "#!/bin/bash\n"
+        'echo "ran $*"\n'
+        'case "$FAILING: $* " in\n'
+        '  "both: "*) exit 1 ;;\n'
+        '  "hosttools: "*" tests/hosttools "*) exit 1 ;;\n'
+        '  "ignore: "*" --ignore="*) sleep 1; exit 1 ;;\n'
+        "esac\n"
+    )
+    python.chmod(0o755)
+    limit = tmp_path / "timeout"
+    limit.write_text('#!/bin/bash\necho "limit $1 $2"\nshift 2\nexec "$@"\n')
+    limit.chmod(0o755)
+    if failing == "output":
+        (tmp_path / "sed").write_text("#!/bin/bash\ncat\nexit 1\n")
+        (tmp_path / "sed").chmod(0o755)
+    step = workflow_jobs()["sync-tests"]["steps"][-1]
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step["run"]],
+        env={
+            **step["env"],
+            "FAILING": failing,
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "RUNNER_TEMP": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == (1 if failing else 0), result.stdout + result.stderr
+    for lane in ("host", "others"):
+        assert f"[{lane}] END exit " in result.stdout
+        if failing != "output":
+            assert f"[{lane}] ran -m pytest tests" in result.stdout
+            limited = f"[{lane}] limit --kill-after=30 {step['env']['LANE_LIMIT']}\n"
+            assert limited in result.stdout
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"

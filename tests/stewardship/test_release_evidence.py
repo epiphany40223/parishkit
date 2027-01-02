@@ -335,7 +335,12 @@ def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
         for step in workflow["jobs"]["sync-tests"]["steps"]
         if step.get("name") == "Sync tests"
     ]
-    command = run.split()
+    # Two lanes run it (#4553), the second with the whole of `tests` but the
+    # first's paths (tests/test_ci_affected.py): together, all of `tests`.
+    (line,) = [line for line in run.splitlines() if "python -m pytest" in line]
+    command = line[line.index("python -m pytest") : line.index(" 2>&1")].split()
+    assert command[3:6] == ['"$@"', "--basetemp", '"${RUNNER_TEMP:?}/sync-tests-$name"']
+    command[3:6] = ["tests"]
     assert command[:3] == ["python", "-m", "pytest"]
     settings = f"--ds={evidence.PRODUCT_SETTINGS['sync']}"
     assert settings in command
