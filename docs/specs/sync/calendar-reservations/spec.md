@@ -84,6 +84,9 @@ From today's tool. 1, 2 and the limit are *Proposed*, each one line in
    doesn't ask Google for cancelled ones, and neither does Sync.
 8. **A domain with other letters can be used.** Today's tool compares it as it is
    written, and Google may write it in the other form.
+9. **An event whose time zone is a folder's name,** such as "America", has a time
+   that can't be read, as with any unknown zone. On a server that takes its time
+   zones from Python's own package, today's tool stops at such an event.
 
 *Proposed:* **a run that would decline more than a set number of reservations
 answers nothing at all,** and says so. A wrong domain would otherwise decline

@@ -14,9 +14,12 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from parishkit.sync.calendar_reservations import decide as rules
+from parishkit.sync.calendar_reservations import events as event_times
 from parishkit.sync.calendar_reservations.decide import Answer, Why, decide, declined
 from parishkit.sync.calendar_reservations.events import read
+from parishkit.sync.jobs import schedule
 
+from . import calendar_tool
 from .calendar_tool import ReservationCalendar, ReservationConfig, reservation_decisions
 
 ROOM = "room@example.org"
@@ -137,11 +140,11 @@ UNREADABLE = [
     {"date": "soon"},
     {"dateTime": None},
     {"dateTime": "2027-03-04T19:00:00", "timeZone": "Nowhere/At_All"},
-    {"dateTime": "2027-03-04T19:00:00", "timeZone": "America"},  # a folder
 ]
+FOLDER = {"dateTime": "2027-03-04T19:00:00", "timeZone": "America"}
 
 
-@pytest.mark.parametrize("start", UNREADABLE)
+@pytest.mark.parametrize("start", [*UNREADABLE, FOLDER])
 @pytest.mark.parametrize("conflicts", [True, False])
 def test_an_unreadable_time_is_left_for_a_person(start, conflicts):
     event = raw(start=None) | {"start": start}
@@ -475,6 +478,24 @@ def test_difference_5_the_night_the_clocks_are_put_back():
     old, new = both([taken, event], True)
     assert [d.response for d in old] == ["accepted"]
     assert [d.answer for d in new.decisions] == [Answer.DECLINE]
+
+
+def test_difference_9_a_time_zone_that_is_a_folders_name(monkeypatch):
+    """Where the zones are a Python package's files, as on many servers, this
+    is another error than an unknown name's. Today's tool ends with it."""
+
+    def packaged(name):
+        """``ZoneInfo`` as it is there."""
+        if name == "America":
+            raise IsADirectoryError(21, "Is a directory")
+        return ZoneInfo(name)
+
+    for user in (event_times, schedule, calendar_tool):  # whichever opens zones
+        monkeypatch.setattr(user, "ZoneInfo", packaged, raising=False)
+    event = raw() | {"start": FOLDER}
+    assert one(event) == (Answer.LEAVE, Why.NO_TIME)
+    with pytest.raises(IsADirectoryError):
+        both([event], True)
 
 
 def test_difference_6_the_night_the_clocks_are_put_forward():

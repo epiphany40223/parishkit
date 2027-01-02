@@ -13,9 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from parishkit.sync.jobs.schedule import clock_words
+from parishkit.sync.jobs import schedule
 
 WAITING = "needsAction"
 DECLINED = "declined"
@@ -69,7 +68,7 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
     booker = creator.get("email") if isinstance(creator, Mapping) else None
     try:
         start, end = moment(raw["start"], zone), moment(raw["end"], zone)
-    except (KeyError, TypeError, ValueError):  # an unknown zone is a KeyError
+    except (LookupError, TypeError, ValueError):  # an unknown zone is the first
         start = end = None
     return Event(
         id=event_id,
@@ -107,7 +106,7 @@ def moment(value: Mapping[str, str], zone: tzinfo) -> datetime:
     if at.tzinfo is not None:
         return at
     named = value.get("timeZone")
-    return at.replace(tzinfo=ZoneInfo(named) if named else zone)
+    return at.replace(tzinfo=schedule.zone(named) if named else zone)
 
 
 def near(raw: Mapping[str, Any], zone: tzinfo) -> str:
@@ -125,6 +124,6 @@ def near(raw: Mapping[str, Any], zone: tzinfo) -> str:
             except (TypeError, ValueError, OverflowError):
                 continue
             # A whole day is a date alone.
-            clock = f", {clock_words(at.time())}" if len(part) > 10 else ""
+            clock = f", {schedule.clock_words(at.time())}" if len(part) > 10 else ""
             return words.format(f"{at:%b} {at.day}, {at.year}{clock}")
     return "no day or time"
