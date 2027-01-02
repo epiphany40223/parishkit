@@ -265,6 +265,7 @@ structural tests enforce.
 | `barrier` | the updater's hooks from there up to Sync's stop ([How an update waits for a job](#how-an-update-waits-for-a-job)) |
 | `change` | the updater's hooks from the change itself to its end ([The change](#the-change)) |
 | `back` | the updater's hooks that go back: `rollback` and `undo` ([Going back](#going-back)) |
+| `notice` | the updater's hooks that have Sync record how an update ended ([Telling people](#telling-people)) |
 | `published` | the updater's releases: which one runs, which to install, and its updater fetched ([The updater](#the-updater)) |
 | `update` | the updater's entry point: the parts that the shared one is given, `--check` and `--check-host` ([The updater](#the-updater)) |
 | `command` | the host command's flow, built only from the modules above |
@@ -2325,7 +2326,7 @@ The shared engine runs it ([a run](../../host-tooling/spec.md)). `before` has th
 | `change`, `start`, `page`, `health`, `resume`, `serving` | the change, and what follows it ([The change](#the-change)). No run gets there yet |
 | `schema_read` | not written yet: it refuses, and makes no call |
 | `rollback`, `undo` | bring the old release back; only `rollback` also once the database was touched ([Going back](#going-back)) |
-| `notify` | not written yet |
+| `notify`, `renotify` | have Sync record how an update ended ([Telling people](#telling-people)) |
 
 ### How an update waits for a job
 
@@ -2574,7 +2575,7 @@ failed, so the timer does not try it again.
 - **If `undo` fails,** the timer's next run tries again. In a run by hand the engine marks
   the change failed, and `--resume` is the way out.
 - **What the log says:** first that the old Sync runs again and its version, then what
-  failed. Nobody is told by a message yet (13.5).
+  failed. [Telling people](#telling-people) has what else becomes known.
 - **A signal is not a kill.** systemd sends one when the server shuts down. If it comes
   while files are copied or while it goes back, the engine finishes nothing. It marks the
   change failed, and Sync is left for a person. That takes two calls' ends at most, far
@@ -2583,6 +2584,40 @@ failed, so the timer does not try it again.
   record, which says `partial`, and the hook's `none`.
 - **A kill in a `rollback`** is for the next run's `undo`. The release is not marked as
   failed then, so the next update tries it once more.
+
+### Telling people
+
+**While Sync is held, nothing outside the update log and the journal tells anybody.**
+Sync's pages are down then, and it has no other way yet
+([Q1](../deployment/tasks.md#questions-for-the-administrator)). So no released updater may
+install by itself before there is one.
+
+`notice` puts each update on Sync's Audit page: one that ended well, one that failed, and
+one that went back. A run that changed nothing is not there.
+
+- **The release that runs by then writes the record,** the old one or the new, in a one-off
+  (`host-event`). It is the one that the installed unit names, and it takes the database
+  as it is.
+- **Nothing is written before the change has come to its end**: while `changing` is there,
+  Sync is held or something is still owed, the database may be half migrated or half put
+  back. Once a person has ended the change, the next `--resume` or the timer's next run
+  writes what is due, oldest first. (`--record-running` itself tells nobody.)
+- **What is not recorded yet is in `notice.json`**, the newest four at most. It is written
+  before the one-off is asked, so a run that is cut there loses nothing. An event may be
+  sent twice, and Sync records it once.
+- **A change whose run was killed** is kept by the run that finds it marked failed, with
+  the ID and the releases of the run that made it.
+- **A release that does not take an event** (status 2 or 4) is not asked again, and the log
+  says so once. After any other end the next run tries again.
+- **Nothing here changes how an update ended.** Every failure is only logged, at the
+  journal's `crit`. One event takes 140 s at most, with its container's removal, and the
+  hook 300 s in all.
+- **Two ends are in the log alone:** an update that the next run undid, as that run goes on
+  with its own, and one whose run was cut after its end but before `notice.json` was there.
+
+**The log names the case** that a cut left for a person: the server was stopped or
+restarted, or the update killed, while the database changed or went back. Then it says
+whether Sync stays stopped, and what to do.
 
 ### Cleaning up, room and releases
 
@@ -2620,8 +2655,7 @@ updater out. For
 own verified record must name this very image. An updater that only hands over refuses
 that mode.
 
-Nobody is told yet when a run is refused or fails: that is in the updater's log and its
-status file alone.
+A run that is refused is in the updater's log and its status file alone.
 
 **`update`** is the tool, `parishkit-sync-update`. The shared entry point reads its
 arguments, and two modes are Sync's own. Each is under a check of every call of its

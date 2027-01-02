@@ -9,7 +9,8 @@ removed, and room for the new ones. Sync goes on meanwhile.
 **The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
 handed over. Behind it are the hooks up to Sync's stop (``barrier``), the copy of its
 database (``snapshot``), and the change with what follows it (``change``). ``back``
-goes back. What reads the database's tables is not written yet.
+goes back, and ``notice`` has Sync record how an update ended. What reads the
+database's tables is not written yet.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -30,6 +31,7 @@ from . import (
     calls,
     change,
     hostfiles,
+    notice,
     oneoff,
     paths,
     preflight,
@@ -314,11 +316,6 @@ def refuses(context, *inputs):
     raise HookFailed("This updater cannot do that yet")
 
 
-def notify(context, notice):
-    """Tell nobody, and say so: a later release's updater has the way to."""
-    raise HookFailed("This updater has no way to tell anybody: see the update log")
-
-
 HOOKS = {
     "running_release": running_release,
     "images": images,
@@ -338,6 +335,7 @@ HOOKS = {
     "barrier_off": barrier.barrier_off,
     "rollback": back.rollback,
     "undo": back.undo,
-    "notify": notify,
+    "notify": notice.notify,
+    "renotify": notice.renotify,
     **dict.fromkeys(REFUSES, refuses),
 }

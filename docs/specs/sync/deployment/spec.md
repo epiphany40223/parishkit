@@ -144,9 +144,11 @@ sections below:
   `migrate` began, the start hold, if it is still there, keeps Sync
   stopped; else the new release runs in maintenance mode. The next run
   restores nothing by itself. It marks the change failed, and a person runs
-  `parishkit-sync-update --resume` or the recovery tool. How people are told
-  is [open](tasks.md#questions-for-the-administrator): nothing can tell them
-  today, since Sync sends no notifications yet and the portal may be down.
+  `parishkit-sync-update --resume` or the recovery tool. While Sync
+  is held, nothing outside the update log and the journal tells anybody: Sync
+  sends no notifications yet, and its pages are down. How people are to be told
+  is [open](tasks.md#questions-for-the-administrator), and until then automatic
+  installing stays off by default.
 - **A repair** stops Sync only if something differs, a restart is pending,
   or Sync is held or down. Cut short or failed once it has placed the start
   hold, it leaves Sync stopped, and running the installer again finishes it.

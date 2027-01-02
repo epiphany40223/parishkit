@@ -38,6 +38,11 @@ LIMITS = {"undo": 1750.0, "rollback": 11700.0}
 TOOL = "sudo parishkit-sync-update"
 RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HELP}"
 
+CUT = (
+    "The server was stopped or restarted, or the update was killed, while the update "
+    "changed Sync's database or went back."
+)
+
 
 class Stays(HookFailed):
     """Nothing goes back: ``why``. Jobs of the new release may have run, unless it never
@@ -129,7 +134,9 @@ def _for_a_person(context):
         context.note(barrier.RECORD_IT)
         return
     stays = _stays(context)
-    context.note(f"{stays + ' ' if stays else ''}To go on with the update, {RESUME}")
+    context.note(
+        f"{CUT} {stays + ' ' if stays else ''}To go on with the update, {RESUME}"
+    )
 
 
 def _installed(context):
