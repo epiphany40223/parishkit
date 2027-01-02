@@ -1088,7 +1088,7 @@ out.
 | R-REF-4 | `Installer.look`, `engine.Update.records`; `--go-back` 14.5 |
 | R-REF-5 | `Installer.look`, which refuses an older and a newer release; the walk in `resolve` finds only newer ones |
 | R-REF-6 | 14.5 |
-| R-REF-7 | Done (structural tests); the published bytes 15.2 |
+| R-REF-7 | Done (structural tests; the published bytes 15.2) |
 | R-REF-8 | 15.3 |
 | R-REF-9, 10 | Done (`runtime`); each task's own lookups |
 | R-REF-11 | 12.3, which adds a gap found here |
@@ -1105,8 +1105,8 @@ out.
 | R-OTH-12 | 13.4b, 14.5 |
 | R-OTH-15 | 15.3 |
 | R-OTH-19 | 13.3, 14.3, as restated |
-| R-OTH-20 | 15.2 |
-| R-OTH-21 | 15.2, 15.3 |
+| R-OTH-20 | Done (15.2) |
+| R-OTH-21 | Done for the release (15.2); 15.3 |
 
 ### How the hooks wait
 
@@ -1585,7 +1585,8 @@ also use; it merges outside the nightly release cutoff.
   - **The product is named, never guessed from the tag:** `--product sync`,
     before the command.
   - **The first release says that none came before it:** `--previous none`. Only
-    Sync may. The floor is `0.0.0`.
+    Sync may, and only while its floor is `0.0.0`: later, `none` would turn off
+    the check that the floor isn't newer than the release before.
 
   What later tasks need to know:
   - **15.2** writes the image's answer for `--services` from its label
@@ -1594,16 +1595,44 @@ also use; it merges outside the nightly release cutoff.
     required.
   - **A new major version of Sync** is refused until there is a file of manual
     prerequisites like Stewardship's.
-- [ ] 15.2 **The release assets** (about 850; needs 14.3b, 15.1; shared
+- [x] 15.2 **The release assets** (about 1,200; needs 14.3b, 15.1; shared
   paths: `.github/workflows/`; `Refs #2225`, `Refs #3302`).
   `sync-release.yml` builds and attests the installer, the one-command script
   (`parishkit.sync.host.bootstrap`, which gives the shared `bootstrap.Script`
   Sync's values), `release.json` and `SHA256SUMS`, each with its bundle; the
   dry run builds and checks them all. The job that signs is the job that
-  builds, as in `release.yml`. No asset holds a test module. The environment
+  builds them, as in `release.yml`. No asset holds a test module. The environment
   approval stays. The workflow also rebuilds the updater, and refuses a release
   whose image has other bytes. A test holds the record and the image to [what every
   later release keeps](spec.md#what-every-later-release-keeps). R-REF-7, R-OTH-20, 21.
+  Decided:
+  - **Signing is a job of its own,** after the one push and its approval. Nothing
+    of the image runs in it, and a re-run of it pushes nothing.
+  - **What the jobs hand on is kept for 35 days,** as long as a run can live,
+    since an approval may take 30.
+  - **A rehearsal signs the files too,** so that the first release isn't the
+    first time.
+  - **The release before is asked for, never written down.** The workflow takes
+    it from GitHub's published `sync-v` releases (`release_check.py previous`),
+    and `none` only if there is none. A draft doesn't count, and no answer is a
+    refusal.
+  - **No later job believes the first one** about the commit, the version or the
+    release before: it runs the whole development lock.
+  - **The `release` job asks once more whether a newer release is out,** since it
+    may be re-run alone. It has the right to write to the repository, so it gets no
+    checkout, and asks GitHub in a few lines of its own.
+  - **Nothing asks whether Sync's floor is published,** as `release.yml` does of
+    Stewardship's: it is `0.0.0`, which is never a release. Whoever raises it
+    adds that question.
+
+  What later tasks need to know:
+  - **10.1** adds the one-line command and the guide's link to the release's
+    notes, which the last step of `sync-release.yml` writes. Until then they name
+    the images and the command that checks one.
+  - **11.2b** adds `schema-fingerprint.json` and its bundle to the files: in
+    `release_assets.py`, in the sign job's attestations and in the last step's list.
+  - **15.3** can make a release's files with `release_assets.py` and any image's
+    digest.
 - [ ] 10.1 **The install guide** (about 250; needs 15.2; `Refs #2225`)
   `docs/guides/sync-install.md`: prerequisites; the one-command script; and
   the manual way, from a private download directory after checking the
@@ -1717,7 +1746,10 @@ updater still refuses, so a host that took it over stays as it was.
   15.2; shared paths: `.github/workflows/`; `Refs #2226`). The release workflow makes
   it with the release's image, compares an upgrade from the release before, and
   publishes it signed (HT-R-045). It is required for Sync from here on. Until then
-  every update logs "not compared".
+  every update logs "not compared". In `tools/ci/release_record.py`,
+  `check_fingerprint` still has Stewardship's name in it: it has to take the
+  product, and its refusal of a fingerprint without migrations or tables needs
+  a look for SQLite.
 - [x] 13.2a **A repair waits for the running job** (about 1,100; needs 14.3b;
   `Refs #2225`, `Refs #2226`). **It comes before the first module is installed in
   production**, since without it [a repair](#a-repair-of-a-running-sync) that stops

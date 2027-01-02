@@ -1,9 +1,11 @@
 """The Administrator's acceptances of Caddy findings for Sync's release gate
 (deploy/sync/scan-accepted.json, #2209, each reviewed by its own review_by
-date under #2497: 2026-12-16 or 2027-01-31; each entry goes when Sync
+date under #2497: 2027-01-15 or 2027-01-31; each entry goes when Sync
 re-pins to a fixed Caddy image, #2516).
 
-Each acceptance's reason rests on how Sync configures and runs Caddy, not on
+An acceptance either waits for an upstream release by the Administrator's
+decision and says only that (WAITS below), or its reason rests on how Sync
+configures and runs Caddy, not on
 Stewardship's configuration: Sync's own Caddyfile (admin off; no encode,
 log, templates or acme_server, and no import or environment placeholder
 that could bring one in) and Sync's own Caddy
@@ -275,10 +277,19 @@ def test_the_acceptances_are_exactly_what_the_gate_refuses(tmp_path):
         assert check.check_scan("caddy", report, fewer, today) == 1
 
 
+# The whole reason of an acceptance that rests on the Administrator's decision
+# alone. Its review_by and the scan's fixed version say the rest.
+WAITS = (
+    "Waits for a fixed upstream release; accepted by the Administrator's "
+    "decision of 2027-01-02 (#2516)."
+)
+
+
 def test_every_acceptance_names_its_review_by_date_and_issue():
     """Each reason names the review-by date the gate enforces, the issue
     that owns the review, and the fixed version whose re-pin (#2516)
-    removes it."""
+    removes it; or it is WAITS, word for word, with a review within two
+    weeks of its acceptance."""
     fixed = {
         (m["vulnerability"]["id"], m["artifact"]["name"], m["artifact"]["version"]): m[
             "vulnerability"
@@ -286,6 +297,13 @@ def test_every_acceptance_names_its_review_by_date_and_issue():
         for m in fixture_report()["matches"]
     }
     for entry in json.loads((ROOT / check.ACCEPTED).read_text())["accepted"]:
+        if entry["reason"] == WAITS:
+            accepted_on, review_by = (
+                datetime.date.fromisoformat(entry[key])
+                for key in ("accepted_on", "review_by")
+            )
+            assert review_by - accepted_on <= datetime.timedelta(days=14)
+            continue
         assert entry["review_by"] in entry["reason"]
         assert "#2497" in entry["reason"]
         assert "#2516" in entry["reason"]

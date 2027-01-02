@@ -12,11 +12,19 @@ releases are independent of Stewardship's (`release.yml`, `release.sh`).
    Environments), each with at least one required reviewer. Publishing
    waits for that reviewer, and refuses to start when its environment is
    missing or unprotected: a tag release needs `sync-release`, a rehearsal
-   `sync-rehearsal`.
-2. After the first push of each package (`parishkit-sync`, and
-   `parishkit-sync-rehearsal` after a rehearsal), set its visibility to
-   public in the organization's package settings, so VMs can pull without
-   a token. GHCR creates packages private.
+   `sync-rehearsal`. In each:
+   - leave "Prevent self-review" off while only one person could approve;
+   - turn off "Allow administrators to bypass configured protection rules";
+   - under "Deployment branches and tags" choose "Selected branches and tags",
+     with one rule: the tag `sync-v*` for `sync-release`, and the branch `main`
+     for `sync-rehearsal`. A workflow changed on another branch then can't use
+     them.
+2. Make sure that the organization allows public packages (its Settings,
+   Packages, Package creation).
+3. Expect the first release to stop in its `release` job: GitHub makes a new
+   package private, and no server could pull the image. Then make
+   `parishkit-sync` public (the package's settings, "Change visibility"; this
+   can't be undone), and re-run that job. Later releases need none of this.
 
 **The first release must have the command `parishkit-sync maintenance reason`** (task
 13.5a of the [deployment plan](../specs/sync/deployment/tasks.md)). A server with a release
@@ -47,8 +55,11 @@ Stewardship release or deployment window.
    version (on main it would build the last released version):
    `gh workflow run sync-release.yml --ref release-please--branches--main--components--sync -f mode=dry-run`.
    It checks the version, the locks, the evidence and the vulnerability
-   gate, builds the image, writes its SBOM and smoke-tests it, and
-   publishes nothing.
+   gate, builds the image, compares it with the commit, writes its SBOM and
+   smoke-tests it. It also makes the release's files for a trial, with the
+   image's ID in place of its digest. It signs and publishes nothing. If the
+   vulnerability gate refuses, the run still goes through the other steps, and
+   is red at its end: a release would stop at the gate.
 4. **Merge the pull request**, with the Administrator's approval, while main
    has gained only documentation since step 2: the evidence covers the
    merge, which adds only the version files and the changelog. No script
@@ -63,15 +74,56 @@ Stewardship release or deployment window.
 
    Release Please then tags the merge commit and drafts the GitHub Release.
 5. **Approve and watch** the "Sync release" run. After its checks and
-   build, the publish job waits for a `sync-release` reviewer. It pushes,
-   pulls the image back by digest and smoke-tests it under Podman, signs
-   it, attests its provenance and SBOM, verifies all three as the installer
-   will, adds `release.json` to the draft and publishes it (not marked
-   Latest). If it fails for good, first check that its draft is unpublished
-   (`gh release view TAG --json isDraft`), then leave the draft and the tag
-   and fix forward as
-   [A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)
-   says.
+   build, its `publish` job waits for a `sync-release` reviewer, for at most
+   30 days. It is the run's only approval:
+   - `publish` pushes the image, pulls it back by digest, compares it with the
+     commit and smoke-tests it under Podman;
+   - `sign` makes the release's files, signs the image, attests the image and
+     each file, and verifies everything as the installer will;
+   - `release` adds the files to the draft and publishes it (not marked
+     Latest).
+
+   If a job fails, see [below](#when-a-release-run-fails). If a newer release
+   comes out while this one waits, refuse the approval: this one would be older.
+
+### What a release publishes
+
+| File | What it is |
+| --- | --- |
+| `release.json` | The release record: both images by digest, what it upgrades from, its updater |
+| `parishkit-sync-install-X.Y.Z.pyz` | The installer |
+| `parishkit-sync-install-X.Y.Z.sh` | The one-command script, which fetches and checks that installer |
+| `SHA256SUMS` | The checksums of these three |
+| `NAME.sigstore.json` beside each of the four | The signed proof of the workflow, tag and commit that made it |
+
+The image goes to `ghcr.io/epiphany40223/parishkit-sync`, with its signature
+and its two attestations.
+
+## When a release run fails
+
+First look whether the release is published:
+`gh release view TAG --json isDraft`. A published one (`false`) stays as it
+is, and any change goes into the next version. The workflow refuses to run
+again for it.
+
+Once a newer release is out, `publish`, `sign` and `release` refuse this one. It
+stays unpublished.
+
+Otherwise:
+
+| What failed | What to do |
+| --- | --- |
+| `validate`, `build` or `publish-gate`, for a reason outside the code | Put it right, and re-run the failed jobs |
+| `publish`: the approval was refused | To ask for it again, re-run the failed jobs, within 30 days of the run's start. Otherwise release the next version |
+| `publish`, at the push | Re-run the failed jobs. An image that is there already is unsigned, and every installer refuses it |
+| `sign` | Re-run the failed jobs. It signs the same image again and pushes none |
+| Any job: "the release before X is Y, not Z" | Another release was published meanwhile. Re-run all jobs |
+| `release`: nobody can pull the image | Make the package public, and re-run the job. The first release always stops here |
+| `release`, at an upload | Re-run the job. A file that the draft already has must be the same one; if it isn't, the job stops and says what to delete |
+| The code is wrong: the comparison, the smoke test, or any fault that stays | Leave the draft and the tag, and fix forward as [A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases) says |
+
+A run can be re-run for 30 days after it started, and what its jobs hand on
+to each other is kept for 35. After that, release the next version instead.
 
 A fix only in `deploy/sync/` or Sync's locks makes no release pull request by
 itself
@@ -126,11 +178,16 @@ the same way, before the next release needs to.
 A rehearsal proves signing, the registry attestations and the
 verification commands without a release tag. It publishes only to
 `ghcr.io/epiphany40223/parishkit-sync-rehearsal`, signed with `main`'s
-identity. With the Administrator's approval:
+identity, and makes no GitHub Release. It makes, attests and checks the
+release's files too, and keeps them with the run. No installer accepts any of
+it, since `main` signed it and no tag did. The package, and lines in
+Sigstore's public log, stay. With the Administrator's approval:
 `gh workflow run sync-release.yml --ref main -f mode=rehearsal`, then
 approve the waiting `sync-rehearsal` deployment in the run. The
 "Verify as the installer will" step must pass, including its check that
-another release's identity is refused.
+another release's identity is refused. The last step of `sign` warns if nobody
+can pull the image, as after the first rehearsal: GitHub makes a new package
+private.
 
 ## Checking a release by hand
 

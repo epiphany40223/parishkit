@@ -6,6 +6,7 @@ The installer here is what the build tool makes; the one-command script is stamp
 the values that Sync's tools have.
 """
 
+import dataclasses
 import functools
 import hashlib
 import importlib.util
@@ -141,6 +142,29 @@ def test_a_later_release_still_installs_over_the_first(tmp_path):
     record = json.loads((tmp_path / "out/release.json").read_text())
     assert record["upgrade"]["min_from_version"] == "0.0.0"
     assert check(tmp_path, tag="sync-v0.2.0") == 0
+
+
+@pytest.mark.parametrize("tag", ["sync-v0.3.0", "sync-v0.4.0", "sync-v1.1.0"])
+def test_none_came_before_only_while_the_floor_is_none(
+    tmp_path, capsys, monkeypatch, tag
+):
+    """Else `none` would turn off the check that the floor isn't newer than the
+    release before."""
+    raised = dataclasses.replace(tool.SYNC, floor=lambda: "0.3.0")
+    monkeypatch.setitem(tool.PRODUCTS, "sync", raised)
+    options = ["--product", "sync", "floor", "--tag", tag, "--previous"]
+    for run in (
+        lambda: write(tmp_path, tag=tag),
+        lambda: tool.main([*options, "none"]),
+    ):
+        assert run() == 1
+        said = capsys.readouterr().out
+        assert "--previous none: the floor is 0.3.0" in said
+    assert not list((tmp_path / "out").iterdir())
+    later = {"tag": "sync-v0.4.0"}
+    assert write(tmp_path, **later, previous="sync-v0.2.0") == 1
+    assert "is newer than 0.2.0" in capsys.readouterr().out
+    assert write(tmp_path, **later, previous="sync-v0.3.0") == 0
 
 
 @pytest.mark.parametrize(

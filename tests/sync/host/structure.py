@@ -34,6 +34,8 @@ TABLE = {
     # Sync's tools, for the shared build: a command run by developers and
     # CI, never in a zipapp, as build is.
     "tools": set(words("SystemExit")),
+    # The values of its one-command script, for the shared bootstrap: the same.
+    "bootstrap": set(words("SystemExit")),
     "paths": set(words("path:/ path:/proc pathlib.PurePosixPath")),
     # One-off containers: pure logic over the run it is given; it reads a
     # program's name from its path.
@@ -194,8 +196,8 @@ OWN = {**named(PACKAGE_NAME, TABLE), **named(HARNESS_NAME, HARNESS_TABLE)}
 # Which of Sync's modules own which kinds of name, beside the shared
 # owners (``structure.RULES``).
 OWNERS = {
-    # Sync's tools, the command that runs build.
-    "exiting": {f"{PACKAGE_NAME}.tools"},
+    # Sync's tools, the command that runs build, and its bootstrap's.
+    "exiting": {f"{PACKAGE_NAME}.tools", f"{PACKAGE_NAME}.bootstrap"},
     # Sync's table of every host path its tools use.
     "holding a host path": {f"{PACKAGE_NAME}.paths"},
     # Two of them are the kernel's tables of its swap and its memory, which the

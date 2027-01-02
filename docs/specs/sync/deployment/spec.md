@@ -29,23 +29,49 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   from a slim Python base with no build tools, then pulled back from the
   registry by digest and smoke-tested under Podman behind the paired Caddy
   (`deploy/sync/smoke.sh`), before it is signed.
+- **The image's host files are the commit's:** before it is signed, the pushed image is
+  compared with the tagged commit, without running it
+  (`release_check.py image`). What it has for a host, below
+  `/usr/local/share/parishkit-sync`, is exactly the units, the Caddyfile, the
+  host command and the updater, byte for byte the commit's or built from it
+  again, all root's; and its labels name this version, commit and Caddy image.
+  The application in the image, the contents list and the scan are only as good
+  as the build job, which runs third-party tools.
+- **One job pushes, another signs.** The job that signs never has the image
+  and runs nothing of it, only the commit's own tools, GitHub's actions and
+  `cosign`. Whatever goes from one job to another is compared with a job
+  output before it is used: the image by its ID, each file by its sha256.
+- **The commit is GitHub's word.** The first job runs the whole development
+  lock, and a bad package there could name another commit. So each later job
+  takes the commit that the run was started for, and works the version and the
+  release before it out again, without packages (`release_check.py again`).
+- **Once published, never again:** a run for a published tag is refused,
+  before its build, its push and its signature. A release must also be newer
+  than every published one, which is asked again at the push, at the
+  signature and right before it is published, since an approval or a re-run may
+  come long after another release.
 - **Proof without a release:** a dispatch in `dry-run` mode runs every
-  check, the build, the vulnerability gate, the SBOM and the smoke test, and
-  holds no permission to publish or sign. A dispatch in `rehearsal` mode, on
-  `main` only, publishes to `ghcr.io/epiphany40223/parishkit-sync-rehearsal`
-  with `main`'s identity and runs the verification below.
+  check, the build, the vulnerability gate, the SBOM and the smoke test,
+  makes the release's files for a trial, and holds no permission to publish or
+  sign. If the vulnerability gate refuses, a dry run alone goes on, so that one
+  run shows every step, and then fails with the gate as its reason; the image
+  it uploads has a name that no later job reads, and is kept for a day. In any
+  other run the gate ends the build job at once. A dispatch in `rehearsal`
+  mode, on `main` only, publishes to
+  `ghcr.io/epiphany40223/parishkit-sync-rehearsal` with `main`'s identity,
+  attests the release's files with it too, and runs the verification below.
 - **Approval to publish:** a release waits for a reviewer in the
   `sync-release` environment, a rehearsal in `sync-rehearsal`; publishing
   refuses to start when that environment is missing or has no required
   reviewer, since GitHub would otherwise create it unprotected.
 - **GitHub Release:** Release Please drafts one for each tag; the workflow
   completes and publishes it, never marked Latest (that stays
-  Stewardship's), with `release.json` naming `version`, `sync_image` and
-  `caddy_image`, each by digest. Before the first release it becomes the
-  shared [release record](../../host-tooling/spec.md#the-release-record),
-  which also says what the release upgrades from and which updater its image
-  carries, and the other
-  [release assets](../../host-tooling/spec.md#release-assets) join it.
+  Stewardship's), once anybody can pull its image without a login. Its
+  [release assets](../../host-tooling/spec.md#release-assets) are the
+  [release record](../../host-tooling/spec.md#the-release-record)
+  `release.json`, the installer, the one-command script and `SHA256SUMS`, each
+  with its build-provenance attestation as a Sigstore bundle beside it
+  (`deploy/sync/release_assets.py`).
 - **Signature and attestations:** the release workflow adds a keyless
   Sigstore signature, a build-provenance attestation and an SBOM attestation,
   all **pushed to the registry**, so a VM can verify without a GitHub token.
@@ -89,8 +115,9 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
   configuration), not from a tag, and Caddy is pulled and run by that
   digest. It must equal `release.json`'s `caddy_image`.
 - The release workflow runs these same commands on the image it just
-  pushed, and checks that a different release's identity is refused, before
-  any GitHub Release names it.
+  pushed, checks each of the release's files against its bundle and the
+  record against the image, and checks that a different release's identity is
+  refused, before any GitHub Release names it.
 
 Tested on 2026-10-25: `cosign` accepted a GitHub Actions keyless-signed
 image with the correct workflow identity and rejected it with a wrong one.

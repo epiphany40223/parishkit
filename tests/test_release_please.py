@@ -1239,6 +1239,37 @@ RECORD = (
 )
 
 
+# Sync's own (task 15.2 of docs/specs/sync/deployment/tasks.md), which has no
+# schema fingerprint yet.
+SYNC_INSTALLER = "parishkit-sync-install-1.2.3.pyz"
+SYNC_SCRIPT = "parishkit-sync-install-1.2.3.sh"
+SYNC_FILES = (
+    "release.json",
+    SYNC_INSTALLER,
+    SYNC_SCRIPT,
+    "SHA256SUMS",
+    "release.json.sigstore.json",
+    f"{SYNC_INSTALLER}.sigstore.json",
+    f"{SYNC_SCRIPT}.sigstore.json",
+    "SHA256SUMS.sigstore.json",
+)
+
+
+def sync_file(asset, image="x"):
+    """As record_file, for a file of Sync's release."""
+    if asset == "release.json":
+        return json.dumps({"sync_image": image, "caddy_image": "c"}) + "\n"
+    return f"{asset}\n"
+
+
+def sync_sums(image="x"):
+    """The sign job's output: each file's sha256, as sha256sum prints them."""
+    return "\n".join(
+        f"{hashlib.sha256(sync_file(asset, image).encode()).hexdigest()}  {asset}"
+        for asset in sorted(SYNC_FILES)
+    )
+
+
 def record_file(asset, image="x"):
     """The bytes of a record asset in these tests: release.json names image
     (the publish step compares it with the notes' line), the rest their name."""
@@ -1263,8 +1294,11 @@ def publish(tmp_path, product, recorded="x", **env):
     tmp_path.mkdir(exist_ok=True)
     (tmp_path / "release-notes.md").write_text(NOTES)
     (tmp_path / "release-record").mkdir()
-    for asset in RECORD:
-        (tmp_path / "release-record" / asset).write_text(record_file(asset, recorded))
+    files, text = (
+        (SYNC_FILES, sync_file) if product == "sync" else (RECORD, record_file)
+    )
+    for asset in files:
+        (tmp_path / "release-record" / asset).write_text(text(asset, recorded))
     values = dict.fromkeys((step.get("env") or {}), "value")
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", FAKE_GH + step["run"]],
@@ -1286,6 +1320,7 @@ def publish(tmp_path, product, recorded="x", **env):
                 record_file(INSTALLER).encode()
             ).hexdigest(),
             "SCRIPT_SHA256": hashlib.sha256(record_file(SCRIPT).encode()).hexdigest(),
+            "FILES": sync_sums(recorded),
             **env,
         },
         capture_output=True,
@@ -1304,7 +1339,11 @@ def publish(tmp_path, product, recorded="x", **env):
             [f"release-record/{asset}" for asset in RECORD],
             "--title stewardship-v1.2.3 {} --latest",
         ),
-        ("sync", ["release.json"], "--title Sync 1.2.3 {} --latest=false"),
+        (
+            "sync",
+            [f"release-record/{asset}" for asset in SYNC_FILES],
+            "--title Sync 1.2.3 {} --latest=false",
+        ),
     ],
 )
 def test_a_release_is_published_last_and_whole(tmp_path, product, assets, publishes):
@@ -1324,6 +1363,10 @@ def test_a_release_is_published_last_and_whole(tmp_path, product, assets, publis
     notes = (tmp_path / "notes.md").read_text()
     assert notes.startswith("## [1.2.3] The changelog\n\n")
     assert ("Application image: `x`" in notes) == (product == "stewardship")
+    if product == "sync":
+        # How a person checks the image: by the one workflow and this tag.
+        signer = "--certificate-identity signer@refs/tags/sync-v1.2.3"
+        assert f"cosign verify {signer} --certificate-oidc-issuer issuer x\n" in notes
 
 
 @pytest.mark.parametrize("product", PACKAGES)
@@ -1333,7 +1376,9 @@ def test_only_a_draft_is_ever_changed(tmp_path, product):
     for name, draft in (("published", "false"), ("missing", "")):
         result, calls = publish(tmp_path / name, product, DRAFT=draft)
         assert result.returncode == 1, name
-        assert "has no draft release to publish" in result.stdout
+        out = (product, draft) == ("sync", "false")
+        said = "is published already" if out else "has no draft release to publish"
+        assert said in result.stdout, name
         assert calls == [f"release view {product}-v1.2.3 --json isDraft --jq .isDraft"]
     result, calls = publish(tmp_path / "upload", product, FAIL_UPLOAD="1")
     assert result.returncode != 0
@@ -1376,6 +1421,71 @@ def test_the_artifacts_must_match_the_job_outputs(tmp_path, change, error):
     assert error in result.stdout
     assert "stewardship-v1.2.3 stays unpublished" in result.stdout
     assert calls == ["release view stewardship-v1.2.3 --json isDraft --jq .isDraft"]
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (
+            {"recorded": "y"},
+            "The release record names y, but the publish job pushed x.",
+        ),
+        ({"FILES": ""}, "are not the ones the sign job made"),
+        # One file more, one fewer, and one with another content.
+        (
+            {"FILES": f"{sync_sums()}\n{'0' * 64}  more"},
+            "are not the ones the sign job",
+        ),
+        ({"FILES": sync_sums().partition("\n")[2]}, "are not the ones the sign job"),
+        ({"FILES": sync_sums("y")}, "are not the ones the sign job made"),
+    ],
+)
+def test_syncs_files_must_match_the_sign_jobs_output(tmp_path, change, error):
+    """They come through the artifact service, and the output can't be changed. Any
+    mismatch stops the job before anything is uploaded."""
+    result, calls = publish(tmp_path, "sync", **change)
+    assert result.returncode == 1
+    assert error in result.stdout and "sync-v1.2.3 stays unpublished" in result.stdout
+    assert calls == ["release view sync-v1.2.3 --json isDraft --jq .isDraft"]
+
+
+@pytest.mark.parametrize("files", [SYNC_FILES[1:], (*SYNC_FILES, "more")])
+def test_a_sync_release_has_exactly_its_files(tmp_path, monkeypatch, files):
+    """Even if the sign job itself made one fewer or one more."""
+    monkeypatch.setitem(globals(), "SYNC_FILES", files)
+    result, calls = publish(tmp_path, "sync")
+    assert result.returncode == 1
+    assert "are not the ones the sign job made" in result.stdout
+    assert calls == ["release view sync-v1.2.3 --json isDraft --jq .isDraft"]
+
+
+def test_syncs_release_that_is_out_is_said_to_be_out(tmp_path):
+    """GitHub may have published it and then reported an error, so the job is run
+    again. It must not say that the draft is missing, or to make one."""
+    result, calls = publish(tmp_path, "sync", DRAFT="false")
+    assert result.returncode == 1 and len(calls) == 1
+    assert "sync-v1.2.3 is published already, and it stands" in result.stdout
+    assert "no draft" not in result.stdout
+
+
+def test_a_re_run_finishes_syncs_draft_without_replacing_a_file(tmp_path):
+    """As Stewardship's, below."""
+    earlier = tmp_path / "earlier-assets"
+    earlier.mkdir()
+    for asset in SYNC_FILES[:3]:
+        (earlier / asset).write_text(sync_file(asset))
+    given = {"ASSETS": "\n".join(SYNC_FILES[:3]), "EARLIER": str(earlier)}
+    result, calls = publish(tmp_path / "same", "sync", **given)
+    assert result.returncode == 0, result.stdout + result.stderr
+    uploads = [call for call in calls if call.startswith("release upload")]
+    assert uploads == [
+        f"release upload sync-v1.2.3 release-record/{asset}" for asset in SYNC_FILES[3:]
+    ]
+    (earlier / SYNC_SCRIPT).write_text("another\n")
+    result, calls = publish(tmp_path / "other", "sync", **given)
+    assert result.returncode == 1
+    assert f"already has another {SYNC_SCRIPT}" in result.stdout
+    assert not any(call.startswith(("release up", "release edit")) for call in calls)
 
 
 def test_the_notes_name_the_pushed_image_from_the_job_output(tmp_path):
