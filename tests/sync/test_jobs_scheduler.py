@@ -880,6 +880,19 @@ def test_for_how_long_nobody_can_say_what_runs(stage, monkeypatch):
     assert play.loop.unsure() == 0
 
 
+def test_for_how_long_there_was_no_pass(stage, monkeypatch):
+    """One that fails is one: the thread doesn't hang. A look that makes none
+    isn't."""
+    play = stage()
+    play.look()
+    assert play.loop.silent() == 0
+    play.look(loop.EVERY / 2)
+    assert play.loop.silent() == int(loop.EVERY / 2)
+    failing(monkeypatch, queue, "tick")
+    play.look(400)
+    assert play.loop.silent() == 0
+
+
 # ---- A database that is locked -----------------------------------------------
 
 

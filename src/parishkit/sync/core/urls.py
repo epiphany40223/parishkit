@@ -3,6 +3,7 @@
 from django.urls import include, path
 
 from parishkit.sync.accounts import views as accounts
+from parishkit.sync.jobs import dashboard
 from parishkit.sync.logbook import pages as logbook_pages
 from parishkit.sync.logbook import views as logbook
 from parishkit.sync.setup import views as setup
@@ -34,7 +35,7 @@ urlpatterns = [
     # The setup pages' passive state read (sync.js), never a page.
     path("setup/state", setup.state, name="setup-state"),
     path("setup/<slug:name>/", setup.step, name="setup-step"),
-    path("", views.placeholder("dashboard", "Dashboard"), name="dashboard"),
+    path("", dashboard.dashboard, name="dashboard"),
     *(
         path(f"{name}/", views.placeholder(name, title), name=name)
         for name, title in views.PAGES

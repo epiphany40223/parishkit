@@ -301,12 +301,12 @@ Only a Linux test can show these:
     _Spec: ../ui/spec.md#configuration-form_
   - [ ] **9.3** Tests: a Preview never writes, sends mail, saves a revision, or blocks or skips a scheduled run; browser and axe tests for each state.
 
-- [ ] **10** History and the Dashboard (`pr/sync-jobs-history`, then `pr/sync-jobs-dashboard`, Refs #2214)
+- [x] **10** History and the Dashboard (`pr/sync-jobs-history`, then `pr/sync-jobs-dashboard`, Refs #2214)
   - [x] **10.1** Run history with its filters and links to the run's logs; the Logs page's Step filter lists a run's steps. Runs are deleted with the logs' age limit.
     _Spec: spec.md#visibility, ../ui/spec.md#runs_
-  - [ ] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. In `prototypes/shell.html`, the ParishSoft download's row still says "every hour", with a next run: it has neither (8.2). The file still words the stuck-group alert as following a restart; update it here to the UI spec's catalogue. Its alert for three skips blames a download that was still running, which no longer skips anything: show another reason. The broken-references alert uses modules 4.1's `references.broken(uses)`.
+  - [x] **10.2** The Dashboard: modules with last and next run, Running now, Recent runs, and the alerts for failed runs, three skips in a row, a [paused](spec.md#paused-after-three-crashes) job for as long as it is, a stuck group, jobs that cannot run here, and a saved time zone that Sync doesn't know (`queue.parish_zone`), so that no job is due. There are also alerts for a job that was interrupted after it started, a job whose time the scheduler hasn't seen, and a scheduler that hangs or can't use its database. Log retention keeps each job's last run with each result, which the alerts read. The missing-references alert (`modules.missing.standing`) uses modules 4.1's `references.broken(uses)`.
     _Spec: ../ui/spec.md#dashboard_
-  - [ ] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
+  - [x] **10.3** Tests: queries stay bounded with a year of runs; browser and axe tests.
 
 - [ ] **11** The Schedule tab and close out (`pr/sync-jobs-schedule`, Closes #2214)
   - [ ] **11.1** Each module's Schedule tab: On or Off, schedule (but for a job that makes a dataset) and both timeouts per job, saved in place, refused during an update, audited, with a way back to the manifest's values. An update can leave a stored value that `JobSetting.clean` refuses: a schedule of a job that now makes a dataset, or in a form no longer read. The save clears such a schedule before it checks, so turning the job On or Off is never refused for a value the page doesn't even show.

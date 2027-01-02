@@ -221,15 +221,17 @@
         own = false;
         return;
       }
-      // Newer or Older, which may have been pressed before a filter changed.
+      // Newer or Older. The filters may say something else: they changed
+      // since it was pressed, or couldn't be applied.
+      if (region.getBoundingClientRect().top < 0) {
+        region.scrollIntoView();
+      }
       var shown = new URLSearchParams(query);
       var differs = Array.from(new FormData(filters)).some(function (pair) {
         return pair[1] !== (shown.get(pair[0]) || "");
       });
       if (differs) {
         apply();
-      } else if (region.getBoundingClientRect().top < 0) {
-        region.scrollIntoView();
       }
     }).observe(region, { childList: true });
   }

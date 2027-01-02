@@ -106,7 +106,9 @@
   .runs-past thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .runs-past tbody tr { display: block; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
   .runs-past tbody tr:last-child { border-bottom: 0; }
-  .table.runs-past tbody th, .table.runs-past tbody td { display: block; width: auto; padding: .15rem var(--s3); border-bottom: 0; text-align: start; }
+  /* On a phone with large text, the space at the sides doesn't grow with it: a
+     state doesn't break, and would reach the edge. */
+  .table.runs-past tbody th, .table.runs-past tbody td { display: block; width: auto; padding: .15rem min(var(--s3), 4vw); border-bottom: 0; text-align: start; }
   .runs-past tbody td:empty { display: none; }
   .runs-past td:nth-child(4), .runs-past td:nth-child(5), .runs-past td:nth-child(6) { font-size: var(--text-sm); color: var(--text-muted); }
   .table.runs-past td:nth-child(n + 4) { display: inline-block; padding-inline-end: 0; }
@@ -117,6 +119,39 @@
   .runs-past td:nth-child(4) { grid-area: 2 / 1; }
   .runs-past td:nth-child(5) { grid-area: 2 / 2; }
   .runs-past td:nth-child(6) { grid-area: 2 / 3; }
+}
+
+/* ---- The Dashboard ---------------------------------------------------------- */
+/* Whether the reads fail is said beside the heading's line, or on a phone in
+   a line kept for it, so that saying it moves nothing. */
+@media (min-width: 48rem) {
+  .dash-head { display: flex; align-items: baseline; gap: var(--s4); }
+  .dash-head .status-line { flex: 1 1 0; margin: 0; }
+}
+.dash-alerts .notice-body { overflow-wrap: anywhere; }
+/* One height with a phase, a bar, both or none: a step that starts or ends
+   moves nothing below. */
+#dash-running .live-row { grid-auto-rows: max-content; align-content: center; min-height: 4.5rem; }
+#dash-running .live-what a, #dash-running .live-step { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#dash-running .live-what a { width: fit-content; max-width: 100%; }
+#dash-running .live-step { min-height: 1.5em; }
+#dash-running .runs-progress { min-height: 1.5rem; margin-top: 0; }
+@media (width < 40rem) {
+  #dash-running .live-row { min-height: 8.5rem; }
+}
+.runs-modules { table-layout: fixed; overflow-wrap: anywhere; }
+.runs-modules th:nth-child(1) { width: 28%; }
+.runs-modules th:nth-child(2) { width: 22%; }
+@media (max-width: 47.99rem) {
+  .runs-modules, .runs-modules tbody { display: block; }
+  .runs-modules thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* With large text the state goes under the name. */
+  .runs-modules tbody tr { display: flex; flex-wrap: wrap; align-items: center; padding-block: var(--s3); border-bottom: 1px solid var(--border); }
+  .runs-modules tbody th { flex: 1 1 9rem; }
+  .runs-modules tbody td:nth-child(n + 3), .runs-modules tbody .empty { flex: 1 0 100%; }
+  .runs-modules tbody tr:last-child { border-bottom: 0; }
+  .table.runs-modules tbody th, .table.runs-modules tbody td { width: auto; padding: .15rem min(var(--s3), 4vw); border-bottom: 0; }
+  .runs-modules td:nth-child(4)::before { content: "Next run: "; color: var(--text-muted); }
 }
 
 /* ---- The log --------------------------------------------------------------- */

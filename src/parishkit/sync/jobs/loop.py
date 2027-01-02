@@ -94,7 +94,7 @@ class Loop:
 
     The thread that runs ``run`` owns everything here. Others may call
     ``wake``, ``cancel``, ``steps``, ``live``, ``failing``, ``unsure``,
-    ``owes_a_crash``, ``drain_limit`` and ``join``.
+    ``silent``, ``owes_a_crash``, ``drain_limit`` and ``join``.
     """
 
     def __init__(
@@ -135,6 +135,8 @@ class Loop:
         self._ticked = False
         self._first_run: Run | None = None
         self._next_pass = self._clock()
+        # When the last pass ended, whether or not it succeeded.
+        self._passed = self._clock()
         # When the last end must have been recorded, once Sync stops.
         self._stop_by: float | None = None
         # What is in the way now, by where it is, and when that was last said.
@@ -209,6 +211,11 @@ class Loop:
         since = self._failing_since
         return 0 if since is None else max(1, int(self._clock() - since))
 
+    def silent(self) -> int:
+        """For how many seconds no pass has ended, well or badly: a few at
+        most, unless the thread hangs."""
+        return int(self._clock() - self._passed)
+
     def owes_a_crash(self) -> bool:
         """Whether Sync crashed before this start, and what it left isn't
         settled, so that the crash doesn't count yet."""
@@ -262,6 +269,7 @@ class Loop:
                 self._next_pass = self._clock() + AGAIN
                 self._count(at_least=1)
                 self._note_failure()
+            self._passed = self._clock()
         elif self._stop_by is None:
             # Apart from the passes. On a full disk one that has nothing to
             # write succeeds, and that says nothing about this.

@@ -414,6 +414,12 @@ answer if it differs from what the region shows.
 - A box that scrolls is inside the region, not the region itself.
 - A region inside another `data-poll` region does not read itself: the
   outer region's reads draw it.
+- **`data-poll-parts`**, on a live region: each of its children has an `id`,
+  and only those that changed are drawn again. Otherwise one change would
+  have a screen reader say all of them again.
+- **`data-poll-moves`**, on a region that may move what is below it as it is
+  drawn. Regions don't do that (UI-R-011). The one exception is the
+  [Dashboard's alerts](#dashboard).
 - A page script hears `parishkit:drawn` on the region after each answer
   drawn.
 - **Text that only grows**, such as a log's tail, is no region: a page
@@ -493,6 +499,8 @@ keeps a copy:
     take focus;
   - a button or key held down there, text selected there, or a dialog, a
     toggletip's note or a row's fields open there;
+  - a button or key held down anywhere on the page, if the region has
+    `data-poll-moves`, or the press would end on something else;
   - a `<details>` the person opened there that has no key, or that the new
     content lacks;
   - a refused save's error summary there.
@@ -515,36 +523,67 @@ the [UI conventions](../../ui-conventions/spec.md#family-components).
 
 [Prototype](prototypes/shell.html). The page, top to bottom:
 
-- **Heading:** a data line (module count, runs in progress, version), then
-  a reserved refresh line.
+- **Heading:** a data line (module count, version), and beside it the
+  refresh line, which on a phone is below it with its space kept. Each part
+  below the heading updates itself.
 - **Alerts:** one notice per problem, most severe first, each linking to
-  where it is fixed. The catalogue covers:
-  - a failed run;
+  where it is fixed. Each stays for as long as its problem does. The
+  catalogue covers:
+  - no job can run: Sync isn't in its own container, doesn't know the saved
+    time zone, or hasn't been able to use its database for 30 s, or the
+    scheduler hangs: it has done nothing at all for 5 minutes. Then it sees
+    no job that is turned on or has a new schedule, so this one alert stands
+    for every job that is late;
+  - a job is late: its time passed more than 10 minutes ago, and the
+    scheduler, which looks every few seconds, hasn't seen it. One that waits
+    in line, is caught up or is let go was seen. Times from before Sync
+    started don't count, nor, while an update is under way, those of as long
+    as it may wait for jobs to end and an hour more;
+  - a job that failed, timed out or stalled the last time, until one goes
+    well, however long ago that was: a run that is skipped, cancelled or
+    interrupted says nothing of that. *Proposed:* jobs that were skipped for
+    it have no alert of their own until the third time in a row;
+  - a job that was interrupted after it had started, until it runs to an end
+    again: nobody knows what it did, so a person should look;
+  - a [paused](../jobs/spec.md#paused-after-three-crashes) job, in place of
+    the alert that it failed;
   - rules that use a reference Sync can no longer find, in
     [the words for it](../modules/spec.md#missing-references), not the
-    prototype's "no longer in ParishSoft";
-  - a job skipped three times in a row, with the reason
-    ([jobs](../jobs/spec.md#datasets));
-  - a stopped run that may still be running, so its job stays locked
-    ([jobs](../jobs/spec.md#never-twice-at-once));
+    prototype's "no longer in ParishSoft". A rule or a module that is off has
+    none, as the rule doesn't run: the module's own page still says it;
+  - jobs skipped three times in a row, one alert for all with the same
+    reason ([jobs](../jobs/spec.md#datasets)). The reason is what is in the
+    way now. If nothing is, it says so. A job that waits for a paused one has
+    none while that one is on and so has its own alert;
+  - a job that could not be stopped, which stays locked until Sync is
+    restarted ([jobs](../jobs/spec.md#never-twice-at-once)), also once it is
+    turned off, as it may still be running;
   - a module turned off after its configuration upgrade failed;
   - low disk;
   - an update rolled back;
   - automatic updates off;
   - an update installing.
 
-  With no problems, one quiet line replaces the stack.
-- **Modules table:**
-  - **Columns:** module (linking to its configuration), state
-    (On/Off/Broken, with the reason), last run, next run, and Run now.
-  - **Run now** is unavailable, with its reason, while the module runs or
-    when it is off.
+  The last three come with updates. With no problems, one quiet line
+  replaces the stack.
+
+  An alert appears at once, although it moves what is below it, which
+  nothing else that updates itself does (UI-R-011). It is rare, it matters
+  more than what it moves, and what it moves are only links. It waits while
+  a button or key is down.
+- **Modules table:** module (linking to its configuration), state (On, Off,
+  Broken or Paused), last run and next run. Of a module with several jobs, the
+  last run is the worst last result of those that are on, not the latest. A
+  job that waits or runs is judged by its run before.
 - **Running now:** one row per step, showing its phase, a progress bar
-  with a text value ("31 of 76 sheets"), counts, its start time and Cancel.
-  - Cancel asks first in a dialog with Keep running and Cancel run.
-  - A queued row says why it waits.
-  - A Preview row carries a Preview badge.
-- **Recent runs:** the last five, with a link to All runs.
+  with a text value ("31 of 76 sheets"), then how many runs wait. Between two
+  steps of a run it is the next one's row. It keeps the height of one row, and
+  of the line below, when nothing runs.
+- **Recent runs:** the last five, with a link to all past runs.
+
+*Proposed:* the Dashboard shows, and the [Runs page](#runs) acts: Run now and
+Cancel run are there alone, where a run's whole state is in view. The
+prototype has them here too.
 
 ### Sign-in
 
@@ -869,19 +908,21 @@ its module's schema. The example's fields are illustrative; the
     in place, and the address follows. One that changes while the last answer
     is still awaited is sent once that has come.
   - With a job chosen, the result is that job's own, in the filter and in the
-    rows. A row says how the run as a whole went if that is something else.
+    rows, and so are the time it took, what changed and the memory. A row says
+    how the run as a whole went if that is something else.
   - A run that succeeded, but skipped a job that was asked for, says which.
   - They are in the order of their numbers, in which they came into the
     queue. They start in that order too, unless several jobs may run at
     once and one has to wait for its data.
   - Older and Newer go on from a run's number, so that no run that ends
-    meanwhile moves the page. They show the list from its start.
+    meanwhile moves the page. They show the list from its start, while the
+    focus stays on the button, for the next press.
   - Each row leads to **the run's own page**: its steps, with their whole
     reasons, and links to its log and to each step's. A run that has not
     ended leads to this page instead.
-  - A run is deleted once it ended longer ago than logs are kept. So a job
-    without a run says "No recent run": Sync can't tell whether it ever had
-    one.
+  - A run is deleted once it ended longer ago than logs are kept, but for
+    [each job's last ones](../logging/spec.md#retention). So a job without
+    a run says "No run yet".
 - **Step states** match the [jobs spec](../jobs/spec.md#model), plus the
   page-only state "Cancel requested": a run may still succeed after that.
 

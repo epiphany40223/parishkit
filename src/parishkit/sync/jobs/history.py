@@ -16,6 +16,7 @@ from django.views.decorators.http import require_safe
 from parishkit.sync import inplace, maintenance
 
 from . import catalog, queue, views
+from .alerts import both
 from .graph import JobKey
 from .models import Run, State, Step
 
@@ -113,12 +114,14 @@ def number(text: str | None) -> int | None:
 
 def summary(run, entries, key=None) -> dict:
     """A run that has ended, as one row shows it. Its steps were fetched. Its
-    result is that of the job ``key``, if the list is of that job's runs."""
+    result and its figures are those of the job ``key``, if the list is of that
+    job's runs."""
     steps = sorted(run.steps.all(), key=lambda step: step.position)
     own = next((step for step in steps if queue.key_of(step) == key), None)
     result = own.state if own else run.outcome
     counts: dict[str, int] = {}
-    for step in steps:
+    counted = [own] if own else steps
+    for step in counted:
         for name, count in step.counts.items():
             counts[name] = counts.get(name, 0) + count
     asked = [queue.title(queue.key_of(step), entries) for step in steps if step.asked]
@@ -130,10 +133,10 @@ def summary(run, entries, key=None) -> dict:
         "bad": result in views.BAD,
         "words": own.reason if own else reason(run, steps, entries),
         "whole": views.BADGES[run.outcome][0].lower() if differs else "",
-        "took": views.took(run),
+        "took": views.took(own or run),
         "changes": views.changes(counts),
         "memory": views.megabytes(
-            max((step.peak_memory for step in steps if step.peak_memory), default=None)
+            max(filter(None, (step.peak_memory for step in counted)), default=None)
         ),
     }
 
@@ -150,7 +153,7 @@ def reason(run, steps, entries) -> str:
     if not left:
         return ""
     names = [queue.title(queue.key_of(step), entries) for step in left]
-    words = f"{' and '.join(names)} {'was' if len(left) == 1 else 'were'} skipped"
+    words = f"{both(names)} {'was' if len(left) == 1 else 'were'} skipped"
     reasons = {step.reason for step in left}
     return f"{words}: {reasons.pop()}" if len(reasons) == 1 else f"{words}."
 
@@ -171,3 +174,9 @@ def one_run(request, number):
         "took": views.took(run),
     }
     return inplace.respond(request, "sync/jobs/run.html", context, regions={})
+
+
+def latest(entries, most: int = 5) -> list[dict]:
+    """The last runs that ended, for the Dashboard."""
+    ended = Run.objects.filter(ended_at__isnull=False).prefetch_related("steps")
+    return [summary(run, entries) for run in ended.order_by("-pk")[:most]]

@@ -1,0 +1,30 @@
+{% extends "sync/base.html" %}
+{% load static %}
+{% comment %}
+The Dashboard (Sync UI spec, "Dashboard"; jobs/dashboard.py): what needs
+attention first, then the modules, what runs now and what ran last. Each part
+reads itself again (UI-R-012), and links to where something can be done. An
+alert moves what is below it as it comes or goes, but not under a press.
+{% endcomment %}
+{% block head %}<link rel="stylesheet" href="{% static 'sync/components/runs.css' %}">
+<script src="{% static 'sync/components/runs.js' %}" defer></script>{% endblock %}
+{% block data_line %}<div class="dash-head"><p class="data-line">{{ modules|length }} module{{ modules|length|pluralize }} · Sync {{ version }}</p>
+<p class="status-line dash-refresh" id="dash-line" data-line-parts><span class="status-words"><span id="dash-line-outcome" data-line-part="outcome" role="status"></span><span id="dash-line-reason" data-line-part="reason"></span></span></p></div>{% endblock %}
+{% block content %}
+<section class="dash-alerts" aria-labelledby="dash-alerts-h" data-lines-declared>
+  <h2 class="visually-hidden" id="dash-alerts-h" tabindex="-1">What needs attention</h2>
+  <div id="dash-alerts" aria-live="polite" data-poll data-poll-parts data-poll-moves data-poll-status="dash-line" data-poll-focus="dash-alerts-h">{% include "sync/jobs/dash_alerts.html" %}</div>
+</section>
+<section aria-labelledby="dash-modules-h">
+  <div class="section-header"><h2 id="dash-modules-h" tabindex="-1">Modules</h2><a href="{% url 'sync:runs' %}">Runs</a></div>
+  <div id="dash-modules" data-poll data-poll-status="dash-line" data-poll-focus="dash-modules-h">{% include "sync/jobs/dash_modules.html" %}</div>
+</section>
+<section class="section" aria-labelledby="dash-running-h">
+  <div class="section-header"><h2 id="dash-running-h" tabindex="-1">Running now</h2></div>
+  <div id="dash-running" data-poll data-poll-status="dash-line" data-poll-focus="dash-running-h">{% include "sync/jobs/dash_running.html" %}</div>
+</section>
+<section class="section" aria-labelledby="dash-recent-h">
+  <div class="section-header"><h2 id="dash-recent-h" tabindex="-1">Recent runs</h2><a href="{% url 'sync:past-runs' %}">All past runs</a></div>
+  <div id="dash-recent" data-poll data-poll-status="dash-line" data-poll-focus="dash-recent-h">{% include "sync/jobs/dash_recent.html" %}</div>
+</section>
+{% endblock %}

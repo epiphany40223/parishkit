@@ -985,13 +985,22 @@ def log_skip(step: Step, reason: str) -> None:
         LOGGER.warning("Skipped: %s", reason)
 
 
+def waits_for_a_pause(key: JobKey, entries) -> bool:
+    """Whether a job or one that it needs is paused and says so itself, so that
+    skips for it need no alert. A paused job that was turned off says nothing
+    any more."""
+    return any(
+        entries[needed].paused and entries[needed].on for needed in graph.plan([key])
+    )
+
+
 def count_skip(step: Step, reason: str, now: datetime) -> None:
     """Count a skipped turn. The third in a row raises an alert, unless the
     job raised one in the last day; a row that goes on raises the next.
 
-    Not while the job or one it needs is paused, which has raised its own."""
+    Not while the job or one it needs is paused (``waits_for_a_pause``)."""
     entries, key = catalog.entries(), key_of(step)
-    if any(entries[needed].paused for needed in graph.plan([key])):
+    if waits_for_a_pause(key, entries):
         return
     clock = JobClock.objects.filter(module=step.module, job=step.job).first()
     if clock is None:
