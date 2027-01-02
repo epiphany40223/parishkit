@@ -1,0 +1,267 @@
+"""The snapshot: a copy of Sync's database that an update makes right before it changes
+anything, so that a release which fails can be undone (the host-tooling spec, The
+snapshot).
+
+``backup`` makes it, with Sync stopped and held (``barrier.quiesce``). Sync's own user
+writes a first copy, and root makes its own of that, which nobody else can change, as
+``backup DIR`` does. **Only ``snapshot.for`` makes it count**: it is written last, once
+the copy is on the disk, and names the release, the copy's size and its sha256. So a
+cut at any moment leaves either a whole snapshot with its name, or none.
+
+``prune`` removes the last update's, before anything is downloaded, so there is never
+more than one. Nobody needs it then: the release that runs has its own database. **A
+change that failed keeps its snapshot**, which is its only way back: in a run that goes
+on with one, nothing here removes or makes any.
+
+Until the change begins, whatever fails here ends with the old Sync started again.
+"""
+
+import contextlib
+import hashlib
+
+from parishkit.hosttools import statefiles
+from parishkit.hosttools.durable import (
+    Mislinked,
+    NotFlushed,
+    NotRemoved,
+    TimedOut,
+    TooLarge,
+    Untrusted,
+)
+from parishkit.hosttools.hooks import HookFailed
+from parishkit.hosttools.output import reason
+from parishkit.hosttools.records import dumped
+from parishkit.hosttools.supervise import status
+
+from . import backup as copies
+from . import calls, failed, paths, preflight, state
+
+# What ``durable`` raises: each is told as a failure of the hook.
+ERRORS = (OSError, Mislinked, NotFlushed, NotRemoved, TimedOut, TooLarge, Untrusted)
+WHAT = "copying Sync's database"
+# How long root's copy may take, and reading it again for its sha256, in seconds.
+COPY_LIMIT, READ_LIMIT = copies.LIMIT, 900.0
+# The hook's limit, which a test adds up from its parts.
+LIMITS = {"backup": 4700.0}
+MIB = preflight.MIB
+# The fields of ``snapshot.for`` that are text, beside the copy's ``size``.
+FORMS = {
+    "release": state.RELEASE,
+    "sync_image": state.DIGEST_REF,
+    "sha256": statefiles.SHA256,
+}
+# What a person can do about a database that is too large. Its size limit covers the
+# whole database, and only its logs are ever removed to keep it.
+SMALLER = (
+    "Until the database is smaller, this server gets no update, not even one that "
+    "closes a security hole. To make it smaller, open Settings, then Logs, on Sync's "
+    "site, and set the size cap to 1,024 MB or less: Sync then deletes its oldest logs "
+    "within some hours. If that does not help, something else fills the database. Ask "
+    f"for help: {state.HELP}"
+)
+
+
+def too_large(size):
+    """Why a database of ``size`` bytes is too large to update, and what to do; or
+    None. Root copies no more, as in ``backup DIR``, or Sync's user could fill the
+    disk."""
+    if size is None or size <= copies.LARGEST:
+        return None
+    return (
+        f"Sync's database has {size // MIB:,} MiB, and an update copies at most "
+        f"{copies.LARGEST // MIB:,} MiB, which it must do before it changes anything",
+        SMALLER,
+    )
+
+
+def refusals(context):
+    """Why no snapshot could be made, asked while Sync still runs; or no reason."""
+    if context.record is not None:
+        return []
+    found = too_large(preflight.database_size(context.store))
+    if found is None:
+        return []
+    context.note(". ".join(found))  # The engine shows only a short reason.
+    return [found[0]]
+
+
+def needs(context, others):
+    """What a snapshot needs free, in bytes by directory: two copies of the database,
+    and a margin, unless the directory ``others``, which has one, is on the same
+    filesystem."""
+    if context.record is not None:
+        return {}
+    size = preflight.database_size(context.store) or 0
+    here, there = (
+        preflight.filesystem(context.store, at)[0] for at in (paths.STATE_DIR, others)
+    )
+    return {paths.STATE_DIR: 2 * size + (0 if here == there else preflight.MARGIN)}
+
+
+@contextlib.contextmanager
+def _place(store, what):
+    """Sync's state directory, open, once it is proved to be root's alone. What fails
+    in it is told as ``HookFailed``: that ``what`` failed, and why."""
+    try:
+        at = store.open_trusted(paths.STATE_DIR)
+        try:
+            yield at
+        finally:
+            store.close(at)
+    except ERRORS as error:
+        why = reason(error) if isinstance(error, OSError) else str(error)
+        raise HookFailed(f"{what} failed: {why}") from None
+
+
+def _removed(store, at):
+    """Remove the snapshot and all that a cut left of one, its name first, so that
+    nothing is ever named that is not there."""
+    for path in (paths.SNAPSHOT_FOR, paths.SNAPSHOT, paths.SNAPSHOT_NEW):
+        with contextlib.suppress(FileNotFoundError):
+            store.unlink_at(at, path.name)
+        if path == paths.SNAPSHOT_FOR:
+            store.flush_open("removing the snapshot", str(path), at)
+    _tidied(store, at)
+
+
+def _tidied(store, at):
+    """Remove the directory of Sync's own copy."""
+    store.remove_tree_at(at, paths.SNAPSHOT_WORK.name)
+    store.flush_open("removing Sync's own copy", str(paths.SNAPSHOT_WORK), at)
+
+
+def prune(context):
+    """Remove the last update's snapshot, unless a change that failed needs it."""
+    if context.record is None:
+        with _place(context.store, "removing the last update's snapshot") as at:
+            _removed(context.store, at)
+
+
+def backup(context):
+    """Make the snapshot: nothing else writes the database now, and nothing of the new
+    release is in place."""
+    store = context.store
+    with _place(store, WHAT) as at:
+        _removed(store, at)  # What ``prune`` could not.
+        _room(context, at)
+        try:
+            size, sha256 = _made(context, at)
+            _named(store, context.running, size, sha256)
+        except (HookFailed, *ERRORS):
+            # Sync starts again next, and needs the room.
+            with contextlib.suppress(*ERRORS):
+                _removed(store, at)
+            raise
+        try:
+            _tidied(store, at)
+        except ERRORS as error:
+            context.note(f"{error}. The update goes on without that.")
+    context.note(
+        f"Kept Sync's database as it is before the update: {paths.SNAPSHOT}, "
+        f"{size / MIB:,.1f} MiB."
+    )
+
+
+def _room(context, at):
+    """``HookFailed`` unless there is room for two copies of the database, and the
+    margin. It may have grown since the update began to look, but not any more."""
+    size = preflight.database_size(context.store)
+    if size is None:
+        context.note(
+            f"Sync's database is not at {preflight.DATABASE}, so nothing says whether "
+            "its copy has room. The update goes on without that check."
+        )
+        return
+    if found := too_large(size):
+        context.note(". ".join(found))
+        raise HookFailed(found[0])
+    free, need = context.store.room(at)[1], 2 * size + preflight.MARGIN
+    if free is None or free < need:
+        has = "an unknown room" if free is None else f"{free // MIB:,} MiB"
+        raise HookFailed(
+            f"{paths.STATE_DIR} has {has} free, and {WHAT} needs "
+            f"{-(-need // MIB):,} MiB there"
+        )
+
+
+def _made(context, at):
+    """Have Sync copy its database, and root copy that; root's size and sha256."""
+    store, user = context.store, copies.IMAGE_USER
+    work = store.make_dir_at(at, paths.SNAPSHOT_WORK.name, 0o700, user, user)
+    try:
+        ended = calls.OneOffs(context.run_id).result(
+            context.run, "backup", WHAT, image=context.running.image
+        )
+        if status(ended) != 0:
+            for line in failed.whole(ended):
+                context.note(line)
+            raise HookFailed(f"{WHAT} failed: {failed.words(ended, 'it')}")
+        source = store.open_read_at(work, copies.COPY)
+        try:
+            return _roots(store, at, source)
+        finally:
+            store.close(source)
+    finally:
+        store.close(work)
+
+
+def _roots(store, at, source):
+    """Root's own copy of Sync's, open at ``source``, put in place; its size and
+    sha256. Sync's user can change its files at any moment, so only what is open is
+    read, and only root's copy is checked."""
+    found = store.fstat(source)
+    if not copies.is_users(found):
+        raise HookFailed(f"{WHAT} left something else than a plain file of Sync's")
+    size = found.st_size
+    if larger := too_large(size):
+        raise HookFailed(larger[0])
+    copy, temporary = store.make_private_at(at, paths.SNAPSHOT_NEW.name)
+    try:
+        if store.copy_open(source, copy, size, COPY_LIMIT, WHAT) != size:
+            raise HookFailed(f"{WHAT} failed: Sync's own copy got smaller meanwhile")
+        store.flush_open(WHAT, str(paths.SNAPSHOT), copy)
+        store.link_new(copy, at, [paths.SNAPSHOT.name])
+        if temporary is not None:
+            store.unlink_at(at, temporary)
+        store.flush_open(WHAT, str(paths.SNAPSHOT), copy)
+        store.flush_open(WHAT, str(paths.STATE_DIR), at)
+    finally:
+        store.close(copy)
+    return size, _sha256(store, at, size)
+
+
+def _sha256(store, at, size):
+    """The sha256 of the snapshot, read again, if it is a whole SQLite database."""
+    found, read = hashlib.sha256(), 0
+    what = "reading the snapshot again"
+    fd = store.open_read_at(at, paths.SNAPSHOT.name)
+    try:
+        header = store.pread(fd, len(copies.HEADER), 0)
+        for part in store.chunks_of(fd, size, READ_LIMIT, what):
+            found.update(part)
+            read += len(part)
+    finally:
+        store.close(fd)
+    if header != copies.HEADER or read != size:
+        raise HookFailed(f"{WHAT} failed: the copy is no whole SQLite database")
+    return found.hexdigest()
+
+
+def problem(fields):
+    """What is wrong with ``snapshot.for``'s fields, or None."""
+    if not isinstance(fields, dict):
+        return "it is not a JSON object"
+    for name, form in FORMS.items():
+        if not (isinstance(fields.get(name), str) and form.fullmatch(fields[name])):
+            return f"{name} is not valid"
+    size = fields.get("size")
+    if type(size) is not int or not 0 < size <= copies.LARGEST:
+        return "size is not valid"
+    return None
+
+
+def _named(store, release, size, sha256):
+    """Say whose database the snapshot is, which makes it count."""
+    fields = {"release": release.tag, "sync_image": release.image}
+    fields |= {"size": size, "sha256": sha256}
+    store.write(paths.SNAPSHOT_FOR, dumped(fields, problem))

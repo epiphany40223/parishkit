@@ -7,8 +7,9 @@ asks this one's hooks only for what comes before that: which release runs, old i
 removed, and room for the new ones. Sync goes on meanwhile.
 
 **The one refusal** is ``INSTALLS``, which ``preflight`` asks first of a run that is not
-handed over. Behind it are the hooks up to Sync's stop (``barrier``). Those after that
-are not written yet: they refuse too, and make no call.
+handed over. Behind it are the hooks up to Sync's stop (``barrier``) and the copy of its
+database (``snapshot``). Those after that are not written yet: they refuse too, and
+make no call.
 
 Nobody can replace this code by itself once a server has it. So nothing here may
 refuse a release that a server could take: ``running_release`` answers for a Sync
@@ -24,13 +25,24 @@ from parishkit.hosttools.output import SHOWN_LIMIT, reason, shown
 from parishkit.hosttools.records import present
 from parishkit.hosttools.supervise import said, status
 
-from . import barrier, calls, hostfiles, oneoff, paths, preflight, release, state, units
+from . import (
+    barrier,
+    calls,
+    hostfiles,
+    oneoff,
+    paths,
+    preflight,
+    release,
+    snapshot,
+    state,
+    units,
+)
 
 # Whether an updater may install a release itself. Task 15.7 alone changes this, once
 # every hook is written and tried.
 INSTALLS = False
 # The hooks that are not written yet.
-REFUSES = ("schema_read", "backup", "change", "health", "page")
+REFUSES = ("schema_read", "change", "health", "page")
 # Podman's words for a container that has a process. In any other state its service
 # tells.
 HAS_PROCESS = ("running", "paused", "stopping")
@@ -48,12 +60,13 @@ MOST_REMOVED, MOST_TRIED = 4, 8
 # at a time, compressed, of the two that ``preflight.IMAGES`` counts.
 STAGED = preflight.IMAGES // 2
 # The limits of the hooks that change the host, in seconds. Each is added up from its
-# calls by a test; the last two make none.
+# calls by a test; ``change`` makes none yet.
 LIMITS = {
     "prune": 2900.0,
     **barrier.LIMITS,
     "barrier_off": units.LIMITS["barrier_off"],
-    **dict.fromkeys(("backup", "change"), hooks.SHORT),
+    **snapshot.LIMITS,
+    "change": hooks.SHORT,
 }
 
 
@@ -129,12 +142,13 @@ def busy(context):
 
 
 def prune(context, running, target):
-    """Remove what earlier runs left: files of cut writes (R-DUR-26), the container
-    that files are copied out of, and the images of releases that neither runs nor
-    comes. Whatever of it fails is only said: the check of the disk, which follows,
-    refuses if it matters."""
+    """Remove what earlier runs left: files of cut writes (R-DUR-26), the last update's
+    snapshot, the container that files are copied out of, and the images of releases
+    that neither runs nor comes. Whatever of it fails is only said: the check of the
+    disk, which follows, refuses if it matters."""
     for part in (
         lambda: _sweep(context),
+        lambda: snapshot.prune(context),
         lambda: hostfiles.discard(
             context.run, "removing an earlier extraction container"
         ),
@@ -245,7 +259,8 @@ def _removed(context, image):
 def disk_needs(context, target):
     """Room for the target's images, unless they are here, and the margin, where
     Podman keeps its images; and for what a pull downloads first, where Podman puts
-    that. This updater copies no database."""
+    that. And for the snapshot, if this updater may install: one that hands over
+    makes none, and the new one asks for itself."""
     wanted = {"sync_image": target.image, **target.paired}
     try:
         pulls = preflight.images_needed(
@@ -258,6 +273,9 @@ def disk_needs(context, target):
     if pulls:
         # No margin of its own: on one filesystem the two needs are added up.
         needs[staged_at] = needs.get(staged_at, 0) + STAGED
+    if INSTALLS:
+        for at, size in snapshot.needs(context, images_at).items():
+            needs[at] = needs.get(at, 0) + size
     return needs
 
 
@@ -299,10 +317,9 @@ def images(context, target):
 
 def may_install(context, target):
     """A refusal, unless an updater may install a release itself; then why the update
-    would fail (``barrier.preflight``). The engine asks only when no newer updater
-    takes over."""
+    would fail. The engine asks only when no newer updater takes over."""
     if INSTALLS:
-        return barrier.preflight(context, target)
+        return snapshot.refusals(context) or barrier.preflight(context, target)
     return [
         "this updater only hands a run over to the updater of a newer release, and "
         f"{shown(target.tag, 40)} has none newer than this one",
@@ -329,6 +346,7 @@ HOOKS = {
     "busy": busy,
     "barrier_on": barrier.barrier_on,
     "quiesce": barrier.quiesce,
+    "backup": snapshot.backup,
     "barrier_off": barrier.barrier_off,
     "notify": notify,
     **dict.fromkeys(REFUSES, refuses),

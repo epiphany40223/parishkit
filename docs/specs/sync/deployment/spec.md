@@ -404,8 +404,8 @@ place; from then on it replaces itself.
   The shared core writes the `changing` record before the maintenance
   barrier, and removes it only once `state.json` names the release that
   runs: the new one, or after a rollback the previous one, which
-  `state.json` never stopped naming. The updater replaces the snapshot and
-  `snapshot.for` together through the same swap marker, so `snapshot.for`
+  `state.json` never stopped naming. The updater writes `snapshot.for` only
+  once the new snapshot is whole, and removes it before the old one, so it
   always names the release whose database the snapshot holds.
 - **Steps:**
   1. Resolve the newest eligible `sync-v*` release to its **image pair**: the
@@ -415,21 +415,18 @@ place; from then on it replaces itself.
      installer's protocol above have passed (no one-off container, no
      `changing` record, no start hold: an unfinished change's snapshot is
      its only way back, and is never pruned): delete the snapshot kept from
-     the previous update together with `snapshot.for` (finishing a pending
-     swap first, then removing its marker), and every image except the
+     the previous update, its `snapshot.for` first, and every image except the
      running Sync and Caddy images. Then check free disk
      space for the new pair and one snapshot; refuse if too low. Pruning
      before pulling keeps the disk peak equal to the steady state in the
      [disk budget](#disk-budget): two image pairs and one snapshot. The
-     installer, by contrast, replaces its snapshot only once a newer one
-     is complete; the updater may prune first because, when it does, the
+     updater may prune first because, when it does, the
      running release is healthy on its own database, so going back needs
      no snapshot until step 5 takes the new one, and nothing changes the
-     database before then. An administrator who meant to keep the
-     installer's snapshot as a way back (`--rollback` may name it) loses
-     it to the next update, even one that then refuses or fails before
-     step 5; the installer's message about the snapshot says so, and to
-     copy it elsewhere to keep it.
+     database before then. An administrator who meant to keep a
+     snapshot as a way back loses it to the next update, even one that then
+     refuses or fails before step 5, and has to copy it elsewhere to keep
+     it.
   3. Verify the Sync image (exact release identity, see above) and pull both
      images by digest. A release that keeps the same Caddy digest skips the
      Caddy pull and swap.
@@ -451,11 +448,11 @@ place; from then on it replaces itself.
      writes the database and nothing starts Sync meanwhile. The hold is lifted
      only once the database belongs to the new release (its `migrate` has run),
      right before the new pair starts (step 5).
-  5. Take a consistent snapshot of the SQLite database (SQLite's online
-     backup API). Then put the new release's host files in place, run its
-     `migrate` in a one-off, and only then lift the hold and start the new
-     pair, with Sync **in maintenance mode**: it runs config upgrades and
-     serves its health check, but schedules nothing and accepts no changes.
+  5. Take a consistent [snapshot](../host-tooling/spec.md#the-snapshot) of the
+     SQLite database (SQLite's online backup API). Then put the new release's host
+     files in place, run its `migrate` in a one-off, and only then lift the hold and
+     start the new pair, with Sync **in maintenance mode**: it runs config upgrades
+     and serves its health check, but schedules nothing and accepts no changes.
   6. Health-check the pair **through HTTPS** (Caddy serving a valid certificate
      and proxying to Sync's health endpoint). The health check also fails if
      any module's config upgrade failed (see [config
@@ -464,22 +461,21 @@ place; from then on it replaces itself.
      `state.json` and removes the record. On failure, roll back: place the
      start hold again and stop the new pair; if `migrate` may have begun,
      restore the snapshot (kept as it is, no new one is taken), only if
-     `snapshot.for` names the previous release; put the previous release's own
-     host files back (units, Caddyfile, host command, from its image, removing
-     a unit only the new release ships) with a reload; if the snapshot was
-     restored, run the previous release's `migrate`; only then lift the hold
-     and start the previous Sync and Caddy digests; lift maintenance mode, then
+     `snapshot.for` names the previous release and its size and sha256 fit; put the
+     previous release's own host files back (units, Caddyfile, host command, from
+     its image, removing a unit only the new release ships) with a reload; if the
+     snapshot was restored, run the previous release's `migrate`; only then lift the
+     hold and start the previous Sync and Caddy digests; lift maintenance mode, then
      record the rollback in the audit trail and remove the record. The updater
-     itself stays the new release's. An updater stopped part-way once `migrate`
-     may have begun leaves the record, and the change waits for a person, who
-     runs `parishkit-sync-update --resume` ([On the shared
-     tools](#on-the-shared-tools)). Because the barrier prevented every run and
-     change between the snapshot and the decision, the restore loses only the
-     new version's own startup logs and upgrade work; no upstream writes or
-     administrator edits happened in that window. The restore is what makes
-     rollback safe: the new version may already have upgraded stored config
-     (see [config upgrades](../modules/spec.md#config-upgrades)) or changed
-     tables.
+     itself stays the new release's. An updater stopped part-way once `migrate` may
+     have begun leaves the record, and the change waits for a person, who runs
+     `parishkit-sync-update --resume` ([On the shared tools](#on-the-shared-tools)).
+     Because the barrier prevented every run and change between the snapshot and the
+     decision, the restore loses only the new version's own startup logs and upgrade
+     work; no upstream writes or administrator edits happened in that window. The
+     restore is what makes rollback safe: the new version may already have upgraded
+     stored config (see [config upgrades](../modules/spec.md#config-upgrades)) or
+     changed tables.
   7. Keep the previous image pair and the snapshot until the next update, which
      prunes them in step 2.
   8. Report the outcome in the update log, the status file that the portal
@@ -530,6 +526,7 @@ later release may add any of them.
 | `python3 -m parishkit.sync.healthcheck --idle` | Asks whether a step runs | Nothing; the status is the answer |
 | `parishkit-sync host-event` | Records the event on its standard input in the audit trail | `{"format": 1, "event": NAME, "id": ID, "recorded": BOOL, "ignored": [NAME, …]}` |
 | `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
+| `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
 
@@ -549,13 +546,13 @@ them. The exit status is:
 
 So each command may be given again after any end: none does its work twice,
 and none needs a terminal, an input (but `host-event`'s event), a network or
-an empty directory. `collectstatic` has `--noinput` for that: without it
-Django asks before it writes into a directory that is not empty, as it is at
-every update. `healthcheck` gives 2 for an argument that it does not know.
-gunicorn, which `parishkit-sync serve` becomes, has a 4 of its own; `serve` is
-no command of this contract. What a release can do beyond this section, a
-newer updater knows from the version in `state.json`, and holds to 4 (or 2) if
-it asks all the same. The host command offers none of these commands to a
+an empty directory (but `backup`, which never writes over a file). `collectstatic`
+has `--noinput` for that: without it Django asks before it writes into a directory
+that is not empty, as it is at every update. `healthcheck` gives 2 for an argument
+that it does not know. gunicorn, which `parishkit-sync serve` becomes, has a 4 of
+its own; `serve` is no command of this contract. What a release can do beyond this
+section, a newer updater knows from the version in `state.json`, and holds to 4 (or
+2) if it asks all the same. The host command offers none of these commands to a
 person but `migrate`.
 
 **Where each runs, and for how long.** A limit counts from Podman's start, and
@@ -567,11 +564,13 @@ the host stops what passes it:
 | `maintenance off` | The same, or a one-off while Sync is stopped | 60 s |
 | `bootstrap` | A one-off with the file alone, whether Sync runs or not | 60 s |
 | `host-event` | A one-off, whether Sync runs or not | 60 s: it waits up to 20 s for the database's lock, and its log records may wait again |
+| `backup` | A one-off, whether Sync runs or not | 1,800 s |
 | `migrate`, `collectstatic` | A one-off, while Sync is stopped | 1,800 s |
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
-mounts and no other (`bootstrap` needs the last alone):
+mounts and no other (`bootstrap` needs the last alone, and `backup` has a
+directory of the image's user at `/parishkit/backup` in place of the second):
 
 - the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
 - the static files' volume, `parishkit-sync-static`, at
@@ -758,19 +757,17 @@ On the smallest supported VM (8.7 GB usable root filesystem), measured on
 | Margin | about 1.8 GB |
 
 These are also the peak during an update, because the updater prunes before
-it pulls (see [Updater](#updater) step 2).
+it pulls (see [Updater](#updater) step 2). Only while the snapshot is made is a
+second copy of the database there, which takes up to 1 GB of the margin.
 
-The installer may need more than this, as much again as the database for
+A rollback by hand (task 14.5) may need more than this, as much again as the database for
 each of these files (a copy of it, counted at its actual size: about 1 GB
 at the retention cap, and never over the 2 GiB a backup is bounded to; see
-[Backup and restore](../host-tooling/spec.md#backup-and-restore)): while it
-changes the release, the previous snapshot is there until the new one is
-complete; a `--rollback` adds a copy of its backup in
-`/var/lib/parishkit-sync/rollback/`; and a `kept-` copy there counts until
-an administrator removes it (nothing else does, the updater's prune
-included). Two of them at the retention cap exceed the margin of the
-smallest VM, and the next upgrade or update is then refused for lack of
-space.
+[Backup and restore](../host-tooling/spec.md#backup-and-restore)): it adds a
+copy of its backup in `/var/lib/parishkit-sync/rollback/`; and a `kept-` copy there
+counts until an administrator removes it (nothing else does, the updater's prune
+included). Two of them at the retention cap exceed the margin of the smallest VM,
+and the next upgrade or update is then refused for lack of space.
 
 OS log files under `/var/log` already rotate weekly, keeping 4. Podman's log
 driver is journald, so container stdout falls under journald's cap.

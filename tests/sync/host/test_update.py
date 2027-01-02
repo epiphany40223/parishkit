@@ -30,6 +30,7 @@ from parishkit.hosttools.layout import SERVER_LOCK, TIMEDATECTL, UNIT_DIR
 from parishkit.hosttools.locks import HOLD, program
 from parishkit.hosttools.platforms import CLOCK_ASKED, ZONE_ASKED
 from parishkit.hosttools.supervise import Call, Interrupted, Supervisor
+from parishkit.sync.host import backup as copies
 from parishkit.sync.host import (
     calls,
     needs,
@@ -50,6 +51,7 @@ from .test_install_setup import (
     still_starting,
     unhealthy,
 )
+from .test_preflight_disk import DB, database, put
 from .test_update_published import (
     COSIGN_URL,
     LAUNCHER,
@@ -777,6 +779,19 @@ def test_the_check_refuses_another_updater_of_its_own_release(host):
     publish(host, TWO, record(TWO, data=b"another"))
     status, said = checked(copy(host))
     assert status == 1 and "names another updater of this release" in said
+
+
+def test_the_check_says_that_a_database_is_too_large_and_what_to_do(host, monkeypatch):
+    database(host, 5)
+    assert checked(host)[0] == 0
+    monkeypatch.setattr(copies, "LARGEST", 4)
+    host.curl.calls.clear()
+    status, said = checked(host)
+    assert status == 1 and "An update would be refused: Sync's database has" in said
+    assert "open Settings, then Logs" in said and host.curl.calls == []
+    put(host, "link", DB)
+    status, said = checked(host)
+    assert status == 1 and "is not a regular file" in said and state.HELP in said
 
 
 @pytest.mark.parametrize(

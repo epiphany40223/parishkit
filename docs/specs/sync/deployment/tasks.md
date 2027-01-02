@@ -1036,7 +1036,7 @@ yet; each row names the task that uses it.
 | 7.3, 7.4 (B-6): on a first install, the record and hold before any unit or volume | Changed: the shared mark in `answers.json` is the record, written at the first change (`Steps.save`); `setup` places the hold first (14.2) |
 | 7.4: space counted after the stop, twice the database | 13.2 |
 | 7.4 (N-2): the snapshot swapped in before the record, or its `.for` checked | 13.2: the shared record comes first, so whoever restores checks `.for` |
-| 7.4: `.new`, `.for` and the marker join `NEVER_FIRST` | 13.2 |
+| 7.4: `.new`, `.for` and the marker join `NEVER_FIRST` | Done (13.2c), without the marker, which is gone (R-DUR-9) |
 | 7.4: `state.json`'s `cosign` field | Dropped: the shared tools check cosign against their own pin, and nothing reads it |
 | 7.5: no setup code unless HTTPS works | Shared order: `page` is step 11 and `handoff` step 15 |
 | 7.6: copies counted at their real size; a limit in `stage_restore` | 14.5 |
@@ -1061,13 +1061,14 @@ out.
 
 | Requirement | Home |
 |---|---|
-| R-DUR-1 | Done (`durable`, `statefiles`); the snapshot's files 13.2; the rollback copy 14.5 |
+| R-DUR-1 | Done (`durable`, `statefiles`, `snapshot`); the rollback copy 14.5 |
 | R-DUR-2, 3, 20, 21, 22 | Done; the structural tests cover each new module |
 | R-DUR-4, 6, 16, 17 | 12.3, used by 13.2, 13.3 and 14.3 |
 | R-DUR-5 | `engine.Update.gate` writes the record; the barrier before `migrate` is 13.3, before a restore 13.4 |
 | R-DUR-7, 12, 13 | 14.5 |
-| R-DUR-8, 9, 11 | 13.2 |
-| R-DUR-10 | 13.2; its `--rollback` half 14.5 |
+| R-DUR-8, 11 | Done (`snapshot`) |
+| R-DUR-9 | The making done (`snapshot`); the check before a restore 13.4 |
+| R-DUR-10 | Done (`snapshot`); its `--rollback` half 14.5 |
 | R-DUR-14 | Shared: `engine.Update.gate` and `finish`; a first install's mark, `Steps.save` and `record` |
 | R-DUR-15 | Changed: shared, after the health check (`finish`, `Steps.record`) |
 | R-DUR-18, 19 | 12.2 |
@@ -1203,6 +1204,7 @@ today's values, in seconds:
 | `preflight` | the look for one-offs, the network's subnet, and for each of the two releases whether its image is there and a one-off that reads `sync.yaml` | 420 | 300, the shared one: it changes nothing. If Podman is so slow that this cuts it, the update is only refused |
 | `barrier_on` | `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, the flag's reason read, and the flag raised | 415 | 500 |
 | `quiesce` | [the wait](#the-drain-and-the-shared-time-limits): the longest limit, 7,200, 105 beyond it, and a last turn, 130; then the look for one-offs, and Sync held and stopped | 7,815 | 7,900 |
+| `backup` | the one-off that copies the database, and its removal; then root's copy, in at most 1,800, and its second reading, in at most 900 | 4,580 | 4,700 |
 | `barrier_off` | the start: a reload, the restart counts reset, the units started, the wait, a look at any unit that is not Sync's; then the flag: `/health` asked, whether Sync is stopped, `/health` asked again for up to a minute, its reason read, and lowered | 1,635 | 1,700 |
 | `start` | the network (the wait until Sync is down, a reload, its restart, the wait until it is up), its subnet trusted (the subnet read, and two one-offs with their removals), then as `barrier_off` | 2,020 | 2,100 |
 | `first_start` | `migrate` and `collectstatic`, each with its removal, then as `start` without the flag, with one reload; the flag looked at and lowered (`/health` asked twice, 10 apart, the reason read) | 5,860 | 6,000 |
@@ -1210,10 +1212,10 @@ today's values, in seconds:
 | `undo` | the look for one-offs (1 short call), host files, the network and its subnet as in `start` | 1,600 | 1,700 |
 | `rollback` | the pair stopped, a one-off removed, the snapshot restored, host files, `migrate`, `collectstatic`, then as `start` | 8,700 | 8,800 |
 
-Each call counts at its limit and its 10 s grace. The first nine sums are five
+Each call counts at its limit and its 10 s grace. The first ten sums are six
 tests', which make the calls and add them up (`test_install_setup.py`,
-`test_install_start.py`, `test_units.py`, `test_update_before.py` and
-`test_barrier.py`); the others are
+`test_install_start.py`, `test_units.py`, `test_update_before.py`,
+`test_barrier.py` and `test_snapshot.py`); the others are
 estimates until 13.3 and 13.4 write those hooks, and their tests correct them.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
@@ -1469,7 +1471,7 @@ also use; it merges outside the nightly release cutoff.
     it missed another program on the other port.
   - **The snapshot's and a rollback's disk sums are no longer code**, since an
     installation makes neither. The spec keeps them, for 13.2 and 14.5.
-    `preflight.database_size` stays, for 13.2.
+    `preflight.database_size` stays, for 13.2c.
   - **The memory figures are proposed**, until 15.6 measures them.
   - **A one-off that migrates or restores is never to be removed unasked.** The
     host command said to remove any at once; both tools now say the same, from
@@ -1690,7 +1692,9 @@ updater still refuses, so a host that took it over stays as it was.
   `check_schema` in `published`, the comparison that the engine calls (until
   now it says "not compared"). The first release has neither command nor asset,
   so an update from it reads the database with the target's image and logs "not
-  compared", which the engine allows. Tests: two fresh databases give the same
+  compared", which the engine allows. And the updater's hook `schema_read`, which
+  runs that command (moved here from 13.2c; until then it refuses, and no updater
+  installs). Tests: two fresh databases give the same
   bytes; a fresh database and one migrated step by step are equal; each kind of
   change alters one digest.
 - [x] 13.2a **A repair waits for the running job** (about 1,100; needs 14.3b;
@@ -1731,10 +1735,25 @@ updater still refuses, so a host that took it over stays as it was.
     on both releases having read `sync.yaml`.
   - **15.7:** from then on a job that cannot be stopped also puts a hand-over off, by
     the engine's early `busy`. Decide there whether that is wanted.
-- [ ] 13.2c **The snapshot** (about 900; needs 11.2, 13.2b; `Refs #2226`).
-  `schema_read`; and `backup` (`snapshot`, new: space counted again, the one-off's
-  copy, root's own, the swap). R-DUR-4, 8 to 11. Tier L, with the power-cut sweep over
-  the swap.
+- [x] 13.2c **The snapshot** (about 900; needs 13.2b; `Refs #2226`). `snapshot`
+  (new): `backup`, the last one's removal in `prune`, and its room in `preflight`
+  and `disk_needs`. The host-tooling spec's [The
+  snapshot](../host-tooling/spec.md#the-snapshot) has each step. R-DUR-4, 8 to 11.
+  Tier L, with the power cut at each operation, and at each call of a whole run.
+  Decided:
+  - **No swap marker.** It would protect the old snapshot until the new one is
+    complete, but the updater removes the old one before the download. R-DUR-8, 9 and
+    11 say so now.
+  - **A database over 2 GiB stops updates,** in words that say what to do about it.
+  - **`schema_read` moved to 11.2,** which adds the command that it runs.
+
+  What the next tasks need to know:
+  - **13.4:** `snapshot.problem` checks the fields of `snapshot.for`. Compare the
+    release, and the file's size and sha256, before anything is changed.
+  - **14.5:** `backup` removes the last snapshot before it makes its own. The run's
+    backup must be in `rollback/`, whole and flushed, before that (R-DUR-7).
+  - **15.4:** measure how long the copy takes on the smallest server, and hold the
+    limits of `snapshot` to it.
 - [ ] 13.3 **The change** (about 1,300; needs 13.2c; `Refs #2226`). `change`
   reports `migrations` as `none` at once (the engine has written `partial`
   before it calls), puts the new host files in place, flushed, and reports
@@ -1752,7 +1771,8 @@ updater still refuses, so a host that took it over stays as it was.
   (`units.hold_and_stop` with `going_back`, never without it), the
   old release's own host files, and its start. **Only if `migrations` is not
   `none`** does it also restore the snapshot (if `snapshot.for` names the old
-  release) and run the old release's `migrate` and `collectstatic`, after
+  release and fits the file: R-DUR-9) and run the old release's `migrate` and
+  `collectstatic`, after
   removing, by its exact name, a one-off of this run that outlived its client.
   While it is `none` the database was not touched, and a container that writes
   it must not be running when `undo` may start Sync. It removes units that only

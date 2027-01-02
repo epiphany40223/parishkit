@@ -727,6 +727,9 @@ NEVER_FIRST_MARKS = [
     lambda h: h.plant(paths.ROLLBACK_DIR, b"not a directory"),
     lambda h: h.plant(paths.CHANGING, b"{"),
     lambda h: h.plant(paths.FILES.handoff, b"{}\n"),
+    lambda h: h.plant(paths.SNAPSHOT_FOR, b"{}\n"),
+    lambda h: h.plant(paths.SNAPSHOT_NEW, b""),
+    lambda h: h.plant_dir(paths.SNAPSHOT_WORK),
 ]
 
 

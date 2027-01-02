@@ -59,9 +59,9 @@ WORK=$(mktemp -d)
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
-    "$TAG-first-key" "$TAG-first-key-host")
+    "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup")
 # A shell command as the root of a container (the runtime may itself run without
-# root), on the directory in which the first key is made.
+# root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
     --entrypoint sh -v "$WORK/first:/first" "$IMAGE" -c)
 # Every volume it creates (named $TAG-<name>).
@@ -178,10 +178,10 @@ cleanup() {
     for name in "${VOLUMES[@]}"; do
         quietly "removing volume $TAG-$name" "$CALL_LIMIT" "$RT" volume rm "$TAG-$name" || true
     done
-    # It belongs to the image's user, so this process cannot empty it.
-    if [ -e "$WORK/first/new" ]; then
-        quietly "removing the first key" "$CALL_LIMIT" \
-            "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new' || true
+    # Both belong to the image's user, so this process cannot empty them.
+    if [ -e "$WORK/first/new" ] || [ -e "$WORK/first/backup" ]; then
+        quietly "removing the first key and the backup" "$CALL_LIMIT" \
+            "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new /first/backup' || true
     fi
     rm -rf "$WORK"
     exit $status
@@ -306,6 +306,18 @@ expected=$'^directory 10001:10001 700\nsync-[0-9]{8}T[0-9]{6}Z\\.key regular fil
 [[ $got =~ $expected ]] || fail "the first key is not as the installer needs it: $got"
 limited "removing the first key" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new'
 log "ok: the installer's first key"
+
+# The database's copy as an update asks for it before it changes anything: into a
+# directory that belongs to the image's user, like the first key's.
+limited "making the backup's directory" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'mkdir -m 0700 /first/backup && chown 10001:10001 /first/backup'
+one_off backup -v "$WORK/first/backup:/parishkit/backup" >/dev/null
+got=$(limited "looking at the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'cd /first/backup && stat -c "%n %F %u:%g" * && head -c 15 sync.sqlite3')
+expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
+[ "$got" = "$expected" ] || fail "the backup is not as an update needs it: $got"
+limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'
+log "ok: a copy of the database before an update"
 
 limited "starting Sync" "$STEP_LIMIT" "$RT" run -d --name "$TAG-sync" \
     --network "$NET" --network-alias parishkit-sync "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
