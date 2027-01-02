@@ -108,6 +108,35 @@ every waiting booking in every room. The setting starts at 25. All dates of a
 series count as one, and a booking of two rooms as two. Today's tool has no
 limit.
 
+### A run, step by step
+
+1. **Before any request:** without a calendar there is nothing to do, and the run
+   succeeds. Without a domain or a credential it fails.
+2. **Every calendar is read,** within 5 minutes, and decided on. If Google can't
+   be asked, the run ends here and nothing is answered.
+3. **The limit** on declined reservations is checked over all calendars that could
+   be read.
+4. **The answers are sent,** a calendar at a time: first the declines that rest on
+   nothing else, then what is accepted, then the declines that rest on that. The
+   whole run may take 10 minutes. If Google can't be asked any more, the run ends
+   there and says how many were answered. The next run does the rest.
+5. **The run fails at its end** if a calendar was left alone or is gone, or if
+   Google refused an answer. The others have been answered by then.
+
+**A Preview** reads and decides in the same way and lists each answer, declines
+first. It sends nothing. A Preview of one calendar looks at that one alone, and
+says so. A Preview that fails shows no list, so it still succeeds in two cases in
+which a run fails:
+
+- Over the limit, it lists what the Administrator has to look at, and says that a
+  run would answer nothing.
+- With a calendar that is gone or can't be used, it names that one first, with the
+  reason, and with its ID if it is gone. Then it lists the others.
+
+**Known, and as in today's tool:** all calendars are read before anything is
+answered. If somebody puts an event on a room's calendar by hand in those
+minutes, Sync doesn't see it, and may still accept an invitation for that time.
+
 ### What a run says
 
 - **A calendar that was left alone** is named in the reason, with the day and
@@ -118,7 +147,22 @@ limit.
   that is what it says.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
-  each once for each version of the event.
+  each once, and again if its time, who booked it or the reason is another. A
+  guest's reply changes none of these. For that Sync keeps a mark of each, from
+  which nothing of the event can be read, for up to 500 of one calendar. More are
+  only counted. A Preview's summary says where the first five are.
+- **An answer of which Sync doesn't know whether Google took it** has a log line
+  that says so, also when the job is stopped at that moment. It isn't sent again:
+  the next run reads what the calendar's answer is. If the time was over before it
+  was sent, or Google only said "too many requests", it surely wasn't taken, and
+  there is no such line.
+- **An event that changed meanwhile** is counted in the summary, not logged. The
+  next run decides on it. Sync keeps a mark of it and its version. If the next run
+  reads the same version, and Google says again that it has changed, that counts as
+  a refused answer: it is logged, and the run fails. Otherwise nobody would hear of
+  it.
+- **A long reason is cut at its end.** So it begins with "Nothing was answered",
+  the limit, or how many were answered, where a run stops early.
 - **An event of somebody else's that has guests, but not the calendar's own
   entry,** can't be answered, as it can't be told whether it waits. The summary
   counts these and names them by day and time. A booking that only such an event
@@ -126,9 +170,11 @@ limit.
 - **The log has one line for each answer:** the room, the event's day and time,
   its title, who booked, the answer and the reason (the Administrator,
   2027-01-02). So an administrator can tell a person what became of a booking.
-  The title and the address come from outside: each is put on one line, without
-  characters that can't be seen, cut at 200 characters, and escaped on the page
-  and in exports like any text of the log.
+  The title and the address come from outside. They stand at the end of the line,
+  the title last, so that they can't pass for the rest. Each is put on one line,
+  without characters that can't be seen, cut at 200 characters, and escaped on the
+  page and in exports like any text of the log. An invitation that is left for a
+  person, and an answer that Google refused, have the same line.
 - **No person stands in a run's summary or reason, or in an alert.** A Preview's
   list shows the title and who booked, as the log does.
 - **Nothing keeps** the guests, the description, the place, a link, the key or
@@ -213,8 +259,21 @@ It shows:
 
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
-his word at that time. One question stands out: whether answering one date of a
-series changes the version of its other dates ([Asking Google](#asking-google)).
+his word at that time, as Google sends mail for it.
+
+**Nothing else is answered before it has shown that no guest is lost.** Sync sends
+a list with the calendar alone, and says with it that others were left out. If
+Google took it for the whole list, every other guest would be removed from the
+event. So the made-up event has at least two other guests, and afterwards each must
+still be there, with the answer that they gave. Until then the module's settings
+have that one room, where nobody else has an invitation waiting. If a guest is
+missing, the module stays off, and the way of answering changes.
+
+Another question is whether answering one date of a
+series changes the version of its other dates, and one room's answer that of the
+same event in another room ([Asking Google](#asking-google)). What Google says to
+an answer comes together in two places: `Google.answer`, and `send` in
+`calendar_reservations/job.py`.
 
 ## What changes from the CLI tool
 

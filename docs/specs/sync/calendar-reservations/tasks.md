@@ -14,7 +14,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   _Spec: spec.md#behavior, spec.md#differences_
 - [x] **2** Google: `google.py` reads the events and sends one answer, with limits and retries, against a made-up Google. No test asks the real one. `tools/calendar_first_look.py` is the first real request, which only reads; the Administrator decides when.
   _Spec: spec.md#access, spec.md#asking-google, spec.md#the-first-real-request_
-- [ ] **3** The job: read every calendar, decide, check the limit, answer; Preview, log and summary; a calendar that is missing or can't be used. An invitation left for a person is logged once for each version of its event. A test plants a guest, a description, a place, a link and a key in every answer of the made-up Google, and finds them nowhere; a planted title and booker only in the log line of their answer and in a Preview's list.
+- [x] **3** The job (`job.py`): read every calendar, decide, check the limit, answer; Preview, log and summary; a calendar that is missing or can't be used. An invitation left for a person is logged once, and again if its time, who booked it or the reason is another. A test plants a guest, a description, a place, a link and a key in every answer of the made-up Google, and finds them nowhere; a planted title and booker only in the log line of their answer and in a Preview's list.
   _Spec: spec.md#behavior, spec.md#what-a-run-says_
 - [ ] **4** The module in Sync: its line in `SYNC_MODULES`, its `World` for the test of missing references, the check of a Google credential, memory, browser tests and the guide for the Administrator.
   _Spec: ../modules/spec.md, ../credential-store/spec.md#kinds_

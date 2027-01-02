@@ -122,6 +122,11 @@ class Google:
     ``alive`` is called after each request, as a job must show that it isn't
     stuck: one call may wait for several minutes in all. ``requests`` and
     ``bytes`` count what was asked and what came.
+
+    ``in_doubt`` is whether an answer was sent of which nobody has said yet
+    that Google took it or didn't. It holds however a call ends, also when the
+    job is stopped within it. Whoever gets ``Sent.DONE`` and has told it
+    clears it.
     """
 
     def __init__(self, credential: str, *, alive: Callable[[], None] = lambda: None):
@@ -130,6 +135,7 @@ class Google:
         # The series of what this run answered, or an event's own ID. An event has
         # the same in each room.
         self.answered: set[str] = set()
+        self.in_doubt = False
         self.requests = self.bytes = 0
 
     def events(
@@ -240,8 +246,9 @@ class Google:
         room. Only Google can show that. So if this run answered such a one, and
         this event is the same but for its version, the answer is sent once more.
 
-        Raises ``Failed`` when Google can't be asked or doesn't say what it
-        did. This answer may then have been taken, and no more are to be sent.
+        Raises ``Failed`` when Google can't be asked, when the time is over
+        before this answer is sent, or when Google doesn't say what it did with
+        it (``in_doubt``). No more answers are to be sent then.
         """
         sent = self.send(calendar, event, accept, ends)
         if sent is Sent.CHANGED and event.series in self.answered:
@@ -308,6 +315,7 @@ class Google:
         """One request, with a token from before if there is one. It has a
         connection of its own, as that alone can end a request in time."""
         ends = min(ends, time.monotonic() + REQUEST)
+        self.in_doubt = False
         try:
             with quiet(), google_calendar.Session(ends) as session:
                 if not self.token:
@@ -315,8 +323,13 @@ class Google:
                         session, self.credential, SCOPES, NO_GRANT
                     )
                 session.headers["Authorization"] = f"Bearer {self.token}"
+                if time.monotonic() >= ends:
+                    raise TimedOut
+                self.in_doubt = method == "PATCH"
                 self.requests += 1
                 reply = session.request(method, f"{google_calendar.API}/{path}", **more)
+                if 400 <= reply.status_code < 500:  # Google took nothing
+                    self.in_doubt = False
                 self.bytes += len(reply.content)
                 return reply
         except TimedOut:

@@ -349,6 +349,28 @@ def test_a_date_is_sent_once_more_and_not_again(google, made_up, series):
     assert len(names(made_up, "PATCH")) == 6
 
 
+def test_a_read_is_never_an_open_answer(google, made_up, monkeypatch):
+    """Only a sent answer is, from the moment it leaves. A read that fails, or
+    that comes after an answer, leaves nothing open."""
+    seen, real = [], google_calendar.Session.request
+
+    def request(session, method, *args, **more):
+        """Note what a stop would find while the request is under way."""
+        seen.append((method, google.in_doubt))
+        return real(session, method, *args, **more)
+
+    monkeypatch.setattr(google_calendar.Session, "request", request)
+    made_up.items = [event()]
+    assert answer(google) is Sent.DONE and google.in_doubt
+    assert seen == [("POST", False), ("GET", False), ("PATCH", True)]
+    events(google)
+    assert seen[3:] == [("GET", False)] and not google.in_doubt
+    made_up.first[EVENTS] = [(500, "")] * 4
+    with pytest.raises(Failed):
+        events(google)
+    assert seen[4:] == [("GET", False)] * 4 and not google.in_doubt
+
+
 def test_an_answer_that_stalls_is_never_sent_again(google, made_up, monkeypatch):
     """Google may have taken it before it fell silent."""
     monkeypatch.setattr(client, "REQUEST", 0.5)
