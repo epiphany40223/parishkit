@@ -558,8 +558,8 @@ most.
   ([#2217](https://github.com/epiphany40223/parishkit/issues/2217)) a
   reference is shown by its name, or its kind and ID ("Ministry 4417") while
   the name isn't known, and its Change button is unavailable with the reason.
-  Fields for one calendar have a picker. The other kinds, and lists of
-  references, don't yet.
+  Fields for calendars, for one and for several, have a picker. The other kinds
+  don't yet.
 
 ### Pickers
 
@@ -573,9 +573,14 @@ ministries:
   reopening the picker, and selections persist while the filter changes.
 - Selected entries are shown as a removable list, by current name, next to
   the field, with a count.
-- "Select all shown" and "Clear" act on the filtered list, so "every
+- "Select all shown" and "Clear shown" act on the filtered list, so "every
   ministry starting with 1" is a filter plus one click; the result is still
   stored as explicit IDs.
+- What was chosen and isn't on the service's list stays, and is counted, until
+  the administrator removes it.
+- What was stored keeps its order, and what is added comes after it, so
+  History shows only what changed. An ID that is sent or stored twice is
+  stored once by a save that changes the list.
 
 Single-reference fields use the same picker with single selection.
 
@@ -588,7 +593,8 @@ Single-reference fields use the same picker with single selection.
   name, the module it was shown for and the time at which the service was
   asked, signed with the server's secret. A save that brings in an ID takes it
   only with such a proof of that very entity, or if this installation's config
-  or its history holds it already. Otherwise the field says "Choose it again".
+  or its history holds it already. Otherwise the field says "Choose it again",
+  and one for several names those that it means ("Choose Ministry 4417 again").
   So no service is asked at the save, and a page that stayed open for an hour,
   or over a restart, still saves.
 - **The name is stored with the save,** in the
@@ -767,8 +773,9 @@ The UI flags broken references and offers a picker to fix them.
   found in ParishSoft, or no longer shared with Sync's account. It is used by
   rule 'Choir'." It names at most 5 entities and 3 rules for each, and the
   number of the others.
-- *Proposed:* **one message when an entity is missing and in use,** which means
-  that the newest config of a module, on or off, refers to it. What one answer
+- **One message when an entity is missing and in use** (decided by the
+  Administrator, 2027-01-01), which means that the newest config of a module, on
+  or off, refers to it. It names the entity and the rules. What one answer
   finds missing makes one message together, as an account that loses its access
   loses many at once. There is no other while they stay missing, however many
   runs fail for it. An entity that is found again and then goes missing again
@@ -781,15 +788,18 @@ The UI flags broken references and offers a picker to fix them.
   stops between the message and storing it, the message is sent twice; so it
   can be if two processes store an answer at the same moment.
 - **It stays visible until it is fixed:** the table marks the record and its
-  page the entry. *Proposed:* the [Dashboard](../ui/spec.md#dashboard) has an
-  alert.
+  page the entry. The [Dashboard](../ui/spec.md#dashboard) has an alert
+  (decided by the Administrator, 2027-01-01), which comes with the Dashboard
+  itself ([jobs task 10](../jobs/tasks.md)).
 - **A test does this to every installed module** (`tests/sync/references_gone.py`):
   it takes away what each of its reference fields refers to, one at a time, and
   checks for each of its jobs that the rule changes nothing, that the others
   run and that the step fails with that reason. Then it makes the service
   refuse, and fail: nothing may be stored as missing, and no message sent. A
   module without such a case fails the test, and so does a reference field that
-  its case doesn't fill.
+  its case doesn't fill. A reference in the module's own settings, outside a
+  collection, can never pass, even when filled, as there is no second record
+  that could go on: the first module with one needs a change to the test.
 
 ### No name patterns in stored config
 

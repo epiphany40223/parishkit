@@ -107,6 +107,11 @@ def called(monkeypatch, known):
 # ---- Placeholders ----------------------------------------------------------
 
 
+def chips(html):
+    """The names of the references that a page's lists hold."""
+    return set(re.findall(r"data-chip-name>([^<]+)<", html))
+
+
 def test_placeholder_a_reference_is_shown_but_not_changed(signed_in):
     """#2217 replaces ``field_reference.html`` with its pickers: until then
     each reference shows what is stored, and Change says why it can't."""
@@ -120,13 +125,10 @@ def test_placeholder_a_reference_is_shown_but_not_changed(signed_in):
         reason = name.removesuffix("-change") + "-note-reason"
         assert f'aria-describedby="{reason}"' in rest
         assert f'id="{reason}" data-line-part="reason">{references.PICKERS}<' in html
-    for shown in (
-        "Google Group 01abc",
-        "Ministry 4417; Ministry 12",
-        "Member workgroup 88",
-        "None yet",
-    ):
+    for shown in ("Google Group 01abc", "None yet"):
         assert f">{shown}</p>" in html
+    assert chips(html) == {"Ministry 4417", "Ministry 12", "Member workgroup 88"}
+    assert html.count(" data-picker-remove>") == 1  # the one in page.html
     form = Form(html)
     assert len(form.ids) == len(set(form.ids))
     sends = {name for name, _ in form.pairs if name.startswith("cfg:")}
@@ -313,7 +315,7 @@ def test_a_group_has_one_rule_and_duplicate_leaves_it_out(signed_in):
         rule(group="choir@example.org")
     html = body(signed_in.get(f"{PAGE}rules/new/?from={record}"))
     assert ">Google Group 01abc</p>" not in html
-    assert ">Ministry 4417; Ministry 12</p>" in html
+    assert {"Ministry 4417", "Ministry 12"} <= chips(html)
 
 
 # ---- Names -----------------------------------------------------------------
@@ -365,7 +367,7 @@ def test_a_form_asks_for_its_names_once_when_it_is_refused_too(signed_in, monkey
     headers = {**SCRIPT, "X-ParishKit-Region": "cf-region"}
     response = signed_in.post(page, data, headers=headers)
     assert response.status_code == 400
-    assert "Ministry 6; Choir; Ministry 8" in body(response)
+    assert chips(body(response)) == {f"Ministry {number}" for number in range(1, 21)}
     assert len(asked) == 1
 
 

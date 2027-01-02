@@ -1048,6 +1048,8 @@ def display(value, node: Node) -> str:
         )
         return choice_label(value) if known else not_a_choice(value)
     if node.kind == "reference":
+        if type(value) is not references.KINDS[node.reference].id_type:
+            return unreadable(value)  # no row can hold it, so it has no name
         return references.name(references.Use(node.reference, value))
     return str(value)
 

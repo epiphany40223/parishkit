@@ -30,6 +30,22 @@
  * last, or null), pkPending (its answer is still to come), pkSince and
  * pkScrolled (the person selected something, or scrolled the list, since it
  * was asked for) and pkTop (where this script last left the list's scroll).
+ *
+ * The list of the last opening stands in <id>-before, where it can be used,
+ * until a new one came to <id>-list; if none comes, it stays (``listed``).
+ *
+ * A picker for several (data-picker-several) works alike, with checkboxes:
+ *
+ * - The field's chips are its value: ``write`` puts their IDs in the hidden
+ *   input, one per line, and their proofs in the other. A chip that is
+ *   removed stays in its place, struck out, until Done or a save.
+ * - pkTicks holds what the person ticked or unticked since the panel opened,
+ *   by the ID's key: {on, row}. An entry without one is ticked if the field
+ *   holds it (``isTicked``). So ticks outlive a filter, and a list that is
+ *   drawn again. The checkboxes have no name, so no request sends them.
+ * - What was looked up by its ID and is ticked stands in data-picker-kept
+ *   once another ID is looked up.
+ * - Of the checkboxes only pkActive takes Tab; arrows move from it.
  */
 (function () {
   "use strict";
@@ -38,6 +54,7 @@
   var COUNT_MS = 400; // after the last letter typed: then the count is said
   var counting = 0;
   var NAME_MAX = 40; // letters of a name in a line, which then has room for it
+  var FIRST = 12; // chips shown until Show all (picker.css, picker_chips.html)
   var wanted = []; // what waits to be asked: {root, what, id, actor, opening}
   var asking = null; // the one of them that is being sent
 
@@ -51,6 +68,7 @@
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
     document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocus);
     document.addEventListener("scroll", onScroll, true); // it doesn't bubble
     document.addEventListener("parishkit:drawn", function (event) {
       var root = rootOf(event.target);
@@ -71,9 +89,11 @@
           return;
         }
         var region = part(asked.root, asked.what);
-        if (asked.what === "one" && asked.opening !== asked.root.pkOpening) {
-          region.replaceChildren(); // the panel was closed since
-          sync.say(part(asked.root, "one-status"), "");
+        if (asked.what === "one" && !isWanted(asked)) {
+          region.replaceChildren();
+          if (!waits(asked.root, "one")) {
+            sync.say(part(asked.root, "one-status"), "");
+          }
         } else {
           answered(asked.root, region);
           keepFocus(request);
@@ -119,6 +139,13 @@
     return Array.prototype.slice.call(root.querySelectorAll("[data-picker-choice]"));
   }
 
+  /** Where the list stands: the last opening's until a new one came, or the
+      region that the service's answers come to. */
+  function listed(root) {
+    var before = part(root, "before");
+    return before.firstChild ? before : part(root, "list");
+  }
+
   /** The radio chosen now, or null. */
   function chosenIn(root) {
     return choicesOf(root).filter(function (radio) {
@@ -132,8 +159,14 @@
   }
 
   /** The words an entry is filtered by: its name and its second line. */
-  function wordsOf(radio) {
-    return radio.closest("label").textContent.toLowerCase();
+  function wordsOf(item) {
+    item.pkWords = item.pkWords || item.textContent.toLowerCase();
+    return item.pkWords;
+  }
+
+  /** Whether a picker is for several. */
+  function several(root) {
+    return root.hasAttribute("data-picker-several");
   }
 
   function isOpen(root) {
@@ -148,9 +181,244 @@
   /** Whether an open panel holds another choice than its field. */
   function changed() {
     return Array.prototype.some.call(document.querySelectorAll("[data-picker]"), function (root) {
-      var chosen = isOpen(root) ? chosenIn(root) : null;
+      if (!isOpen(root)) {
+        return false;
+      }
+      if (several(root)) {
+        var held = heldIn(root);
+        return Object.keys(root.pkTicks).some(function (key) {
+          return root.pkTicks[key].on !== !!held[key];
+        });
+      }
+      var chosen = chosenIn(root);
       return !!chosen && !isNow(root, chosen);
     });
+  }
+
+  /* ---- The value of a field for several: its chips ------------------------- */
+
+  /** All chips, those removed too. */
+  function chipsOf(root) {
+    return Array.prototype.slice.call(root.querySelectorAll("[data-picker-chip]"));
+  }
+
+  function idOf(chip) {
+    return chip.getAttribute("data-picker-chip");
+  }
+
+  function isRemoved(chip) {
+    return chip.hasAttribute("data-chip-removed");
+  }
+
+  /** What the field holds: its chips that aren't removed, by key. */
+  function heldIn(root) {
+    var held = Object.create(null);
+    chipsOf(root).forEach(function (chip) {
+      if (!isRemoved(chip)) {
+        held[keyOf(root, idOf(chip))] = chip;
+      }
+    });
+    return held;
+  }
+
+  /** What is chosen with the panel's ticks: the keys, as an object. */
+  function chosenKeys(root) {
+    var keys = heldIn(root);
+    Object.keys(root.pkTicks).forEach(function (key) {
+      if (root.pkTicks[key].on) {
+        keys[key] = true;
+      } else {
+        delete keys[key];
+      }
+    });
+    return keys;
+  }
+
+  /**
+   * Writes the chips to the field's inputs and says how many there are. What
+   * was stored keeps its order, so putting a chip back leaves no change.
+   */
+  function write(root) {
+    var input = valueOf(root);
+    var chips = chipsOf(root);
+    var held = chips.filter(function (chip) {
+      return !isRemoved(chip);
+    });
+    var ids = held.map(idOf);
+    var stored = input.getAttribute("data-initial").split("\n");
+    var now = new Set(ids);
+    input.value = Array.from(new Set(stored.filter(function (id) {
+      return now.has(id);
+    }).concat(ids))).join("\n");
+    part(root, "proof").value = held.map(function (chip) {
+      return chip.getAttribute("data-proof");
+    }).filter(Boolean).join("\n");
+    var gone = chips.length - held.length;
+    sync.say(part(root, "number"), (held.length ? held.length + " chosen" : "None chosen") +
+      (gone ? ", " + gone + " removed" : ""));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  /** Strikes a chip out, or puts it back; an open list's tick follows. */
+  function toggleChip(root, chip) {
+    var removed = !isRemoved(chip);
+    var button = chip.querySelector("[data-picker-remove]");
+    chip.toggleAttribute("data-chip-removed", removed);
+    chip.querySelector("[data-chip-struck]").hidden = !removed;
+    button.setAttribute("aria-label", (removed ? "Put back " : "Remove ") +
+      chip.querySelector("[data-chip-name]").textContent);
+    button.title = removed ? "Put back" : "Remove";
+    write(root);
+    if (isOpen(root)) {
+      delete root.pkTicks[keyOf(root, idOf(chip))];
+      pick(root);
+      count(root);
+    }
+  }
+
+  /** A chip for an entry of the list: as the service shows it now. */
+  function chipFor(entry, was) {
+    var chip = document.getElementById("cf-chip").content.firstElementChild.cloneNode(true);
+    var label = entry.closest("label");
+    var name = label.querySelector(".picker-name").textContent;
+    chip.setAttribute("data-picker-chip", entry.value);
+    chip.setAttribute("data-proof", entry.getAttribute("data-proof"));
+    chip.querySelector("[data-chip-name]").textContent = name;
+    chip.querySelector("[data-chip-detail]").textContent = label.querySelector(".picker-sub").textContent;
+    chip.querySelector("[data-picker-remove]").setAttribute("aria-label", "Remove " + name);
+    if (was) {
+      chip.querySelector(".picker-chip-words").append(" ", was);
+    }
+    return chip;
+  }
+
+  /**
+   * Draws the field's chips from the panel's ticks (Done). One that the
+   * service showed is drawn anew, so it is no longer marked as missing; one
+   * that it didn't show stays as it is.
+   */
+  function redraw(root) {
+    var keys = chosenKeys(root);
+    var entries = Object.create(null);
+    choicesOf(root).forEach(function (entry) {
+      entries[keyOf(root, entry.value)] = entry;
+    });
+    var refused = part(root, "error").textContent.trim();
+    var chips = [];
+    var drawn = Object.create(null);
+    chipsOf(root).forEach(function (chip) {
+      var key = keyOf(root, idOf(chip));
+      if (!keys[key]) {
+        return;
+      }
+      drawn[key] = true;
+      // One ticked again isn't removed any more, even if a newer list lacks it.
+      var entry = entries[key] || (isRemoved(chip) ? root.pkTicks[key].row : null);
+      if (entry) {
+        var id = idOf(chip);
+        chip = chipFor(entry, chip.querySelector("[data-chip-was]"));
+        if (!refused) {
+          chip.setAttribute("data-picker-chip", id); // only its case could differ
+        }
+      }
+      chips.push(chip);
+    });
+    Object.keys(keys).forEach(function (key) {
+      if (!drawn[key]) {
+        chips.push(chipFor(entries[key] || root.pkTicks[key].row));
+      }
+    });
+    var bearers = Object.create(null);
+    var order = new Intl.Collator();
+    chips.forEach(function (chip) {
+      chip.pkName = chip.querySelector("[data-chip-name]").textContent;
+      bearers[chip.pkName] = (bearers[chip.pkName] || 0) + 1;
+    });
+    chips.sort(function (a, b) {
+      return order.compare(a.pkName, b.pkName);
+    });
+    chips.forEach(function (chip) {
+      chip.querySelector("[data-chip-detail]").hidden = bearers[chip.pkName] < 2;
+    });
+    var missing = chips.filter(function (chip) {
+      return chip.classList.contains("picker-chip-missing");
+    });
+    var others = chips.filter(function (chip) {
+      return missing.indexOf(chip) < 0;
+    });
+    part(root, "gone").hidden = !missing.length;
+    part(root, "gone").querySelector("ul").replaceChildren.apply(part(root, "gone").querySelector("ul"), missing);
+    part(root, "chips").replaceChildren.apply(part(root, "chips"), others);
+    everyChip(root, part(root, "every").getAttribute("aria-expanded") === "true");
+    write(root);
+  }
+
+  /** Shows all chips, or the first ones (picker.css) with how many there are. */
+  function everyChip(root, every) {
+    var button = part(root, "every");
+    var number = part(root, "chips").children.length;
+    button.hidden = number <= FIRST;
+    button.setAttribute("aria-expanded", String(every));
+    button.textContent = every ? "Show fewer" : "Show all " + chipsOf(root).length;
+    part(root, "chips").classList.toggle("picker-first", !every);
+  }
+
+  /* ---- The checkboxes of a picker for several ------------------------------- */
+
+  /** The entries in view of the filter, in order. */
+  function shownIn(root) {
+    return choicesOf(root).filter(function (entry) {
+      return !entry.closest("li").hidden;
+    });
+  }
+
+  /** Ticks or unticks ``entries``, as the person wants. */
+  function tick(root, entries, on) {
+    entries.forEach(function (entry) {
+      root.pkTicks[keyOf(root, entry.value)] = { on: on, row: entry };
+    });
+    root.pkSince = true;
+    pick(root);
+  }
+
+  /** Makes an answer's radios checkboxes, which none of them can send. */
+  function dressBoxes(region) {
+    region.querySelectorAll("[data-picker-choice]").forEach(function (entry) {
+      entry.type = "checkbox";
+      entry.tabIndex = -1;
+    });
+  }
+
+  /** Makes one checkbox the list's Tab stop: ``entry``, or the one that was,
+      or the first if that isn't shown. */
+  function activate(root, entry) {
+    var was = root.pkActive;
+    if (!entry) {
+      entry = was && was.isConnected && !was.closest("li").hidden ? was : shownIn(root)[0] || null;
+    }
+    if (was) {
+      was.tabIndex = -1;
+    }
+    if (entry) {
+      entry.tabIndex = 0;
+    }
+    root.pkActive = entry;
+  }
+
+  /** Keeps what was looked up and ticked in view, under what comes next. */
+  function keep(root) {
+    var kept = part(root, "kept");
+    var there = Object.create(null);
+    var found = part(root, "one").querySelector("li");
+    [listed(root), kept].forEach(function (place) {
+      place.querySelectorAll("[data-picker-choice]").forEach(function (entry) {
+        there[keyOf(root, entry.value)] = true;
+      });
+    });
+    var box = found && found.querySelector("input");
+    if (box && box.checked && !there[keyOf(root, box.value)]) {
+      kept.prepend(found);
+    }
   }
 
   /* ---- Opening and closing ------------------------------------------------- */
@@ -168,9 +436,18 @@
     part(root, "id").value = "";
     part(root, "one").replaceChildren();
     sync.say(part(root, "one-status"), "");
+    var last = part(root, "list").querySelector('[data-picker-state="done"]');
+    if (last) {
+      part(root, "before").replaceChildren(last);
+    }
     root.pkOpening = (root.pkOpening || 0) + 1;
     root.pkPicked = root.pkLooked = null;
     root.pkPending = root.pkSince = false;
+    root.pkTicks = Object.create(null);
+    if (several(root)) {
+      part(root, "kept").replaceChildren();
+      listOf(root).scrollTop = 0;
+    }
     holdSave();
     pick(root);
     filter(root);
@@ -216,19 +493,22 @@
     var chosen = chosenIn(root);
     var typed = part(root, "id").value.trim();
     var looked = keyOf(root, typed) === root.pkLooked;
-    if (typed && (!looked || (root.pkPending && !root.pkSince))) {
-      sync.say(part(root, "one-status"), looked ?
-        root.getAttribute("data-picker-where") + " hasn't answered yet. Wait, or clear the ID." :
-        "Look this ID up first, or clear it.", "error");
+    if (typed && (!looked || (root.pkPending && (several(root) || !root.pkSince)))) {
+      sync.say(part(root, "one-status"), looked ? unansweredWords(root) : "Look this ID up first, or clear it.", "error");
       goTo(root, "id");
       return;
     }
     var input = valueOf(root);
     close(root);
-    if (chosen) {
+    if (several(root)) {
+      if (choicesOf(root).length || Object.keys(root.pkTicks).length) {
+        redraw(root); // else no list came: the field stays as it is
+      }
+    } else if (chosen) {
       var label = chosen.closest("label");
       var sub = label.querySelector(".picker-sub");
-      if (!isNow(root, chosen) || part(root, "error").textContent.trim()) {
+      var same = isNow(root, chosen);
+      if (!same || part(root, "error").textContent.trim()) {
         input.value = chosen.value; // else only its case could change
       }
       part(root, "proof").value = chosen.getAttribute("data-proof") || "";
@@ -236,6 +516,9 @@
       part(root, "detail").textContent = sub ? sub.textContent : "";
       if (part(root, "missing")) {
         part(root, "missing").remove(); // it was about the one before
+      }
+      if (part(root, "was") && !same) {
+        part(root, "was").remove();
       }
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -280,6 +563,14 @@
     });
   }
 
+  /** Whether what was asked is still wanted: in the same opening, and of IDs
+      the one looked up last, which clearing it calls off. */
+  function isWanted(asked) {
+    var root = asked.root;
+    return root.isConnected && asked.opening === root.pkOpening &&
+      (asked.what === "list" || keyOf(root, asked.id.trim()) === root.pkLooked);
+  }
+
   /** Sends what waits, after every script has seen what just ended. */
   function sendSoon() {
     window.setTimeout(send, 0);
@@ -294,7 +585,7 @@
   function send() {
     var form = document.querySelector("[data-picker-form]");
     wanted = wanted.filter(function (each) {
-      return each.root.isConnected && isOpen(each.root) && each.opening === each.root.pkOpening;
+      return isOpen(each.root) && isWanted(each);
     });
     if (!wanted.length || window.ParishKitRequests.writing() || sync.modalDialog()) {
       return;
@@ -323,7 +614,7 @@
       an ID counts as not looked up. */
   function unanswered(asked) {
     var root = asked.root;
-    if (!root.isConnected || asked.opening !== root.pkOpening) {
+    if (!isWanted(asked)) {
       return;
     }
     if (asked.what === "one") {
@@ -349,18 +640,19 @@
     var line = lineOf(root, one ? "one" : "list");
     if (how === "running") {
       sync.say(line, words, "working");
-      if (!one) {
-        leave(root); // the list that was there is gone
-      } // else it is still there, and the person may just have scrolled it
-      return;
+      return; // a list may still be there, and the person just have scrolled it
     }
     if (one) {
       root.pkPending = false;
     }
     region.replaceChildren(state);
-    region.querySelectorAll("[data-picker-choice]").forEach(function (radio) {
-      radio.name = root.getAttribute("data-picker") + "-choice";
-    });
+    if (several(root)) {
+      dressBoxes(region);
+    } else {
+      region.querySelectorAll("[data-picker-choice]").forEach(function (radio) {
+        radio.name = root.getAttribute("data-picker") + "-choice";
+      });
+    }
     if (how === "failed") {
       sync.say(line, words, "error");
       if (!one) {
@@ -371,11 +663,21 @@
     if (one) {
       var found = region.querySelector("[data-picker-choice]");
       if (found) {
-        // A choice made since, or another ID typed, is newer than this one.
-        var still = !root.pkSince && keyOf(root, part(root, "id").value.trim()) === root.pkLooked;
+        // Another ID typed, or a choice made since, is newer than this one.
+        // Of several, no choice takes another's place.
+        var still = keyOf(root, part(root, "id").value.trim()) === root.pkLooked &&
+          (several(root) || !root.pkSince);
         // Who chose or scrolled since is pointing at the list: nothing moves.
         var busy = root.pkSince || root.pkScrolled || listOf(root).scrollTop !== root.pkTop;
-        if (still) {
+        if (several(root)) {
+          if (still) {
+            tick(root, [found], true);
+          } else {
+            pick(root); // it may be chosen already
+          }
+          activate(root);
+          count(root);
+        } else if (still) {
           root.pkPicked = found.value;
           found.checked = true;
         }
@@ -389,9 +691,27 @@
       }
       return;
     }
+    dressList(root);
+    count(root);
+  }
+
+  /** Ticks and filters a list that came. It takes the place of the last
+      opening's, if that stands there, with the same scroll and focus. */
+  function dressList(root) {
+    var before = part(root, "before");
+    var focused = before.contains(document.activeElement) ? document.activeElement : null;
+    var top = listOf(root).scrollTop;
+    var had = !!before.firstChild;
+    before.replaceChildren();
     pick(root);
     filter(root);
-    count(root);
+    if (had) {
+      listOf(root).scrollTop = top;
+      leave(root);
+    }
+    if (focused) {
+      sync.refocus(standIn(root, focused));
+    }
   }
 
   /** An entry's name for a line, cut to what fits there. */
@@ -400,33 +720,55 @@
     return letters.length > NAME_MAX ? letters.slice(0, NAME_MAX - 1).join("").trim() + "…" : letters.join("");
   }
 
-  /** The list didn't come: what to do about it stands in its place. */
+  /**
+   * The list didn't come, and its line says why. The last opening's stays,
+   * with its ticks, and is called so; without one, what to do about it stands
+   * in its place.
+   */
   function failed(root) {
+    var note = part(root, "failed");
+    var stale = !!part(root, "before").firstChild;
+    var why = part(root, "count-outcome").textContent.trim();
     part(root, "list").replaceChildren();
-    part(root, "failed").hidden = false;
+    note.classList.toggle("picker-stale", stale);
+    note.querySelector("p").textContent = stale ? why + " This is the list from before." :
+      "The list couldn't be loaded. What is chosen now stays.";
+    note.hidden = false;
+    if (stale) {
+      sync.say(part(root, "count"), "The list couldn't be loaded again. This is the one from before.", "error");
+    }
     filter(root);
   }
 
-  /**
-   * If a request took away the entry that had focus, says where
-   * module-requests.js gives it back (``giveFocusBack``): the same entry in
-   * the new list, or else the filter.
-   */
-  function keepFocus(request) {
-    var root = request.data.asked.root;
-    var was = request.focus && request.focus.el;
-    if (!was || was.isConnected || !was.hasAttribute("data-picker-choice")) {
-      return;
-    }
-    var same = choicesOf(root).filter(function (radio) {
-      return keyOf(root, radio.value) === keyOf(root, was.value);
+  /** What has focus once the entry ``was`` is gone: the same one in the new
+      list, or else the filter. */
+  function standIn(root, was) {
+    var same = choicesOf(root).filter(function (entry) {
+      return keyOf(root, entry.value) === keyOf(root, was.value);
     })[0];
-    request.target = sync.focusable(same) ? same : part(root, "filter");
+    return sync.focusable(same) ? same : part(root, "filter");
+  }
+
+  /** If a request took away the entry that had focus, says where
+      module-requests.js gives it back (``giveFocusBack``). */
+  function keepFocus(request) {
+    var was = request.focus && request.focus.el;
+    if (was && !was.isConnected && was.hasAttribute("data-picker-choice")) {
+      request.target = standIn(request.data.asked.root, was);
+    }
   }
 
   /** Selects what the person selected since the panel opened, in a list
-      drawn again too, or else the field's own entry. */
+      drawn again too, or else the field's own entry. Of several, every one
+      that is chosen, wherever it stands. */
   function pick(root) {
+    if (several(root)) {
+      var keys = chosenKeys(root);
+      choicesOf(root).forEach(function (entry) {
+        entry.checked = !!keys[keyOf(root, entry.value)];
+      });
+      return;
+    }
     var now = keyOf(root, root.pkPicked === null ? valueOf(root).value : root.pkPicked);
     choicesOf(root).forEach(function (radio) {
       radio.checked = keyOf(root, radio.value) === now;
@@ -474,17 +816,20 @@
     var typed = part(root, "filter").value.trim();
     var words = typed.toLowerCase();
     var unset = root.querySelector("[data-picker-unset]");
-    var all = part(root, "list").querySelectorAll("li");
+    var all = listed(root).querySelectorAll("li");
     var shown = 0;
     all.forEach(function (item) {
-      item.hidden = wordsOf(item.querySelector("input")).indexOf(words) < 0;
+      item.hidden = wordsOf(item).indexOf(words) < 0;
       shown += item.hidden ? 0 : 1;
     });
+    if (several(root)) {
+      activate(root);
+    }
     if (unset) {
       unset.hidden = words !== "";
     }
     var empty = part(root, "empty");
-    var loaded = part(root, "list").querySelector('[data-picker-state="done"]');
+    var loaded = listed(root).querySelector('[data-picker-state="done"]');
     empty.hidden = !loaded || shown > 0;
     empty.textContent = empty.hidden ? "" : all.length ?
       "No " + nouns(root, 2) + " match “" + typed + "”." :
@@ -494,13 +839,46 @@
   }
 
   function nouns(root, number) {
-    return root.getAttribute("data-picker-noun") + (number === 1 ? "" : "s");
+    return root.getAttribute(number === 1 ? "data-picker-noun" : "data-picker-nouns");
+  }
+
+  /** What the line says of what is chosen of several: of all of it, also what
+      the filter hides and what isn't on the list, as it may be missing. */
+  function chosenWords(root) {
+    var keys = chosenKeys(root);
+    var number = Object.keys(keys).length;
+    choicesOf(root).forEach(function (entry) {
+      delete keys[keyOf(root, entry.value)];
+    });
+    var off = Object.keys(keys);
+    var missing = off.every(function (key) {
+      return keys[key] !== true && keys[key].classList.contains("picker-chip-missing");
+    });
+    var all = off.length || part(root, "filter").value.trim() ? " in all" : "";
+    if (number === 1 && off.length) {
+      return " 1 chosen. It " + (missing ? "can't be found." : "isn't on this list.");
+    }
+    var words = " " + (number || "None") + " chosen" + (number ? all : "") + ".";
+    if (off.length) {
+      words += " " + off.length + " of them " +
+        (missing ? "can't be found." : off.length === 1 ? "isn't on this list." : "aren't on this list.");
+    }
+    return words;
+  }
+
+  /** Says the count once the person pauses. */
+  function countSoon(root) {
+    window.clearTimeout(counting);
+    counting = window.setTimeout(function () {
+      count(root);
+    }, COUNT_MS);
   }
 
   /** Says how many entries there are, or are shown, on the panel's line. */
   function count(root) {
-    var all = part(root, "list").querySelectorAll("li");
-    if (!part(root, "list").querySelector('[data-picker-state="done"]')) {
+    var all = listed(root).querySelectorAll("li");
+    var reads = part(root, "list").querySelector('[data-picker-state="running"]');
+    if (reads || waits(root, "list") || !listed(root).querySelector('[data-picker-state="done"]')) {
       return; // it still says how the list stands
     }
     var shown = Array.prototype.filter.call(all, function (item) {
@@ -508,10 +886,14 @@
     }).length;
     var words = part(root, "filter").value.trim() ? shown + " of " + all.length + " shown." :
       all.length + " " + nouns(root, all.length) + ".";
-    var listed = !valueOf(root).value || choicesOf(root).some(function (radio) {
+    if (several(root)) {
+      sync.say(part(root, "count"), words + chosenWords(root));
+      return;
+    }
+    var has = !valueOf(root).value || choicesOf(root).some(function (radio) {
       return isNow(root, radio);
     });
-    sync.say(part(root, "count"), words + (listed ? "" : " The one chosen now isn't on this list."));
+    sync.say(part(root, "count"), words + (has ? "" : " The one chosen now isn't on this list."));
   }
 
   /* ---- Events ---------------------------------------------------------------- */
@@ -547,6 +929,16 @@
       goTo(root, "filter");
     } else if (button.hasAttribute("data-picker-look")) {
       look(root);
+    } else if (button.hasAttribute("data-picker-remove") && event.detail < 2) {
+      toggleChip(root, button.closest("li")); // a double click removes once
+    } else if (button.hasAttribute("data-picker-every")) {
+      everyChip(root, button.getAttribute("aria-expanded") !== "true");
+    } else if (button.hasAttribute("data-picker-all") || button.hasAttribute("data-picker-clear")) {
+      // Of the list alone: the filter never hides what stands above it.
+      tick(root, shownIn(root).filter(function (entry) {
+        return listed(root).contains(entry);
+      }), button.hasAttribute("data-picker-all"));
+      count(root);
     }
   }
 
@@ -554,6 +946,9 @@
     var root = rootOf(event.target);
     if (event.target.hasAttribute("data-cf-type")) {
       holdSave();
+    } else if (root && several(root) && event.target.hasAttribute("data-picker-choice")) {
+      tick(root, [event.target], event.target.checked);
+      countSoon(root);
     } else if (root && event.target.hasAttribute("data-picker-choice")) {
       root.pkPicked = event.target.value;
       root.pkSince = true;
@@ -569,12 +964,18 @@
   }
 
   /** Looks up the ID typed, if there is one. What the last look-up found
-      goes; if it was selected, the field's own entry is again. */
+      goes; if it was selected, the field's own entry is again. Of several,
+      one waits for the one before, as both are wanted. */
   function look(root) {
     var typed = part(root, "id").value.trim();
-    if (typed) {
+    if (typed && several(root) && root.pkPending) {
+      sync.say(part(root, "one-status"), unansweredWords(root), "error");
+    } else if (typed) {
+      if (several(root)) {
+        keep(root);
+      }
       part(root, "one").replaceChildren();
-      if (!chosenIn(root)) {
+      if (!several(root) && !chosenIn(root)) {
         root.pkPicked = null;
         pick(root);
       }
@@ -589,21 +990,31 @@
     }
   }
 
+  /** What is said where a look-up's answer has to come first. */
+  function unansweredWords(root) {
+    return root.getAttribute("data-picker-where") + " hasn't answered yet. Wait, or clear the ID.";
+  }
+
   function onInput(event) {
     var root = rootOf(event.target);
+    if (root && event.target.hasAttribute("data-picker-id") && root.pkPending && !event.target.value.trim()) {
+      root.pkLooked = null; // clearing the ID calls its look-up off
+      root.pkPending = false;
+      part(root, "one").replaceChildren();
+      sync.say(part(root, "one-status"), "");
+    }
     if (!root || !event.target.hasAttribute("data-picker-filter")) {
       return;
     }
     filter(root);
-    window.clearTimeout(counting);
-    counting = window.setTimeout(function () {
-      count(root);
-    }, COUNT_MS);
+    countSoon(root);
   }
 
   /**
    * Enter in the filter sends nothing, and in the ID looks it up; Down
-   * goes from the filter to the list; Escape empties the filter.
+   * goes from the filter to the list; Escape empties the filter. Among
+   * checkboxes Down, Up, Home and End move, and Up from the first one goes
+   * back to the filter; radios do as the browser has them.
    */
   function onKey(event) {
     var el = event.target;
@@ -618,25 +1029,48 @@
       }
       return;
     }
-    if (!el.hasAttribute("data-picker-filter")) {
+    var to = null;
+    if (el.hasAttribute("data-picker-choice") && several(root)) {
+      to = beside(root, el, event.key);
+    } else if (!el.hasAttribute("data-picker-filter")) {
       return;
-    }
-    if (event.key === "Escape" && el.value) {
+    } else if (event.key === "Escape" && el.value) {
       event.preventDefault();
       el.value = "";
       filter(root);
       count(root);
+    } else if (event.key === "ArrowDown" && several(root)) {
+      to = root.pkActive;
     } else if (event.key === "ArrowDown") {
       var shown = choicesOf(root).filter(function (radio) {
         return radio.getClientRects().length;
       });
-      var to = shown.filter(function (radio) {
+      to = shown.filter(function (radio) {
         return radio.checked;
       })[0] || shown[0];
-      if (to) {
-        event.preventDefault();
-        to.focus();
-      }
+    }
+    if (to) {
+      event.preventDefault();
+      to.focus();
+    }
+  }
+
+  /** Where a key leads from a checkbox: another one, the filter, or null. */
+  function beside(root, el, key) {
+    var shown = shownIn(root);
+    var at = shown.indexOf(el);
+    var to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: shown.length - 1 }[key];
+    if (to === undefined) {
+      return null;
+    }
+    return to < 0 ? part(root, "filter") : shown[Math.min(to, shown.length - 1)];
+  }
+
+  /** The checkbox that has focus is the list's Tab stop. */
+  function onFocus(event) {
+    var root = rootOf(event.target);
+    if (root && several(root) && event.target.hasAttribute("data-picker-choice")) {
+      activate(root, event.target);
     }
   }
 

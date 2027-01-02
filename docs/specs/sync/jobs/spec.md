@@ -570,12 +570,12 @@ and that isn't there must never pass for an empty source.
   It checks that the answer is about the right organization before it calls
   `ctx.saw`, as another's whole list has none of this parish's ministries. If
   an answer is empty or cut short, it fails and publishes nothing.
-- *Proposed:* **the reason names a rule and an entity as the pages do,** and as
-  the log does for a rename. Entities are ministries, workgroups, groups,
-  calendars, lists and files, never a member or a family. An entity's name may
-  still be a person's, as a personal calendar's is, but
-  [a rule's label isn't](../modules/spec.md#config-schema). Without them nobody would know
-  which rule to fix. Everything else in a reason
+- **The reason names a rule and an entity as the pages do,** and as the log
+  does for a rename (decided by the Administrator, 2027-01-01). Entities are
+  ministries, workgroups, groups, calendars, lists and files, never a member or
+  a family. An entity's name may still be a person's, as a personal calendar's
+  is, but [a rule's label isn't](../modules/spec.md#config-schema). Without them
+  nobody would know which rule to fix. Everything else in a reason
   [holds no personal data](#progress-protocol).
 
 #### What a Preview may not do

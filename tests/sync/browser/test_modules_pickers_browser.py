@@ -359,9 +359,9 @@ def test_a_scroll_just_before_still_looking_counts(page, app, begun):
 
 @pytest.mark.parametrize("how", ["same", "gone", "lost"])
 def test_focus_stays_when_the_list_is_drawn_again(page, app, begun, how):
-    """The list of the last time stands there until the new one comes: what
-    the person selected in it is selected and has focus in the new one. The
-    filter has focus if there is no such entry any more."""
+    """The list of the last time stands there until the new one comes, and
+    stays if none does: what the person selected in it is selected and has
+    focus. The filter has focus if there is no such entry any more."""
     show(page, app.url(address(building())))
     opened(page, begun)
     panel(page).get_by_role("button", name="Cancel").click()
@@ -374,25 +374,55 @@ def test_focus_stays_when_the_list_is_drawn_again(page, app, begun, how):
     room = panel(page).get_by_role("radio", name="Room 1")
     expect(room).to_be_focused()
     page.evaluate(
-        """() => { document.querySelector("#f-main-list ul").id = "before"; }"""
+        """() => { document.querySelector("#f-main-before ul").id = "before"; }"""
     )
     if how == "gone":
         lookups.reset()
     if how == "lost":
         gate.lose()
-        expect(page.locator(f"{MAIN}-again")).to_be_visible()
+        expect(page.locator(f"{MAIN}-again")).to_be_in_viewport()
+        expect(page.locator(f"{MAIN}-count-outcome")).to_have_text(
+            "The list couldn't be loaded again. This is the one from before."
+        )
+        expect(page.locator("#before")).to_have_count(1)
     else:
         gate.open()
-        expect(page.locator("#before")).to_have_count(0)
-    if how == "same":
-        expect(room).to_be_focused()
-        expect(room).to_be_checked()
-        return
-    expect(box).to_be_focused()
     if how == "gone":
         answer_now(page, begun, 1, VISITS)
         expect(page.locator(f"{MAIN}-count-outcome")).to_contain_text("1 calendar.")
+    if how != "lost":
+        expect(page.locator("#before")).to_have_count(0)
+    if how == "gone":
         expect(box).to_be_focused()
+        return
+    expect(room).to_be_focused()
+    expect(room).to_be_checked()
+
+
+def test_a_new_list_moves_no_row_of_the_one_before(page, app, begun):
+    """Nor takes focus from it, when it comes a while later."""
+    show(page, app.url(address(building())))
+    page.locator(f"{MAIN}-change").click()
+    answer_now(page, begun, 0, LISTED)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    panel(page).get_by_role("button", name="Cancel").click()
+    lookups.reset()
+    page.locator(f"{MAIN}-change").click()
+    room = panel(page).get_by_role("radio", name="Nursery")
+    room.press("Space")
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text(LOADING)
+    scroll = "(list) => { list.scrollTop = 120; }"
+    panel(page).locator(".picker-scroll").evaluate(scroll)
+    before = place(page, "Nursery")
+    page.evaluate(
+        """() => { document.querySelector("#f-main-before ul").id = "before"; }"""
+    )
+    answer_now(page, begun, 1, LISTED)
+    expect(page.locator("#before")).to_have_count(0)
+    expect(page.locator(f"{MAIN}-count-outcome")).to_have_text("15 calendars.")
+    assert place(page, "Nursery") == pytest.approx(before, abs=1)
+    expect(room).to_be_focused()
+    expect(room).to_be_checked()
 
 
 def test_save_says_to_wait_for_a_slow_answer_and_not_for_ever(page, app, begun):
@@ -1028,6 +1058,7 @@ def test_nothing_around_the_list_moves_as_it_comes(browser_engine, app, begun, w
 
 
 STATES = ["closed", "unset", "missing", "loading", "list", "nomatch", "failed", "found"]
+STATES += ["before"]
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
@@ -1061,8 +1092,14 @@ def test_picker_states_have_no_axe_violations(
             page.locator(f"{MAIN}-change").click()
             answer_now(page, begun, 0, words="Google refused it.")
             expect(page.locator(f"{MAIN}-again")).to_be_visible()
-        if state in ("list", "nomatch", "found"):
+        if state in ("list", "nomatch", "found", "before"):
             opened(page, begun)
+        if state == "before":
+            panel(page).get_by_role("button", name="Cancel").click()
+            lookups.reset()
+            page.locator(f"{MAIN}-change").click()
+            answer_now(page, begun, 1, words="Google refused it.")
+            expect(page.locator(f"{MAIN}-again")).to_be_visible()
         if state == "nomatch":
             panel(page).locator("[data-picker-filter]").fill("nowhere")
             expect(panel(page).locator("[data-picker-empty]")).to_be_visible()

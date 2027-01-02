@@ -1,0 +1,8 @@
+{% load static %}{% comment %}
+One of several chosen entries: its name, its second line where another has the
+same name, the name it had until lately, and Remove (or Put back: it stays in
+its place until Done or a save, so that none slides under the pointer, and is
+then called "removed", as a screen reader doesn't tell struck-out words). One that Sync can no longer find is red, and stands under the words for it
+(picker_chips.html). picker.js makes more of them from the empty one in
+page.html.
+{% endcomment %}<li class="picker-chip{% if chip.missing %} picker-chip-missing{% endif %}" data-picker-chip="{{ chip.id }}" data-proof="{{ chip.proof }}"><span class="picker-chip-words"><span class="picker-chip-name" data-chip-name>{{ chip.name }}</span> <span class="picker-chip-note" data-chip-detail{% if not chip.twin %} hidden{% endif %}>{{ chip.detail }}</span>{% if chip.was %} <span class="picker-chip-note" data-chip-was>was {{ chip.was }}</span>{% endif %}</span>{% if not field.note %}<span class="visually-hidden" data-chip-struck hidden>removed</span><button class="picker-chip-remove" type="button" aria-label="Remove {{ chip.name }}" title="Remove" data-picker-remove><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-close"/></svg><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-undo"/></svg></button>{% endif %}</li>
