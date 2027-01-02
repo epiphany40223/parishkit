@@ -438,7 +438,7 @@ place; from then on it replaces itself.
      The next firing of the timer, 15 minutes later, tries again. Then tell the
      running portal to enter maintenance mode, **also while a job runs**. It
      stops starting new runs, refuses config, credential and settings changes
-     (the UI says an update is in progress), and lets the runs under way finish
+     (the UI says that Sync is being updated or repaired), and lets the runs under way finish
      up to the [drain limit](../jobs/spec.md#during-an-update); steps still
      running at the limit are stopped and marked `interrupted`. The updater
      waits for `steps_running` to reach 0, goes on at once, and signals no step

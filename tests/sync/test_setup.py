@@ -1079,11 +1079,12 @@ def test_setup_saves_wait_for_an_update(client, settings, tmp_path, name):
     }
     response = client.post(f"/setup/{name}/", posts[name])
     assert response.status_code == 503
-    assert "Changes are paused while Sync installs an update" in text(response)
+    refusal = "Changes are paused while Sync is being updated or repaired"
+    assert refusal in text(response)
     assert audit_text() == before
     assert not CoreSettings.setup_finished()
     shown = text(client.get(f"/setup/{name}/"))
-    assert "An update is in progress" in shown
+    assert "Sync is being updated or repaired. Changes" in shown
     assert 'data-maintenance="' in shown
 
 
@@ -1241,9 +1242,10 @@ def test_setup_pages_read_their_own_passive_state(client, settings, tmp_path):
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
     before = client.session.session_key
     assert client.get("/setup/state", headers=passive).json()["maintenance"] == {
-        "refusal": "Changes are paused while Sync installs an update "
+        "refusal": "Changes are paused while Sync is being updated or repaired "
         "(Updating to 1.4.0).",
-        "message": "An update is in progress. Changes are paused until it finishes.",
+        "message": "Sync is being updated or repaired. "
+        "Changes are paused until that is finished.",
         "reason": "Updating to 1.4.0",
     }
     assert client.session.session_key == before

@@ -387,7 +387,7 @@ def test_the_barrier_refuses_a_confirmation(signed_in, settings, tmp_path):
     assert response.status_code == 503 and response.json()["error"] == "maintenance"
     assert secrets.unescrowed() == secrets.escrow_keys()
     page = text(signed_in.get("/"))
-    assert "An update is in progress" in page and TITLE in notice(page)
+    assert "Sync is being updated or repaired" in page and TITLE in notice(page)
 
 
 # --- the key never reaches a page ---------------------------------------------

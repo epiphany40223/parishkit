@@ -157,7 +157,7 @@ def test_maintenance_banner_has_no_axe_violations(
     try:
         assert (
             page.get_by_role("status")
-            .filter(has_text="update is in progress")
+            .filter(has_text="updated or repaired")
             .is_visible()
         )
         assert axe_violations(page, axe_source) == []
@@ -230,7 +230,7 @@ def test_posted_states_have_no_axe_violations(
     try:
         visit(page, app.url("/state/" + name), status)
         assert page.locator(".state-title").is_visible()
-        expected = "An update is in progress" if status == 503 else "out of date"
+        expected = "updated or repaired" if status == 503 else "out of date"
         assert expected in page.locator(".state-title").inner_text()
         assert axe_violations(page, axe_source) == []
     finally:

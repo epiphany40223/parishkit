@@ -120,7 +120,8 @@ def test_a_maintenance_refusal_goes_to_the_status_line(page, app, settings, tmp_
     page.locator("#note").fill("later")
     page.locator("#save").click()
     expect(page.locator("#save-status")).to_have_text(
-        "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+        "Changes are paused while Sync is being updated or repaired "
+        "(Updating to 1.4.0)."
     )
     expect(page.locator("#saved-count")).to_have_text("Saved 0 notes")
 
@@ -149,7 +150,10 @@ def test_controls_are_unavailable_during_maintenance(page, app, settings, tmp_pa
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating to 1.4.0\n")
     visit(page, app.url("/fixture/"))
     posts = record(page, "POST", "/fixture/")
-    reason = "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+    reason = (
+        "Changes are paused while Sync is being updated or repaired "
+        "(Updating to 1.4.0)."
+    )
     for button, line in (("#save", "#save-status"), ("#ping", "#ping-status")):
         expect(page.locator(button)).to_have_attribute("aria-disabled", "true")
         expect(page.locator(line)).to_have_text(reason)
@@ -678,7 +682,7 @@ def test_a_refused_save_brings_the_banner_and_the_lock(
     expect(banner).to_be_visible()
     expect(banner).to_have_attribute("role", "status")
     expect(banner.locator(".notice-title")).to_have_text(
-        "An update is in progress. Changes are paused until it finishes."
+        "Sync is being updated or repaired. Changes are paused until that is finished."
     )
     expect(banner.locator(".notice-body p").nth(1)).to_have_text("Updating to 1.4.0")
     expect(banner.locator(".spinner")).to_be_visible()
@@ -745,7 +749,7 @@ def test_a_save_that_succeeds_during_maintenance_is_still_reported(
     notice_the_update(page)
     line = page.locator("#tick-ping-status")
     expect(line).to_contain_text("Pinged.", timeout=10000)
-    expect(line).to_contain_text("Changes are paused while Sync installs an update")
+    expect(line).to_contain_text("Changes are paused while Sync is being updated")
     expect(page.locator("#tick-ping")).to_have_attribute("aria-disabled", "true")
     assert "tick-ping-status" in page.locator("#tick-ping").get_attribute(
         "aria-describedby"

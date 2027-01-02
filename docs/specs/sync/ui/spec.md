@@ -95,10 +95,12 @@ Sync follows the ParishKit browser floor,
   - the appearance switch;
   - the signed-in account with Sign out.
 
-  While an update runs, every page shows a status notice
-  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)) with the
-  update's reason, and controls that change data are unavailable with
-  that reason ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+  While an update or a repair runs, every page shows a status notice
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), "Sync is
+  being updated or repaired", with the reason that either gave, and controls
+  that change data are unavailable with that reason
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). The words
+  are the same for both; the reason says which it is.
 
   While a master key has no recorded escrow
   ([credentials](../credential-store/spec.md#master-key)), every signed-in
@@ -1230,7 +1232,7 @@ Administrator's agreement.
   - administrator session lifetimes of 60 minutes idle and 12 hours in
     all, which passive reads never extend;
   - the maintenance reason: the first line of the update flag file, at
-    most 200 characters, shown after "An update is in progress".
+    most 200 characters, shown after "Sync is being updated or repaired".
 - **Credentials
   ([#2213](https://github.com/epiphany40223/parishkit/issues/2213)):**
   - checking a replaced key with its provider before saving;

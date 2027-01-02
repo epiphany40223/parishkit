@@ -1,6 +1,7 @@
 """The updater's maintenance barrier: changes refused, health still served."""
 
 import json
+from pathlib import Path
 
 import pytest
 from django.http import HttpResponse
@@ -52,7 +53,9 @@ def test_changes_are_refused_during_maintenance(flag, method):
     assert response["Retry-After"] == "60"
     assert response["Content-Type"].startswith("text/html")
     body = response.content.decode()
-    assert "update is in progress" in body
+    title = "Sync is being updated or repaired"
+    assert f'<h1 class="state-title">{title}</h1>' in body
+    assert f"<title>{title}" in body
     assert maintenance.REFUSAL in body
     # No Referer: the way back is the Dashboard (shell.previous_page).
     assert "Return to the previous page" in body and 'href="/"' in body
@@ -129,10 +132,17 @@ def test_refusal_includes_the_reason(flag):
     flag.write_text("Updating to <1.4.0>\n")
     response = process("post", view)
     assert maintenance.refusal_text() == (
-        "Changes are paused while Sync installs an update (Updating to <1.4.0>)."
+        "Changes are paused while Sync is being updated or repaired "
+        "(Updating to <1.4.0>)."
     )
     body = response.content.decode()
-    assert "installs an update (Updating to &lt;1.4.0&gt;)." in body
+    assert "updated or repaired (Updating to &lt;1.4.0&gt;)." in body
+
+
+def test_the_page_script_has_the_same_refusal():
+    """What sync.js says if the server sends no words is ``REFUSAL`` too."""
+    script = Path(maintenance.__file__).parent / "core/static/sync/sync.js"
+    assert f'    maintenance: "{maintenance.REFUSAL}"\n' in script.read_text("utf-8")
 
 
 def test_refusal_returns_to_the_sending_page(flag):
@@ -157,7 +167,7 @@ def test_pages_carry_the_refusal_for_the_script_during_maintenance(flag, signed_
     flag.write_text("Updating to <1.4.0>\n")
     page = signed_in.get("/runs/").content.decode()
     assert (
-        'data-maintenance="Changes are paused while Sync installs an update '
+        'data-maintenance="Changes are paused while Sync is being updated or repaired '
         '(Updating to &lt;1.4.0&gt;)."' in page
     )
 
@@ -173,14 +183,15 @@ def test_in_place_refusal_is_json_for_the_helper(flag):
     assert json.loads(response.content) == {
         "error": "maintenance",
         "message": (
-            "Changes are paused while Sync installs an update (Updating to 1.4.0)."
+            "Changes are paused while Sync is being updated or repaired "
+            "(Updating to 1.4.0)."
         ),
     }
 
 
 @pytest.mark.django_db
 def test_pages_show_the_barrier_and_reason(flag, signed_in):
-    """Every page says an update is in progress, with the reason, escaped.
+    """Every page says that Sync is updated or repaired, with the reason, escaped.
 
     The barrier is a status notice (UI-R-022): the work-in-progress spinner
     beside the words, announced politely, never colour alone.

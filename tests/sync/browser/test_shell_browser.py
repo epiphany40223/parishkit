@@ -202,7 +202,7 @@ def test_maintenance_banner_is_a_status_notice(page, app, settings, tmp_path):
     notice = page.locator(".maintenance-notice")
     expect(notice).to_be_visible()
     expect(notice).to_have_attribute("role", "status")
-    expect(notice).to_contain_text("An update is in progress")
+    expect(notice).to_contain_text("Sync is being updated or repaired")
     expect(notice).to_contain_text("Updating to 1.4.0")
     expect(notice.locator(".spinner")).to_be_visible()
 

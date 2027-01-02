@@ -164,7 +164,7 @@ def test_the_switch_keeps_working_during_maintenance(page, app, settings, tmp_pa
     settings.SYNC_MAINTENANCE_FILE.write_text("Updating\n")
     visit(page, app.url("/runs/"))
     expect(
-        page.get_by_role("status").filter(has_text="update is in progress")
+        page.get_by_role("status").filter(has_text="updated or repaired")
     ).to_be_visible()
     expect(page.get_by_label("Dark")).to_be_enabled()
     choose(page, "Dark")
