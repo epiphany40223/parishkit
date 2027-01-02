@@ -112,6 +112,11 @@
 /* ---- The Modules list and the switch ----------------------------------- */
 
 .cf-modules tbody th { font-weight: 500; text-align: start; }
+/* The switches' column keeps its width whatever a line says, else each answer
+   moves all of them sideways (UI-R-011). */
+.cf-modules { table-layout: fixed; }
+.cf-modules thead th:last-child { width: 50%; }
+@media (width >= 64rem) { .cf-modules thead th:last-child { width: 26rem; } }
 .cf-main .cell-sub { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
 .cf-switch fieldset { margin: 0; padding: 0; border: 0; }
 .cf-switch .status-line { margin: var(--s1) 0 0; }

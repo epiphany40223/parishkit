@@ -733,6 +733,24 @@ API key and Check connection to this step, it has the time zone only and says
 the ParishSoft connection is not available in this version. It is in Settings
 already, where the parish's name is confirmed, not typed as in the prototype.
 
+### Turning a module on or off
+
+The switch on the Modules page and on the module's own page saves at once. It asks
+first, in a dialog, only if another module is concerned
+([the rules](../modules/spec.md#modules-that-need-one-another)):
+
+- **On, and it needs one that is off:** "Turn both on?" with "Google Groups needs
+  ParishSoft download, which is off. It can't run without it." and the buttons
+  Cancel and "Turn both on". For three modules it is "Turn all three on?". A line
+  follows for each that has no credential yet.
+- **Off, and others that are on need it:** "Turn ParishSoft download off?" with
+  "Google Groups and Constant Contact need it. They stay on, but they can't run
+  until ParishSoft download is on again." and the buttons Cancel and "Turn off".
+- While the dialog is open the switch shows what holds. After Cancel the focus is on
+  it again, and nothing has changed.
+- Afterwards the switch's line says "Turned on, and ParishSoft download too.", and
+  on the Modules page the other module's switch changes in the same moment.
+
 ### Collection table
 
 [Prototype](prototypes/table.html), with Google Groups rules as the

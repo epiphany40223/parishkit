@@ -224,3 +224,6 @@ Each is added to the spec in the pull request that implements it.
     - The setting is there: `CoreSettings.parishsoft_organization_id`, which Settings' ParishSoft section fills (`core/settings_sections/parishsoft.py`).
     - `lookups.READERS` and `LISTERS` make Check now and the picker work for these kinds. Without a confirmed organization both are unavailable, with a link to Settings. These kinds have no search by ID (the Administrator, 2027-01-02).
     _Spec: spec.md#lookups, spec.md#references_
+
+- [x] **6** Modules that need one another (`pr/sync-turn-both-on`, Refs #2220): `modules/needs.py` and the question on the switch, for every module that consumes a dataset.
+  _Spec: spec.md#modules-that-need-one-another, ../ui/spec.md#turning-a-module-on-or-off_

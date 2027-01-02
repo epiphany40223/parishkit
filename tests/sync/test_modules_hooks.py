@@ -152,7 +152,7 @@ def test_a_preview_says_which_credential_it_lacks(signed_in):
     for page in (PAGE, address(rule())):
         html = body(signed_in.get(page))
         assert re.search(r'id="cf-preview"[^>]* aria-disabled="true"', html)
-        assert "ParishSoft download has no credential that it can use" in html
+        assert "ParishSoft download has no ParishSoft key that it can use." in html
 
 
 def test_only_a_modules_page_has_the_schedule_tab(signed_in):

@@ -245,12 +245,14 @@ def test_one_that_could_not_be_stopped_holds_up_no_other(rule):
 def test_a_credential_that_is_missing_refuses_it(rule, monkeypatch):
     """Its own or its data's, before anything runs."""
     monkeypatch.setattr(previews, "missing_credential", MISSING)
-    with pytest.raises(storage.Refused, match="ParishSoft download has no credential"):
+    with pytest.raises(
+        storage.Refused, match="ParishSoft download has no ParishSoft key"
+    ):
         ask(rule)
     value = {"key": "ps-api-key-0123456789abcdef"}
     key, _ = credentials.save("api_key", value, label="PS", actor=PAT)
     slots.bind(slots.CORE, "parishsoft", key, actor=PAT)
-    with pytest.raises(storage.Refused, match="Google Groups has .* Google Workspace"):
+    with pytest.raises(storage.Refused, match="Groups has no Google Workspace cred"):
         ask(rule)
     assert not Run.objects.exists()
 
@@ -259,21 +261,21 @@ def test_a_page_sees_only_that_a_credential_is_chosen(monkeypatch):
     """To open it, and so to find that it can't be read, is for the press."""
     monkeypatch.setattr(previews, "missing_credential", MISSING)
     module = DOWNLOAD.module
-    assert "has no credential" in previews.lacking(module)
+    assert "has no ParishSoft key" in previews.lacking(module)
     value = {"key": "ps-api-key-0123456789abcdef"}
     key, _ = credentials.save("api_key", value, label="PS", actor=PAT)
     slots.bind(slots.CORE, "parishsoft", key, actor=PAT)
     opened, unreadable = [], slots.SlotStatus(slots.UNREADABLE)
     monkeypatch.setattr(slots, "status", lambda *a: opened.append(a) or unreadable)
     assert previews.lacking(module) == "" and opened == []
-    assert "has no credential that it can use" in previews.refusal(module).message
+    assert "has no ParishSoft key that it can use." in previews.refusal(module).message
     assert opened == [(slots.CORE, "parishsoft")]
     # Chosen when the slot took its kind, which it no longer does.
     slot = dataclasses.replace(
         slots.declared(slots.CORE, "parishsoft"), kinds=("slack_token",)
     )
     monkeypatch.setattr(slots, "declared", lambda *_: slot)
-    assert "has no credential" in previews.lacking(module)
+    assert "has no ParishSoft key" in previews.lacking(module)
 
 
 def test_only_a_previews_context_gets_credentials_of_a_module_that_is_off():
