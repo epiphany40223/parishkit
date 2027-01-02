@@ -43,7 +43,7 @@ def test_coming_later_names_each_setting_with_its_issue():
     keys = [key for entry in later.LATER for key in entry.keys]
     assert len(keys) == len(set(keys))
     assert all(entry.keys and entry.title for entry in later.LATER)
-    assert [entry.issue for entry in later.LATER] == [2437, 2219, 2468, 2226]
+    assert [entry.issue for entry in later.LATER] == [2437, 2468, 2226]
     assert later.LATER[0].url == (
         "https://github.com/epiphany40223/parishkit/issues/2437"
     )

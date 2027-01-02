@@ -18,6 +18,7 @@ import requests
 
 from parishkit import parishsoft as client
 from parishkit import retry
+from parishkit.config import ConfigError
 from parishkit.sync.modules import lookups, names, parishsoft, references
 from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.models import EntityName
@@ -453,3 +454,64 @@ def test_the_log_has_nothing_of_an_answer(ask, service, caplog):
         assert PRIVATE not in caplog.text and KEY not in caplog.text
         logging.getLogger("parishkit.parishsoft").info("afterwards")
     assert "afterwards" in caplog.text
+
+
+# ---- The organizations of a key, for Settings --------------------------------
+
+
+def organizations(seconds=30):
+    """What the key opens."""
+    return parishsoft.organizations(KEY, time.monotonic() + seconds)
+
+
+def test_the_organizations_of_a_key(service):
+    """One request, and nothing but it."""
+    service.organizations = (200, [organization(), organization(OTHER)])
+    assert organizations() == {OURS: PRIVATE, OTHER: PRIVATE}
+    assert [asked[:2] for asked in service.asked] == [
+        ("POST", parishsoft.ORGANIZATIONS)
+    ]
+
+
+def test_the_client_takes_each_number_that_is_accepted(service):
+    """And no larger one: a confirmed organization can always be asked for."""
+    service.organizations = (200, [organization(1), organization(parishsoft.LARGEST)])
+    found = organizations()
+    assert list(found) == [1, parishsoft.LARGEST]
+    with parishsoft.Session(time.monotonic() + 30, "unused") as session:
+        for number in found:
+            parishsoft.client_for(session, KEY, number)
+        with pytest.raises(ConfigError):
+            parishsoft.client_for(session, KEY, parishsoft.LARGEST + 1)
+
+
+@pytest.mark.parametrize(
+    "answer, said",
+    [
+        ((200, []), parishsoft.OPENS_NONE),
+        ((200, ""), parishsoft.UNCLEAR),
+        ((200, "<html>"), parishsoft.UNCLEAR),
+        ((200, {"data": [1]}), parishsoft.UNCLEAR),
+        ((200, [7]), parishsoft.UNCLEAR),
+        ((200, [{"organizationID": 7}]), parishsoft.UNCLEAR),
+        ((200, [organization("7")]), parishsoft.UNCLEAR),
+        ((200, [organization(0)]), parishsoft.UNCLEAR),
+        ((200, [organization(True)]), parishsoft.UNCLEAR),
+        ((200, [organization(2**31)]), parishsoft.UNCLEAR),  # the client refuses it
+        ((200, [organization(), organization()]), parishsoft.UNCLEAR),
+        (
+            (200, [{"organizationID": 7, "organizationReportName": " "}]),
+            parishsoft.UNCLEAR,
+        ),
+        ((401, PRIVATE), parishsoft.REFUSED),
+        ((403, PRIVATE), parishsoft.NOT_ALLOWED),
+        ((503, PRIVATE), parishsoft.BUSY),
+    ],
+)
+def test_an_answer_that_names_no_organization(service, answer, said):
+    """Each is told in Sync's words, without ParishSoft's."""
+    service.organizations = answer
+    with pytest.raises(Failed) as caught:
+        organizations()
+    assert caught.value.words == said
+    assert PRIVATE not in "".join(traceback.format_exception(caught.value))

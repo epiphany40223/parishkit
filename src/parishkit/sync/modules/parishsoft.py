@@ -10,7 +10,8 @@ told in one of the sentences here (``lookups.Failed``), raised without the
 error that caused it: ParishSoft's words never reach anyone. And an empty list
 makes nothing missing.
 
-Only ``lookups`` imports this module, once the first lookup needs it. It uses
+Only ``lookups`` and Settings' Check connection import this module, once the
+first of them needs it. It uses
 the client that the command-line tools share, without its files and its waits
 (``Client``), through a connection that is bounded (``bounded``).
 """
@@ -33,11 +34,15 @@ from parishkit.retry import RetryPolicy
 
 from . import bounded
 from .lookups import Answer, Failed
-from .names import Found
+from .names import Found, plain
 
 API = DEFAULT_API_BASE_URL
 ORGANIZATIONS = "organizations/search"
 MOST_BYTES = 2 * 1024 * 1024  # of one lookup's answers together
+# The largest number of an organization that the shared client takes: it has
+# ``1 <= self.organization_id < 2**31`` in ``ParishSoftConfig.__post_init__``.
+# One it refuses must never be confirmed, as no lookup could be made with it.
+LARGEST = 2**31 - 1
 
 REFUSED = "ParishSoft refused the key. It may have been replaced or withdrawn."
 # Not a word about the key itself: a site that is closed for now says the same.
@@ -48,6 +53,10 @@ NOT_ALLOWED = (
 ANOTHER = (
     "The ParishSoft key doesn't open the organization that Sync is set up for. "
     "Nothing was changed."
+)
+OPENS_NONE = (
+    "This key opens no organization. Ask ParishSoft what the key may read, or "
+    "choose another key."
 )
 BUSY = "ParishSoft can't answer now. Try again in a few minutes."
 NOT_WHOLE = (
@@ -127,6 +136,49 @@ def total(reply: bounded.Reply) -> int | None:
     return count if type(count) is int else None
 
 
+def client_for(session: Session, credential: str, organization: int | None) -> Client:
+    """The client that asks through ``session``."""
+    return Client(
+        ParishSoftConfig(
+            api_key=credential,
+            cache_dir=Path(),
+            cache_enabled=False,
+            organization_id=organization,
+        ),
+        session=session,
+        retry_policy=RetryPolicy(attempts=1),
+    )
+
+
+def organizations(credential: str, ends: float) -> dict[int, str]:
+    """The organizations that the key opens: their numbers and names, for
+    the person who says which one is the parish's (Settings). Raises
+    ``Failed``."""
+    with Session(ends, ORGANIZATIONS) as session:
+        client = client_for(session, credential, None)
+        try:
+            rows = client.post_uncached(ORGANIZATIONS, {})
+        except ParishSoftAPIError:
+            raise Failed(why(session.last)) from None
+        if not rows:
+            opens_none = session.last.content.strip() == b"[]"
+            raise Failed(OPENS_NONE if opens_none else UNCLEAR)
+    if not isinstance(rows, list):
+        raise Failed(UNCLEAR)
+    found = {}
+    for row in rows:
+        try:
+            number, name = row["organizationID"], plain(row["organizationReportName"])
+        except (LookupError, TypeError):
+            raise Failed(UNCLEAR) from None
+        if type(number) is not int or not 1 <= number <= LARGEST or not name:
+            raise Failed(UNCLEAR)
+        if number in found:
+            raise Failed(UNCLEAR)
+        found[number] = name
+    return found
+
+
 def every(kind: str, credential: str, organization: int, ends: float) -> Answer:
     """All the entities of ``kind`` that ``organization`` (its number) has,
     as the whole truth. Raises ``Failed``.
@@ -136,16 +188,7 @@ def every(kind: str, credential: str, organization: int, ends: float) -> Answer:
     as the whole truth: nothing is taken for missing because of it."""
     about = KINDS[kind]
     with Session(ends, about.endpoint) as session:
-        client = Client(
-            ParishSoftConfig(
-                api_key=credential,
-                cache_dir=Path(),
-                cache_enabled=False,
-                organization_id=organization,
-            ),
-            session=session,
-            retry_policy=RetryPolicy(attempts=1),
-        )
+        client = client_for(session, credential, organization)
         try:
             check(client, session)
             session.total = None  # no number in that answer is the list's

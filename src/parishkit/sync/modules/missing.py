@@ -141,6 +141,17 @@ def newest(kind: str) -> list[tuple[Manifest, schema.Node, dict]]:
     return found
 
 
+def in_use(kinds: Iterable[str]) -> set[Use]:
+    """All of ``kinds`` that the modules' newest configs refer to."""
+    return {
+        use
+        for kind in kinds
+        for _, tree, document in newest(kind)
+        for use in schema.references_in(document, tree)
+        if use.kind == kind
+    }
+
+
 def without_off(document: dict, tree: schema.Node) -> dict:
     """A module's document without the records that are turned off: no job
     runs them, so nothing that they use is in the way."""

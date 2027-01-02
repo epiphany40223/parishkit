@@ -46,6 +46,21 @@
 .settings-actions .status-line, .settings-dialog-status { align-items: flex-start; }
 .settings-actions .status-line .icon, .settings-actions .status-line .spinner { margin-top: .15rem; }
 
+/* ParishSoft: the key's row, as on a module's page, the organization, and
+   what a check found. */
+.settings-sub { font-size: var(--text-base); margin-block: var(--s6) var(--s2); }
+.settings-found > .settings-sub { margin-top: 0; }
+.settings-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.settings-key-name, .settings-key-state { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.settings-key-name { font-weight: 500; }
+.settings-key-state .help { display: block; }
+.settings-organization { margin-bottom: var(--s3); overflow-wrap: anywhere; }
+.settings-organization .help { display: block; }
+.settings-found { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.settings-found > p, .settings-found .field { margin-bottom: var(--s4); }
+.settings-found .btn, .btn.settings-check { max-width: 100%; white-space: normal; }
+.settings-found-actions { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+
 /* The administrators table: an address may be long, the rest stays short. */
 .settings-admins tbody th { font-weight: 500; text-align: start; overflow-wrap: anywhere; min-width: 10rem; }
 .settings-row-actions { display: inline-flex; gap: var(--s1); }
@@ -79,6 +94,7 @@
      padding stops growing with them. */
   .settings-kind .segmented { flex-wrap: wrap; }
   .settings-actions .btn { white-space: normal; padding-inline: min(var(--s4), 5vw); }
+  .settings-found .btn, .btn.settings-check { padding-inline: min(var(--s4), 5vw); }
   /* A notice's action goes under its text in the family layer (#2643). */
   .settings-inline .btn { min-width: 0; }
 }

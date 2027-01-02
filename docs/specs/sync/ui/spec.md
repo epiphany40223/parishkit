@@ -724,8 +724,9 @@ master key, step 3 says so, names the host command that creates one
 (`sudo parishkit-sync create-key`), and setup cannot go on until it has run.
 Until the ParishSoft module
 ([#2219](https://github.com/epiphany40223/parishkit/issues/2219)) brings the
-API key and Check connection, step 4 has the time zone only and says the
-ParishSoft connection is not available in this version.
+API key and Check connection to this step, it has the time zone only and says
+the ParishSoft connection is not available in this version. It is in Settings
+already, where the parish's name is confirmed, not typed as in the prototype.
 
 ### Collection table
 
@@ -1304,6 +1305,7 @@ what each section holds and how it saves is in the
 
 - **One page per section**, each with its own address:
   `/settings/administrators/`, `/settings/sign-in/`, `/settings/parish/`,
+  `/settings/parishsoft/`,
   `/settings/jobs/` (no prototype: one number, as in Logs),
   `/settings/logs/` and `/settings/later/`, all under the one "Settings"
   heading. Each page's Save posts to its own address. Administrators'
@@ -1328,6 +1330,14 @@ what each section holds and how it saves is in the
     update's zone data can drop a name), the list starts at "Choose the
     time zone", which can't be saved. The parish name and logo join it with
     [#2437](https://github.com/epiphany40223/parishkit/issues/2437).
+  - **ParishSoft** (no prototype): the key, with its state if it can't be used
+    or soon expires and a link to choose it on the Credentials page, the
+    confirmed organization, and Check connection with its line. What a check
+    found stands below and takes focus: the name as a heading and Confirm
+    organization, or a choice among several, none chosen beforehand. If the key
+    doesn't open the confirmed one, a warning says what a change would bring.
+    The rules are the core spec's
+    [The ParishSoft connection](../core/spec.md#the-parishsoft-connection).
   - **Logs:** how long logs are kept, the size cap and how long audit
     records are kept, each with help saying what happens at its limit.
     The settings and their limits are the logging spec's
@@ -1350,8 +1360,6 @@ what each section holds and how it saves is in the
   where they can follow the work and add what their parish needs:
   - the parish name and logo
     ([#2437](https://github.com/epiphany40223/parishkit/issues/2437));
-  - the ParishSoft connection
-    ([#2219](https://github.com/epiphany40223/parishkit/issues/2219));
   - notifications and mail
     ([#2468](https://github.com/epiphany40223/parishkit/issues/2468));
   - updates ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)).

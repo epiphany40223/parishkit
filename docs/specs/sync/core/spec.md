@@ -117,7 +117,8 @@ Core settings are configured once and shared by every module:
 
 - Identity provider and the administrator allowlist.
 - Parish timezone.
-- ParishSoft connection: credential slot and the expected organization name.
+- ParishSoft connection: the key (a credential slot) and the one organization
+  that is the parish's ([below](#the-parishsoft-connection)).
 - Notification channel(s) and the level that triggers a notification.
 - Mail sender and provider.
 - Updates: on/off, deferral window, maintenance window (see
@@ -169,6 +170,39 @@ form and the collection table):
 - **Not yet built.** Settings that later issues own are listed, each with
   its issue, on the Coming later page until each arrives (the
   [Sync UI spec](../ui/spec.md#settings) lists them).
+
+### The ParishSoft connection
+
+Whatever reads ParishSoft first checks that the key opens the parish's own
+organization. Which one that is, an administrator confirms in Settings; nobody
+types its name (the Administrator, 2027-01-02).
+
+- **The key** is stored and replaced on the Credentials page, as every key is.
+  A new key stays, whatever a check says of it. Until ParishSoft has answered
+  for it, the page says that it hasn't been checked yet.
+- **Check connection** asks ParishSoft which organizations the key opens, once
+  and for at most 30 seconds, without the time for finding ParishSoft's address
+  (DNS), which the system itself bounds. It never changes which organization is
+  confirmed. It is there for every administrator, one check at a time. If
+  ParishSoft refuses the key or doesn't answer, or the check breaks, the page
+  says so in Sync's words, and all stays as it was.
+- **A new name** of the confirmed organization is taken over by a check, with an
+  audit record, and the page says so: its number shows that it is the same.
+- **Confirming** saves the organization's number and name, with the
+  administrator in the audit record. If the key opens several organizations,
+  none is chosen beforehand. Only what the check found can be confirmed, within
+  10 minutes and while the same key is chosen.
+- **A key that opens another organization** never changes the confirmed one by
+  itself. The page warns, with the numbers of both, as two can have the same
+  name.
+- **Before the confirmed one is changed,** also by a choice among several, the page
+  says how many ministries and workgroups that the modules' rules use belong to it,
+  the rules that are off included: with another they would be missing, and each of
+  those rules that is on would fail.
+- **If the key opens only others,** the key is most likely what is wrong. So Choose
+  another key stands first there, and is the strongest button.
+- **The log** says how many organizations a key opens, not which: some may be
+  other parishes.
 
 ## Pages
 

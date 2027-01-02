@@ -32,10 +32,11 @@ pytestmark = pytest.mark.parametrize("browser_engine", ENGINES, indirect=True)
 ADMINS = "/settings/administrators/"
 SIGN_IN = "/settings/sign-in/"
 PARISH = "/settings/parish/"
+PARISHSOFT = "/settings/parishsoft/"
 JOBS = "/settings/jobs/"
 LOGS = "/settings/logs/"
 LATER = "/settings/later/"
-URLS = [ADMINS, SIGN_IN, PARISH, JOBS, LOGS, LATER]
+URLS = [ADMINS, SIGN_IN, PARISH, PARISHSOFT, JOBS, LOGS, LATER]
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 OTHER = "other@example.org"
@@ -241,11 +242,12 @@ def test_the_section_links_fit_a_laptop_and_open_each_page(settings_page, app):
     for name, url, heading in (
         ("Sign-in", SIGN_IN, "Sign-in provider"),
         ("Parish", PARISH, "Time zone"),
+        ("ParishSoft", PARISHSOFT, "ParishSoft connection"),
         ("Logs", LOGS, "Log limits"),
         ("Coming later", LATER, "Coming later"),
         ("Administrators", ADMINS, "Administrators"),
     ):
-        nav.get_by_role("link", name=name).click()
+        nav.get_by_role("link", name=name, exact=True).click()
         expect(page).to_have_url(app.url(url))
         expect(page.locator(".settings h2").first).to_have_text(heading)
         expect(nav.locator("[aria-current=page]")).to_have_text(name)

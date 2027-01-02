@@ -42,6 +42,7 @@ PAGES = [
     ("/settings/administrators/", "Administrators"),
     ("/settings/sign-in/", "Sign-in"),
     ("/settings/parish/", "Parish"),
+    ("/settings/parishsoft/", "ParishSoft"),
     ("/settings/jobs/", "Jobs"),
     ("/settings/logs/", "Logs"),
     ("/settings/later/", "Coming later"),
