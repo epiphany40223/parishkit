@@ -85,7 +85,8 @@ turn. The manifests say all of it, so a module writes nothing for this.
   until it is on again, so turning it on brings all of them back.
 - **The server decides.** The answer to the question names the modules that the
   person was told of. If others are concerned by then, nothing changes and the
-  question comes again.
+  question comes again. If somebody else was first, only what is still to do is done,
+  said and audited: the needed one alone, where the module itself is on already.
 - **A job that is off** on its Schedule tab stays off. Next run says so.
 
 ## Config schema

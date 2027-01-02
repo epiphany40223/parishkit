@@ -10,7 +10,7 @@ import re
 import pytest
 
 from parishkit.sync.audit.models import AuditRecord
-from parishkit.sync.modules import needs, registry, storage, upgrades
+from parishkit.sync.modules import needs, registry, runs, storage, upgrades
 from parishkit.sync.modules.models import ModuleState
 from parishkit.sync.secrets import credentials, slots
 
@@ -132,9 +132,54 @@ def test_one_that_others_need_is_turned_off_alone():
     turn(DOWNLOAD, False, GROUPS)
     assert on() == {GROUPS}
     turn(DOWNLOAD, False)  # already off, so nobody is asked
-    turn(GROUPS, True)  # already on
     turn(DOWNLOAD, True)
+    turn(GROUPS, True)  # already on, and so is what it needs
     assert on() == {DOWNLOAD, GROUPS}
+
+
+def test_one_that_is_on_may_still_need_another():
+    """Somebody turned that one off since. Only that is turned on and audited, and
+    only if the question named it."""
+    turn(GROUPS, True, DOWNLOAD)
+    turn(DOWNLOAD, False, GROUPS)
+    before = events()
+    with pytest.raises(storage.Ask) as asked:
+        turn(GROUPS, True)
+    assert [each.name for each in asked.value.others] == [DOWNLOAD]
+    done = turn(GROUPS, True, DOWNLOAD)
+    assert [each.name for each in done.changed] == [DOWNLOAD]
+    assert events() == [*before, ("module.enable", DOWNLOAD, ME)]
+    assert turn(GROUPS, True, DOWNLOAD).changed == ()
+    assert events() == [*before, ("module.enable", DOWNLOAD, ME)]
+
+
+def test_it_looks_again_once_nothing_else_writes(monkeypatch):
+    """What is needed may go off while an upgrade is tried again."""
+    turn(DOWNLOAD, True)
+    ModuleState.objects.create(module=GROUPS, upgrade_error="step 2 failed")
+
+    def attempt(manifest):
+        """Work, while somebody turns the download off."""
+        ModuleState.objects.filter(module=DOWNLOAD).update(enabled=False)
+
+    monkeypatch.setattr(upgrades, "attempt", attempt)
+    with pytest.raises(storage.Ask) as asked:
+        turn(GROUPS, True)
+    assert [each.name for each in asked.value.others] == [DOWNLOAD]
+    assert on() == set()
+
+
+def test_nothing_is_upgraded_before_the_person_was_told(monkeypatch):
+    """To ask changes nothing at all."""
+    for name in (DOWNLOAD, GROUPS):
+        ModuleState.objects.create(module=name, upgrade_error="step 2 failed")
+    tried = []
+    monkeypatch.setattr(upgrades, "attempt", lambda manifest: tried.append(manifest))
+    with pytest.raises(storage.Ask):
+        turn(GROUPS, True)
+    assert tried == [] and events() == []
+    turn(GROUPS, True, DOWNLOAD)
+    assert [each.name for each in tried] == [DOWNLOAD, GROUPS]
 
 
 # ---- One that can't be turned on ---------------------------------------------
@@ -217,6 +262,16 @@ def test_a_credential_that_is_chosen_isnt_spoken_of(signed_in):
     assert "Credentials page" not in words(html)
 
 
+def test_no_credential_is_opened_for_the_question(monkeypatch):
+    """Each opening counts as a use. Only whether one is chosen is looked at."""
+    assert "no ParishSoft key" in runs.credential_lacking(DOWNLOAD)
+    name, _ = credentials.save("api_key", {"key": "made-up"}, label="P", actor=ME)
+    slots.bind("core", "parishsoft", name, actor=ME)
+    opened, unreadable = [], slots.SlotStatus(slots.UNREADABLE)
+    monkeypatch.setattr(slots, "status", lambda *of: opened.append(of) or unreadable)
+    assert runs.credential_lacking(DOWNLOAD) == "" and opened == []
+
+
 def test_the_question_for_several(signed_in, chain):
     html = choose(signed_in, ROSTERS, "on").content.decode()
     assert words(html).startswith(
@@ -266,6 +321,34 @@ def test_the_answer_draws_both_switches(signed_in):
     assert 'id="switch-parishsoft-on" name="on" value="on" checked' in html
     assert html.count("data-inplace-focus") == 1
     assert html.count('name="csrfmiddlewaretoken"') == 2  # each works again
+
+
+def test_the_answer_says_only_what_it_did(signed_in):
+    """Somebody else answered meanwhile, and then turned the download off."""
+    choose(signed_in, GROUPS, "on")
+    turn(GROUPS, True, DOWNLOAD)
+    response = choose(signed_in, GROUPS, "on", DOWNLOAD)
+    assert status_words(response) == "Saved: Google Groups is on."
+    assert "data-inplace-also" not in response.content.decode()
+    turn(DOWNLOAD, False, GROUPS)
+    response = choose(signed_in, GROUPS, "on", DOWNLOAD)
+    assert status_words(response) == (
+        "Turned ParishSoft download on. Google Groups was on already."
+    )
+    assert 'id="switch-parishsoft-on" name="on" value="on" checked' in (
+        response.content.decode()
+    )
+    assert on() == {DOWNLOAD, GROUPS}
+
+
+def test_one_that_the_question_didnt_name_is_asked_about(signed_in, chain):
+    """Though the module is on by now."""
+    turn(ROSTERS, True, GROUPS, DOWNLOAD)
+    turn(DOWNLOAD, False, GROUPS, ROSTERS)
+    response = choose(signed_in, ROSTERS, "on", GROUPS)
+    assert response.status_code == 409 and status_words(response) == needs.CHANGED
+    assert "needs ParishSoft download, which is off" in words(response.content.decode())
+    assert DOWNLOAD not in on()
 
 
 def test_it_is_asked_again_if_another_is_concerned_by_then(signed_in):

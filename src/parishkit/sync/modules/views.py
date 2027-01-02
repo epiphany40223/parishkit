@@ -1261,11 +1261,9 @@ def module_enabled(request, name):
         raise Http404 from None
     on = request.POST.get("on") == forms.ON
     told = request.POST.getlist("told")
-    # Those turned on with it: the person was told of each.
-    others = [each for each in needs.off(name) if on and each.name in told]
     context, status = {}, 200
     try:
-        upgraded = storage.set_module_enabled(name, on, actor=actor(request), told=told)
+        done = storage.set_module_enabled(name, on, actor=actor(request), told=told)
     except storage.Ask as error:
         if not inplace.is_script_request(request):
             return refusal(request, error)
@@ -1279,10 +1277,13 @@ def module_enabled(request, name):
     else:
         if not inplace.is_script_request(request):
             return HttpResponseRedirect(previous_page(request), status=303)
-        words = needs.outcome(name, on, others)
-        if upgraded:
-            words = f"{words if others else 'Turned on.'} {UPGRADED_RELOAD}"
+        words = needs.outcome(name, on, done.changed)
+        if done.upgraded:
+            alone = done.changed == (manifest,)
+            words = f"{'Turned on.' if alone else words} {UPGRADED_RELOAD}"
             context["reload"] = UPGRADED_RELOAD
+        # All that it changed besides: each has its switch drawn again.
+        others = [each for each in done.changed if each.name != name]
         context["others"] = [module_row(each) for each in others]
         context["answered"] = bool(told)
     return inplace.respond(

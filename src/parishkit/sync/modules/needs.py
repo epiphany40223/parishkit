@@ -79,12 +79,16 @@ def question(name: str, on: bool, others: Collection[Manifest]) -> dict:
     }
 
 
-def outcome(name: str, on: bool, others: Collection[Manifest]) -> str:
-    """What is said once module ``name`` was turned on or off, and ``others``
-    were turned on with it."""
-    if others:
-        return f"Turned on, and {listed(each.title for each in others)} too."
-    return f"Saved: {registry.get(name).title} is {'on' if on else 'off'}."
+def outcome(name: str, on: bool, changed: Collection[Manifest]) -> str:
+    """What is said once module ``name`` is on or off, and these were really
+    ``changed`` for it: somebody else may have been first."""
+    title = registry.get(name).title
+    others = [each.title for each in changed if each.name != name]
+    if not others:
+        return f"Saved: {title} is {'on' if on else 'off'}."
+    if len(others) == len(changed):
+        return f"Turned {listed(others)} on. {title} was on already."
+    return f"Turned on, and {listed(others)} too."
 
 
 def counted(number: int) -> str:

@@ -1635,8 +1635,9 @@ def unasked(name: str, on: bool, told: Collection[str]) -> list[Manifest]:
     """The other modules that turning ``name`` on or off concerns: those that
     it needs and that are off, which go on with it, or those that are on and
     need it. Raises ``Ask`` if one isn't among those the person was ``told``
-    of. None if the module is on or off already."""
-    if is_enabled(name) == on:
+    of. One that is off already concerns nobody. One that is on already may
+    still need others: somebody turned them off since the person was asked."""
+    if not on and not is_enabled(name):
         return []
     others = needs.off(name) if on else needs.using(name)
     if any(each.name not in told for each in others):
@@ -1644,9 +1645,20 @@ def unasked(name: str, on: bool, told: Collection[str]) -> list[Manifest]:
     return others
 
 
+@dataclass(frozen=True)
+class Switched:
+    """What turning a module on or off did: the modules it really ``changed``,
+    in order, none that was so already. ``upgraded`` says whether a retried
+    upgrade was saved as a new revision of the module itself: a page showing its
+    settings then shows what is no longer stored."""
+
+    changed: tuple[Manifest, ...]
+    upgraded: bool
+
+
 def set_module_enabled(
     name: str, on: bool, *, actor: str, told: Collection[str] = ()
-) -> bool:
+) -> Switched:
     """Turn a module on or off; audited. Refused during maintenance.
 
     Turning one on turns on what it needs as well, in one transaction, so
@@ -1659,9 +1671,6 @@ def set_module_enabled(
     it still fails; then turning on is refused for the reason
     ``can_enable`` gives (config not upgraded, or damaged), the same one
     the switch shows beforehand. Turning off is always allowed.
-
-    Returns whether that retry saved the upgrade as a new revision: a page
-    showing the module's settings then shows what is no longer stored.
     """
     if maintenance.active():
         raise Refused("maintenance", maintenance.refusal_text())
@@ -1679,6 +1688,7 @@ def set_module_enabled(
                     f"still fails ({reason}).",
                 )
         upgraded = newest_number(name) != before
+    changed = []
     with transaction.atomic():
         others = unasked(name, on, told)  # as it is now that nothing else writes
         if on and (refusal := can_enable(name)) is not None:
@@ -1694,7 +1704,8 @@ def set_module_enabled(
                     target=each.name,
                     module=each.name,
                 )
-    return upgraded
+                changed.append(each)
+    return Switched(tuple(changed), upgraded)
 
 
 def newest_number(name: str) -> int | None:
