@@ -146,6 +146,33 @@ def test_a_redirected_call_still_reports_its_failure(tmp_path, command, expected
     assert expected in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("command", "ending"), [("restore-check", ":ro"), ("restore", "")]
+)
+def test_only_the_look_at_a_backup_has_syncs_data_read_only(command, ending):
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "TAG=t STEP_LIMIT=1 RT=podman IMAGE=image WORK=/w HARDENED=(--hard)",
+            'SYNC_MOUNTS=(-v "$TAG-data:/parishkit/sync"',
+            '    -v "$TAG-static:/parishkit/sync/static" -v "$WORK/y:/parishkit/y:ro")',
+            'asked() { WORDS=("$1"); }',
+            "limited() { printf '%s\\n' \"$@\"; }",
+            smoke_function("one_off"),
+            f"one_off {command} -v /backup:/parishkit/restore:ro",
+        ]
+    )
+    done = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, timeout=60, check=True
+    )
+    lines = done.stdout.splitlines()
+    assert lines[lines.index("--hard") + 1 :] == [
+        *("-v", f"t-data:/parishkit/sync{ending}"),
+        *("-v", "t-static:/parishkit/sync/static", "-v", "/w/y:/parishkit/y:ro"),
+        *("-v", "/backup:/parishkit/restore:ro", "image", command.replace("-", " ")),
+    ]
+
+
 @pytest.mark.parametrize(("busy", "status", "asked"), [(2, 0, 3), (9, 1, 5)])
 def test_sync_is_asked_again_whether_it_is_idle(tmp_path, busy, status, asked):
     """Each pass of its scheduler counts a step for a moment, so one "no" means

@@ -5,6 +5,10 @@ portal stopped and PATH a fixed file it mounts read-only (the host-tooling
 spec's Backup and restore); the host command refuses ``restore``. With
 ``--check`` it only looks whether this release can use the backup, also while
 the portal runs. See ``parishkit.sync.dbcopy``.
+
+A backup of a newer release ends it with ``NEWER``, a status of its own in the
+contract with the host (the deployment spec's The image's commands for the host).
+So an updater can tell a wrong choice from a failure.
 """
 
 import sqlite3
@@ -13,6 +17,9 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from parishkit.sync import dbcopy, runtime
+
+# The status for a whole backup that only a newer release can use.
+NEWER = 5
 
 
 class Command(BaseCommand):
@@ -37,14 +44,18 @@ class Command(BaseCommand):
     def handle(self, *args, path, check, **options):
         """Restore, saying in plain words why if it cannot."""
         try:
-            known = dbcopy.image_migrations()
+            release = dbcopy.this_release()
             if check:
-                older = dbcopy.check(Path(path), known)
-                self.stdout.write(
+                older = dbcopy.check(Path(path), release)
+                # Words for a person go there (the contract), and these are no error.
+                self.stderr.write(
                     "This release can use the backup"
-                    + (", once migrate has brought it up to date." if older else ".")
+                    + (", once migrate has brought it up to date." if older else "."),
+                    str,
                 )
                 return
-            dbcopy.restore(Path(path), runtime.current().database, known)
+            dbcopy.restore(Path(path), runtime.current().database, release)
+        except dbcopy.Newer as error:
+            raise CommandError(str(error), returncode=NEWER) from None
         except (dbcopy.CopyError, sqlite3.Error, OSError) as error:
             raise CommandError(str(error)) from None

@@ -751,14 +751,33 @@ def back(step, to, **fields):
             "is not recorded yet",
             "--record-running",
         ),
-        # A later update that was cut is the updater's to end.
+        # An update that was cut is the updater's to end, before all else.
         ([back("ended", ONE), (paths.CHANGING, CUT)], "was cut short", "--now --to"),
+        ([back("begun", ONE), (paths.CHANGING, CUT)], "was cut short", "--now --to"),
+        (
+            [back("copied", ONE), (paths.HOLD, b""), (paths.CHANGING, CUT)],
+            "was cut short",
+            "--now --to",
+        ),
+        # What runs cannot be recorded while it is held.
+        ([back("ended", TWO), (paths.HOLD, b"")], "has not finished", "--go-back"),
+        ([back("ended", TWO)], "is not recorded yet", "--record-running"),
+        (
+            [back("ended", ONE), (paths.HOLD, b""), (paths.CHANGING, FAILED)],
+            "has not finished",
+            "--go-back",
+        ),
         ([back("copied", ONE), (paths.CHANGING, FAILED)], "failed", "--resume"),
     ],
 )
 def test_a_going_back_is_ended_by_the_updater(host, planted, what, way):
     said = told(host, *planted)
     assert what in said[0] and f"{state.UPDATE} {way}" in said[1]
+
+
+def test_a_going_back_that_is_recorded_leaves_a_held_sync_to_the_installer(host):
+    said = told(host, back("ended", ONE), (paths.HOLD, b""))
+    assert "Sync is held stopped" in said[0] and "Run the installer" in said[1]
 
 
 @pytest.mark.parametrize(
@@ -780,6 +799,9 @@ def test_a_damaged_record_of_going_back_is_never_taken_for_none(host, content, w
     said = str(refused.value)
     assert f"{paths.GOING_BACK} cannot be used: {why}. " in said
     assert "Do not move or remove" in said and state.HELP in said
+    # Who helps gets that very file, and a list of what lies beside it.
+    asked = said.partition("Have ready: ")[2]
+    assert str(paths.GOING_BACK) in asked and f" {paths.ROLLBACK_DIR} " in asked
 
 
 def test_a_change_that_finished_is_settled_whatever_its_mark_says(host):
@@ -788,6 +810,8 @@ def test_a_change_that_finished_is_settled_whatever_its_mark_says(host):
     planted = (paths.STATE, json.dumps(fields).encode() + b"\n")
     said = told(host, planted, (paths.CHANGING, FAILED))
     assert f"--now --to {TWO.tag}" in said[1]
+    # Nor was it undone, if Sync went back to what it had updated to.
+    assert told(host, back("ended", TWO)) == said
 
 
 @pytest.mark.parametrize("held", [paths.HOLD, paths.PENDING])

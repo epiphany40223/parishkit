@@ -268,12 +268,14 @@ print(*calls.inside(sys.argv[1], table=table, **fields), sep="\n")' "$@" >"$WORK
 # One named, hardened, offline run of a parishkit-sync command: as the table
 # has it, but create-key, which the host command runs.
 one_off() {
-    local command=$1
+    local command=$1 mounts=("${SYNC_MOUNTS[@]}")
     shift
     WORDS=("$command")
     [ "$command" = create-key ] || asked "${command/-/ }"
+    # What only looks can only read, in the table too.
+    [ "$command" != restore-check ] || mounts=("${mounts[@]/%":/parishkit/sync"/:/parishkit/sync:ro}")
     limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
-        --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${WORDS[@]}"
+        --network none "${HARDENED[@]}" "${mounts[@]}" "$@" "$IMAGE" "${WORDS[@]}"
 }
 # The event of an update called $1 is recorded; whether that is new is $2.
 event() {

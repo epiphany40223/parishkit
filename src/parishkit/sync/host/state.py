@@ -91,8 +91,9 @@ UPDATE = "sudo parishkit-sync-update"
 # What who helps needs to see. None of it holds a secret: the tools' log has
 # each one taken out, and these state files have none.
 COLLECT = (
-    f"this message; the files {paths.CHANGING} and {paths.STATE}; the end of "
-    f'{paths.UPDATE_LOG}; and what "sudo ls -l {paths.STATE_DIR} '
+    f"this message; of the files {paths.CHANGING}, {paths.STATE} and "
+    f"{paths.GOING_BACK} those that are there; the end of {paths.UPDATE_LOG}; "
+    f'and what "sudo ls -l {paths.STATE_DIR} {paths.ROLLBACK_DIR} '
     f'{paths.QUADLET_DIR}" and "sudo podman ps --all" print. Never send a key, '
     "a backup or the database."
 )
@@ -356,22 +357,8 @@ def unfinished(store):
             "Run the installer again.",
         )
     record, release = read_record(store), installed["release"]
-    if back := read_going_back(store):
-        to, step = back["to_release"], back["step"]
-        # While only the backup's copy is made, Sync runs on as it did.
-        if step == BEGUN or (step == COPIED and held(store)):
-            return (
-                f"Going back to {to} has not finished ({paths.GOING_BACK})",
-                f"Go on with it: {UPDATE} --go-back.",
-            )
-        # A failed update that was gone back from leaves its own record instead.
-        failed = record is not None and record["failed"]
-        undone = failed and record["from_release"] == to
-        if step == ENDED and (to != release or undone):
-            return (
-                f"Sync went back to {to}, which is not recorded yet",
-                f"Record what runs, once Sync is well: {UPDATE} --record-running.",
-            )
+    if back := going_back(store):
+        return back
     if record is not None:
         change = f"{paths.CHANGING} records an update to {record['to_release']} that"
         if record["failed"] and record["to_release"] != release:
@@ -400,6 +387,38 @@ def unfinished(store):
             f"{release} again."
         )
     return what, f"Run the installer of {release} again."
+
+
+def going_back(store):
+    """What a host is told of a going back that is not finished or not recorded, as
+    ``unfinished`` says it, or None. The installer refuses for it too: see
+    ``install_host.going_back``.
+
+    An update that was cut short comes first, whatever the step: ``--go-back``
+    refuses beside its record until that one is ended or marked failed."""
+    back, record = read_going_back(store), read_record(store)
+    if back is None or (record is not None and not record["failed"]):
+        return None
+    to, step = back["to_release"], back["step"]
+    installed = installed_state(store)
+    # A failed update that was gone back from leaves its own record instead.
+    undone = record is not None and record["from_release"] == to
+    settled = not undone and installed is not None and installed["release"] == to
+    if step == ENDED and settled:
+        return None
+    # While only the backup's copy is made, Sync runs on as it did. And a Sync that
+    # is held cannot be recorded: what it went back to is started again first.
+    if step == BEGUN or held(store):
+        return (
+            f"Going back to {to} has not finished ({paths.GOING_BACK})",
+            f"Go on with it: {UPDATE} --go-back.",
+        )
+    if step == COPIED:
+        return None
+    return (
+        f"Sync went back to {to}, which is not recorded yet",
+        f"Record what runs, once Sync is well: {UPDATE} --record-running.",
+    )
 
 
 def _unusable_answers(store):

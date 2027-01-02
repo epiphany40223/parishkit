@@ -536,7 +536,7 @@ later release may add any of them.
 | `parishkit-sync bootstrap` | Reads the bootstrap file as this release does | `{"format": 1, "bootstrap": {KEY: VALUE, …}}` |
 | `parishkit-sync backup /parishkit/backup/sync.sqlite3` | Writes a consistent copy of the database, one file, in a directory mounted there. The file must not be there yet | Words for a person |
 | `parishkit-sync restore /parishkit/restore/sync.sqlite3` | Writes such a copy, mounted there read-only, over the database, with Sync stopped | Words for a person |
-| `parishkit-sync restore --check /parishkit/restore/sync.sqlite3` | Only looks whether this release can use such a copy: a whole database of Sync's with no migration that this release does not know. One that lacks some is good, as `migrate` brings it up | Words for a person |
+| `parishkit-sync restore --check /parishkit/restore/sync.sqlite3` | Only looks whether this release can use such a copy: a whole database of Sync's with no migration, and no module's settings in a form, that this release does not know. One that lacks migrations is good, as `migrate` brings it up | Words for a person |
 | `parishkit-sync migrate` | Brings the database to this release's tables, and makes it if there is none | Words for a person |
 | `parishkit-sync schema-fingerprint` | Reads the database's schema in one transaction, and changes nothing in it | [The fingerprint](../../host-tooling/spec.md#the-schema-fingerprint): `{"engine": "sqlite", …, "objects": {KIND: {NAME: SHA-256}}}` |
 | `parishkit-sync collectstatic --noinput` | Collects this release's static files into their volume, beside what is there | Words for a person |
@@ -553,7 +553,8 @@ them. The exit status is:
 | 2 | The call itself is wrong: its arguments, or a malformed event | Never repeats it |
 | 3 | `--idle` alone: not yet, steps run | Waits and asks again |
 | 4 | `parishkit-sync` alone: this release does not know the command, `maintenance`'s action, the event or its format | Never repeats it; goes on without, if it can |
-| Any other | It is not known whether anything was done: the command was killed (137), or Podman failed (125 and up) | As for 1 |
+| 5 | `restore` alone, also with `--check`: the backup is whole, but of a newer release than this one. Nothing was changed | Never repeats it with that backup |
+| Any other | It is not known whether anything was done: the command was killed (137), or Podman or a shell could not start it (125 to 127). No command of Sync's gives one of these itself | As for 1 |
 
 So each command may be given again after any end: none does its work twice,
 and none needs a terminal, an input (but `host-event`'s event), a network or
@@ -585,6 +586,9 @@ the host stops what passes it:
 **Only the older release can tell a newer database.** Its `migrate` passes over a
 migration that it does not know and ends with 0, and its code would then run on tables
 of a newer release. So every release has `restore --check` from the first one on.
+Each module's newest saved settings count too, by the version of their form: a newer
+release may change that with no migration, and the older one could not read them. A
+module that this release does not have is not judged by its settings.
 
 A one-off is `podman run --rm` of the release's image by digest, whose entry
 point is `parishkit-sync`: the words after it are the command's. It has these
@@ -593,7 +597,8 @@ the second; in place of the second, `backup` has a directory of the image's user
 `/parishkit/backup`, and `restore` has root's, which the image's user can read, at
 `/parishkit/restore`, read-only):
 
-- the data volume, `parishkit-sync-data`, at `/parishkit/sync`;
+- the data volume, `parishkit-sync-data`, at `/parishkit/sync` (for
+  `restore --check` read-only);
 - the static files' volume, `parishkit-sync-static`, at
   `/parishkit/sync/static`;
 - the host's `sync.yaml` at `/parishkit/config/sync.yaml`, read-only.

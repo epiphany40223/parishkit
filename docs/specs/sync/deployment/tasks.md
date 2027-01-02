@@ -1918,18 +1918,34 @@ updater still refuses, so a host that took it over stays as it was.
     needs 13.4b; shared paths: `deploy/sync/`; `Refs #2225`). **The first release
     needs it.** `restore` refuses a newer release's database, and `restore --check`
     only looks; `deploy/sync/smoke.sh` runs both in each image before it is
-    published. The host command refuses until going back has ended and is recorded
-    (`state.read_going_back`, whose form is the spec's). R-OTH-12, R-REF-6, 11.
+    published. The host command and the installer refuse until going back has ended
+    and is recorded (`state.going_back`; the file's form is the spec's). R-OTH-12, R-REF-6, 11.
     Tier L, and the built image in CI.
   - [ ] 14.5d **A start on a database that does not fit** (about 400; needs 14.5a;
     shared paths: `deploy/sync/`; `Refs #2225`). **The first release needs it.**
+    *Decided (2027-01-02, the Administrator):* Sync does not start on a newer
+    release's database.
     Before Sync serves, migrates or runs another command that writes, it compares
     the applied migrations with its image's. One that it does not know, or that is
     missing, ends it with words for a person and nothing written. It has a list of
     the migrations that have left Sync, empty at first, and a test that holds the
-    list against those that were ever released. Tier L, and the built image.
+    list against those that were ever released, each with its file's sha256 (three
+    merged ones were once edited in place), Django's and allauth's too: without
+    them a later release would refuse its own snapshot in a rollback. The list
+    counts for `restore` as well (`dbcopy`), or a good backup would be refused once
+    a module has gone. A command of the image only says whether its database fits.
+    Tier L, and the built image.
+    **`INSTALLS` may not be switched on (15.7) before the updater can take a Sync
+    that refuses its database** as one without jobs, by that command (14.5b). Until
+    then the first release is no dead end: its updater hands over without asking
+    Sync for its jobs. One that installs asks first, and could not be helped later.
   - [ ] 14.5b **After an update that failed** (about 900; needs 14.5a; `Refs #2225`).
-    `--go-back` alone undoes it, and goes on after a cut. It needs no internet.
+    `--go-back` alone undoes it, and goes on after a cut, from `ended` too if Sync is
+    held. It needs no internet. It never writes `state.json`, which a test holds byte
+    for byte, and leaves the failed `changing` record to `--record-running`. After a
+    restore that was cut, nothing opens the database read-only before something has
+    opened it to write: only that puts an unfinished copy right. It also has the
+    updater take a Sync that refuses its database (14.5d) as one without jobs.
     Where jobs of the newer release may have run, a copy of the present database is
     kept, and maintenance mode stays on at the end; else the jobs go on. Tier L, with
     the power-cut sweep.
@@ -1938,7 +1954,9 @@ updater still refuses, so a host that took it over stays as it was.
     release, keeps the backup's copy, has that release's image look at it, takes a
     snapshot (`--without-copy` if that cannot be made), then reuses 13.4b's steps.
     Every copy is counted at its real size, and none over `backup.LARGEST` is taken.
-    **Maintenance mode stays on at the end**, with `--yes` too: older settings could
+    The host refuses a file that has a `-wal` beside it: what is in there is missing.
+    **Maintenance mode stays on at the end** (*decided 2027-01-02, the
+    Administrator*), with `--yes` too: older settings could
     take people out of groups and lists before anybody has looked. The question says so
     beforehand, and the last lines say what to look at and the command that turns it
     off. R-DUR-7, 10, 12, 13, R-LCK-1, R-REF-4, 6, R-OTH-12. Tier L, with the

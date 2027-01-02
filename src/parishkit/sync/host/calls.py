@@ -169,11 +169,12 @@ CALLS = {
             *("--volume", f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro"),
         ),
     ),
-    # The same, but it only looks whether the image can use that copy.
+    # The same, but it only looks whether the image can use that copy, and so can
+    # only read everything.
     "restore check": one_off_call(
         *("restore", "--check", str(paths.IMAGE_RESTORE / paths.DATABASE)),
         mounts=(
-            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
+            *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}:ro"),
             *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
             *("--volume", f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro"),
         ),

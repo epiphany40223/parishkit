@@ -28,6 +28,7 @@ SMOKE_TESTS = {
     "test_a_redirected_call_still_reports_its_failure",
     "test_caddys_check_must_fail_on_its_own_against_a_stopped_caddy",
     "test_sync_is_asked_again_whether_it_is_idle",
+    "test_only_the_look_at_a_backup_has_syncs_data_read_only",
 }
 ISOLATION = "PARISHKIT_CONTAINER_TESTS"
 IMAGE = "PARISHKIT_RUN_SYNC_IMAGE_TESTS"

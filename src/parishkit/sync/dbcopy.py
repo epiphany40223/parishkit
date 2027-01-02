@@ -25,15 +25,18 @@ directory it mounts for the one-off; no caller chooses it.
   anything is written (``leave_wal``).
 - **Whether this release can use a copy** (``usable``) is asked first, and
   alone by ``parishkit-sync restore --check PATH``. A whole database of a newer
-  release is refused: Django's ``migrate`` passes over a migration that it does
-  not know, and this release's code would then run on the newer tables. One of an
-  older release is good, as ``migrate``, which follows a restore, brings it up.
+  release is refused (``Newer``): Django's ``migrate`` passes over a migration
+  that it does not know, and this release's code would then run on the newer
+  tables, or on a module's settings in a newer form. One of an older release is
+  good, as ``migrate``, which follows a restore, brings it up.
 """
 
 import contextlib
+import dataclasses
 import os
 import re
 import sqlite3
+import stat
 from pathlib import Path
 from urllib.parse import quote
 
@@ -41,21 +44,46 @@ from urllib.parse import quote
 # must have run.
 SYNC_TABLES = frozenset({"django_migrations", "sync_core_coresettings"})
 SYNC_APP = "sync_core"
-# A migration's app and name as they may be shown: a file to restore can hold any
-# text there.
-NAME = re.compile(r"[A-Za-z0-9_]{1,100}")
+# A migration's app and name, and a module's, as they may be shown: a file to
+# restore can hold any text there.
+NAME = re.compile(r"[A-Za-z0-9_-]{1,100}")
+# Where each saved version of a module's settings is, with the version of their form.
+REVISIONS = "sync_modules_configrevision"
+UNCHANGED = "Nothing was changed."
+# SQLite's errors for a database that another connection has.
+IN_USE = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
-def image_migrations():
-    """The migrations that this release has, as pairs of app and name."""
+@dataclasses.dataclass(frozen=True)
+class Release:
+    """What a release knows: its ``migrations``, pairs of app and name, and its
+    ``modules``, each by its name with the newest version of its settings' form."""
+
+    migrations: frozenset
+    modules: dict
+
+
+def this_release():
+    """What this release knows. The migrations are those of its files: in Django's
+    graph, one that a later one replaces is missing."""
     from django.db.migrations.loader import MigrationLoader
 
-    return frozenset(MigrationLoader(None, ignore_no_migrations=True).disk_migrations)
+    from .modules import registry
+
+    loader = MigrationLoader(None, ignore_no_migrations=True)
+    return Release(
+        frozenset(loader.disk_migrations),
+        {each.name: each.config_version for each in registry.all()},
+    )
 
 
 class CopyError(Exception):
     """A copy that failed its checks: its message says which, and that
-    nothing was made or restored."""
+    nothing was made or changed."""
+
+
+class Newer(CopyError):
+    """A whole database of a release that is newer than this one."""
 
 
 def connect(path, mode):
@@ -66,14 +94,23 @@ def connect(path, mode):
     return sqlite3.connect(f"file:{quote(str(path))}?mode={mode}", uri=True)
 
 
+def first(text):
+    """The first line of SQLite's words that says something: an answer of its check
+    may have several, under a heading that names the database. The host's tools show
+    a message of one line alone (``host.failed``)."""
+    lines = [line.strip() for line in str(text).splitlines()]
+    useful = [line for line in lines if line and not line.startswith("***")]
+    return (useful or ["SQLite does not say why"])[0]
+
+
 def problem(connection):
     """Why a database fails ``quick_check``, or None if it passes. A file
     SQLite cannot read (malformed, encrypted) fails with its own words."""
     try:
         found = connection.execute("PRAGMA quick_check").fetchone()[0]
     except sqlite3.DatabaseError as error:
-        return str(error)
-    return None if found == "ok" else found
+        return first(error)
+    return None if found == "ok" else first(found)
 
 
 def not_sync(connection):
@@ -91,13 +128,28 @@ def not_sync(connection):
             "SELECT count(*) FROM django_migrations WHERE app = ?", (SYNC_APP,)
         ).fetchone()[0]
     except sqlite3.DatabaseError as error:
-        return str(error)
+        return first(error)
     return None if ran else "it has none of Sync's migrations"
 
 
 def applied(connection):
     """The migrations that a database of Sync's has had, as pairs."""
     return set(connection.execute("SELECT app, name FROM django_migrations"))
+
+
+def shapes(connection):
+    """Each module that has settings in a database of Sync's, with the version of their
+    form in the newest saved one; none before the release that first had modules."""
+    there = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (REVISIONS,)
+    ).fetchone()
+    if there is None:
+        return {}
+    # SQLite gives the other columns of the row that has the maximum.
+    rows = (
+        f"SELECT module, config_version, max(number) FROM {REVISIONS} GROUP BY module"
+    )
+    return {module: version for module, version, _ in connection.execute(rows)}
 
 
 def named(pairs, most=3):
@@ -114,30 +166,65 @@ def named(pairs, most=3):
     return " and ".join(filter(None, [", ".join(shown[:-1]), shown[-1]]))
 
 
-def usable(copy, known):
+def unknown(copy, release):
+    """What ``release`` does not know of Sync's database ``copy``, for whoever helps;
+    nothing if it can use it. A module that it does not have at all is not judged by its
+    settings, which nothing then reads."""
+    found = []
+    if newer := applied(copy) - release.migrations:
+        found.append(named(newer))
+    found += [
+        f"the settings of {module}"
+        for module, version in sorted(shapes(copy).items(), key=str)
+        if module in release.modules and version > release.modules[module]
+    ]
+    return "; ".join(found)
+
+
+def usable(copy, release):
     """Refuse (``CopyError``) the open database ``copy`` unless it is a whole one of
-    Sync's and has had none but the ``known`` migrations. Return how many of those
-    it still lacks."""
+    Sync's, and (``Newer``) unless ``release`` knows all that is in it. Return how many
+    of that release's migrations it still lacks."""
     if found := problem(copy) or not_sync(copy):
         raise CopyError(
-            f"the file to restore is not a whole Sync database ({found}); "
-            "nothing was restored"
+            f"This backup is not a whole database of Sync's ({found}). {UNCHANGED}"
         )
-    had = applied(copy)
-    if newer := had - known:
+    try:
+        found = unknown(copy, release)
+        lacks = len(release.migrations - applied(copy))
+    except (sqlite3.DatabaseError, TypeError) as error:
         raise CopyError(
-            "the file to restore is a whole Sync database, but this release does not "
-            f"know all of its tables: another release, most likely a newer one, made "
-            f"these changes: {named(newer)}. Use a backup from before that release, or "
-            "the release that the backup is from; nothing was restored"
+            f"This backup's tables cannot be read ({first(error)}). {UNCHANGED}"
+        ) from None
+    if found:
+        # What to do comes first: a log may cut a long line.
+        raise Newer(
+            "This backup was made by a newer release of Sync. Choose one made before "
+            f"the update. {UNCHANGED} This release does not know: {found}."
         )
-    return len(known - had)
+    return lacks
 
 
-def check(source, known):
+@contextlib.contextmanager
+def opened(source):
+    """The file ``source``, open to be read alone and never changed."""
+    try:
+        if not stat.S_ISREG(os.stat(source).st_mode):
+            raise CopyError(f"{source} is not a file. {UNCHANGED}")
+        copy = connect(source, "ro&immutable=1")
+    except (OSError, sqlite3.Error) as error:
+        why = getattr(error, "strerror", None) or first(error)
+        raise CopyError(f"{source} cannot be read ({why}). {UNCHANGED}") from None
+    with contextlib.closing(copy):
+        # A text that is not UTF-8 is a name that nobody knows, and no failure.
+        copy.text_factory = lambda text: text.decode("utf-8", "replace")
+        yield copy
+
+
+def check(source, release):
     """``usable`` of the file ``source`` alone: no other database is opened."""
-    with contextlib.closing(connect(source, "ro&immutable=1")) as copy:
-        return usable(copy, known)
+    with opened(source) as copy:
+        return usable(copy, release)
 
 
 def backup(source, target):
@@ -182,34 +269,58 @@ def leave_wal(live):
     (busy timeout 0): a connection that holds any lock (one reading or
     writing) refuses it. One open but idle in DELETE mode holds no lock
     and cannot be seen; the copy's own writes then take SQLite's locks as
-    any writer's would."""
+    any writer's would.
+
+    Any other error of SQLite's (a database that it may only read, a disk that
+    fails) is no sign of a portal, and is said as it is."""
     live.execute("PRAGMA busy_timeout = 0")
     try:
         mode = live.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
         if mode == "delete":
             live.execute("BEGIN EXCLUSIVE")
             live.execute("ROLLBACK")
-    except sqlite3.OperationalError as error:
+    except sqlite3.DatabaseError as error:
+        # The low byte is the kind of error.
+        if error.sqlite_errorcode & 0xFF not in IN_USE:
+            raise CopyError(
+                f"Sync's database cannot be written ({first(error)}). {UNCHANGED}"
+            ) from None
         mode = str(error)
     if mode != "delete":
         raise CopyError(
-            f"the live database is in use ({mode}); stop the portal; nothing "
-            "was restored"
+            f"Sync's database is in use ({mode}). Stop Sync first. {UNCHANGED}"
         )
 
 
-def restore(source, target, known):
-    """Restore the copy ``source`` into the database ``target``, once
-    ``source`` is shown to be a whole Sync database that this release, with its
-    ``known`` migrations, can use (``CopyError`` otherwise, before anything is
-    written); ``CopyError`` too if the restored database fails its check."""
-    with contextlib.closing(connect(source, "ro&immutable=1")) as copy:
-        usable(copy, known)
-        with contextlib.closing(connect(target, "rw")) as live:
+def restore(source, target, release):
+    """Restore the copy ``source`` into the database ``target``, once ``source`` is
+    shown to be a whole Sync database that ``release``, this one, can use (``usable``).
+
+    Until the copy is written, a ``CopyError`` says that nothing was changed. SQLite
+    writes it in one transaction, so one that fails (a full disk) leaves the old
+    database, which the message says. So does a restored one that fails its check."""
+    with opened(source) as copy:
+        usable(copy, release)
+        try:
+            opened_live = connect(target, "rw")
+        except sqlite3.Error as error:
+            raise CopyError(
+                f"Sync's database, {target}, cannot be opened ({first(error)}). "
+                f"{UNCHANGED}"
+            ) from None
+        with contextlib.closing(opened_live) as live:
             # The backup API cannot write a WAL database whose page size
             # differs from the copy's: out of WAL mode first, back after.
             leave_wal(live)
-            copy.backup(live)
+            try:
+                copy.backup(live)
+            except sqlite3.Error as error:
+                with contextlib.suppress(sqlite3.Error):
+                    live.execute("PRAGMA journal_mode=WAL")
+                raise CopyError(
+                    f"The backup could not be put back ({first(error)}). Sync's old "
+                    "database is still there, with all that was in it."
+                ) from None
             mode = live.execute("PRAGMA journal_mode=WAL").fetchone()[0]
             found = None if mode == "wal" else f"it stayed in {mode} mode, not WAL"
             found = found or problem(live)

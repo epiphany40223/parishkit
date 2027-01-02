@@ -992,7 +992,8 @@ install.
   cannot be read, means everything is pending.
 
 - **`rollback/going-back.json`** says that a person had Sync go back. The
-  updater's `--go-back` writes it (14.5b), and until the release that runs
+  updater's `--go-back`, a mode of it and no tool of its own (*decided
+  2027-01-02, the Administrator*), writes it (14.5b), and until the release that runs
   then is recorded, `state.json` still names the newer one. The host command is the
   older release's by then, and would start the newer release's image on the older
   database. So every release's host command reads three fields of it, from the
@@ -1002,7 +1003,19 @@ install.
   - `step`: `copied` while only the backup's copy is made and Sync runs on, `begun`
     from before the database is changed, and `ended` once that release runs.
 
-  The updater removes the file once what runs is recorded.
+  The updater removes the file once what runs is recorded. **What every later
+  updater has to keep,** since the release that reads the file may be the first:
+  - `format` stays 1, and `step` is never another than these three. Anything new
+    goes into a field of its own, which an older release passes over;
+  - the file is gone before another update, or `--resume`, changes anything;
+  - `--go-back` also goes on from `ended` with Sync held, as a cut may leave it. It
+    then starts again what Sync went back to, and never touches the database.
+
+  While it refuses, so do the host command and the installer, in the same words
+  (`state.going_back`). A repair would lift the hold, and Sync would run on a backup
+  whose going back was cut; `--go-back` would later put that backup over all that came
+  since. And `state.json` names the newer release, whose files the repair would put
+  over the older one's database.
 - **`host-files.json`**, the record of what Sync installed from a release
   ([Host files](#host-files)), is a JSON object, each field at most once:
   - `files`, an object: each installed file's absolute path, and a list of one
@@ -1449,10 +1462,11 @@ the host command alike, by what is there, the first that applies:
 | `state.json` lost or damaged, or a damaged `changing` record | Help: R-REF-2, R-REF-3 |
 | a first install's mark, and no `state.json` | Run the installer again |
 | `going-back.json` damaged | Help, and that file stays where it is |
+| a `changing` record that is not marked failed | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
 | `going-back.json` that says `begun`, or `copied` with Sync held | `sudo parishkit-sync-update --go-back` |
-| the same that says `ended`, while `state.json` names another release, or beside the record of the failed update that was undone | `sudo parishkit-sync-update --record-running` |
+| the same that says `ended`, while `state.json` names another release, or beside the record of the failed update that was undone | `sudo parishkit-sync-update --record-running`; with Sync held, which that refuses, `--go-back` |
 | a `changing` record marked failed, whose new release `state.json` does not name | `sudo parishkit-sync-update --resume` |
-| any other `changing` record | The updater's next run, or now `sudo parishkit-sync-update --now --to` the release that `state.json` names |
+| one whose new release `state.json` names already | As for one that is not marked failed |
 | the hold, or a pending list | The installer of the release that `state.json` names |
 | the same, with an `answers.json` that is lost, or that the installer would refuse (`questions.load`) | A copy of that file put back, and then that installer, which refuses without it; with no copy, help |
 
@@ -1518,16 +1532,17 @@ never began on, *unfinished* one where a first install was cut short, and
 |---|---|---|---|
 | 1. Its own directories | yes | yes | yes |
 | 2. A lost installation | yes | what a first install never makes | `state.json` by Sync's own rules |
-| 3. A Stewardship site | yes | yes | no |
-| 4. One-off containers left | yes | yes | yes |
-| 5. systemd's jobs | no | yes | yes |
+| 3. Going back that is not finished or not recorded | yes | yes | yes |
+| 4. A Stewardship site | yes | yes | no |
+| 5. One-off containers left | yes | yes | yes |
+| 6. systemd's jobs | no | yes | yes |
 | `/dev/null`; the account and subordinate IDs; the ports | yes | yes | yes |
 | Podman, if it is there already, is new enough | yes | yes | no |
 | Not a container; memory | yes | no | no |
 | `/etc/fstab` can take a line, if the swapfile needs one | yes | yes | yes |
 | Free disk space | yes | yes | yes |
 
-The first five end the checks at the first that refuses, and it is said alone. On
+The first six end the checks at the first that refuses, and it is said alone. On
 a server whose `state.json` is lost, or that has Stewardship, what the later ones
 advise (free port 80, remove that account) would take that down; and while a one-off or
 a job runs, what the later ones see may change. All the others are said at once.
@@ -1584,6 +1599,8 @@ any change, as it would later.
   never to stop or remove anything. On a repair, `state.json` is held to the rules
   of Sync's own tools (`state.installed_state`, R-REF-1), which the shared installer
   does not know: with an image missing or not by its digest, it is refused here.
+- **Going back** (R-REF-11; `state.going_back`): `rollback/going-back.json`, as
+  under State files. A damaged one is refused too.
 - **A Stewardship site** (`preflight.stewardship`), also one that is stopped, when
   its ports are free. The shared platform check knows a site only by its newer tools,
   which one set up by hand does not have. The signs are paths that only Stewardship
@@ -3022,9 +3039,11 @@ read-only, running `parishkit-sync restore
 opens the copy read-only and immutable and refuses it unless it passes
 `quick_check` and holds Sync's tables and core migrations (an empty or
 foreign SQLite file would pass SQLite's own checks and empty the live
-database), and has no migration that the image does not know (a newer release's
-database, which is whole and is not called damaged: the words name what is
-unknown). One that lacks some is taken, and `migrate`, which follows, brings it up.
+database). A newer release's database is whole, and is refused with a status of its
+own, 5: one with a migration that the image does not know, or with a module's newest
+settings in a newer form than the image's own (`config_version`). Its words say what
+to do first, and name what is unknown last. One that lacks migrations is taken, and
+`migrate`, which follows, brings it up.
 `restore --check` is this look alone. Then `restore` puts the live database in DELETE mode, copies with the
 backup API, puts it back in WAL mode (refusing, after the copy, if SQLite
 does not answer `wal`) and checks it, so a copy with another page size
@@ -3035,9 +3054,11 @@ it whoever has it open, so the restore then takes an exclusive lock and
 lets it go at once, never waiting (busy timeout 0): a connection reading
 or writing holds a lock and is found; one open but idle in DELETE mode
 holds none and cannot be seen, and the copy's writes then take SQLite's
-locks as any writer's would. Any of these refuses ("the live database
-is in use; stop the portal") before writing anything, so a portal left
-running never has a copy written under it.
+locks as any writer's would. Any of these refuses ("Sync's database is in
+use. Stop Sync first.") before writing anything, so a portal left
+running never has a copy written under it. A database that can only be read is
+refused in SQLite's own words. SQLite writes the copy in one transaction, so a
+full disk leaves the old database as it was, and the message says so.
 The staging is root's and not writable by the image's user, so the host
 works there by path. `backup.clear_restoring` removes the staging
 by those names only. The host command's hold mode refuses a restore's
@@ -3614,8 +3635,8 @@ The `PS-R-…` rules cited are ParishKit's
 - **R-REF-11** A host command refuses while a restart is pending, Sync is
   held, a `changing` record exists or going back is not ended and recorded
   (`going-back.json`), naming the command that ends it. The
-  record alone is enough, since `state.json` may then name an older release
-  than the database's.
+  `changing` record alone is enough, since `state.json` may then name an older
+  release than the database's. For going back, the installer refuses too.
 - **R-REF-12** Every refusal comes before any change of the run's own and
   says "nothing was changed" only when true.
 - **R-REF-13** While Sync is held, every failure under the locks names
