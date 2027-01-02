@@ -14,7 +14,9 @@ name: Sync release
 # - a dispatch in dry-run mode (the default): every check, the build, the
 #   vulnerability gate, the SBOM, the smoke test and a trial of the release's
 #   files, with no registry write, no signature and no GitHub Release. Its
-#   jobs hold no packages or id-token permission.
+#   jobs hold no packages or id-token permission. Here alone, what the
+#   vulnerability gate refuses still goes through the steps behind it, so
+#   that one run shows them all; the run is red at its end.
 # - a dispatch in rehearsal mode, on main only, which publishes to a
 #   separate rehearsal package, signs the image and the release's files with
 #   main's identity, which no installer accepts, then runs the exact
@@ -343,6 +345,10 @@ jobs:
         # the release (deploy/sync/release_check.py scan). grype reads Sync's
         # own configuration, which ignores nothing, never a .grype.yaml in
         # the checkout root: Sync's only acceptances are scan-accepted.json's.
+        # A failure ends the job here, but in a dry run, which fails at its
+        # last step instead.
+        id: scan
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run' }}
         timeout-minutes: 20
         env:
           IMAGE_ID: ${{ steps.build.outputs.image }}
@@ -362,6 +368,7 @@ jobs:
           exit "${status}"
 
       - name: Describe the image (SBOM)
+        timeout-minutes: 10
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: parishkit-sync:release-candidate
@@ -391,13 +398,15 @@ jobs:
           IMAGE: ${{ steps.build.outputs.image }}
         run: docker save --output "${RUNNER_TEMP}/sync-image.tar" "${IMAGE}"
 
+      # What the gate refused has names that no job downloads, and is gone
+      # after a day.
       - name: Upload the image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sync-image
+          name: ${{ steps.scan.outcome == 'success' && 'sync-image' || 'refused-sync-image' }}
           path: ${{ runner.temp }}/sync-image.tar
           # As long as a run can live: an approval may take 30 days.
-          retention-days: 35
+          retention-days: ${{ steps.scan.outcome == 'success' && 35 || 1 }}
           if-no-files-found: error
           overwrite: true
 
@@ -405,11 +414,18 @@ jobs:
       - name: Upload the SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sync-sbom
+          name: ${{ steps.scan.outcome == 'success' && 'sync-sbom' || 'refused-sync-sbom' }}
           path: ${{ runner.temp }}/sbom.spdx.json
-          retention-days: 35
+          retention-days: ${{ steps.scan.outcome == 'success' && 35 || 1 }}
           if-no-files-found: error
           overwrite: true
+
+      # For any run, so that nothing the gate did not pass is ever green.
+      - name: Fail if the vulnerability scan did not pass
+        if: ${{ !cancelled() && steps.scan.outcome == 'failure' }}
+        run: |
+          echo "::error::The vulnerability scan refused the Sync image or its Caddy image, or did not finish: see the step 'Refuse fixable High or Critical findings'. Nothing of this run can be released."
+          exit 1
 
   # Publishing waits for a reviewer in its environment: sync-release for a
   # tag, sync-rehearsal for a rehearsal. An environment that does not exist

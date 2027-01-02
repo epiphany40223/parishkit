@@ -57,7 +57,9 @@ Stewardship release or deployment window.
    It checks the version, the locks, the evidence and the vulnerability
    gate, builds the image, compares it with the commit, writes its SBOM and
    smoke-tests it. It also makes the release's files for a trial, with the
-   image's ID in place of its digest. It signs and publishes nothing.
+   image's ID in place of its digest. It signs and publishes nothing. If the
+   vulnerability gate refuses, the run still goes through the other steps, and
+   is red at its end: a release would stop at the gate.
 4. **Merge the pull request**, with the Administrator's approval, while main
    has gained only documentation since step 2: the evidence covers the
    merge, which adds only the version files and the changelog. No script

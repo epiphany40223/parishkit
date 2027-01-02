@@ -228,6 +228,105 @@ def test_the_release_validates_tag_version_and_evidence(workflow):
     assert "--product sync" in recheck
 
 
+def value(given, facts):
+    """What GitHub makes of an expression of ``==``, ``!``, ``&&`` and ``||`` alone."""
+    if not isinstance(given, str) or not given.startswith("${{"):
+        return given
+    text = given.removeprefix("${{").removesuffix("}}").strip()
+    for name, fact in facts.items():
+        text = text.replace(name, repr(fact))
+    text = re.sub(r"!(?!=)", " not ", text).replace("&&", " and ")
+    return eval(text.replace("||", " or "), {"__builtins__": {}})
+
+
+def built(workflow, event, mode, fails=()):
+    """Go through the build job, where the steps ``fails`` fail. Return the steps that
+    run, whether the job is green, and what it uploads, by name, with the days."""
+    facts = {"github.event_name": event, "inputs.mode": mode, "cancelled()": False}
+    ran, green, kept = [], True, {}
+    for step in workflow["jobs"]["build"]["steps"]:
+        if not (value(step["if"], facts) if "if" in step else green):
+            continue
+        ran.append(step["name"])
+        bad = step["name"] in fails or "exit 1" in step.get("run", "")
+        if "id" in step:
+            facts[f"steps.{step['id']}.outcome"] = "failure" if bad else "success"
+        if bad and value(step.get("continue-on-error", False), facts) is not True:
+            green = False
+        if "upload-artifact" in step.get("uses", ""):
+            name, days = (step["with"][key] for key in ("name", "retention-days"))
+            kept[value(name, facts)] = value(days, facts)
+    return ran, green, kept
+
+
+SCAN = "Refuse fixable High or Critical findings"
+LAST = "Fail if the vulnerability scan did not pass"
+DISPATCH = "workflow_dispatch"
+
+
+@pytest.mark.parametrize(
+    ("event", "mode"),
+    [
+        ("push", ""),
+        ("push", "dry-run"),
+        (DISPATCH, "rehearsal"),
+        (DISPATCH, ""),
+        (DISPATCH, None),
+        (DISPATCH, "release"),
+        ("schedule", "dry-run"),
+    ],
+)
+def test_the_scan_stops_every_run_but_a_dry_run(workflow, event, mode):
+    """Nothing is saved or uploaded for a later job, and none of them runs."""
+    ran, green, kept = built(workflow, event, mode, {SCAN})
+    assert ran[-2:] == [SCAN, LAST] and not green and kept == {}
+
+
+def test_a_dry_run_shows_every_step_though_the_scan_refuses(workflow):
+    """It is red at its end, with the scan as its reason; and what it uploads has a
+    name that no job downloads."""
+    names = [step["name"] for step in workflow["jobs"]["build"]["steps"]]
+    ran, green, kept = built(workflow, DISPATCH, "dry-run", {SCAN})
+    assert ran == names and names[-1] == LAST and not green
+    assert kept == {"refused-sync-image": 1, "refused-sync-sbom": 1}
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "download-artifact" in step.get("uses", ""):
+                assert step["with"]["name"] not in kept
+                assert set(step["with"]) == {"name", "path"}  # Of this run, by name.
+    last = steps(workflow["jobs"]["build"])[LAST]["run"]
+    assert "::error::The vulnerability scan refused" in last and SCAN in last
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "rehearsal", ""])
+def test_a_build_that_the_scan_passes_is_green(workflow, mode):
+    event = DISPATCH if mode else "push"
+    ran, green, kept = built(workflow, event, mode)
+    assert green and LAST not in ran
+    assert kept == {"sync-image": 35, "sync-sbom": 35}
+
+
+def test_another_failure_ends_a_dry_run_at_once(workflow):
+    smoke = "Smoke-test the built image under Podman"
+    ran, green, kept = built(workflow, DISPATCH, "dry-run", {smoke})
+    assert ran[-1] == smoke and not green and kept == {}
+    ran, green, kept = built(workflow, DISPATCH, "dry-run", {SCAN, smoke})
+    assert ran[-2:] == [smoke, LAST] and not green and kept == {}
+
+
+def test_what_publishes_needs_a_green_build(workflow):
+    """The gate by GitHub's own rule for a job whose ``if`` asks no status."""
+    jobs = workflow["jobs"]
+    gate = jobs["publish-gate"]
+    assert gate["needs"] == "build"
+    assert not re.search(r"(always|cancelled|failure)\(\)", gate["if"])
+    for name in ("publish", "sign"):
+        assert "needs.build.result == 'success' &&" in jobs[name]["if"]
+        assert "build" in jobs[name]["needs"]
+    assert "needs.sign.result == 'success' &&" in jobs["release"]["if"]
+    assert not any("continue-on-error" in job for job in jobs.values())
+
+
 def test_the_built_image_is_gated_described_and_smoke_tested(workflow):
     """The build job scans both images with the security scan's grype and
     refuses unaccepted findings, writes the SBOM, and smoke-tests under
@@ -453,8 +552,10 @@ def test_what_a_later_job_needs_is_kept_as_long_as_a_run_can_live(workflow):
         if "upload-artifact" in step.get("uses", "")
     ]
     assert len(kept) == 3
+    passed = {"steps.scan.outcome": "success"}
     for each in kept:
-        assert each["retention-days"] == 35 and each["overwrite"] is True
+        assert value(each["retention-days"], passed) == 35
+        assert each["overwrite"] is True
 
 
 def test_a_release_that_nobody_can_pull_is_not_published(workflow):
@@ -593,6 +694,10 @@ def test_no_other_step_is_ever_passed_over(workflow):
             "validate",
             "Re-check the tree for another product's changes",
         ): EVIDENCE_DIFFERS,
+        (
+            "build",
+            "Fail if the vulnerability scan did not pass",
+        ): "${{ !cancelled() && steps.scan.outcome == 'failure' }}",
         ("publish", "Refuse a published release"): ON_A_TAG,
         ("sign", "Refuse a published release"): ON_A_TAG,
         (
@@ -754,7 +859,7 @@ def test_every_job_has_the_commit_that_the_run_was_started_for(workflow):
 def test_no_failure_is_passed_over_and_no_shell_has_githubs_words(workflow):
     """``${{`` in a script is text that somebody else may have chosen, run as a
     command; an environment variable is not."""
-    assert "continue-on-error" not in WORKFLOW.read_text()
+    assert WORKFLOW.read_text().count("continue-on-error") == 1  # The scan's.
     assert workflow["concurrency"] == {
         "group": "sync-release-${{ github.ref }}",
         "cancel-in-progress": False,

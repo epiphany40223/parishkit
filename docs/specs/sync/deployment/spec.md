@@ -53,7 +53,11 @@ how it keeps itself updated. Overview: [Sync spec](../spec.md).
 - **Proof without a release:** a dispatch in `dry-run` mode runs every
   check, the build, the vulnerability gate, the SBOM and the smoke test,
   makes the release's files for a trial, and holds no permission to publish or
-  sign. A dispatch in `rehearsal` mode, on `main` only, publishes to
+  sign. If the vulnerability gate refuses, a dry run alone goes on, so that one
+  run shows every step, and then fails with the gate as its reason; the image
+  it uploads has a name that no later job reads, and is kept for a day. In any
+  other run the gate ends the build job at once. A dispatch in `rehearsal`
+  mode, on `main` only, publishes to
   `ghcr.io/epiphany40223/parishkit-sync-rehearsal` with `main`'s identity,
   attests the release's files with it too, and runs the verification below.
 - **Approval to publish:** a release waits for a reviewer in the
