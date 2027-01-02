@@ -1075,10 +1075,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One job per shard of an engine's suite (#2490, #2531), each its own
-    # pytest process. The whole suite's test step, measured here in
-    # mid-December 2026, per engine: WebKit 860-1040 s, Firefox 930-1170 s
-    # (in halves, one reached the tests' limit on a slow runner, #3282),
-    # Chromium 610-700 s; a shard takes 5-8 minutes with setup.
+    # pytest process. The whole suite's test step takes 1190-1280 s in
+    # Chromium, measured here on January 1, 2027, when one of its halves
+    # reached the tests' limit. Firefox takes about 1.75 times as long and
+    # WebKit 1.45 times, by the full run of that morning. The longest shard
+    # should then take about 7-8 minutes, and 2 more with setup.
     # decide plans the jobs (tools/ci/sync_browser.py, #3334): a pull
     # request's run gets Chromium's shards alone, unless labelled
     # "ci: all-engines", and every other run every engine's, WebKit's first

@@ -3971,7 +3971,7 @@ def test_a_full_run_fits_one_page_of_jobs():
             }
             plan = evidence.load_tool("sync_browser", ROOT / "tools/ci/sync_browser.py")
             matrix = {"run": plan.browser_jobs("workflow_dispatch")}
-            assert len(matrix["run"]) == 8
+            assert len(matrix["run"]) == 15
         # The shard matrix leaves jobs out only for a ready pull request's
         # empty own-diff selection (#2844); decide's output is empty in
         # every full run, so a full run leaves none out.

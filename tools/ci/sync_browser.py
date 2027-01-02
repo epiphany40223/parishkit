@@ -27,7 +27,7 @@ PULL_REQUEST_ENGINE = "chromium"
 # Shards per engine (#2531, #3282), in the order the jobs start: WebKit's
 # first, because WebKit, the slowest, holds the gate. ci.yml's comment at
 # sync-browser-engine has the measured times.
-SHARDS = {"webkit": 3, "firefox": 3, "chromium": 2}
+SHARDS = {"webkit": 5, "firefox": 6, "chromium": 4}
 
 
 def browser_jobs(event, all_engines=False):

@@ -2093,14 +2093,21 @@ SYNC_BROWSER_COMMAND = (
 # Every sync-browser-engine job of a full run, as (engine, shard), in the
 # order they start: WebKit holds the gate.
 SYNC_BROWSER_JOBS = [
-    ("webkit", "1/3"),
-    ("webkit", "2/3"),
-    ("webkit", "3/3"),
-    ("firefox", "1/3"),
-    ("firefox", "2/3"),
-    ("firefox", "3/3"),
-    ("chromium", "1/2"),
-    ("chromium", "2/2"),
+    ("webkit", "1/5"),
+    ("webkit", "2/5"),
+    ("webkit", "3/5"),
+    ("webkit", "4/5"),
+    ("webkit", "5/5"),
+    ("firefox", "1/6"),
+    ("firefox", "2/6"),
+    ("firefox", "3/6"),
+    ("firefox", "4/6"),
+    ("firefox", "5/6"),
+    ("firefox", "6/6"),
+    ("chromium", "1/4"),
+    ("chromium", "2/4"),
+    ("chromium", "3/4"),
+    ("chromium", "4/4"),
 ]
 ALL_ENGINES = "chromium firefox webkit"
 
@@ -2209,7 +2216,7 @@ def test_sync_browser_runs_exactly_the_planned_jobs():
 @pytest.mark.parametrize(
     ("event", "label", "jobs", "engines"),
     [
-        ("pull_request", "false", SYNC_BROWSER_JOBS[-2:], "chromium"),
+        ("pull_request", "false", SYNC_BROWSER_JOBS[-4:], "chromium"),
         ("pull_request", "true", SYNC_BROWSER_JOBS, ALL_ENGINES),
         # Every other run tests every engine, whatever the label says.
         ("workflow_dispatch", "false", SYNC_BROWSER_JOBS, ALL_ENGINES),
