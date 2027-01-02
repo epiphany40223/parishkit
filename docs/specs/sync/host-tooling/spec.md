@@ -2960,9 +2960,12 @@ whoever reads a fresh backup could go on as an administrator who is signed in.
   what is still there, which is checked too; and the first copy is removed. There
   are never more than two copies at a time, as root makes its own after that. If
   the disk is full, the command says how much room it needs.
-- **Only a tool that is killed outright leaves the first copy**, in the working
-  directory, which only root can reach. The next backup names it, and says to
-  delete it and copy it nowhere, as it may hold who is signed in.
+- **A working directory that is left may still hold the first copy.** Only root can
+  reach it. It is left if the tool is killed outright, if the one-off may still use
+  it, or if something in it can't be removed; and a power cut may bring it back if
+  its removal could not be flushed. Whatever names it, this backup or the next, says
+  that it may hold who is signed in: delete it once no backup runs, and copy it
+  nowhere.
 - `backup DIR`'s last words say that everybody signs in again.
 - **After such a backup is put back, everybody signs in again.** Nothing else is
   lost: a session holds nothing that is not made anew at sign-in.

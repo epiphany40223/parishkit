@@ -294,6 +294,20 @@ def test_after_its_removal_no_reboot_brings_the_working_directory_back():
             assert work_dirs(rebooted) == [], cut
 
 
+def test_a_removal_that_could_not_be_flushed_says_what_may_come_back():
+    clean = swept()
+    backed_up(clean)
+    flush = clean.operation_names().index("fs_rmdir_at") + 1
+    host = swept()
+    host.failures[flush] = OSError(errno.EIO, "Input/output error")
+    status, out, _ = backed_up(host)
+    assert status == 0 and host.read(PUBLISHED) == DB
+    assert (
+        "could not be flushed after the backup's working directory was removed" in out
+    )
+    assert f"may be back. {backup.SIGNED_IN}" in out
+
+
 # The backup directory (R-OTH-11, the PM's decision of 2026-12-08).
 
 
@@ -1488,6 +1502,7 @@ def test_a_working_directory_the_one_off_may_still_use_is_left_and_named(host):
     assert status == 3
     (work,) = work_dirs(host)
     assert f"Left the backup's working directory {DIR / work}, as its one-off" in out
+    assert backup.SIGNED_IN in out
     assert host.read(DIR / work / COPY) == DB
 
 
@@ -1502,6 +1517,7 @@ def test_cleanup_removes_only_files_and_names_what_it_cannot(host):
     (work,) = work_dirs(host)
     assert host.names(DIR / work) == ["nested"]
     assert f"Left the backup's working directory {DIR / work}" in out
+    assert backup.SIGNED_IN in out
 
 
 def test_cleanup_never_removes_a_directory_that_took_the_working_directorys_name(
@@ -1522,6 +1538,7 @@ def test_cleanup_never_removes_a_directory_that_took_the_working_directorys_name
     (work,) = [n for n in work_dirs(host) if not n.endswith(".old")]
     assert host.names(DIR / work) == []
     assert f"Left the backup's working directory {DIR / work}" in out
+    assert backup.SIGNED_IN in out
 
 
 def test_other_backups_working_directories_are_named_never_removed(host):
@@ -1531,7 +1548,7 @@ def test_other_backups_working_directories_are_named_never_removed(host):
     status, out, _ = backed_up(host)
     assert status == 0
     assert f"Note: {other} is another backup's working directory" in out
-    assert "may hold who is signed in, so delete it" in out
+    assert backup.SIGNED_IN in out
     assert host.read(other / COPY) == DB[:4]
 
 
