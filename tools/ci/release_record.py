@@ -18,7 +18,8 @@ Sync (task 15.1 of docs/specs/sync/deployment/tasks.md) differs in this: its
 image pins Caddy alone; it has no schema fingerprint until task 11.2, so
 --fingerprint is no argument of its and SHA256SUMS names three files; its floor
 is 0.0.0; it has no file of manual prerequisites yet, so a new major version is
-refused; and --previous none says that no release came before.
+refused; and --previous none says that no release came before, which is
+refused once its floor is raised.
 
     release_record.py write --tag TAG --image IMAGE --services FILE
         --updater-sha256 SHA256 --previous TAG --fingerprint FILE
@@ -259,7 +260,7 @@ SYNC = Product(
     ),
     updater_path="/usr/local/share/parishkit-sync/parishkit-sync-update",
     installer="parishkit-sync-install",
-    floor=lambda: "0.0.0",
+    floor=lambda: FIRST_FLOOR,
     floor_home="SYNC in tools/ci/release_record.py",
     unpublished=tuple,
     prerequisites=lambda: None,
@@ -269,8 +270,8 @@ SYNC = Product(
 PRODUCTS = {product.name: product for product in (STEWARDSHIP, SYNC)}
 # The record's fields, in its order: Stewardship's, for its own tests.
 FIELDS = STEWARDSHIP.fields
-# What ``--previous`` is for a product's first release.
-NO_RELEASE = "none"
+# What ``--previous`` is for a product's first release, and its floor then.
+NO_RELEASE, FIRST_FLOOR = "none", "0.0.0"
 
 
 class Refused(Exception):
@@ -289,11 +290,17 @@ def version_of(tag, product=STEWARDSHIP, *, earlier=False):
 
 def previous_version(args):
     """The dotted version of the release before this one. For a product's
-    first, that is its floor, which no release has.
+    first, that is its floor, which no release has. A floor is raised only to
+    a release that is published, so from then on there is one before.
     """
     product = args.product
     if product.first and args.previous == NO_RELEASE:
-        return product.floor()
+        if product.floor() != FIRST_FLOOR:
+            raise Refused(
+                f"--previous {NO_RELEASE}: the floor is {product.floor()} "
+                f"({product.floor_home}), so a release came before this one"
+            )
+        return FIRST_FLOOR
     return version_of(args.previous, product, earlier=True)
 
 

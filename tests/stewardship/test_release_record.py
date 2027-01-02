@@ -967,7 +967,9 @@ def test_the_release_after_the_version_file_passes_or_waits_for_the_floor(
 # docs/specs/sync/deployment/tasks.md). Stewardship's stays as it was.
 
 # The release.json of each published release whose record has today's form, as it
-# was published. Never change one.
+# was published. Never change one. When the record's form changes on purpose,
+# they stay as they are, for a test that the readers still take them, and this
+# test goes on with the records of the new form.
 PUBLISHED = sorted((Path(__file__).parent / "release_records").glob("*.json"))
 
 
