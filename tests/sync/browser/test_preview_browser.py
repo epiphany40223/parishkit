@@ -413,13 +413,16 @@ def test_an_answer_too_late_brings_no_names_back(page, rule):
         }"""
     )
     held = []
-    page.route("**/preview/?*", held.append)
+    page.route("**/preview/?*", lambda route: held.append(route))
     until(page, lambda: held, 15_000)
     page.evaluate("window.turn('hidden', true)")
     expect(result).to_have_text("")
-    with page.expect_response(READS) as late:
-        held[0].continue_()
-    assert "person-0@example.org" in late.value.text()
+    # Read here and not from the page's response: the page never reads the
+    # body of a dropped answer, so Playwright would wait for its end for ever.
+    answer = held[0].fetch(timeout=5_000)
+    assert "person-0@example.org" in answer.text()
+    with page.expect_response(READS, timeout=5_000):
+        held[0].fulfill(response=answer)
     page.wait_for_timeout(300)
     expect(result).to_have_text("")
     assert len(held) == 1
