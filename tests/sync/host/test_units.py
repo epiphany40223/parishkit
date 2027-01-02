@@ -7,6 +7,7 @@ told ends in a command that helps (R-REF-13); and the limits of the hooks that
 start Sync hold every call in them.
 """
 
+import errno
 import json
 import re
 from pathlib import Path
@@ -307,6 +308,47 @@ def test_sync_starts_once_healthy_with_nothing_left_owed(host):
     assert state.read_pending(host.durable()) == ()
     assert sorted(host.systemctl.started) == sorted(PAIR)
     assert len(notes) == 1 and "for at most 16 minutes" in notes[0]
+
+
+def test_the_directory_that_sync_mounts_is_there_before_it_starts(host):
+    """Without it the container does not start. One that is there stays as it is, but
+    for one that a power cut left half made, in which Sync could not read."""
+    there = paths.FILES.status_dir
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    started(host)
+    assert host.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+    for mode, then in ((0o755, 0o755), (0o700, 0o750)):
+        host._lookup(there).mode = mode
+        host.plant(paths.FILES.status, b"{}")
+        units.hold_and_stop(Hook(host))
+        started(host)
+        assert host.stat(there) == ("dir", then, 0, paths.ACCOUNT_ID)
+        assert bool(host.stat(paths.FILES.status)) is (mode == then)
+
+
+def test_that_directory_outlives_a_power_cut_though_a_killed_run_made_it(host):
+    there = paths.FILES.status_dir
+    parent = host._lookup(there.parent)
+    del parent.entries[there.name], parent.disk[there.name]
+    host.fs_mkdir(there, 0o750, 0, paths.ACCOUNT_ID)  # Seen, and not on the disk yet.
+    units.hold_and_stop(Hook(host))
+    started(host)
+    for found in host.reboots():
+        assert found.stat(there) == ("dir", 0o750, 0, paths.ACCOUNT_ID)
+
+
+def test_sync_stays_held_if_that_directory_cannot_be_made(host, monkeypatch):
+    def full(*_, **__):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    there = paths.FILES.status_dir
+    del host._lookup(there.parent).entries[there.name]
+    units.hold_and_stop(Hook(host))
+    monkeypatch.setattr(type(host), "fs_mkdir", full)
+    with pytest.raises(HookFailed, match="Sync stays held: .*No space left"):
+        started(host)
+    assert state.held(host.durable()) and not running(host)
 
 
 def test_every_installed_container_unit_is_started_not_the_pair_by_name(host):

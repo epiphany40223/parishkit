@@ -4,6 +4,7 @@
 before Django imports this module; see ``parishkit.sync.runtime``.
 """
 
+from parishkit.paths import runtime_root
 from parishkit.sync import runtime
 
 from .base import *  # noqa: F403
@@ -16,6 +17,7 @@ DATABASES = sqlite_database(_BOOTSTRAP.database)
 ALLOWED_HOSTS = list(_BOOTSTRAP.allowed_hosts)
 SYNC_TRUSTED_PROXIES = _BOOTSTRAP.trusted_proxies
 SYNC_MAINTENANCE_FILE = _BOOTSTRAP.maintenance_file
+SYNC_UPDATE_STATUS = runtime_root() / "updates" / "update-status.json"
 SYNC_KEYRING_DIR = _BOOTSTRAP.keyring_dir
 SYNC_KEYRING_HOST_DIR = _BOOTSTRAP.keyring_host_dir
 STATIC_ROOT = _BOOTSTRAP.static_root

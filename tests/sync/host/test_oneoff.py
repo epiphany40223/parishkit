@@ -93,8 +93,10 @@ def test_one_offs_mount_what_syncs_unit_mounts_and_the_keyring_at_its_host_path(
     values = list(mounts[1::2])
     assert set(mounts[0::2]) == {"--volume"}
     # The unit's data, static and bootstrap mounts; its keyring is mounted
-    # where Sync is told it is (--keyring-dir), the host's own path.
-    unit = [v for v in unit_volumes() if not v.startswith(str(paths.KEYRING))]
+    # where Sync is told it is (--keyring-dir), the host's own path. What the
+    # updater says is for the Dashboard, so no one-off has it.
+    other = (str(paths.KEYRING), str(paths.FILES.status_dir))
+    unit = [v for v in unit_volumes() if not v.startswith(other)]
     assert values[:3] == unit
     assert values[3] == f"{paths.KEYRING}:{paths.KEYRING}:ro"
     writable = oneoff.mounts(keyring_writable=True)

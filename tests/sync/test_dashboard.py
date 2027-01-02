@@ -1,5 +1,6 @@
 """The Dashboard's view and its alerts (#2214 task 10.2)."""
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -8,7 +9,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from parishkit.sync import scheduler
+from parishkit.sync import scheduler, updates
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import alerts, catalog, history, queue
 from parishkit.sync.jobs import dashboard as dash
@@ -720,3 +721,89 @@ def test_a_year_of_runs_costs_no_more(dashboard):
         # stops.
         full = re.search(r"SCAN sync_jobs_(run|step)", plan)
         assert not full or "LIMIT" in sql, (sql, plan)
+
+
+@pytest.fixture
+def updater(settings, tmp_path, monkeypatch):
+    """Have the server's updater say this of updates, with 1.0.0 running."""
+    monkeypatch.setattr(updates, "VERSION", "1.0.0")
+    settings.SYNC_UPDATE_STATUS = tmp_path / "update-status.json"
+
+    def says(**fields):
+        """Its file, whole."""
+        text = json.dumps({"format": 1, "product": "sync", **fields})
+        settings.SYNC_UPDATE_STATUS.write_text(text + "\n")
+
+    return says
+
+
+def mark(release):
+    """The updater's note that a release failed."""
+    return {
+        "release": f"sync-v{release}",
+        "time": "2027-01-02T09:10:00Z",
+        "step": "migrate",
+        "outcome": "rolled back",
+    }
+
+
+def test_an_update_that_a_person_has_to_finish(dashboard, updater, settings):
+    """One alert, also if its release is marked as failed. It says what the jobs do
+    meanwhile."""
+    updater(held_for_person=True, failed=mark("2.0.0"))
+    (alert,) = alerts.standing(catalog.entries())
+    assert alert.title == "An update of Sync did not finish"
+    assert alert.level == "danger" and "Sync goes on working" in alert.text
+    assert "/var/log/parishkit/sync-update.log" in alert.text
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating")
+    assert "No job starts until" in standing()[0][1]
+    assert "An update of Sync did not finish" in dashboard.shown()
+    updater(held_for_person=False, failed=None)
+    assert titles() == []
+
+
+def test_a_release_that_could_not_be_installed(dashboard, updater):
+    """With the day, so that it is no new fault after weeks; until that release or a
+    newer one runs."""
+    updater(held_for_person=False, failed=mark("2.0.0"))
+    (alert,) = alerts.standing(catalog.entries())
+    assert alert.title == "Sync 2.0.0 could not be installed"
+    assert alert.level == "warning" and alert.at == datetime(
+        2027, 1, 2, 9, 10, tzinfo=UTC
+    )
+    assert "Sync 1.0.0 goes on working as before." in alert.text
+    assert "2.0.0 could not be installed on Jan 2" in dashboard.shown()
+
+
+@pytest.mark.parametrize("running", ["2.0.0", "2.0.1", "10.0.0"])
+def test_a_failed_release_is_over_once_it_or_a_newer_one_runs(
+    dashboard, updater, monkeypatch, running
+):
+    updater(held_for_person=False, failed=mark("2.0.0"))
+    monkeypatch.setattr(updates, "VERSION", running)
+    assert titles() == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"",
+        b"{",
+        b"[]",
+        b"\xff",
+        b"[" * 60000,
+        b'{"held_for_person": true}',
+        b'{"format": 2, "held_for_person": true}',
+        b'{"format": 1, "held_for_person": "yes", "failed": 1}',
+        b'{"format": 1, "failed": {"release": "sync-v2.0.0"}}',
+        b'{"format": 1, "failed": {"release": "2.0", "time": "2027-01-02T09:10:00Z"}}',
+        b'{"format": 1, "held_for_person": true, "x": "' + b"x" * 70000 + b'"}',
+    ],
+)
+def test_what_the_updater_does_not_say_plainly_is_no_alert(
+    dashboard, updater, settings, data
+):
+    """Nor is a file that is not there, as before the first run."""
+    assert titles() == []
+    settings.SYNC_UPDATE_STATUS.write_bytes(data)
+    assert titles() == []

@@ -261,14 +261,15 @@ def test_the_only_placeholders_are_the_ones_the_installer_fills():
 
 
 def test_sync_mounts_what_the_smoke_test_mounts_with_the_keyring_read_only():
-    """The data and static volumes, the bootstrap file and the keyring, at
-    the smoke test's paths; the bootstrap file and the keyring read-only."""
+    """The data and static volumes, the bootstrap file, the keyring and what the
+    updater says, at the smoke test's paths; the last three read-only."""
     volumes = unit("parishkit-sync.container")["Container"]["Volume"]
     assert volumes == [
         "parishkit-sync-data.volume:/parishkit/sync",
         "parishkit-sync-static.volume:/parishkit/sync/static",
         "/etc/parishkit-sync/sync.yaml:/parishkit/config/sync.yaml:ro",
         "/etc/parishkit-sync/keys:/parishkit/credentials/sync-keys:ro",
+        "/var/lib/parishkit-sync/status:/parishkit/updates:ro",
     ]
     smoke = SMOKE.read_text()
     for target in (
@@ -276,6 +277,7 @@ def test_sync_mounts_what_the_smoke_test_mounts_with_the_keyring_read_only():
         ':/parishkit/sync/static"',
         ':/parishkit/config/sync.yaml:ro"',
         ':/parishkit/credentials/sync-keys:ro"',
+        ':/parishkit/updates:ro"',
     ):
         assert target in smoke, target
 

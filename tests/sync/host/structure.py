@@ -115,7 +115,7 @@ TABLE = {
     # How an update ended, for Sync to record: pure logic over durable and the run.
     "notice": set(),
     # Sync held, stopped and started: pure logic over durable and the run.
-    "units": set(),
+    "units": set(words("import:stat stat.S_IMODE")),
     # The updater's hooks, and its releases: only what the modules above them and the
     # shared resolution do. It names the directories above one that Podman names.
     "before": set(words("pathlib.PurePosixPath")),

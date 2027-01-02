@@ -2637,6 +2637,18 @@ that the old Sync is back. Each later run that finds the change still there says
 is, as a `--resume` that was cut since leaves no trace of its own. A run never takes its
 own failure for a cut.
 
+**The Dashboard tells of an update that failed**, once Sync's pages are up. The engine
+writes `update-status.json` whole at the end of each run, and Sync's unit mounts its
+directory read-only, at `/parishkit/updates`. The portal (`parishkit.sync.updates`) reads
+three things: whether a change waits for a person, and the release that failed, with when.
+A file that is missing, damaged or of another `format` says nothing.
+
+The container does not start without that directory. So `units.start`, by which every tool
+starts Sync, makes it if it is missing, root's with the image's group and 0750. One that is
+there stays as it is, unless a power cut left it half made, at 0700, where Sync could
+not read: then it is made again, before Sync runs. If it cannot be looked at or made, Sync
+stays held. No one-off mounts it.
+
 ### Cleaning up, room and releases
 
 **`prune`** has four parts: the sweep, [the last update's snapshot](#the-snapshot), the

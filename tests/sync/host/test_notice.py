@@ -15,6 +15,7 @@ import pytest
 from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Interrupted
+from parishkit.sync import updates
 from parishkit.sync.audit import hostevents
 from parishkit.sync.host import (
     back,
@@ -742,3 +743,43 @@ def test_a_file_that_cannot_be_read_or_removed_costs_no_record(host, monkeypatch
     assert host.stat(NOTICE) is None
     assert any("cannot be read" in note for note in hook.notes)
     assert any("was not removed" in note for note in hook.notes)
+
+
+# What the Dashboard is told.
+
+
+def dashboard_reads(host, settings, tmp_path, monkeypatch, running):
+    """What the portal of ``running`` reads in the file that the run left."""
+    monkeypatch.setattr(updates, "VERSION", running.tag.removeprefix("sync-v"))
+    settings.SYNC_UPDATE_STATUS = tmp_path / "read-by-sync.json"
+    settings.SYNC_UPDATE_STATUS.write_bytes(host.read(paths.FILES.status))
+    return updates.status()
+
+
+def test_the_portal_reads_the_file_that_the_engine_writes(
+    host, settings, tmp_path, monkeypatch
+):
+    """A release that went back, until the next one is in."""
+    run(breaks(host))
+    found = dashboard_reads(host, settings, tmp_path, monkeypatch, ONE)
+    assert found.failed == TWO.tag.removeprefix("sync-v") and not found.held
+    mark = json.loads(host.read(paths.STATE))["failed"]
+    assert found.at.strftime("%Y-%m-%dT%H:%M:%SZ") == mark["time"]
+    next_night(host)  # It is still said after a night with nothing newer.
+    assert dashboard_reads(host, settings, tmp_path, monkeypatch, ONE) == found
+    now = dashboard_reads(host, settings, tmp_path, monkeypatch, TWO)
+    assert now == updates.Status()
+
+
+def test_the_portal_reads_that_a_person_has_to_finish(
+    host, settings, tmp_path, monkeypatch
+):
+    answer = host.podman.answers["migrate"]
+    fails(host, "migrate", output=b"CommandError: it is broken\n")
+    run(host)
+    assert dashboard_reads(host, settings, tmp_path, monkeypatch, TWO).held
+    host.podman.answers["migrate"] = answer
+    host.calls.clear()
+    assert run(host, engine.RESUME)[0] == 0
+    now = dashboard_reads(host, settings, tmp_path, monkeypatch, TWO)
+    assert now == updates.Status()
