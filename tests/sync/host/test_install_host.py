@@ -378,6 +378,17 @@ def test_a_repair_lifts_no_hold_while_going_back_is_unfinished(record, held, why
         )
 
 
+@pytest.mark.parametrize("kind", [NEW, UNFINISHED])
+def test_no_first_install_passes_over_a_going_back_either(kind):
+    # To it the server is an installation that lost its state.json.
+    host = server(kind)
+    host.plant(paths.GOING_BACK, going_back("begun"))
+    (said,) = found(host, kind)
+    assert "Nothing was changed." in said and host.calls == []
+    assert said.startswith(f"{paths.STATE} is missing, but this host holds")
+    assert f"({paths.GOING_BACK})" in said
+
+
 @pytest.mark.parametrize("record", [going_back("copied"), going_back("ended", ONE.tag)])
 def test_a_going_back_that_changed_nothing_or_is_recorded_stops_no_repair(record):
     host = server(REPAIR)
@@ -422,7 +433,7 @@ def test_the_words_of_what_may_not_be_cut_off_are_in_no_other_command(monkeypatc
         for name, words in calls.CALLS.items()
         if "run" in words
     }
-    assert len(commands) == len(command.COMMANDS) + 1 + 8
+    assert len(commands) == len(command.COMMANDS) + 1 + 9
     whole = {
         name: [word for word in oneoff.WHOLE if word in " ".join(argv).split(IMAGE)[1]]
         for name, argv in commands.items()

@@ -1007,12 +1007,21 @@ install.
   updater has to keep,** since the release that reads the file may be the first:
   - `format` stays 1, and `step` is never another than these three. Anything new
     goes into a field of its own, which an older release passes over;
-  - the file is gone before another update, or `--resume`, changes anything;
-  - `--go-back` also goes on from `ended` with Sync held, as a cut may leave it. It
-    then starts again what Sync went back to, and never touches the database.
+  - at `begun`, and at `ended` while what runs is not recorded, an update and
+    `--resume` refuse, and name `--go-back` or `--record-running`. They may remove
+    the file only at `copied`, or once what runs is recorded, and do that before
+    they change anything;
+  - from `copied`, `--go-back` asks again before it goes on. With "no" it removes
+    the file and names the installer: a repair that was cut beside such a file
+    leaves Sync held, and nobody may have to go back to an older release to end that;
+  - `--go-back` also goes on from `ended` while Sync is held, down or not healthy, as
+    a cut may leave it. It then starts again what Sync went back to, and does not
+    touch the database.
 
-  While it refuses, so do the host command and the installer, in the same words
-  (`state.going_back`). A repair would lift the hold, and Sync would run on a backup
+  While it is not finished or not recorded, the host command and the installer
+  refuse, in the same words (`state.going_back`). Only beside a failed update's
+  record does the shared installer speak first, and name `--resume` or
+  `--record-running`. A repair would lift the hold, and Sync would run on a backup
   whose going back was cut; `--go-back` would later put that backup over all that came
   since. And `state.json` names the newer release, whose files the repair would put
   over the older one's database.
@@ -3044,7 +3053,9 @@ own, 5: one with a migration that the image does not know, or with a module's ne
 settings in a newer form than the image's own (`config_version`). Its words say what
 to do first, and name what is unknown last. One that lacks migrations is taken, and
 `migrate`, which follows, brings it up.
-`restore --check` is this look alone. Then `restore` puts the live database in DELETE mode, copies with the
+`restore --check` is this look alone. A file that lost its end is refused by its
+size, as SQLite's check may pass it: it has to have all the pages that the database
+counts. Then `restore` puts the live database in DELETE mode, copies with the
 backup API, puts it back in WAL mode (refusing, after the copy, if SQLite
 does not answer `wal`) and checks it, so a copy with another page size
 restores. SQLite cannot leave WAL mode while another connection has the
@@ -3058,7 +3069,8 @@ locks as any writer's would. Any of these refuses ("Sync's database is in
 use. Stop Sync first.") before writing anything, so a portal left
 running never has a copy written under it. A database that can only be read is
 refused in SQLite's own words. SQLite writes the copy in one transaction, so a
-full disk leaves the old database as it was, and the message says so.
+full disk leaves the old database as it was, and the message says so. If anything
+fails after that, the message says that the backup is in place.
 The staging is root's and not writable by the image's user, so the host
 works there by path. `backup.clear_restoring` removes the staging
 by those names only. The host command's hold mode refuses a restore's

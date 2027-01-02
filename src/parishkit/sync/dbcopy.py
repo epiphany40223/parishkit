@@ -46,7 +46,7 @@ SYNC_TABLES = frozenset({"django_migrations", "sync_core_coresettings"})
 SYNC_APP = "sync_core"
 # A migration's app and name, and a module's, as they may be shown: a file to
 # restore can hold any text there.
-NAME = re.compile(r"[A-Za-z0-9_-]{1,100}")
+NAME = re.compile(r"[A-Za-z0-9_]{1,100}")
 # Where each saved version of a module's settings is, with the version of their form.
 REVISIONS = "sync_modules_configrevision"
 UNCHANGED = "Nothing was changed."
@@ -169,14 +169,17 @@ def named(pairs, most=3):
 def unknown(copy, release):
     """What ``release`` does not know of Sync's database ``copy``, for whoever helps;
     nothing if it can use it. A module that it does not have at all is not judged by its
-    settings, which nothing then reads."""
-    found = []
+    settings, which nothing then reads. ``ValueError`` if a form has no number."""
+    found, forms = [], shapes(copy)
+    ours = sorted(forms.keys() & release.modules.keys())
+    if not all(isinstance(forms[module], int) for module in ours):
+        raise ValueError("its table of settings makes no sense")
     if newer := applied(copy) - release.migrations:
         found.append(named(newer))
     found += [
         f"the settings of {module}"
-        for module, version in sorted(shapes(copy).items(), key=str)
-        if module in release.modules and version > release.modules[module]
+        for module in ours
+        if forms[module] > release.modules[module]
     ]
     return "; ".join(found)
 
@@ -192,7 +195,7 @@ def usable(copy, release):
     try:
         found = unknown(copy, release)
         lacks = len(release.migrations - applied(copy))
-    except (sqlite3.DatabaseError, TypeError) as error:
+    except (sqlite3.DatabaseError, ValueError) as error:
         raise CopyError(
             f"This backup's tables cannot be read ({first(error)}). {UNCHANGED}"
         ) from None
@@ -205,11 +208,26 @@ def usable(copy, release):
     return lacks
 
 
+def cut_short(copy, size):
+    """Whether a file of ``size`` bytes lacks the end of the database ``copy`` in it.
+    SQLite counts a last page that is there in part as a whole one, reads zeros for
+    what is missing, and its check may pass. More bytes do no harm."""
+    try:
+        pages, each = (
+            copy.execute(f"PRAGMA {name}").fetchone()[0]
+            for name in ("page_count", "page_size")
+        )
+    except sqlite3.DatabaseError:
+        return False  # It is no database, which ``problem`` says.
+    return size < pages * each
+
+
 @contextlib.contextmanager
 def opened(source):
     """The file ``source``, open to be read alone and never changed."""
     try:
-        if not stat.S_ISREG(os.stat(source).st_mode):
+        file = os.stat(source)
+        if not stat.S_ISREG(file.st_mode):
             raise CopyError(f"{source} is not a file. {UNCHANGED}")
         copy = connect(source, "ro&immutable=1")
     except (OSError, sqlite3.Error) as error:
@@ -218,6 +236,11 @@ def opened(source):
     with contextlib.closing(copy):
         # A text that is not UTF-8 is a name that nobody knows, and no failure.
         copy.text_factory = lambda text: text.decode("utf-8", "replace")
+        if cut_short(copy, file.st_size):
+            raise CopyError(
+                "This backup is not a whole database of Sync's (its end is missing). "
+                f"{UNCHANGED}"
+            )
         yield copy
 
 
@@ -298,7 +321,8 @@ def restore(source, target, release):
 
     Until the copy is written, a ``CopyError`` says that nothing was changed. SQLite
     writes it in one transaction, so one that fails (a full disk) leaves the old
-    database, which the message says. So does a restored one that fails its check."""
+    database, which the message says. After that it says that the backup is in
+    place, whatever then fails."""
     with opened(source) as copy:
         usable(copy, release)
         try:
@@ -321,8 +345,15 @@ def restore(source, target, release):
                     f"The backup could not be put back ({first(error)}). Sync's old "
                     "database is still there, with all that was in it."
                 ) from None
-            mode = live.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-            found = None if mode == "wal" else f"it stayed in {mode} mode, not WAL"
+            try:
+                mode = live.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            except sqlite3.Error as error:
+                found = f"it cannot go back to WAL mode ({first(error)})"
+            else:
+                found = None if mode == "wal" else f"it stayed in {mode} mode, not WAL"
             found = found or problem(live)
     if found:
-        raise CopyError(f"the restored database failed its check: {found}")
+        raise CopyError(
+            "The backup is in place, but the restored database failed its check: "
+            f"{found}."
+        )

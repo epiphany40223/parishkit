@@ -1934,6 +1934,10 @@ updater still refuses, so a host that took it over stays as it was.
     them a later release would refuse its own snapshot in a rollback. The list
     counts for `restore` as well (`dbcopy`), or a good backup would be refused once
     a module has gone. A command of the image only says whether its database fits.
+    Both it and the start ask `dbcopy.unknown`, so a module's settings in a newer
+    form count as well as the migrations. The updater asks the release that runs
+    whether it can use its own snapshot (`restore --check`) before it changes
+    anything.
     Tier L, and the built image.
     **`INSTALLS` may not be switched on (15.7) before the updater can take a Sync
     that refuses its database** as one without jobs, by that command (14.5b). Until
@@ -1955,6 +1959,9 @@ updater still refuses, so a host that took it over stays as it was.
     snapshot (`--without-copy` if that cannot be made), then reuses 13.4b's steps.
     Every copy is counted at its real size, and none over `backup.LARGEST` is taken.
     The host refuses a file that has a `-wal` beside it: what is in there is missing.
+    A live database that is damaged beyond reading has to have a way on too, as that
+    is when a backup is wanted. A backup that is missing or cannot be read is named
+    by the path that the person gave, not by the one in the container.
     **Maintenance mode stays on at the end** (*decided 2027-01-02, the
     Administrator*), with `--yes` too: older settings could
     take people out of groups and lists before anybody has looked. The question says so

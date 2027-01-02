@@ -273,8 +273,10 @@ def test_only_a_whole_sync_database_is_restored(tmp_path, live, make, said):
         ([("a\n\x1b[2J", "b")], "1 with no usable name"),
         ([(None, b"\xff"), ("new", "0001_x")], "new.0001_x and 1 more"),
         ([NOT_UTF_8, ("new", "0001_x")], "new.0001_x and 1 more"),
+        # Neither an app nor a migration can have a hyphen: Python imports both.
+        ([("new", "0000-x"), ("new", "0001_x")], "new.0001_x and 1 more"),
     ],
-    ids=["one", "another-app", "several", "odd", "not-text", "not-utf-8"],
+    ids=["one", "another-app", "several", "odd", "not-text", "not-utf-8", "hyphen"],
 )
 @pytest.mark.parametrize("only_look", [True, False])
 def test_a_newer_releases_database_is_refused_but_never_called_damaged(
@@ -327,11 +329,48 @@ def test_settings_in_a_newer_form_are_a_newer_releases(tmp_path, live, saved, na
     assert people(live) == ["Ann", "Bob"]
 
 
-def test_a_table_that_makes_no_sense_is_no_crash(tmp_path):
-    backup = made(tmp_path / "backup.sqlite3", saved=[("alpha", 1, "three")])
-    with pytest.raises(dbcopy.CopyError, match="tables cannot be read") as refused:
+@pytest.mark.parametrize("version", ["three", None, b"\x03", 1.5])
+def test_a_table_that_makes_no_sense_is_no_crash(tmp_path, version):
+    backup = made(tmp_path / "backup.sqlite3", saved=[("alpha", 1, version)])
+    with pytest.raises(dbcopy.CopyError) as refused:
         dbcopy.check(backup, RELEASE)
     assert not isinstance(refused.value, dbcopy.Newer)
+    assert str(refused.value) == (
+        "This backup's tables cannot be read (its table of settings makes no sense). "
+        "Nothing was changed."
+    )
+    # One that this release does not have is not judged by it.
+    other = made(tmp_path / "other.sqlite3", saved=[("other", 1, version)])
+    assert dbcopy.check(other, RELEASE) == 1
+
+
+def test_a_table_of_settings_without_their_form_is_no_crash(tmp_path):
+    backup = made(tmp_path / "backup.sqlite3")
+    with contextlib.closing(sqlite3.connect(backup)) as connection:
+        connection.execute(
+            f"CREATE TABLE {dbcopy.REVISIONS} (module TEXT, number INTEGER)"
+        )
+    with pytest.raises(dbcopy.CopyError, match="no such column") as refused:
+        dbcopy.check(backup, RELEASE)
+    assert not isinstance(refused.value, dbcopy.Newer)
+
+
+@pytest.mark.parametrize("lost", [1, 100, 4095, 4096, 5000])
+def test_a_backup_that_lost_its_end_is_refused(tmp_path, live, lost):
+    # SQLite's own check passes one that lost a part of its last page.
+    backup = tmp_path / "backup.sqlite3"
+    dbcopy.backup(live, backup)
+    whole = backup.read_bytes()
+    backup.write_bytes(whole[:-lost])
+    for act in (dbcopy.check, lambda *given: dbcopy.restore(given[0], live, given[1])):
+        with pytest.raises(dbcopy.CopyError, match="is not a whole") as refused:
+            act(backup, RELEASE)
+        assert str(refused.value).endswith("Nothing was changed.")
+        if lost < 4096:
+            assert "its end is missing" in str(refused.value)
+    # More than it has to have does no harm.
+    backup.write_bytes(whole + b"x" * lost)
+    assert dbcopy.check(backup, RELEASE) == 1
 
 
 @pytest.mark.parametrize(("more", "lacks"), [([], 1), ([SECOND], 0)])
@@ -474,6 +513,65 @@ def test_a_restore_that_fails_its_check_says_so(tmp_path, live, monkeypatch):
         dbcopy.restore(backup, live, RELEASE)
 
 
+def test_going_back_to_wal_may_fail_once_the_backup_is_in_place(
+    tmp_path, live, monkeypatch
+):
+    class NoWal:
+        def __init__(self, real):
+            self.real = real
+
+        def execute(self, sql, *args):
+            if sql == "PRAGMA journal_mode=WAL":
+                raise sqlite3.OperationalError("disk I/O error")
+            return self.real.execute(sql, *args)
+
+        def close(self):
+            self.real.close()
+
+    class Copy(sqlite3.Connection):
+        def backup(self, target):
+            super().backup(target.real)
+
+    def connect(path, mode):
+        name = f"file:{path}?mode={mode}"
+        if Path(path) == live:
+            return NoWal(sqlite3.connect(name, uri=True))
+        return sqlite3.connect(name, uri=True, factory=Copy)
+
+    backup = made(tmp_path / "backup.sqlite3", people=[("Old",)])
+    monkeypatch.setattr(dbcopy, "connect", connect)
+    with pytest.raises(dbcopy.CopyError) as failed:
+        dbcopy.restore(backup, live, RELEASE)
+    assert str(failed.value) == (
+        "The backup is in place, but the restored database failed its check: it cannot "
+        "go back to WAL mode (disk I/O error)."
+    )
+    monkeypatch.undo()
+    assert people(live) == ["Old"]
+
+
+@pytest.mark.parametrize(
+    ("code", "says"),
+    [
+        # The more exact forms of both errors count too.
+        (sqlite3.SQLITE_BUSY_RECOVERY, "is in use"),
+        (sqlite3.SQLITE_LOCKED_SHAREDCACHE, "is in use"),
+        (sqlite3.SQLITE_IOERR_WRITE, "cannot be written"),
+    ],
+)
+def test_sqlites_more_exact_errors_are_of_their_kind(code, says):
+    error = sqlite3.OperationalError("its words")
+    error.sqlite_errorcode = code
+
+    class Live:
+        def execute(self, sql):
+            if "journal_mode" in sql:
+                raise error
+
+    with pytest.raises(dbcopy.CopyError, match=says):
+        dbcopy.leave_wal(Live())
+
+
 def test_a_live_database_another_connection_holds_is_never_restored(tmp_path, live):
     # A portal the installer failed to stop: its connection has read the
     # WAL database, so SQLite cannot take it out of WAL mode.
@@ -565,7 +663,8 @@ def test_a_restore_that_does_not_return_to_wal_mode_says_so(
     with pytest.raises(dbcopy.CopyError) as failed:
         dbcopy.restore(backup, live, RELEASE)
     assert str(failed.value) == (
-        "the restored database failed its check: it stayed in delete mode, not WAL"
+        "The backup is in place, but the restored database failed its check: it "
+        "stayed in delete mode, not WAL."
     )
 
 
