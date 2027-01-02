@@ -6,7 +6,7 @@
 import pytest
 from pydantic import ValidationError
 
-from parishkit.sync.calendar_reservations.manifest import MANIFEST, Config
+from parishkit.sync.calendar_reservations.manifest import MANIFEST, Calendar, Config
 from parishkit.sync.modules import manifest, registry, schema, storage
 
 from .test_modules_table import body
@@ -41,9 +41,15 @@ def test_sync_takes_the_manifest(listed):
     }
 
 
-def test_a_domain_is_stored_as_it_is_compared():
-    found = Config(domains=[" Example.ORG ", "my-school.example.org", "é.example"])
-    assert found.domains == ["example.org", "my-school.example.org", "é.example"]
+def test_a_calendar_is_checked_for_conflicts_unless_it_is_turned_off():
+    """A room would be booked twice, and nobody would notice."""
+    assert Calendar(calendar="room@example.org").conflicts is True
+
+
+def test_a_domain_is_stored_as_it_was_typed():
+    """But for capitals and blanks."""
+    found = Config(domains=[" Example.ORG ", "my-school.example.org", "Bücher.example"])
+    assert found.domains == ["example.org", "my-school.example.org", "bücher.example"]
 
 
 @pytest.mark.parametrize("typed", ["pat@example.org", "@example.org"])
@@ -69,6 +75,14 @@ def test_an_address_isnt_a_domain(typed):
         "https://example.org",
         "*.example.org",
         "a." * 126 + "org",
+        "a" * 64 + ".org",
+        "ü" * 60 + ".org",  # too long as mail servers write it
+        "\uff45xample.org",  # a full-width e
+        "example\u3002org",  # a full stop of another script
+        "192.0.2.1",
+        "192.0.2.1.",
+        "[192.0.2.1]",
+        "2001:db8::1",
     ],
 )
 def test_only_a_domain_is_one(typed):
@@ -80,6 +94,7 @@ def test_only_a_domain_is_one(typed):
 def test_a_domain_is_listed_once():
     words = {"domains": "The same domain is listed twice."}
     assert refused(domains=["example.org", "Example.org"]) == words
+    assert refused(domains=["bücher.example", "xn--bcher-kva.example"]) == words
 
 
 def test_the_limit_of_declined_reservations():
@@ -94,7 +109,8 @@ def test_the_forms_are_generated(signed_in, listed):
     page = body(signed_in.get(PAGE))
     for words in ("Who may book", "Most reservations to decline in one run"):
         assert words in page
-    assert "Anyone else is declined." in page
+    assert "such as staff.example.org, by itself. Anyone else is declined." in page
+    assert "Without a domain, Sync answers nothing." in page
     page = body(signed_in.get(f"{PAGE}calendars/new/"))
     assert "Check for conflicts" in page
     assert "bookings may overlap" in page

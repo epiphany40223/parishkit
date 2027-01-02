@@ -99,8 +99,31 @@ def test_only_the_listed_domains_may_book(booker):
     assert one(raw(booker=booker)) == (Answer.DECLINE, Why.MAY_NOT_BOOK)
 
 
-def test_a_domain_matches_in_any_case():
-    assert one(raw(booker="Pat@School.Example.ORG")) == (Answer.ACCEPT, Why.OPEN)
+@pytest.mark.parametrize(
+    "booker,listed",
+    [
+        ("Pat@School.Example.ORG", "school.example.org"),
+        ("pat@xn--bcher-kva.example", "bücher.example"),  # as mail servers write it
+        ("pat@Bücher.example", "xn--bcher-kva.example"),
+        ("pat@bücher.example", "bu\u0308cher.example"),  # as some keyboards send it
+        ('"pat@elsewhere.example"@example.org', "example.org"),  # after the last @
+    ],
+)
+def test_a_domain_matches_however_it_is_written(booker, listed):
+    found = one(raw(booker=booker), domains={listed})
+    assert found == (Answer.ACCEPT, Why.OPEN)
+
+
+@pytest.mark.parametrize(
+    "booker",
+    [
+        '"pat@example.org"@elsewhere.example',
+        "pat@\uff45xample.org",  # a full-width e
+        "pat@" + "ü" * 70 + ".example.org",  # has no form for mail
+    ],
+)
+def test_a_domain_that_only_looks_like_it_isnt_it(booker):
+    assert one(raw(booker=booker)) == (Answer.DECLINE, Why.MAY_NOT_BOOK)
 
 
 @pytest.mark.parametrize("creator", [None, {}, {"email": None}, {"email": "pat"}])
@@ -127,11 +150,72 @@ def test_an_unreadable_time_is_left_for_a_person(start, conflicts):
 
 @pytest.mark.parametrize("start", UNREADABLE)
 def test_a_blocking_event_that_cant_be_read_leaves_its_calendar_alone(start):
-    """No other booking is answered, not even one from a stranger."""
+    """While an invitation waits that so can't be decided, no other is
+    answered, not even one from a stranger."""
     bad = raw("bad", status="accepted") | {"start": start}
     found = plan(raw(), raw("two", booker="pat@elsewhere.example"), bad)
-    assert found.decisions == ()
+    assert found.decisions == () and found.blocked
     assert found.unreadable.id == "bad"
+
+
+@pytest.mark.parametrize(
+    "waiting,answer",
+    [
+        (None, None),
+        ({"booker": "pat@elsewhere.example"}, Answer.DECLINE),
+        ({"creator": {}}, Answer.LEAVE),
+        ({"end": None}, Answer.LEAVE),
+    ],
+)
+def test_it_blocks_nobody_while_nobody_needs_the_room(waiting, answer):
+    """Then the calendar isn't left alone, and the run can name the event
+    without failing. An invitation with a clear answer gets it."""
+    bad = raw("bad", status="accepted") | {"start": None}
+    events = [] if waiting is None else [raw() | waiting_event(waiting)]
+    found = plan(bad, *events)
+    assert found.unreadable.id == "bad" and not found.blocked
+    assert [d.answer for d in found.decisions] == ([answer] if answer else [])
+
+
+def waiting_event(fields):
+    """These fields, with who booked as Google sends it."""
+    booker = fields.get("booker")
+    return {"creator": {"email": booker}} if booker else fields
+
+
+NEWER = "2027-02-10T08:00:00.000Z"
+
+
+@pytest.mark.parametrize("newer_first", [False, True])
+def test_an_event_that_comes_twice_isnt_in_its_own_way(newer_first):
+    """It changed while the list was sent. The newest counts alone."""
+    old = raw(updated="2027-02-01T08:00:00.000Z", status="accepted")
+    new = raw(updated=NEWER)
+    events = [new, old] if newer_first else [old, new]
+    assert answers(*events) == [("one", Answer.ACCEPT, Why.OPEN)]
+    found = plan(*events).decisions
+    assert found[0].event.updated == NEWER
+
+
+def test_one_that_was_answered_meanwhile_isnt_answered_again():
+    assert answers(raw(updated=""), raw(updated=NEWER, status="accepted")) == []
+    assert answers(raw(), raw(status="declined")) == []  # the later one counts
+
+
+@pytest.mark.parametrize(
+    "cancelled",
+    [
+        raw("gone") | {"status": "cancelled"},
+        {"id": "gone", "status": "cancelled"},  # all that Google may send of it
+    ],
+)
+def test_a_cancelled_event_is_passed_over(cancelled):
+    """It waits for no answer and takes no room, also if it came before."""
+    assert answers(cancelled) == []
+    held = raw("gone", status="accepted", updated=NEWER)
+    assert answers(held, cancelled, raw()) == [("one", Answer.ACCEPT, Why.OPEN)]
+    taken = raw("gone", status="accepted") | {"status": "cancelled"}
+    assert answers(taken, raw()) == [("one", Answer.ACCEPT, Why.OPEN)]
 
 
 @pytest.mark.parametrize(
@@ -234,6 +318,12 @@ def test_a_series_counts_as_one_declined_reservation():
     assert declined([hall, hall, plan(raw())]) == 4
 
 
+def test_what_is_left_for_a_person_doesnt_count_towards_the_limit():
+    found = plan(raw("unknown", creator={}), raw("when") | {"start": None})
+    assert [d.answer for d in found.decisions] == [Answer.LEAVE] * 2
+    assert declined([found]) == 0
+
+
 # ---- Beside today's tool ---------------------------------------------------
 
 
@@ -329,11 +419,13 @@ def test_the_same_as_todays_tool(monkeypatch, turned_round):
         events = made.calendar(odd=number % 2)
         conflicts = number % 5 != 0
         old, new = both(events, conflicts)
-        if conflicts and blind(events):  # difference 3
-            assert new.decisions == () and new.unreadable is not None, events
+        unread = conflicts and blind(events)
+        assert (new.unreadable is not None) == unread, events
+        if new.blocked:  # difference 3
+            assert unread and new.decisions == (), events
             seen["left alone"] += 1
             continue
-        assert new.unreadable is None, events
+        seen["nobody waits for it"] += unread
         assert len(old) == len(new.decisions)
         for theirs, decision in zip(old, new.decisions, strict=True):
             assert decision.event.id == theirs.event["id"], events
@@ -355,9 +447,10 @@ def test_the_same_as_todays_tool(monkeypatch, turned_round):
         (rules.UNKNOWN_BOOKER, Why.NOBODY_BOOKED),
         (rules.UNREADABLE_TIME, Why.NO_TIME),
         "left alone",
+        "nobody waits for it",
     }
     assert set(seen) == wanted
-    assert min(seen.values()) > 200, seen
+    assert min(seen.values()) > 100, seen
 
 
 def test_difference_1_an_event_that_is_over(monkeypatch):
@@ -382,3 +475,14 @@ def test_difference_5_the_night_the_clocks_are_put_back():
     old, new = both([taken, event], True)
     assert [d.response for d in old] == ["accepted"]
     assert [d.answer for d in new.decisions] == [Answer.DECLINE]
+
+
+def test_difference_6_the_night_the_clocks_are_put_forward():
+    """An event that ends at 3:00, with no offset, ends as the clocks jump
+    from 2:00. Today's tool has it last until 4:00."""
+    taken = raw("taken", "2027-03-14T01:00:00", "2027-03-14T03:00:00")
+    taken["attendees"][1]["responseStatus"] = "accepted"
+    event = raw("x", "2027-03-14T03:15:00-04:00", "2027-03-14T03:45:00-04:00")
+    old, new = both([taken, event], True)
+    assert [d.response for d in old] == ["declined"]
+    assert [d.answer for d in new.decisions] == [Answer.ACCEPT]

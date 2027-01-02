@@ -14,16 +14,22 @@ from parishkit.sync.modules.references import CalendarRef
 from parishkit.sync.modules.schema import ConfigModel, Record
 from parishkit.sync.secrets.slots import Slot
 
-# Labels of letters, digits and dashes, with dots between them: at least two.
-DOMAIN = re.compile(r"[^\W_]([\w-]*[^\W_])?(\.[^\W_]([\w-]*[^\W_])?)+")
+from .domains import plain
+
+# Two or more labels of letters, digits and dashes, in the form in which domains
+# are compared. The last isn't a number, as in an IP address.
+LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+DOMAIN = re.compile(rf"({LABEL}\.)+(?![0-9]+$){LABEL}")
 
 
 def domain(value: str) -> str:
-    """One domain, in the form in which a booker's is compared."""
-    value = value.strip().casefold()
+    """One domain, in lower case. It is stored with the letters it was typed
+    with, so that the person knows it again."""
+    value = value.strip().lower()
     if "@" in value:
         raise ValueError("Enter only the part after the @, such as example.org.")
-    if len(value) > 253 or "_" in value or not DOMAIN.fullmatch(value):
+    form = plain(value)
+    if len(form) > 253 or not DOMAIN.fullmatch(form):
         raise ValueError("Enter a domain, such as example.org.")
     return value
 
@@ -56,7 +62,9 @@ class Config(ConfigModel):
         default_factory=list,
         title="Who may book",
         description="The part after the @ in the addresses of people who may "
-        "book, such as example.org. Anyone else is declined.",
+        "book, such as example.org. Enter a subdomain, such as "
+        "staff.example.org, by itself. Anyone else is declined. Without a domain, "
+        "Sync answers nothing.",
     )
     most_declines: int = Field(
         25,
@@ -71,8 +79,8 @@ class Config(ConfigModel):
     @field_validator("domains")
     @classmethod
     def once(cls, domains: list[str]) -> list[str]:
-        """Each domain is listed once."""
-        if len(domains) != len(set(domains)):
+        """Each domain is listed once, however it is written."""
+        if len(domains) != len(set(map(plain, domains))):
             raise ValueError("The same domain is listed twice.")
         return domains
 

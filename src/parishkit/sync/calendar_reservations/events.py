@@ -29,7 +29,10 @@ class Event:
     invited, as on an event of its own. ``address`` is the calendar's address
     just as Google writes it there, which an answer must repeat. ``series`` is
     the ID that all dates of a series share, or the event's own. ``version``
-    is Google's mark of the event's state when it was read.
+    is Google's mark of the event's state when it was read, and ``updated`` the
+    time of its last change, in UTC, as Google writes it.
+
+    ``cancelled`` is an event that is no more. Google may send little else of it.
 
     ``start`` and ``end`` are both None when either can't be read. ``near`` is
     then still what the event says of its time, for a person who looks for it.
@@ -41,7 +44,9 @@ class Event:
     status: str
     address: str
     free: bool
+    cancelled: bool
     created: str
+    updated: str
     start: datetime | None
     end: datetime | None
     near: str
@@ -73,7 +78,9 @@ def read(raw: Mapping[str, Any], calendar: str, zone: tzinfo) -> Event:
         status=str(own.get("responseStatus") or ""),
         address=str(own.get("email") or ""),
         free=raw.get("transparency") == "transparent",
+        cancelled=raw.get("status") == "cancelled",
         created=str(raw.get("created", "")),
+        updated=str(raw.get("updated") or ""),
         start=start,
         end=end,
         near=near(raw, zone),

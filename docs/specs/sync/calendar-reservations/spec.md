@@ -34,9 +34,17 @@ tool exists.
   and that isn't marked as free. One that is left for a person doesn't.
 - **The booking made first gets the room.**
 - **Domains match exactly,** in any case: `staff.example.org` isn't
-  `example.org`.
+  `example.org`, and is entered by itself. Both sides are compared as mail servers
+  write them, so `bücher.example` is `xn--bcher-kva.example`. The settings refuse
+  an IP address, and letters that only look like plain ones, such as full-width
+  ones.
 - **Times:** one event may begin as another ends. A whole day, and a time
   without a zone, are in the parish's time zone.
+- **Sync looks 547 days ahead,** as today's tool does. That is fixed, and no
+  setting.
+- **A cancelled event is passed over,** whether Google sends all of it or only its
+  ID. An event that changes while its list is sent can come twice: its newest
+  version counts alone.
 - **Without a domain under Who may book,** a run answers nothing and fails, as
   everyone would be declined. The settings can be saved without one.
 - **A decline that rests on an event accepted in the same run** is sent only
@@ -58,13 +66,24 @@ From today's tool. 1, 2 and the limit are *Proposed*, each one line in
    calendar is left alone** and the run fails, as any booking might be on top of
    it. The others are answered
    ([Missing references](../modules/spec.md#missing-references) has the same
-   rule). Today's tool skips such an event and could book over it. A calendar
-   that isn't checked for conflicts needs no such rule.
+   rule). Today's tool skips such an event and could book over it.
+   - That is so only while an invitation waits that needs the room. While none
+     does, the run doesn't fail, and its summary names the event. An invitation
+     with a clear answer, such as one from a stranger, then gets it.
+   - A calendar that isn't checked for conflicts needs no such rule.
 4. **An event without an ID makes its calendar's list unusable,** with the same
    result. Today's tool passes over it.
 5. **On the night the clocks are put back,** an event that ends at 2:00 AM and is
    given without an offset lasts until then. Today's tool has it end an hour
    early, and could book over that hour.
+6. **On the night the clocks are put forward,** an event that ends at 3:00 AM and
+   is given without an offset ends as the clocks jump from 2:00. Today's tool has
+   it last until 4:00, and would decline a booking in that hour.
+7. **An event that comes twice counts once, and a cancelled one not at all.**
+   Today's tool decides each entry, so an event could be declined for itself. It
+   doesn't ask Google for cancelled ones, and neither does Sync.
+8. **A domain with other letters can be used.** Today's tool compares it as it is
+   written, and Google may write it in the other form.
 
 *Proposed:* **a run that would decline more than a set number of reservations
 answers nothing at all,** and says so. A wrong domain would otherwise decline
@@ -76,8 +95,10 @@ limit.
 
 - **A calendar that was left alone** is named in the reason, with the day and
   time of the event that can't be read, so that a person can find and mend it:
-  until then its calendar is left alone in every run. Where the event has only a
-  part of its time, or only the day on which it was added, that is what it says.
+  until then its calendar is left alone in every run in which somebody waits for
+  the room. In the others the summary names the event, and nothing fails. Where
+  the event has only a part of its time, or only the day on which it was added,
+  that is what it says.
 - **An invitation left for a person is there again in every run.** So it is
   never a failure and never an alert. The summary counts them, and the log names
   each once for each version of the event.

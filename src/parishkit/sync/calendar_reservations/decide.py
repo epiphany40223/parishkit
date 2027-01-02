@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum, StrEnum
 
+from .domains import plain
 from .events import DECLINED, WAITING, Event
 
 
@@ -65,13 +66,15 @@ class Decision:
 class Plan:
     """What to do on one calendar, in the order in which to do it.
 
-    With ``unreadable`` the whole calendar is left alone, and ``decisions`` is
-    empty: that event takes the room at a time that can't be read, so any
-    booking might be on top of it.
+    ``unreadable`` is an event that takes the room at a time that can't be read,
+    so any booking might be on top of it. If an invitation waits that so can't
+    be decided, the calendar is ``blocked``: it is left alone, and ``decisions``
+    is empty.
     """
 
     decisions: tuple[Decision, ...] = ()
     unreadable: Event | None = None
+    blocked: bool = False
 
 
 def decide(
@@ -90,11 +93,13 @@ def decide(
     """
     if not domains:
         raise ValueError("Nobody may book without a domain.")
+    domains = {plain(domain) for domain in domains}
     decisions: list[Decision] = []
     waiting: list[Event] = []
     taken: list[Event] = []
-    for event in events:
-        if event.end is not None and event.end <= now - LOOK_BACK:
+    for event in newest(events):
+        over = event.end is not None and event.end <= now - LOOK_BACK
+        if event.cancelled or over:
             continue
         if event.status != WAITING:
             if event.status != DECLINED and not event.free:
@@ -105,10 +110,11 @@ def decide(
             decisions.append(Decision(event, Answer.DECLINE, Why.MAY_NOT_BOOK))
         else:
             waiting.append(event)
+    unreadable = None
     if conflicts:
-        for event in taken:
-            if event.start is None:
-                return Plan(unreadable=event)
+        unreadable = next((one for one in taken if one.start is None), None)
+        if unreadable and any(one.start is not None for one in waiting):
+            return Plan(unreadable=unreadable, blocked=True)
         waiting.sort(key=lambda event: event.created)
     for event in waiting:
         if event.start is None:
@@ -122,12 +128,24 @@ def decide(
             if not event.free:
                 taken.append(event)
         decisions.append(decision)
-    return Plan(tuple(decisions))
+    return Plan(tuple(decisions), unreadable)
+
+
+def newest(events: Iterable[Event]) -> Iterable[Event]:
+    """One of each ID. An event that changes while Google sends the list, a
+    page at a time, can come twice, and would be in its own way. Where the two
+    don't say which is newer, the later one in the list is."""
+    found: dict[str, Event] = {}
+    for event in events:
+        before = found.get(event.id)
+        if not (before and event.updated and event.updated < before.updated):
+            found[event.id] = event
+    return found.values()
 
 
 def domain_of(address: str) -> str:
-    """The part after the @, or "" when there is none."""
-    return address.rpartition("@")[2].casefold() if "@" in address else ""
+    """The part after the last @, or "" when there is none."""
+    return plain(address.rpartition("@")[2]) if "@" in address else ""
 
 
 def overlap(one: Event, other: Event) -> bool:
