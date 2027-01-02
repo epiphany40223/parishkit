@@ -1219,7 +1219,6 @@ Each call counts at its limit and its 10 s grace. All sums are tests', which mak
 calls and add them up (`test_install_setup.py`, `test_install_start.py`,
 `test_units.py`, `test_update_before.py`, `test_barrier.py`, `test_snapshot.py`,
 `test_change.py` and `test_back.py`).
-`rollback`'s is for an untouched database, until 13.4b adds the rest.
 
 **Around the hooks** nothing is shorter. The updater's service has no limit on a
 run (`TimeoutStartSec=infinity`), and neither the engine nor the installer has
@@ -1851,11 +1850,15 @@ updater still refuses, so a host that took it over stays as it was.
   ends it well. Tier L.
 
   What later tasks need to know:
+  - `tests/sync/host/test_back_database.py` has its tests.
   - **14.5:** `snapshot.checked` and `snapshot.restore` are what a rollback with the
     snapshot needs.
   - **15.4:** the rehearsal has to go back with a real database once, also to a release
-    that has no recovery tool, and has to show that Podman leaves the flag's change time
-    as it is when a container starts.
+    that has no recovery tool. It has to show, with the real Podman:
+    - `restore`, as the image's user 10001, reads root's read-only copy;
+    - the flag's inode number and change time stay as they are over a start, a restart
+      and a reboot;
+    - the old release's `migrate` takes its own database once that is put back.
 - [ ] 13.5 **Telling people** (about 900; needs 13.3b and the answer to
   [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
   #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs

@@ -275,6 +275,17 @@ one_off() {
     limited "$command" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-$command" \
         --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" "$@" "$IMAGE" "${WORDS[@]}"
 }
+# The event of an update called $1 is recorded; whether that is new is $2.
+event() {
+    local got
+    echo '{"format": 1, "event": "update.done", "id": "'"$1"'", "time": "2027-01-01T00:00:00Z", "to": "smoke"}' \
+        >"$WORK/event.json"
+    got=$(one_off host-event --interactive <"$WORK/event.json")
+    case "$got" in
+    *"\"recorded\": $2,"*) ;;
+    *) fail "host-event answered '$got', expected recorded to be $2" ;;
+    esac
+}
 one_off create-key -v "$TAG-keys:/parishkit/credentials/sync-keys" >/dev/null
 one_off migrate >/dev/null
 one_off collectstatic >/dev/null
@@ -318,10 +329,12 @@ got=$(limited "looking at the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
 expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
 [ "$got" = "$expected" ] || fail "the backup is not as an update needs it: $got"
 # And put back, as an update that fails does it: root's copy, which the image's user
-# can only read.
+# can only read. What was written since is gone: the same event is new once more.
+event back true
 limited "having the backup be root's" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
     'cd /first/backup && chown 0:10001 . * && chmod 0750 . && chmod 0440 *'
 one_off restore -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
+event back true
 limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'
 log "ok: a copy of the database before an update, and put back"
 
@@ -448,15 +461,8 @@ idle() {
     done
 }
 idle
-echo '{"format": 1, "event": "update.done", "id": "smoke", "time": "2027-01-01T00:00:00Z", "to": "smoke"}' \
-    >"$WORK/event.json"
-for recorded in true false; do
-    got=$(one_off host-event --interactive <"$WORK/event.json")
-    case "$got" in
-    *"\"recorded\": $recorded,"*) ;;
-    *) fail "host-event answered '$got', expected recorded to be $recorded" ;;
-    esac
-done
+event smoke true
+event smoke false
 log "ok: maintenance, --json, --idle and host-event"
 
 # Read the log on its own first: a read that fails must fail the run, not

@@ -2542,16 +2542,22 @@ failed, so the timer does not try it again.
   - The path is `maintenance_file` in `sync.yaml`. It has to name a file right in
     `/parishkit/sync`, and may not have changed meanwhile.
   - **If the flag is gone, is another one, or can't be looked at, nothing goes back.**
-    The new release stays up. One that was stopped by then is started again, but never
-    one that had not started yet: its database may be half migrated. The log says why,
-    and names `--record-running` and `--resume`.
-- **What going back loses** is what Sync wrote after the snapshot without a job: its log,
-  who signed in, and a light or dark look that somebody chose. The log says so.
+    The new release stays up. One that was stopped by then is started again, and the log
+    says that a job that had begun may have been cut off. One that had not started yet is
+    never started: its database may be half migrated. The log says why, and names
+    `--resume`, and `--record-running` for one that runs.
+- **What going back loses** is what Sync wrote after the snapshot without a job: its log
+  and its audit records, who signed in, and a light or dark look that somebody chose. The
+  log says so. Also lost are a person's wish to cancel a run, and the note that the new
+  release's start made on a run that had been interrupted: the old release makes that note
+  again.
 - **`sync.yaml` is never put back**, as somebody may have written in it since. If the old
   release does not know a key in it, going back stops at step 2 and names the key.
 - **A failure from step 5 on** leaves Sync held. Its database may be half put back, and
   `--resume` is the way out: the new release's `migrate` works on the old release's
-  database, or on its own.
+  database, or on its own. If the file of the database is damaged or missing, `restore`
+  fails, and `--resume` may too. So the log then names the snapshot, which is whole, for
+  whoever helps.
 - **The updater stays the newer one**, and so does every other tool: it may be the one
   that can install the next release.
 - **A Sync that has all of the old release's files and is not held** is left alone by

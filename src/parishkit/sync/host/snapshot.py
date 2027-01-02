@@ -416,6 +416,12 @@ def restore(context, made, size):
         if status(ended) != 0:
             for line in failed.whole(ended):
                 context.note(line)
+            context.note(
+                "If the file of Sync's database is damaged or missing, going on to the "
+                f"new release may fail too. {paths.SNAPSHOT} is a whole copy of the "
+                "database from right before the change. Do not remove it, and tell "
+                "whoever helps you of it."
+            )
             raise HookFailed(f"{RESTORES} failed: {failed.words(ended, 'it')}")
     except HookFailed:
         with contextlib.suppress(HookFailed):

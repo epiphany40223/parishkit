@@ -40,13 +40,13 @@ RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HE
 
 
 class Stays(HookFailed):
-    """Nothing goes back, as jobs of the new release may have run: ``why``."""
+    """Nothing goes back: ``why``. Jobs of the new release may have run, unless it never
+    ``started``."""
 
-    def __init__(self, why):
-        super().__init__(
-            f"Nothing goes back, as jobs of the new release may have run: {why}"
-        )
-        self.why = why
+    def __init__(self, why, started=True):
+        jobs = ", as jobs of the new release may have run" if started else ""
+        super().__init__(f"Nothing goes back{jobs}: {why}")
+        self.why, self.started = why, started
 
 
 def rollback(context, failure, report):
@@ -61,6 +61,13 @@ def rollback(context, failure, report):
         raise
     except Stays as stays:
         held = f"{_stays(context)} " if state.held(context.store) else ""
+        if not stays.started:
+            context.note(
+                f"Nothing goes back: {stays.why}. Sync {new.version} never started, so "
+                "no job of its ran, but its change of the database may be half done. "
+                f"{held}What failed: {failure.message} Once that is put right, {RESUME}"
+            )
+            raise
         context.note(
             f"Sync {new.version} stays, as its jobs may have begun, and going back "
             f"would lose what they did: {stays.why}. {held}What failed: "
@@ -76,8 +83,9 @@ def rollback(context, failure, report):
         raise
     lost = (
         " Its database is the copy from right before the change, whose time is in this "
-        "log. What Sync wrote after that is gone: its log, who signed in, and a light "
-        "or dark look that somebody chose. No job ran in that time."
+        "log. What Sync wrote after that is gone: its log and its audit records, who "
+        "signed in, and a light or dark look that somebody chose. No job ran in that "
+        "time."
     )
     context.note(
         f"Sync {old.version} runs again, with its files and its database as before the "
@@ -205,13 +213,19 @@ def _removed(context):
 def _up_again(context, why):
     """Have the new release run again, as its flag came down just before it was stopped,
     and raise ``Stays`` for ``why``. Nothing else of it was changed."""
+    cut = "a job of its that had begun by then may have been cut off"
     try:
         units.start(context)
     except (Interrupted, Unfinished):
         raise
     except Exception as error:
-        why = f"{why}. It was stopped by then, and did not start again: {error}"
-    raise Stays(why.rstrip("."))
+        said = str(error).rstrip(".")
+        why = (
+            f"{why}. It was stopped by then, and {cut}. It did not start again: {said}"
+        )
+    else:
+        why = f"{why}. It was stopped by then and started again, so {cut}"
+    raise Stays(why)
 
 
 def _back(context, touched):
@@ -231,7 +245,7 @@ def _back(context, touched):
     if touched:
         size = snapshot.checked(context)
         if why := _lowered(context, flag):  # Last, as that reading may take minutes.
-            raise Stays(why)
+            raise Stays(why, not state.held(store))
     elif (
         not state.held(store)
         and set(state.read_pending(store)) <= {"restart"}
@@ -244,7 +258,7 @@ def _back(context, touched):
         if why := _lowered(context, flag):
             if started:  # Else its database may be half migrated.
                 _up_again(context, why)
-            raise Stays(why)
+            raise Stays(why, started)
         change.way_back(context)
         snapshot.restore(context, made, size)
     hostfiles.install(
