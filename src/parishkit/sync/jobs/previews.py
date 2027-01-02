@@ -10,6 +10,7 @@ doesn't rely on ``forget_old``, which deletes: a database that was restored
 from a backup can hold old ones.
 """
 
+import json
 from datetime import datetime
 
 from django.db import transaction
@@ -20,18 +21,21 @@ from parishkit.sync.modules import registry, storage
 from parishkit.sync.modules.storage import Draft, Refused
 from parishkit.sync.secrets import slots
 
-from . import PREVIEW_RESULTS_KEPT, graph, queue
+from . import PREVIEW_DOCUMENT_BYTES, PREVIEW_RESULTS_KEPT, graph, queue
 from .graph import JobKey
 from .models import ACTIVE, Kind, PreviewDocument, PreviewResult, Run, Step
 from .protocol import Change
 
 # The states of a slot whose credential a job is given (``slots.status``).
 USABLE = (slots.VALID, slots.EXPIRING_SOON, slots.REFRESH_FAILED)
+TOO_LARGE = "This module's settings are too large for a Preview."
 
 
 def ask(draft: Draft, actor: str, now: datetime) -> Run:
     """Queue a Preview for a person, and let go of the last one of the same
     record. Refused, in words for them, when it can't run."""
+    if len(json.dumps(draft.document).encode()) > PREVIEW_DOCUMENT_BYTES:
+        raise Refused("too_large", TOO_LARGE)
     with transaction.atomic():
         if refused := refusal(draft.name, actor):
             raise refused
@@ -71,17 +75,31 @@ def first_job(module: str) -> JobKey:
 def refusal(module: str, actor: str = "") -> Refused | None:
     """Why no Preview of this module can be asked for now, if so. The edits
     themselves are ``storage.draft``'s to refuse, and an update is too."""
-    if run := under_way(module):
-        whose = "Your" if run.actor == actor else f"{run.actor}'s"
-        return Refused(
-            "blocked",
-            f"{whose} Preview of this module is still under way (run {run.pk}). Wait "
-            "for it, or cancel it.",
-        )
+    if words := busy(module, actor):
+        return Refused("blocked", words)
+    if words := lacking(module):
+        return Refused("credential", words)
+    return None
+
+
+def busy(module: str, actor: str) -> str:
+    """Whose Preview of this module is under way, or nothing."""
+    run = under_way(module)
+    if run is None:
+        return ""
+    whose = "Your" if run.actor == actor else f"{run.actor}'s"
+    return (
+        f"{whose} Preview of this module is under way (run {run.pk}). Wait "
+        "for it, or cancel it."
+    )
+
+
+def lacking(module: str) -> str:
+    """Which credential a Preview of this module lacks, or nothing."""
     for key in graph.plan([first_job(module)]):
         if missing := missing_credential(key.module):
-            return Refused("credential", missing)
-    return None
+            return missing
+    return ""
 
 
 def missing_credential(module: str) -> str:

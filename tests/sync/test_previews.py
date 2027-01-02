@@ -214,7 +214,7 @@ def test_it_is_queued_with_its_data_and_audited(rule):
 def test_one_at_a_time_in_each_module(rule):
     """Whoever asked, and whichever record it is of."""
     first = ask(rule)
-    with pytest.raises(storage.Refused, match="Your Preview of this module is still"):
+    with pytest.raises(storage.Refused, match="Your Preview of this module is under"):
         ask(rule)
     with pytest.raises(storage.Refused, match=f"{PAT}'s Preview .*run {first.pk}"):
         ask(rule, SAM)

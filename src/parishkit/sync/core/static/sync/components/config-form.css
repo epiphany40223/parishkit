@@ -66,8 +66,10 @@
 .cf-actions .cf-return { margin-inline-start: auto; }
 /* Wide enough for the spinner too, so saving moves nothing beside it. */
 .cf-save { min-width: 6rem; }
-/* Why Preview is unavailable: under the buttons, which keep their places. */
-.cf-preview-reason { order: 1; flex: 1 0 100%; min-height: 1.5em; font-size: var(--text-sm); color: var(--text-muted); }
+.cf-preview-reason { font-size: var(--text-sm); color: var(--text-muted); }
+/* Preview's own line: under the buttons, which keep their places. It has room
+   for what it says while a Preview is under way (UI-R-011). */
+.cf-actions .cf-preview-reason { order: 1; flex: 1 0 100%; min-height: 1.5em; }
 /* The Preview: last on its tab, and as wide as the form. */
 .cf-preview { max-width: 46rem; margin-top: var(--s6); }
 .cf-preview-headline { margin: 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; text-wrap: balance; overflow-wrap: anywhere; }
@@ -171,6 +173,7 @@
 @media (width < 40rem) {
   /* A notice's action goes under its text in the family layer (#2643). */
   .cf-actions .cf-return { margin-inline-start: 0; }
+  .cf-actions .cf-preview-reason { min-height: 3em; }
   .cf-actions .btn { flex: 1 1 auto; }
   .cf-diff li { flex-direction: column; gap: 0; }
   .cf-dialog-status { min-height: 6em; }

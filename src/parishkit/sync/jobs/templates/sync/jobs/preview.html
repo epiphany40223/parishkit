@@ -4,10 +4,15 @@ what it would do. It is the last part of its tab, so nothing below it moves.
 What a module says here names people, and is escaped like any other text. The
 roles are written out because config-form.css stacks the cells on a phone,
 which takes a table's own roles away in some browsers.
-{% endcomment %}{% if preview %}{% with run=preview.each.run list=preview.list %}<section class="panel cf-preview" aria-labelledby="cf-preview-h">
+
+The first element is for config-form.js: where the panel reads itself again,
+which Preview of the module is under way, and what to say when this one ends.
+{% endcomment %}<div hidden data-cf-preview-state data-address="{{ preview_url }}" data-busy="{{ preview_busy }}"{% if preview %} data-run="{{ preview.each.run.pk }}"{% if preview.said %} data-said="{{ preview.said }}" data-kind="{% if preview.state == 'finished' %}ok{% elif not preview.each.run.cancel_at %}error{% endif %}"{% endif %}{% if preview.saved %} data-saved{% endif %}{% endif %}></div>
+{% if ask %}{% include "sync/jobs/cancel_ask.html" with each=ask region="cf-preview-region" name="cf-preview-again" again=True %}{% endif %}
+{% if preview %}{% with run=preview.each.run list=preview.list %}<section class="panel cf-preview" aria-labelledby="cf-preview-region-h">
   <div class="panel-header">
-    <h2 id="cf-preview-h" tabindex="-1">Preview</h2>
-    <div class="actions">{% include "sync/jobs/badge.html" with badge=preview.badge %}{% if preview.each.can_cancel %}{% include "sync/jobs/cancel.html" with each=preview.each region="cf-preview" %}{% endif %}</div>
+    <h2 id="cf-preview-region-h" tabindex="-1" data-inplace-status="cf-preview-line"{% if to_heading %} data-inplace-focus{% endif %}>Preview</h2>
+    <div class="actions">{% include "sync/jobs/badge.html" with badge=preview.badge %}{% if preview.each.can_cancel %}{% include "sync/jobs/cancel.html" with each=preview.each region="cf-preview-region" %}{% endif %}</div>
   </div>
   <div class="panel-body">
     {% if preview.state == "under_way" %}{% with step=preview.step %}
@@ -16,6 +21,7 @@ which takes a table's own roles away in some browsers.
     {% else %}<p class="cf-preview-headline">{{ step.title }}{% if preview.of > 1 %} <span class="cf-preview-of">Step {{ preview.number }} of {{ preview.of }}</span>{% endif %}</p>
     <p class="runs-words">{% firstof step.progress.phase step.words "Starting." %}</p>
     <div class="runs-progress">{% if step.progress.total %}<div class="progress" role="progressbar" aria-label="{{ step.title }}" aria-valuemin="0" aria-valuemax="{{ step.progress.total|stringformat:'d' }}" aria-valuenow="{{ step.progress.done|stringformat:'d' }}" aria-valuetext="{{ step.progress.count }}"><span></span></div>{% endif %}<span class="runs-count">{{ step.progress.count }}</span></div>{% endif %}
+    {% include "sync/jobs/preview_since.html" %}
     {% include "sync/jobs/cancel_line.html" with each=preview.each %}{% endwith %}
     {% elif preview.state == "ended" %}
     <p class="cf-preview-headline">{% if run.cancel_at %}The Preview was cancelled{% else %}The Preview couldn't finish{% endif %}</p>
@@ -24,6 +30,7 @@ which takes a table's own roles away in some browsers.
     <p class="cf-preview-headline">{{ preview.headline }}</p>
     {% if preview.summary %}<p class="cf-preview-words">{{ preview.summary }}</p>{% endif %}
     {% if preview.stale %}<p class="cf-preview-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>The saved settings have changed since. Preview again to see what would happen now.</span></p>{% endif %}
+    {% include "sync/jobs/preview_since.html" %}
     {% if preview.errors %}<p class="cf-preview-note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span>{{ preview.errors }} on the way. <a id="cf-preview-log" href="{% url 'sync:logs' %}?run={{ run.pk }}&amp;range=all">The run's log</a> says more.</span></p>{% endif %}
     {% if list.rows %}<details class="cf-preview-list" open>
       <summary><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-down"/></svg>{{ list.heading }}</summary>
@@ -36,8 +43,9 @@ which takes a table's own roles away in some browsers.
           </tbody>
         </table>
       </div>
-      {% if list.range %}<div class="table-footer"><span>{{ list.range }}</span>
-        <div class="actions"><button class="btn btn-sm" type="button" id="cf-preview-previous"{% if not list.previous %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-left"/></svg>Previous</button><button class="btn btn-sm" type="button" id="cf-preview-next"{% if not list.next %} aria-disabled="true"{% endif %}>Next<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-right"/></svg></button></div></div>{% endif %}
+      {% if list.range %}<form id="cf-preview-nav" method="get" action="{{ preview_path }}" data-inplace data-inplace-region="cf-preview-region" data-inplace-status="cf-preview-line" data-inplace-working="Loading…" data-owns="record page"><input type="hidden" name="record" value="{{ preview_record }}"><input type="hidden" name="page" value="{{ list.page }}"></form>
+      <div class="table-footer"><span id="cf-preview-range" data-line-parts><span class="status-words"><span id="cf-preview-range-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-range-reason" data-line-part="reason">{{ list.range }}</span></span></span>
+        <div class="actions">{% if list.previous %}<button class="btn btn-sm" type="submit" form="cf-preview-nav" name="page" value="{{ list.previous }}" id="cf-preview-previous">{% else %}<button class="btn btn-sm" type="button" id="cf-preview-previous" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="cf-preview-range-reason">{% endif %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-left"/></svg>Previous</button>{% if list.next %}<button class="btn btn-sm" type="submit" form="cf-preview-nav" name="page" value="{{ list.next }}" id="cf-preview-next">{% else %}<button class="btn btn-sm" type="button" id="cf-preview-next" aria-disabled="true" data-unavailable="prerequisite" aria-describedby="cf-preview-range-reason">{% endif %}Next<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-chevron-right"/></svg></button></div></div>{% endif %}
     </details>{% endif %}
     {% endif %}
     <p class="runs-facts cf-preview-facts">{% if preview.saved %}It tried what is saved now.{% elif preview.state == "finished" and not preview.stale %}It tried edits that are not saved.{% else %}Nothing was saved.{% endif %} By {{ run.actor }}{% if run.ended_at %}, ended {% local_time run.ended_at %} (<a id="cf-preview-run" href="{% url 'sync:run' run.pk %}">run {{ run.pk }}</a>). Shown for a day.{% else %}, on {% local_time run.queued_at %} (run {{ run.pk }}).{% endif %}</p>

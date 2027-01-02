@@ -1,6 +1,8 @@
 {% load static %}{% comment %}
-Preview this change (jobs spec, "Preview runs"), with the reason beside it
-while it is unavailable, as its description (UI-R-013). What it finds is in
+Preview this change (jobs spec, "Preview runs"): it sends the form as Save does,
+with the name by which the view tells them apart. The reason why it is
+unavailable is beside it (UI-R-013): the form can't be saved either, a Preview
+of this module is under way, or a credential is missing (data-lacking, which
+config-form.js goes back to once that Preview has ended). What it finds is in
 the panel at the end of the tab (sync/jobs/preview.html).
-{% endcomment %}<button class="btn" type="button" id="cf-preview"{% if preview_refused %} aria-disabled="true" data-unavailable="prerequisite"{% endif %} aria-describedby="cf-preview-reason-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-eye"/></svg>Preview this change</button>
-<span class="cf-preview-reason" id="cf-preview-reason" data-line-parts><span class="status-words"><span id="cf-preview-reason-outcome" data-line-part="outcome" role="status"></span><span id="cf-preview-reason-reason" data-line-part="reason">{{ preview_refused }}</span></span></span>
+{% endcomment %}{% firstof preview_busy preview_lacking as refused %}{% if form.stale %}{% with "Reload the page to preview again." as refused %}{% include "sync/modules/preview_button.html" %}{% endwith %}{% elif form.locked %}{% with form.locked as refused %}{% include "sync/modules/preview_button.html" %}{% endwith %}{% else %}{% include "sync/modules/preview_button.html" %}{% endif %}

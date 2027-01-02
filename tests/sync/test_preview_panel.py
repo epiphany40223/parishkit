@@ -1,15 +1,24 @@
 """The Preview panel of a module's pages (Sync UI spec, "Configuration form";
 #2214 task 9), against the planned modules."""
 
+import re
 from datetime import timedelta
+from functools import partial
 
 import pytest
+from django.utils import timezone
 
+from parishkit.sync import scheduler
 from parishkit.sync.jobs import panel, previews, queue
-from parishkit.sync.jobs.models import PreviewResult
+from parishkit.sync.jobs import views as jobs_views
+from parishkit.sync.jobs.models import PreviewDocument, PreviewResult, Run
 from parishkit.sync.modules import storage
+from parishkit.sync.modules import views as module_views
 
-from .planned_jobs import GROUPS
+from .planned_jobs import DOWNLOAD, GROUPS, turn_on
+from .runs_states import FakeLoop
+from .test_modules_table import SCRIPT, body, words
+from .test_modules_unions import sent
 
 pytestmark = [
     pytest.mark.django_db,
@@ -27,6 +36,14 @@ def rule(monkeypatch):
 
 
 @pytest.fixture
+def loop(monkeypatch):
+    """A scheduler that starts nothing."""
+    loop = FakeLoop()
+    monkeypatch.setattr(scheduler, "_loop", loop)
+    return loop
+
+
+@pytest.fixture
 def url(rule):
     """The rule's page."""
     return f"/modules/{GROUPS.module}/rules/{rule}/"
@@ -34,8 +51,6 @@ def url(rule):
 
 def ask(rule):
     """Ask for a Preview of an edit of that rule."""
-    from django.utils import timezone
-
     base = storage.record_base(GROUPS.module, rule)
     data = {**RULE, "notify": "office@example.org"}
     edit = storage.edit_record(GROUPS.module, "rules", rule, data, base=base)
@@ -56,15 +71,16 @@ def finish(run, **counts):
 def test_the_page_shows_no_panel_before_the_first(signed_in, url):
     """And the button can be used."""
     html = signed_in.get(url).content.decode()
-    assert 'id="cf-preview-h"' not in html
-    assert 'id="cf-preview" aria-describedby' in html
+    assert 'id="cf-preview-region-h"' not in html
+    button = re.search(r'<button[^>]*id="cf-preview"[^>]*>', html)[0]
+    assert 'type="submit" name="preview"' in button and "aria-disabled" not in button
 
 
 def test_the_page_shows_it_in_line_and_then_what_it_would_do(signed_in, rule, url):
     """What a module says is escaped."""
     run = ask(rule)
     html = signed_in.get(url).content.decode()
-    assert "Next in line" in html and "is still under way" in html
+    assert "Next in line" in html and "is under way" in html
     result = finish(run, added=1, unchanged=3)
     result.changes = [["Add", "<script>alert(1)</script>", "So it is"]]
     result.save()
@@ -116,3 +132,233 @@ def test_one_that_a_restart_ended_says_what_was_cut_off(signed_in, rule, url):
     html = signed_in.get(url).content.decode()
     assert f"ParishSoft download: {queue.PREVIEW_LEFT}" in html
     assert "Not started." not in html
+
+
+# ---- The button -------------------------------------------------------------
+
+
+def tell(client, url, press="cf-region", **changes):
+    """Press Preview on a page with these changes of its form."""
+    data = sent(body(client.get(url)), **changes) | {"preview": "1"}
+    return client.post(url, data, headers={**SCRIPT, "X-ParishKit-Region": press})
+
+
+def test_preview_tries_what_the_form_shows_and_saves_nothing(
+    signed_in, rule, url, loop
+):
+    """The answer is the form as it was sent, still not saved, and the panel."""
+    before = storage.newest(GROUPS.module).number
+    answer = tell(signed_in, url, notify="office@example.org")
+    html, run = body(answer), Run.objects.get()
+    assert answer.status_code == 200 and answer["X-ParishKit-Region"] == "cf-region"
+    assert words(answer) == "Asked for."
+    assert f'data-refused data-tried="{run.pk}"' in html
+    assert 'value="office@example.org"' in html and "Next in line" in html
+    assert f'data-busy="Your Preview of this module is under way (run {run.pk})' in html
+    assert re.search(r'id="cf-preview"[^>]* aria-disabled="true"', html)
+    assert (storage.newest(GROUPS.module).number, loop.woken) == (before, 1)
+    tried = PreviewDocument.objects.get()
+    assert tried.document["rules"][0]["notify"] == "office@example.org"
+    assert (run.actor, tried.record) == ("admin@example.org", rule)
+
+
+def test_a_preview_of_what_is_saved_leaves_no_edits_to_save(signed_in, url, loop):
+    """Leaving the page then asks nothing."""
+    html = body(tell(signed_in, url))
+    assert " data-tried=" in html and " data-refused" not in html
+
+
+def test_the_modules_own_settings_can_be_previewed(signed_in, rule, loop):
+    """Of no record, and its panel is on the module's page."""
+    page = f"/modules/{GROUPS.module}/"
+    html = body(tell(signed_in, page, leader_roles="Leader\nChair"))
+    tried = PreviewDocument.objects.get()
+    assert tried.record == "" and tried.document["leader_roles"] == ["Leader", "Chair"]
+    assert (
+        "Next in line" in html
+        and 'data-address="/modules/google-groups/preview/?record=&amp;page=1"' in html
+    )
+
+
+def test_a_new_record_is_previewed_and_added_under_one_id(
+    signed_in, loop, fake_module, monkeypatch
+):
+    """The id is the page's: a second Preview replaces the first, and after
+    Add the panel is on the record's page."""
+    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    add = f"/modules/{fake_module.name}/rules/new/"
+    html = body(tell(signed_in, add, group="choir@example.org"))
+    record = PreviewResult.objects.get().record
+    assert f'name="new_id" value="{record}"' in html and " data-refused" in html
+    assert f"?record={record}&amp;page=1" in html and "Next in line" in html
+    end_all()
+    data = sent(html)
+    head = {**SCRIPT, "X-ParishKit-Region": "cf-region"}
+    signed_in.post(add, data | {"preview": "1"}, headers=head)
+    assert PreviewResult.objects.get().record == record
+    end_all()
+    added = signed_in.post(add, data, headers=head)
+    html = body(added)
+    assert "Added as revision" in words(added)
+    assert f"/rules/{record}/" in html and "It tried what is saved now" in html
+    again = signed_in.post(add, data, headers=head)
+    assert again.status_code == 409 and "added already" in again.json()["message"]
+
+
+def end_all():
+    """Let every step that waits end well."""
+    while step := queue.start_next(timezone.now(), 1):
+        queue.finish(step, "succeeded", timezone.now())
+
+
+def test_an_id_that_sync_did_not_make_is_not_used(signed_in, rule, loop):
+    """A page's id is 32 digits; anything else gets a new one."""
+    for id_ in ("", "../x", "G" * 32, "a" * 33):
+        made = module_views.new_id_of({"new_id": id_})
+        assert made != id_ and re.fullmatch("[0-9a-f]{32}", made)
+    assert module_views.new_id_of({"new_id": "a" * 32}) == "a" * 32
+
+
+@pytest.mark.parametrize("page", ["", "rules/new/", "rules/{}/"])
+def test_problems_are_marked_in_words_for_a_preview(
+    signed_in, loop, fake_module, monkeypatch, page
+):
+    """As a save marks them, and nothing is queued."""
+    monkeypatch.setattr(previews, "missing_credential", lambda module: "")
+    name, rule = fake_module.name, {"group": "choir@example.org"}
+    record = storage.add_record(name, "rules", rule, actor=PAT)[1]
+    wrong = {"retries": "99"} if not page else {"group": ""}
+    answer = tell(signed_in, f"/modules/{name}/{page.format(record)}", **wrong)
+    html = body(answer)
+    assert answer.status_code == 400 and not Run.objects.exists()
+    assert words(answer) == module_views.NO_PREVIEW
+    assert "Fix this problem to preview" in html and 'aria-invalid="true"' in html
+
+
+def test_a_preview_of_an_old_page_is_refused(signed_in, rule, url, loop):
+    """It names who saved since, and both buttons need a reload."""
+    data = sent(body(signed_in.get(url))) | {"preview": "1"}
+    base = storage.record_base(GROUPS.module, rule)
+    now = {**RULE, "notify": "records@example.org"}
+    storage.save_record(GROUPS.module, "rules", rule, now, actor=PAT, base=base)
+    head = {**SCRIPT, "X-ParishKit-Region": "cf-region"}
+    answer = signed_in.post(url, data, headers=head)
+    html = body(answer)
+    assert answer.status_code == 409 and not Run.objects.exists()
+    assert words(answer) == "No Preview: this page is out of date."
+    assert "Reload the page to preview again." in html and PAT in html
+
+
+def test_a_press_is_refused_in_words(signed_in, rule, url, loop, monkeypatch, settings):
+    """Another's Preview is under way, the settings are too large, there is no
+    scheduler, or an update installs: the line says so, and nothing is queued."""
+    ask(rule)
+    for words_, status in (
+        (f"{PAT}'s Preview of this module is under way", 409),
+        (previews.TOO_LARGE, 409),
+        (jobs_views.NOT_HERE, 409),
+        ("update", 503),
+    ):
+        answer = tell(signed_in, url)
+        assert answer.status_code == status
+        assert words_ in answer.json()["message"]
+        assert Run.objects.count() == 1
+        if words_ == previews.TOO_LARGE:
+            monkeypatch.setattr(scheduler, "_loop", None)
+        elif words_ == jobs_views.NOT_HERE:
+            settings.SYNC_MAINTENANCE_FILE.touch()
+        else:
+            monkeypatch.setattr(previews, "PREVIEW_DOCUMENT_BYTES", 10)
+
+
+# ---- The panel's own reads --------------------------------------------------
+
+
+def read(client, rule, **query):
+    """The panel, as it reads itself."""
+    headers = {"X-ParishKit-Region": panel.REGION, "X-ParishKit-Read": "passive"}
+    url = f"/modules/{GROUPS.module}/preview/"
+    return client.get(url, {"record": rule, **query}, headers=headers)
+
+
+def test_the_panel_reads_itself_and_opens_no_credential(
+    signed_in, rule, url, monkeypatch
+):
+    """Nothing in an answer differs each time, or it would be drawn again."""
+
+    def never(*args):
+        """No slot is asked for."""
+        raise AssertionError("a credential was opened")
+
+    assert b"data-cf-preview-state" in read(signed_in, rule).content
+    run = ask(rule)
+    monkeypatch.setattr(previews, "missing_credential", never)
+    first, second = read(signed_in, rule), read(signed_in, rule)
+    assert first["X-ParishKit-Region"] == panel.REGION
+    strip = partial(re.sub, r'name="csrfmiddlewaretoken" value="[^"]+"', "")
+    assert strip(body(first)) == strip(body(second))
+    assert "data-said" not in body(first)
+    finish(run, added=14, unchanged=3)
+    html = body(read(signed_in, rule))
+    assert 'data-busy=""' in html
+    assert 'data-said="The Preview has finished. Adds\xa014, 3\xa0unchanged."' in html
+    assert signed_in.get("/modules/no-such/preview/").status_code == 404
+
+
+def test_the_list_has_pages_and_the_panel_stays_on_one(signed_in, rule):
+    """50 changes each, and a page past the end is the last one."""
+    result = finish(ask(rule), added=120)
+    result.changes = [["Add", f"person-{n}@example.org", ""] for n in range(120)]
+    result.save()
+    for page, first, last, buttons, shown in (
+        (1, 1, 50, 1, 1),
+        (2, 51, 100, 2, 2),
+        (3, 101, 120, 1, 3),
+        (9, 101, 120, 1, 3),
+        ("x", 1, 50, 1, 1),
+    ):
+        html = body(read(signed_in, rule, page=page))
+        assert f"{first}–{last} of 120" in html
+        assert f"person-{first - 1}@" in html and f"person-{last}@" not in html
+        assert html.count('type="submit" form="cf-preview-nav"') == buttons
+        assert f"record={rule}&amp;page={shown}" in html
+
+
+def test_cancel_answers_with_the_panel(signed_in, rule, loop):
+    """One in line ends at once, and the heading has the focus."""
+    run = ask(rule)
+    headers = {**SCRIPT, "X-ParishKit-Region": panel.REGION}
+    answer = signed_in.post(
+        f"/runs/{run.pk}/cancel/", {"started": "no"}, headers=headers
+    )
+    html = body(answer)
+    assert words(answer) == f"Run {run.pk} was cancelled."
+    assert answer["X-ParishKit-Region"] == panel.REGION
+    assert "The Preview was cancelled" in html and "data-inplace-focus" in html
+
+
+def test_cancel_asks_again_about_one_that_has_started(signed_in, rule, loop):
+    """With the words that are true now, in the panel."""
+    run = ask(rule)
+    queue.start_next(run.queued_at, 1)
+    headers = {**SCRIPT, "X-ParishKit-Region": panel.REGION}
+    answer = signed_in.post(
+        f"/runs/{run.pk}/cancel/", {"started": "no"}, headers=headers
+    )
+    html = body(answer)
+    assert answer.status_code == 409 and "It has started meanwhile." in html
+    assert (
+        f'id="cf-preview-again-dialog-{run.pk}"' in html and "data-dialog-show" in html
+    )
+    assert 'data-opened-by="cf-preview-region-h"' in html
+
+
+def test_cancel_of_another_run_never_answers_with_a_panel(signed_in, loop):
+    """Only a Preview has one."""
+    turn_on(DOWNLOAD, GROUPS)
+    run = queue.run_now(GROUPS, PAT, timezone.now())
+    headers = {**SCRIPT, "X-ParishKit-Region": panel.REGION}
+    answer = signed_in.post(
+        f"/runs/{run.pk}/cancel/", {"started": "no"}, headers=headers
+    )
+    assert "X-ParishKit-Region" not in answer

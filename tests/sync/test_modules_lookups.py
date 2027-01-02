@@ -142,7 +142,7 @@ def told(response):
 
 def poll_address(response):
     """Where an answer says to ask again."""
-    found = re.search(r'data-poll="([^"]+)"', body(response))
+    found = re.search(r'data-poll="([^"]+/check/[^"]*)"', body(response))
     return found[1].replace("&amp;", "&") if found else None
 
 

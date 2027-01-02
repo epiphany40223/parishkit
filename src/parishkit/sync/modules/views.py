@@ -31,6 +31,7 @@ from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.timesince import timesince
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import (
     require_http_methods,
     require_POST,
@@ -67,6 +68,8 @@ TABLE = "sync/modules/table.html"
 CHECK = "sync/modules/check_state.html"
 CHECK_PROGRESS = "sync/modules/check_progress.html"
 PICKER_STATE = "sync/modules/picker_state.html"
+# The name of the form's second button, which previews instead of saving.
+PREVIEW = "preview"
 
 ROWS = ("25", "50", "100", "all")
 SYSTEM_NAME = "ParishKit Sync"
@@ -81,6 +84,7 @@ STATUS = {
     "maintenance": 503,
 }
 REFUSED = "Not saved: fix the problems shown, then save again."
+NO_PREVIEW = "No Preview: fix the problems shown, then preview again."
 
 
 # ---- Loading ---------------------------------------------------------------
@@ -168,9 +172,26 @@ def who(name: str) -> str:
 # ---- Refusals ----------------------------------------------------------------
 
 
-def refusal(request, error: storage.Refused):
-    """Answer a change storage refused: JSON for the in-place helper (shown
-    on the control's status line), a page for a browser posting itself.
+def worded(message: str, previewing: bool) -> str:
+    """A refusal's words, which speak of a save, as Preview says them."""
+    return message.replace("Not saved:", "No Preview:", 1) if previewing else message
+
+
+def unfixed(previewing: bool) -> str:
+    """The status line of a form with problems in it."""
+    return NO_PREVIEW if previewing else REFUSED
+
+
+def new_id_of(post) -> str:
+    """The id that an Add page was opened with, or one made now."""
+    sent = post.get("new_id", "")
+    return sent if re.fullmatch("[0-9a-f]{32}", sent) else schema.new_id()
+
+
+def refusal(request, error: storage.Refused, previewing: bool = False):
+    """Answer a change storage refused, or a Preview of it: JSON for the
+    in-place helper (shown on the control's status line), a page for a browser
+    posting itself.
 
     Out of date names who saved last and how long ago (UI-R-004): the
     helper's status line is text, so a clock time there would be in the
@@ -178,7 +199,7 @@ def refusal(request, error: storage.Refused):
     """
     if error.code == "maintenance":
         return maintenance.refusal(request)
-    message = error.message
+    message = worded(error.message, previewing)
     if isinstance(error, storage.OutOfDate):
         message = (
             f"{message} {who(error.who)} saved a change {ago(error.when)}. "
@@ -431,13 +452,18 @@ def form(
     keys: dict | None = None,
     manifest: Manifest,
     picks: dict | None = None,
+    previewing: bool = False,
+    tried: int | None = None,
+    unchanged: bool = False,
 ) -> dict:
     """One generated form's state: its fields and their marks, the revision
     token it carries (``base``), and whether it was refused, is out of date
     (``stale``, naming who saved and when) or ``locked`` (with the reason
     Save is unavailable). ``keys`` are a refused form's list items
     (``forms.parse``), and ``picks`` what was chosen on it
-    (``pickers.sent``)."""
+    (``pickers.sent``). ``previewing`` says that Preview was pressed and not
+    Save, and ``tried`` is the run that tries what the form shows, which may
+    be ``unchanged`` from what is saved."""
     uses = [*schema.references_in(values, node), *schema.references_in(document, tree)]
     with references.naming(uses):
         found = forms.fields(node, values, keys=keys)
@@ -451,10 +477,12 @@ def form(
         "problems": len(summary) + len(marks.general),
         "action": action,
         "base": base,
-        "refused": refused,
+        "refused": refused and not unchanged,
         "stale": {"who": who(stale.who), "when": stale.when} if stale else None,
         "locked": locked,
         "new": new,
+        "previewing": previewing,
+        "tried": tried,
     }
 
 
@@ -470,10 +498,29 @@ def preview_part(request, name: str, record: str = "") -> dict:
     found, where they are shown."""
     if not draws_the_form(request, name):
         return {}
-    return {
-        "preview_refused": runs.preview_refusal(name),
-        "preview": runs.preview(name, record),
-    }
+    lacking = runs.preview_lacking(name)
+    return runs.preview(name, record, actor(request)) | {"preview_lacking": lacking}
+
+
+@never_cache
+@require_safe
+def preview_panel(request, name):
+    """The Preview panel of a record, or of the module's own settings, for its
+    reads of itself and for its pages. It opens no credential."""
+    try:
+        registry.get(name)
+    except registry.UnknownModule:
+        raise Http404 from None
+    page = number(request.GET.get("page")) or 1
+    return runs.preview_answer(request, name, request.GET.get("record", ""), page)
+
+
+def previewed(request, edit: storage.Edit, again):
+    """Ask for a Preview of what the form shows (``edit``) and show the form
+    as it was sent, which is saved as little as before, with the panel."""
+    run = runs.start_preview(edit, actor(request))
+    unchanged = runs.tries_what_is_saved(run)
+    return again(200, "Asked for.", tried=run.pk, unchanged=unchanged)
 
 
 DAMAGED_LOCK = (
@@ -1081,6 +1128,8 @@ def new_context(request, loaded, collection, *, source=None, state=None):
         state["source_base"] = storage.record_base(
             name, source["id"], loaded.revision.number
         )
+    if state is not None:
+        state.setdefault("new_id", schema.new_id())
     title = f"New {node.item.title.lower()}"
     return {
         "title": title,
@@ -1098,7 +1147,7 @@ def new_context(request, loaded, collection, *, source=None, state=None):
         "form": state,
         "readonly": [] if loaded.damage else None,
         "unavailable": locked,
-        "preview_refused": runs.preview_refusal(name),
+        **(preview_part(request, name, state["new_id"]) if state else {}),
         "url": request.get_full_path(),
     }
 
@@ -1235,7 +1284,8 @@ def every_problem(loaded: Loaded, document: dict, wrong: dict, part: str = "") -
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def module_page(request, name):
-    """A module's page; a POST saves its module-level settings."""
+    """A module's page; a POST saves its module-level settings, or asks for a
+    Preview of them."""
     loaded = load(name)
     if request.method != "POST":
         tab = tab_of(request, ("schedule", "history"))
@@ -1255,6 +1305,7 @@ def module_page(request, name):
     part = forms.parse(loaded.tree, request.POST, stored, keys=keys)
     picks = pickers.sent(name, request.POST)
     action = reverse("sync:module", args=[name])
+    previewing = PREVIEW in request.POST
 
     def refused(status, words, **outcome):
         """The page again with the submitted values and the refusal."""
@@ -1268,6 +1319,7 @@ def module_page(request, name):
             keys=keys,
             manifest=loaded.manifest,
             picks=picks,
+            previewing=previewing,
             **outcome,
         )
         return answer(
@@ -1281,17 +1333,21 @@ def module_page(request, name):
     if wrong := pickers.unknown(loaded.tree, part, keys, picks):
         document = {**schema.fields_of(loaded.document), **part}
         wrong = every_problem(loaded, document, wrong)
-        return refused(400, REFUSED, errors=wrong, document=document)
+        return refused(400, unfixed(previewing), errors=wrong, document=document)
     try:
+        if previewing:
+            edit = storage.edit_module(name, part, base=base or 0, keys=keys)
+            return previewed(request, edit, refused)
         revision = storage.save(
             name, part, actor=actor(request), base=base or 0, keys=keys
         )
     except storage.OutOfDate as error:
-        return refused(409, error.message, stale=error)
+        return refused(409, worded(error.message, previewing), stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors, document=error.document)
+        marks = {"errors": error.errors, "document": error.document}
+        return refused(400, unfixed(previewing), **marks)
     except storage.Refused as error:
-        return refusal(request, error)
+        return refusal(request, error, previewing)
     pickers.remember(loaded.tree, part, picks)
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(action, status=303)
@@ -1334,7 +1390,7 @@ def module_reset(request, name):
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def record_page(request, name, collection, record_id):
-    """A record's page; a POST saves the record."""
+    """A record's page; a POST saves the record, or asks for a Preview of it."""
     loaded = load(name)
     if request.method != "POST":
         context = record_context(
@@ -1356,6 +1412,7 @@ def record_page(request, name, collection, record_id):
     part = forms.parse(node.item, request.POST, then or record, keys=keys)
     picks = pickers.sent(name, request.POST)
     url = reverse("sync:record", args=[name, collection, record_id])
+    previewing = PREVIEW in request.POST
 
     def refused(status, words, **outcome):
         """The page again with the submitted values and the refusal."""
@@ -1370,6 +1427,7 @@ def record_page(request, name, collection, record_id):
             keys=keys,
             manifest=loaded.manifest,
             picks=picks,
+            previewing=previewing,
             **outcome,
         )
         return answer(
@@ -1385,23 +1443,20 @@ def record_page(request, name, collection, record_id):
         records[index] = {**part, "id": record_id}
         document = {**loaded.document, collection: records}
         wrong = every_problem(loaded, document, wrong, f"{collection}.{index}.")
-        return refused(400, REFUSED, errors=wrong, document=document)
+        return refused(400, unfixed(previewing), errors=wrong, document=document)
+    which = (name, collection, record_id, part)
+    shown = {"base": base or 0, "keys": keys}
     try:
-        revision = storage.save_record(
-            name,
-            collection,
-            record_id,
-            part,
-            actor=actor(request),
-            base=base or 0,
-            keys=keys,
-        )
+        if previewing:
+            return previewed(request, storage.edit_record(*which, **shown), refused)
+        revision = storage.save_record(*which, actor=actor(request), **shown)
     except storage.OutOfDate as error:
-        return refused(409, error.message, stale=error)
+        return refused(409, worded(error.message, previewing), stale=error)
     except storage.Invalid as error:
-        return refused(400, REFUSED, errors=error.errors, document=error.document)
+        marks = {"errors": error.errors, "document": error.document}
+        return refused(400, unfixed(previewing), **marks)
     except storage.Refused as error:
-        return refusal(request, error)
+        return refusal(request, error, previewing)
     pickers.remember(node.item, part, picks)
     if not inplace.is_script_request(request):
         return HttpResponseRedirect(url, status=303)
@@ -1417,8 +1472,9 @@ def record_page(request, name, collection, record_id):
 @require_http_methods(["GET", "HEAD", "POST"])
 def record_new(request, name, collection):
     """Add a record: the form with its defaults, or Duplicate's copy
-    (``?from=<id>``); a POST adds it under a new id, and the page becomes
-    the new record's (the helper puts its address in the bar)."""
+    (``?from=<id>``); a POST adds it under the id that the page was opened
+    with, and the page becomes the new record's (the helper puts its address in
+    the bar), or asks for a Preview of it under that id."""
     loaded = load(name)
     node = collection_node(loaded, collection)
     source_id = (
@@ -1454,20 +1510,11 @@ def record_new(request, name, collection):
     wrong = pickers.unknown(node.item, part, keys, picks)
     records = storage.items_of(loaded.document, collection)
     prefix = f"{collection}.{len(records)}."
-    try:
-        if wrong:
-            records = [*records, {**part, "id": schema.new_id()}]
-            document = {**schema.fields_of(loaded.document), collection: records}
-            marks = every_problem(loaded, document, wrong, prefix)
-            raise storage.Invalid(marks, {}, document=document)
-        revision, record_id = storage.add_record(
-            name,
-            collection,
-            part,
-            actor=actor(request),
-            source=(source_id, source_base or 0) if source else None,
-        )
-    except storage.Invalid as error:
+    previewing = PREVIEW in request.POST
+    new_id = new_id_of(request.POST)
+
+    def again(status, words, **outcome):
+        """The page again with the submitted values and the refusal."""
         state = form(
             node.item,
             part,
@@ -1475,24 +1522,44 @@ def record_new(request, name, collection):
             base=None,
             tree=loaded.tree,
             prefix=prefix,
-            errors=error.errors,
-            document=error.document,
             refused=True,
             new=True,
             keys=keys,
             manifest=loaded.manifest,
             picks=picks,
+            previewing=previewing,
+            **outcome,
         )
-        state["source_base"] = source_base
+        state |= {"source_base": source_base, "new_id": new_id}
         return answer(
             request,
             loaded,
             new_context(request, loaded, collection, source=source, state=state),
-            status=400,
-            status_text=REFUSED,
+            status=status,
+            status_text=words,
         )
+
+    try:
+        if wrong:
+            records = [*records, {**part, "id": new_id}]
+            document = {**schema.fields_of(loaded.document), collection: records}
+            marks = every_problem(loaded, document, wrong, prefix)
+            raise storage.Invalid(marks, {}, document=document)
+        which = {
+            "record_id": new_id,
+            "source": (source_id, source_base or 0) if source else None,
+        }
+        if previewing:
+            edit = storage.edit_new(name, collection, part, **which)
+            return previewed(request, edit, again)
+        revision, record_id = storage.add_record(
+            name, collection, part, actor=actor(request), **which
+        )
+    except storage.Invalid as error:
+        marks = {"errors": error.errors, "document": error.document}
+        return again(400, unfixed(previewing), **marks)
     except storage.Refused as error:
-        return refusal(request, error)
+        return refusal(request, error, previewing)
     pickers.remember(node.item, part, picks)
     url = reverse("sync:record", args=[name, collection, record_id])
     if not inplace.is_script_request(request):

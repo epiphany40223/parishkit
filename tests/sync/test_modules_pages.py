@@ -372,7 +372,7 @@ def test_the_pages_need_a_signed_in_administrator(client):
 def test_the_module_page_renders_every_editable_kind(signed_in):
     """Text, numbers, On/Off, a choice, a list of scalars and a nested
     group, each with its title, help and error line; Save is unavailable
-    until something changes; Preview says why it isn't there yet."""
+    until something changes; Preview sends the same form."""
     storage.save(
         NAME,
         {"keywords": ["alpha", "beta"], "report_to": "office@example.org"},
@@ -397,7 +397,7 @@ def test_the_module_page_renders_every_editable_kind(signed_in):
     assert 'name="cfg:options.tone"' in body
     assert f'name="base" value="{storage.module_base(NAME)}"' in body
     assert 'data-reason-prerequisite="No changes to save."' in body
-    assert "Previews arrive in a later version of Sync." in body
+    assert 'name="preview" value="1" id="cf-preview"' in body
     assert 'name="cfg:rules' not in body  # records are edited on their own pages
     assert inline_parts(body) == []
 

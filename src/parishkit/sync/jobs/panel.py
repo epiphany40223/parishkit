@@ -5,18 +5,62 @@ settings, would do, or how far it is.
 It names people. ``previews.shown`` lets go of it a day after its end.
 """
 
-from parishkit.sync import maintenance
+from urllib.parse import urlencode
+
+from django.urls import reverse
+from django.utils import timezone
+
+from parishkit.sync import inplace, maintenance
 from parishkit.sync.modules import storage
+from parishkit.sync.modules.views import actor as actor_of
 
 from . import catalog, previews, views
 from .models import ACTIVE, State
 
+TEMPLATE = "sync/jobs/preview.html"
+REGION = "cf-preview-region"
 # How many changes a page of the list has.
 PAGE = 50
 FINISHED = ("Finished", "success", "ok")
 OUT_OF_DATE = ("Out of date", "warning", "warning")
 # How each count is said in the headline.
 COUNTS = (("added", "adds"), ("removed", "removes"), ("updated", "changes"))
+
+
+def context(module: str, record: str, actor: str, now, *, page: int = 1) -> dict:
+    """What the template draws: the panel, whose Preview of this module is
+    under way, for the page's button, and where the panel reads itself again."""
+    shown = panel(module, record, now, page=page)
+    here = shown["list"]["page"] if shown and "list" in shown else 1
+    path = reverse("sync:module-preview", args=[module])
+    query = urlencode({"record": record, "page": here})
+    return {
+        "preview": shown,
+        "preview_busy": previews.busy(module, actor),
+        "preview_path": path,
+        "preview_url": f"{path}?{query}",
+        "preview_record": record,
+        "updating": maintenance.active(),
+    }
+
+
+def answer(request, module, record, *, page=1, run=None, status=200, status_text=None):
+    """The panel alone: for its own reads, a page of its list, and Cancel of
+    ``run``. The heading has the focus if Cancel is gone. Refused with
+    ``status``, it asks about the run again."""
+    found = context(module, record, actor_of(request), timezone.now(), page=page)
+    if run is not None:
+        found["to_heading"] = not (found["preview"] or {}).get("can_cancel")
+        if status != 200:
+            found["ask"] = views.described(run, catalog.entries(), found["updating"])
+    return inplace.respond(
+        request,
+        TEMPLATE,
+        found,
+        regions={REGION: TEMPLATE},
+        status=status,
+        status_text=status_text,
+    )
 
 
 def panel(module: str, record: str, now, *, page: int = 1) -> dict | None:
@@ -26,7 +70,7 @@ def panel(module: str, record: str, now, *, page: int = 1) -> dict | None:
         return None
     each = views.described(result.run, catalog.entries(), maintenance.active())
     steps = each["steps"]
-    found = {"result": result, "each": each}
+    found = {"result": result, "each": each, "can_cancel": each["can_cancel"]}
     if result.run.ended_at is None:
         number = next(
             (n for n, step in enumerate(steps) if step["step"].state in ACTIVE), 0
@@ -50,15 +94,20 @@ def panel(module: str, record: str, now, *, page: int = 1) -> dict | None:
             "own": own,
             # A person cancelled it in line: there is nothing more to say.
             "never": result.run.cancel_at and not result.run.started_at,
+            "said": "The Preview was cancelled."
+            if result.run.cancel_at
+            else "The Preview couldn't finish.",
         }
     saved = previews.current_mark(module, record) == result.mark
     stale = not saved and changed_since(module, record, result.number)
+    would = headline(own["step"].counts, len(result.changes) + result.dropped)
     return found | {
         "state": "finished",
+        "said": f"The Preview has finished. {would}.",
         "badge": OUT_OF_DATE if stale else FINISHED,
         "saved": saved,
         "stale": stale,
-        "headline": headline(own["step"].counts, len(result.changes) + result.dropped),
+        "headline": would,
         "errors": numbered(own["step"].counts.get("errors", 0), "error"),
         "summary": own["step"].summary,
         "list": listed(result, page),
@@ -101,6 +150,7 @@ def listed(result, page: int) -> dict:
     last = min(first + PAGE, total)
     which = "The first" if result.dropped else "The"
     return {
+        "page": page,
         "rows": result.changes[first:last],
         "heading": f"{which} {numbered(total, 'change')}"
         if total > 1
