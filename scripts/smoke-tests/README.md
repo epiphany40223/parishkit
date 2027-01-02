@@ -150,6 +150,24 @@ and shows the tenant and client IDs shortened. A failure prints Microsoft's
 error code and, for permission or mailbox problems, what to fix. Uses only
 `requests`, so no optional dependency group is needed.
 
+## Gmail with permission to send only (sends one message)
+
+`gmail-send-only.py` sends one short message through the Gmail API, as ParishKit
+Sync will. The command-line tools don't use this way; theirs is
+`google-workspace-email.py`. It needs the Gmail API turned on in the service
+account's Google Cloud project, and domain-wide delegation for
+`https://www.googleapis.com/auth/gmail.send`:
+
+```sh
+scripts/smoke-tests/gmail-send-only.py \
+  --service-account-file /opt/parishkit/credentials/google-service-account.json \
+  --mailbox no-reply@example.org --to you@example.org --send
+```
+
+Without `--send` it only shows what it would do. Add `--bcc` with a second address
+of yours to see that the first one's copy doesn't name it. A failure says what to
+fix, and never names the key or an address.
+
 ## Constant Contact (read-only)
 
 ```sh

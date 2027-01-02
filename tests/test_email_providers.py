@@ -440,6 +440,41 @@ def test_google_workspace_default_factory_gets_the_tls_context(monkeypatch):
     _assert_verifying(kwargs.get("context"))
 
 
+def test_google_workspace_connects_and_asks_as_ever(monkeypatch, tmp_path):
+    """What the CLI tools have had all along: Gmail's SMTP server, the scope
+    for it, and a connection that is given a TLS context and nothing else. So
+    it has no time limit, which is known (#2468) and not changed unseen."""
+    asked, opened = [], []
+
+    def load(path, **kwargs):
+        """Keep what the credentials are loaded with."""
+        asked.append(kwargs)
+        return _ValidCredentials()
+
+    def stop(self, *args, **kwargs):
+        """Keep what the connection is opened with, and go no further."""
+        opened.append((args, set(kwargs)))
+        raise OSError("stopped before connecting")
+
+    monkeypatch.setattr(
+        "parishkit.email.google_workspace.load_service_account_credentials", load
+    )
+    monkeypatch.setattr(smtplib.SMTP_SSL, "__init__", stop)
+    config = {
+        "provider": "google-workspace",
+        "service_account_file": str(tmp_path / "service.json"),
+        "delegated_user": "user@example.org",
+    }
+    provider = provider_from_config(config)
+    assert type(provider) is GoogleWorkspaceSMTPProvider
+    with pytest.raises(ConfigError, match="^SMTP delivery failed: stopped before"):
+        provider.send(_email())
+    assert asked == [
+        {"scopes": ["https://mail.google.com/"], "subject": "user@example.org"}
+    ]
+    assert opened == [(("smtp.gmail.com", 465), {"context"})]
+
+
 def test_google_workspace_config_requires_key_and_user(monkeypatch, tmp_path):
     """from_config needs a service account file and delegated user, and rejects a
     non-integer smtp_port."""

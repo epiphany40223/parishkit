@@ -81,6 +81,26 @@ Used by the [ministry rosters](../ministry-rosters/spec.md) module.
   with `dry_run`, only builds it. The core service (#2214) chooses the
   provider and passes credentials as values from the credential store,
   never files.
+- **Google Workspace** (`parishkit.email.gmail_api.GmailProvider`): the Gmail
+  API's `messages.send`, as the mailbox that the service account acts as. It
+  needs the Gmail API turned on, and domain-wide delegation for `gmail.send`
+  alone, with which a key can send as a mailbox of the domain but read none.
+  - It is a back-end of its own beside `google_workspace`, which the CLI tools
+    keep. That one goes by SMTP, which needs a permission that opens every
+    mailbox and a port that some hosting companies block, and it has no time
+    limit.
+  - **One try within 30 seconds,** the request for a token included: a timer
+    ends the connection. Only finding Google's addresses (DNS) has no limit of
+    ours. Nothing waits and nothing is tried again, but for a token that Google
+    no longer accepts, which is renewed once. The caller decides the rest.
+  - **Every failure is a `GmailError`** with a fixed text and a `code`, without
+    an address, the key, or a word of Google's. `perhaps_sent` is true only for
+    `delivery_unknown`: the request may have left, and no clear answer came (a
+    lost connection, 408 or any 5xx). In every other case the message was not
+    sent. `throttled` has `retry_after`.
+  - Google learns of hidden recipients from a `Bcc` header, which it takes out
+    of what people get. A message may have about 3.5 MB.
+  - Smoke test: `scripts/smoke-tests/gmail-send-only.py`.
 - **Microsoft 365** (`parishkit.email.ms365.MS365Provider`): Graph
   `sendMail` as the sender's mailbox, with an app-only token from the
   client-credentials flow (plain HTTPS, no Microsoft library). The app needs
@@ -109,7 +129,9 @@ failures, low disk, update outcomes) at a configured minimum level.
 - **Interface:** `parishkit.notify.base.Notifier` sends one plain-text
   message and raises on failure; it names its service and destination for
   diagnostics, never a secret. The Slack back-end is
-  `parishkit.notify.slack.SlackNotifier` (bot token and channel).
+  `parishkit.notify.slack.SlackNotifier` (bot token and channel). An optional
+  `timeout` limits each wait for Slack; without one it is `slack_sdk`'s
+  default, as for the CLI tools.
 - **CLI tools:** their Slack notifications now go through this interface
   (`parishkit.logging.NotifierLogHandler`) with unchanged behavior: same
   options and levels, same message text, same failure warning. The minimum
@@ -125,6 +147,8 @@ failures, low disk, update outcomes) at a configured minimum level.
 
 ## Rejected approaches
 
+- **Gmail by SMTP for Sync:** see [Mail](#mail). The old permission stays with
+  the CLI tools until they are retired (#2227).
 - **Extracting FileUpload from Stewardship's `backup_drive.py`:** it would
   move production backup code and its timeout and budget handling into
   shared code, which needs byte-identical equivalence work and Stewardship

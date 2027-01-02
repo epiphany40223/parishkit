@@ -571,6 +571,11 @@ provider-neutral interface.
   does not send through this provider: it sends everything through the
   Workspace SMTP relay
   ([Sending through the Workspace SMTP relay](../stewardship/background-processing/spec.md#sending-through-the-workspace-smtp-relay)).
+- **`gmail_api`**: sends through the Gmail API with permission to send only
+  (scope `https://www.googleapis.com/auth/gmail.send`), for ParishKit Sync
+  ([its rules](../sync/providers/spec.md#mail)). `provider_from_config` doesn't
+  offer it, so the command-line tools never use it, and neither does
+  Stewardship.
 - **`ms365`**: accepted as configuration today but a placeholder — real sending
   raises `ConfigError`; only dry-run works. (Illustrates the intended pattern for
   adding providers.)
