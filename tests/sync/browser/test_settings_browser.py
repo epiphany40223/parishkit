@@ -21,6 +21,7 @@ from .conftest import (
     PAGESHOW,
     axe_violations,
     back_from_cache,
+    refill,
     visit,
     where,
 )
@@ -795,42 +796,28 @@ def test_save_follows_fields_refilled_as_the_page_shows(settings_page, app, sect
     visit(page, app.url(url))
     button = page.locator(f"#{save}")
     expect(button).to_have_attribute("aria-disabled", "true")
-    page.evaluate(
-        """([id, value]) => {
-          document.getElementById(id).value = value;
-          window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: false}));
-        }""",
-        [field, value],
-    )
+    refill(page, f"#{field}", value)
     expect(button).not_to_have_attribute("aria-disabled", "true")
 
 
-@pytest.mark.parametrize("section", ["parish", "logs"])
-def test_coming_back_to_an_unsaved_change_can_save_it(settings_page, app, section):
-    """Left through the browser's prompt and come back to, a section shows
-    the change (Chromium refills it) and Save is available; where a browser
-    shows the saved value instead, Save has nothing to save."""
+def test_an_unknown_time_zone_is_asked_for_and_saved_at_once(settings_page, app):
+    """With a saved zone that the server doesn't know, the select shows no
+    zone as if it were the saved one; the first of the list can be chosen and
+    saved straight away (#4512)."""
     page = settings_page
-    url, field, value, save = REFILLED[section]
-    visit(page, app.url(url))
-    control = page.locator(f"#{field}")
-    saved = control.input_value()
-    if section == "parish":
-        control.select_option(value)
-    else:
-        control.fill(value)
-    page.once("dialog", lambda dialog: dialog.accept())
-    page.locator(NAV).get_by_role("link", name="Coming later").click()
-    expect(page).to_have_url(app.url(LATER))
-    page.go_back()
-    expect(page).to_have_url(app.url(url))
-    button = page.locator(f"#{save}")
-    if page.context.browser.browser_type.name == "chromium":
-        expect(control).to_have_value(value)
-    if control.input_value() == saved:
-        expect(button).to_have_attribute("aria-disabled", "true")
-    else:
-        expect(button).not_to_have_attribute("aria-disabled", "true")
+    CoreSettings.objects.update(timezone="America/Nowhere")
+    visit(page, app.url(PARISH))
+    select = page.locator("#s-tz")
+    button = page.locator("#timezone-save")
+    expect(select.locator("option:checked")).to_have_text("Choose the time zone")
+    expect(button).to_have_attribute("aria-disabled", "true")
+    select.select_option("America/New_York")
+    expect(button).not_to_have_attribute("aria-disabled", "true")
+    button.click()
+    expect(page.locator("#timezone-region")).to_contain_text("Saved. Schedules run in")
+    expect(select).to_have_value("America/New_York")
+    expect(select.locator('option[value=""]')).to_have_count(0)
+    assert CoreSettings.load().timezone == "America/New_York"
 
 
 def test_a_section_is_read_only_while_its_save_is_out(settings_page, app):

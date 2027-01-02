@@ -25,7 +25,7 @@ focus (data-inplace-focus) once nothing is left to confirm.
       <p class="small">Print it on the server with <code>{{ key.command }}</code></p>
     </div>
     {% endfor %}
-    <form class="escrow-form" method="post" action="{% url 'sync:escrow-confirm' %}" novalidate data-inplace data-inplace-region="escrow-region" data-inplace-working="Confirming…">
+    <form class="escrow-form" method="post" autocomplete="off" action="{% url 'sync:escrow-confirm' %}" novalidate data-inplace data-inplace-region="escrow-region" data-inplace-working="Confirming…">
       {% csrf_token %}
       {% for key in escrow_keys %}<input type="hidden" name="key" value="{{ key.key_id }}/{{ key.fingerprint }}">{% endfor %}
       {% if escrow_stale %}

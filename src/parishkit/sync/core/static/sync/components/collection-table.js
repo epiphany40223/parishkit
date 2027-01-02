@@ -90,10 +90,10 @@
       attributes: true,
       attributeFilter: ["data-unavailable", "data-maintenance"]
     });
-    window.addEventListener("pageshow", function (event) {
-      if (event.persisted) {
-        paintAll(document); // UI-R-013: checked again from the back/forward cache
-      }
+    // UI-R-013: checked again from the back/forward cache, and on a page loaded
+    // anew, where the browser may tick rows after this script ran (#4510).
+    window.addEventListener("pageshow", function () {
+      paintAll(document);
     });
   }
 

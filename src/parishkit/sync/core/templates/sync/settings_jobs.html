@@ -5,7 +5,7 @@ than one job at a time is unavailable, with the reason (UI-R-013), on a server
 with too little memory: settings.js keeps such a choice from being made, and
 what was chosen before stays.
 {% endcomment %}
-<form method="post" action="{% url 'sync:settings-jobs' %}" novalidate data-inplace data-inplace-region="jobs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
+<form method="post" autocomplete="off" action="{% url 'sync:settings-jobs' %}" novalidate data-inplace data-inplace-region="jobs-region" data-settings-form{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
   {% include "sync/settings_notices.html" with what="the job settings" reload=True %}

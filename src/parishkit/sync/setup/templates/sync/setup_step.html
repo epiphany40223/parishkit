@@ -40,7 +40,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         <nav aria-label="Setup steps">{% include "sync/setup_steplist.html" %}</nav>
       </details>
 
-      <form method="post" novalidate data-wizard-form{% if errors or stale and step != "finish" %} data-unsaved{% endif %}>
+      <form method="post" autocomplete="off" novalidate data-wizard-form{% if errors or stale and step != "finish" %} data-unsaved{% endif %}>
         {% csrf_token %}
         {% comment %}What this step showed as saved when the page was built; a
         save made from an older page is refused as out of date (UI-R-004).{% endcomment %}
@@ -155,7 +155,7 @@ Fields follow UI-R-014 (only the chosen provider's fields show), UI-R-015
         <div class="field">
           <label class="label" for="w-tz">Parish time zone</label>
           <p class="help" id="w-tz-help">Schedules such as "every day at 2:00 AM" run in this time zone. Each person still sees times in their own browser's time zone. <span data-tz-detected></span></p>
-          <select class="select" id="w-tz" name="timezone" aria-describedby="w-tz-help w-tz-error"{% if errors.timezone %} aria-invalid="true"{% endif %} data-tz{% if timezone_unset %} data-unset{% endif %}>
+          <select class="select" id="w-tz" name="timezone" autocomplete="off" aria-describedby="w-tz-help w-tz-error"{% if errors.timezone %} aria-invalid="true"{% endif %} data-tz{% if timezone_unset %} data-unset{% endif %}>
             {% for label, zones in zone_groups %}
             <optgroup label="{{ label }}">
               {% for value, text in zones %}<option value="{{ value }}"{% if value == timezone %} selected{% endif %}>{{ text }}</option>{% endfor %}

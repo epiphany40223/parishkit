@@ -217,7 +217,10 @@ closing quote) is a prefix. The query is always a bound parameter.
   so a file is never held in the page's memory.
 - **Name and caching.** The filename has the kind and the date in the
   parish time zone, such as `sync-logs-2026-11-30.csv` or
-  `sync-audit-2026-11-30.jsonl`, and the answer is `no-store`.
+  `sync-audit-2026-11-30.jsonl`, and the answer is `no-store`. If the
+  server doesn't know the saved time zone (an update's zone data can drop
+  a name), the date is UTC's, and the check's answer has a `note` that says
+  so and where to choose the zone again.
 - **Audited.** Each export is audited as `logs.exported` or
   `audit.exported` by the administrator, with the format, the filters (as
   the query string above) and the number of records, never content. The

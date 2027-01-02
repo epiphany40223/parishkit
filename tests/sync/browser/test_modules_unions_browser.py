@@ -13,7 +13,7 @@ from playwright.sync_api import expect
 from parishkit.sync.modules import registry, storage
 
 from ..revisions import rewrite_revision
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, axe_violations, refill, visit
 from .test_modules_browser import (
     ADMIN,
     MODULE,
@@ -100,6 +100,16 @@ def test_a_type_shows_only_its_own_fields(page, app):
     expect(drops).to_have_text("")
     select.select_option("ministry")
     expect(ministries).to_have_value("")
+
+
+def test_a_type_refilled_as_the_page_shows_has_its_own_fields(page, app):
+    """A type that the browser refills without an event on Back shows its
+    own fields (UI-R-014), and Save follows."""
+    open_rule(page, app, [MINISTRY])
+    refill(page, "#f-sources--0--type", "workgroup")
+    expect(page.locator("#f-sources--0--workgroup--workgroup")).to_be_editable()
+    expect(page.locator("#f-sources--0--ministry--ministries")).to_be_hidden()
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
 
 
 def test_a_refused_save_keeps_the_other_types_fields(page, app):

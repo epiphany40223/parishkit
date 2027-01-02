@@ -13,7 +13,7 @@ the newest revision for the module, the record's for a record; with the
 next revision's number it is in revert-base, which a collection table's
 answer replaces (views.page_state).
 {% endcomment %}<dialog class="dialog cf-revert" id="revert-dialog" aria-labelledby="revert-title" aria-describedby="revert-body" data-revert-dialog data-subject="{{ subject }}">
-  <form method="post" action="{{ revert.action }}" data-inplace data-inplace-region="cf-region" data-focus-after="history-table" data-inplace-working="Reverting… A sent revert can't be taken back.">
+  <form method="post" autocomplete="off" action="{{ revert.action }}" data-inplace data-inplace-region="cf-region" data-focus-after="history-table" data-inplace-working="Reverting… A sent revert can't be taken back.">
     {% csrf_token %}
     <input type="hidden" name="number" value="" data-revert-number>
     <span id="revert-base">{% include "sync/modules/revert_base.html" %}</span>

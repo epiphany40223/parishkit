@@ -247,6 +247,26 @@ def test_invalid_timezone_is_refused_at_the_field(configured):
     assert CoreSettings.load().timezone == ""  # none saved
 
 
+def test_an_unknown_saved_time_zone_is_asked_for(configured):
+    """An update's zone data can drop the saved zone: the page shows none as
+    if it were saved, and posting none is refused (#4512)."""
+    choose = '<option value="" selected>Choose the time zone</option>'
+    assert choose not in configured.get("/settings/parish/").content.decode()
+    CoreSettings.objects.update(timezone="America/Nowhere")
+    body = configured.get("/settings/parish/").content.decode()
+    assert choose in body
+    assert body.count(" selected>") == 1
+    response = post(
+        configured, "/settings/parish/", {"timezone": ""}, region="timezone-region"
+    )
+    assert response.status_code == 400
+    assert choose in response.content.decode()
+    assert CoreSettings.load().timezone == "America/Nowhere"
+    response = post(configured, "/settings/parish/", {"timezone": "America/New_York"})
+    assert response.status_code == 303
+    assert choose not in configured.get("/settings/parish/").content.decode()
+
+
 # ---- Out of date (UI-R-004) ------------------------------------------------
 
 

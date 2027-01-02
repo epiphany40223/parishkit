@@ -87,7 +87,7 @@ the barrier through its own passive read (state_url).{% endcomment %}
     installs, so both are exempt from the maintenance lock, and both submit
     with a token for the session the browser has now (sync.js refreshes it:
     signing in again elsewhere rotates the CSRF secret).{% endcomment %}
-    <form class="appearance" data-appearance data-maintenance-exempt method="post" action="{% url 'sync:appearance' %}">
+    <form class="appearance" data-appearance data-maintenance-exempt method="post" autocomplete="off" action="{% url 'sync:appearance' %}">
       {% csrf_token %}
       <fieldset>
         <legend>Appearance</legend>
@@ -102,7 +102,7 @@ the barrier through its own passive read (state_url).{% endcomment %}
     <div class="account">
       <span class="avatar" aria-hidden="true">{{ account|slice:":1"|upper }}</span>
       <span><span class="account-name">{{ account }}</span></span>
-      <form class="account-signout" method="post" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
+      <form class="account-signout" method="post" autocomplete="off" action="{% url 'sync:sign-out' %}" data-maintenance-exempt data-fresh-csrf>{% csrf_token %}<button class="btn btn-quiet btn-sm" type="submit"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-signout"/></svg>Sign out</button></form>
     </div>
     {% endblock %}
   </aside>

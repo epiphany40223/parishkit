@@ -636,7 +636,8 @@
           }
           download(url);
           done("Export ready: " + data.filename + ", " + countWords(data.records, "record") +
-            ". Your browser is saving it. The export is recorded in Audit.", "ok");
+            ". Your browser is saving it. The export is recorded in Audit." +
+            (data.note ? " " + data.note : ""), "ok");
         });
       })
       .catch(function () {

@@ -739,6 +739,20 @@ def test_an_export_downloads_with_its_ready_message(page, app):
     assert [json.loads(line)["message"] for line in lines] == ["two", "one"]
 
 
+def test_an_export_in_an_unknown_time_zone_says_so(page, app):
+    """The file comes, and its line says that its date is in UTC (#4512)."""
+    log("one")
+    CoreSettings.load()
+    CoreSettings.objects.update(timezone="America/Nowhere")
+    visit(page, app.url("/logs/"))
+    with page.expect_download():
+        page.locator("#logs-export-csv").click()
+    expect(page.locator("#logs-export-status")).to_contain_text(
+        "The export is recorded in Audit. The file's date is in UTC, as Sync "
+        "doesn't know the saved time zone. Choose the time zone again in Settings."
+    )
+
+
 def test_an_export_that_fails_says_why(page, app):
     """A refused check shows its message; no answer says Sync stopped
     responding. Either way the buttons are available again."""

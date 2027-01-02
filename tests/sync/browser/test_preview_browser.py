@@ -12,7 +12,7 @@ from parishkit.sync.modules import storage
 
 from ..planned_jobs import GROUPS
 from ..runs_states import PROGRESS, FakeLoop
-from .conftest import ENGINES, axe_violations, visit, where
+from .conftest import ENGINES, axe_violations, refill, visit, where
 from .test_modules_browser import until
 
 pytestmark = [
@@ -214,6 +214,15 @@ def test_its_reads_keep_what_the_person_is_at(page, rule):
     assert where(page, ABOVE) == at
     field.press("Backspace")  # the form is again what it tried
     expect(since).to_be_hidden()
+
+
+def test_an_edit_refilled_as_the_page_shows_is_noted(page, rule):
+    """A field that the browser refills without an event on Back: the panel
+    says that the form was changed since."""
+    press(page)
+    expect(page.get_by_text(SINCE)).to_be_hidden()
+    refill(page, NOTIFY, "other@example.org")
+    expect(page.get_by_text(SINCE)).to_be_visible()
 
 
 def test_a_press_on_a_link_of_the_panel_is_not_lost(page, rule):

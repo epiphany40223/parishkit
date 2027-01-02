@@ -14,7 +14,7 @@ from parishkit.sync.modules import storage, upgrades
 from parishkit.sync.modules.views import UPGRADED_RELOAD as RELOAD
 
 from ..revisions import plant_revision, rewrite_revision
-from .conftest import ENGINES, axe_violations, visit
+from .conftest import ENGINES, axe_violations, refill, visit
 from .test_settings_browser import MAINTENANCE, MARK, MARKED, flag, hold_posts, record
 
 pytestmark = [
@@ -1056,6 +1056,33 @@ def test_leaving_by_a_link_asks_in_a_dialog(page, app):
     link.click()
     page.get_by_role("button", name="Discard changes").click()
     expect(page).to_have_url(app.url("/logs/"))
+
+
+def test_save_follows_a_field_refilled_as_the_page_shows(page, app):
+    """A browser may refill a field on Back after the script first ran,
+    without an event, also on a page not kept in the back/forward cache:
+    Save follows once the page shows (UI-R-013)."""
+    visit(page, app.url(MODULE))
+    expect(page.locator("#cf-save")).to_have_attribute("aria-disabled", "true")
+    refill(page, "#f-display_name", "Refilled")
+    expect(page.locator("#cf-save")).not_to_have_attribute("aria-disabled", "true")
+
+
+def test_a_discarded_edit_is_gone_after_back(page, app):
+    """What "Discard changes" says holds: Back shows what is saved, in every
+    engine (UI-R-027; test_back_forms_browser.py has the other fields)."""
+    visit(page, app.url(MODULE))
+    field = page.locator("#f-notes")
+    saved = field.input_value()
+    field.fill("Unsaved")
+    page.locator("nav.nav a", has_text="Logs").click()
+    page.get_by_role("button", name="Discard changes").click()
+    expect(page).to_have_url(app.url("/logs/"))
+    page.go_back()
+    expect(page).to_have_url(app.url(MODULE))
+    page.wait_for_timeout(200)  # a browser would fill it in after the load
+    expect(field).to_have_value(saved)
+    expect(page.locator("#cf-save")).to_have_attribute("aria-disabled", "true")
 
 
 def test_a_clean_form_leaves_without_asking(page, app):

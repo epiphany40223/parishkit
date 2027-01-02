@@ -415,6 +415,21 @@ PAGESHOW = (
     "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
 )
 LOST = "This didn't finish while you were away."
+
+
+def refill(page, selector, value):
+    """Fill a field in as a browser does on Back to a page that it loads
+    anew: after the scripts ran, without an event, and then the page shows
+    (#4510). ``value`` is a tickbox's or radio's state, or the text."""
+    page.locator(selector).evaluate(
+        """(field, value) => {
+          field[typeof value === "boolean" ? "checked" : "value"] = value;
+          window.dispatchEvent(new PageTransitionEvent("pageshow", {persisted: false}));
+        }""",
+        value,
+    )
+
+
 # Resolves once the page's scroll position held for five frames running
 # (WebKit and Firefox scroll after a focus or click asynchronously).
 STILL = """() => new Promise((done) => {

@@ -4,7 +4,7 @@ which fields a save drops: what was typed for another type stays on the page
 until Save. It is after the select and before the fields that change with it,
 so its words move nothing a choice doesn't (UI-R-011).{% endcomment %}<div class="field">
   <label class="label" for="{{ field.id }}">{% include "sync/modules/field_label.html" %}</label>
-  <select class="select" id="{{ field.id }}" name="{{ field.name }}" aria-describedby="{{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %} data-cf-type>
+  <select class="select" id="{{ field.id }}" name="{{ field.name }}" autocomplete="off" aria-describedby="{{ field.id }}-error"{% if field.error %} aria-invalid="true"{% endif %} data-cf-type>
     {% if field.node.nullable %}<option value=""{% if field.value == "" %} selected{% endif %}>Not set</option>{% elif field.value == "" %}<option value="" selected>Choose a type</option>{% endif %}
     {% for value, label in field.choices %}<option value="{{ value }}"{% if value == field.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>

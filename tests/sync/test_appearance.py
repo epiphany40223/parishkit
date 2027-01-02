@@ -134,7 +134,7 @@ def test_the_switch_is_in_the_sidebar_foot(signed_in):
     foot = page[page.index("</nav>") : page.index("</aside>")]
     assert re.search(
         r'<form class="appearance" data-appearance data-maintenance-exempt '
-        r'method="post" action="/account/appearance/">',
+        r'method="post" autocomplete="off" action="/account/appearance/">',
         foot,
     )
     assert "<legend>Appearance</legend>" in foot
@@ -163,7 +163,8 @@ def test_the_account_and_sign_out_are_in_the_sidebar_foot(signed_in):
     assert '<span class="avatar" aria-hidden="true">A</span>' in foot
     assert '<span class="account-name">admin@example.org</span>' in foot
     assert re.search(
-        r'<form class="account-signout" method="post" action="/sign-out/" '
+        r'<form class="account-signout" method="post" autocomplete="off" '
+        r'action="/sign-out/" '
         r"data-maintenance-exempt data-fresh-csrf>.*csrfmiddlewaretoken.*#i-signout.*"
         r"Sign out</button></form>",
         foot,

@@ -17,7 +17,7 @@ the same as form.locked). Preview sends the same form, which then shows what
 the run ``tried`` tries; a new record's has the id made for it (new_id). Actions are marked data-cf-action
 (with the id of the line that says why they are unavailable): config-form.js
 makes them all unavailable once the page shows settings no longer stored.
-{% endcomment %}<form class="cf-form" id="cf-form" method="post" action="{{ form.action }}" novalidate data-inplace data-inplace-region="cf-region" data-cf-form{% if form.refused %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}{% if form.locked %} data-locked{% endif %}{% if form.new %} data-new{% endif %}{% if form.tried %} data-tried="{{ form.tried }}"{% endif %}>
+{% endcomment %}<form class="cf-form" id="cf-form" method="post" autocomplete="off" action="{{ form.action }}" novalidate data-inplace data-inplace-region="cf-region" data-cf-form{% if form.refused %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}{% if form.locked %} data-locked{% endif %}{% if form.new %} data-new{% endif %}{% if form.tried %} data-tried="{{ form.tried }}"{% endif %}>
   {% csrf_token %}
   {% if form.new_id %}<input type="hidden" name="new_id" value="{{ form.new_id }}">{% endif %}
   {% if form.base is not None %}<input type="hidden" name="base" value="{{ form.base }}">{% endif %}
