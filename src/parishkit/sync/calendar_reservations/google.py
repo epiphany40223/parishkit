@@ -77,9 +77,11 @@ TOO_LITTLE = {"none", "freeBusyReader", "reader"}
 # Google's words for "too many requests", with which it has done nothing.
 TOO_FAST = {"rateLimitExceeded", "userRateLimitExceeded"}
 
+# No full stop after the scope, which would be copied with it.
 NO_GRANT = (
-    "Google doesn't let this credential read and answer events. Grant it the "
-    "scope for calendar events."
+    "Google doesn't let this credential read and answer events. In the Workspace "
+    "Admin console, under Domain Wide Delegation, give the key's Client ID the "
+    f"scope {SCOPES[0]} as well. Google can take up to a day."
 )
 BUSY = "Google Calendar can't answer now."
 UNCLEAR = "Google Calendar gave an answer that Sync can't read."
@@ -111,6 +113,8 @@ def check(credential: str) -> None:
     except TimedOut:
         raise CheckFailed(google_calendar.BUSY) from None
     except Failed as error:
+        if error.words == google_calendar.UNREACHABLE:
+            raise CheckFailed(f"{error.words} Try again later.") from None
         if error.words != NO_GRANT:
             raise CheckFailed(error.words) from None
 

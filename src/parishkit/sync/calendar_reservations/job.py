@@ -23,6 +23,7 @@ from parishkit.sync.modules.lookups import Failed
 from parishkit.sync.modules.references import Use
 from parishkit.sync.modules.table import plural
 
+from . import trial
 from .decide import Answer, Decision, Plan, decide, declined
 from .events import WAITING, Event, shown
 from .google import Gone, Google, Sent, Unusable
@@ -77,12 +78,17 @@ def run(ctx: Context) -> str:
         return "There are no calendars yet."
     if not ctx.config.domains:
         raise StepFailed(NO_DOMAIN)
+    calendars = len(ctx.config.calendars)  # all, also in a Preview of one
+    if not ctx.preview and (held := trial.too_much(calendars)):
+        raise StepFailed(f"{NOTHING} {held}")
     google = Google(ctx.credentials["google"], alive=ctx.heartbeat)
     tally = Tally()
     any_gone = read(ctx, google, rooms, tally, began + READING)
     plans = [room.plan for room in rooms if room.plan]
     most, many = ctx.config.most_declines, declined(plans)
     over = many > most
+    answers = sum(1 for _ in of(rooms, Answer.ACCEPT, Answer.DECLINE))
+    held = trial.too_much(calendars, answers)
     if ctx.preview:
         would(ctx, rooms, tally)
     elif over:
@@ -91,10 +97,12 @@ def run(ctx: Context) -> str:
             f"limit is {most}. Look at the Preview. If it is right, raise the limit."
         )
         raise StepFailed(" ".join([told, *some(tally.faults)]))
+    elif held:
+        raise StepFailed(" ".join([f"{NOTHING} {held}", *some(tally.faults)]))
     else:
         answer(ctx, google, rooms, tally, began + RUN)
         note_left(ctx, rooms)
-    first, *more = summary(ctx, rooms, tally, many if over else 0)
+    first, *more = summary(ctx, rooms, tally, many if over else 0, held)
     faults = [*some(tally.faults)]
     # A long reason is cut at its end.
     said = [first, *faults] if first == NOTHING else [*faults, first]
@@ -407,10 +415,12 @@ def would(ctx: Context, rooms: list[Room], tally: Tally) -> None:
         )
 
 
-def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> list[str]:
+def summary(
+    ctx: Context, rooms: list[Room], tally: Tally, over: int, held: str
+) -> list[str]:
     """What the run did, or would do, in sentences, without a word of who
     booked. ``over`` is how many reservations it would decline, if that is over
-    the limit."""
+    the limit, and ``held`` says why it may not answer so many yet (``trial``)."""
     left = list(of(rooms, Answer.LEAVE))
     used = [room for room in rooms if room.plan and not room.plan.blocked]
     where = f"in {plural(len(used), 'calendar')}"
@@ -435,6 +445,8 @@ def summary(ctx: Context, rooms: list[Room], tally: Tally, over: int) -> list[st
             f"{plural(over, 'reservation')} and the limit is "
             f"{ctx.config.most_declines}."
         )
+    if held:
+        said.append(f"But a run would answer nothing. {held}")
     if tally.refused:
         said.append(f"Google refused {plural(tally.refused, 'answer')}.")
     if tally.later:

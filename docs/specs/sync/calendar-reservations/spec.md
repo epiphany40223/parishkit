@@ -203,8 +203,9 @@ minutes, Sync doesn't see it, and may still accept an invitation for that time.
   the save if Google doesn't accept the key or the account. A scope that isn't
   granted is no reason to refuse: the modules that use this kind of credential need
   different ones, and the Administrator may grant them later. A Preview and a run
-  say when this module's is missing. No calendar is asked for, and the check ends
-  after 20 seconds.
+  say when this module's is missing, with its name and where it is granted. No
+  calendar is asked for, and the check ends after 20 seconds. If Google can't be
+  reached, the credential isn't saved, and the words are to try again later.
 - The Administrator's steps are in the
   [guide](../../../guides/sync-calendar-reservations.md).
 
@@ -267,6 +268,11 @@ It shows:
   [differences](#differences);
 - the time, requests and memory it takes.
 
+The Administrator ran it on 2027-01-02, and all was as planned. The three scopes are
+enough, and every calendar's own entry had both the mark and the address. But no
+invitation waited at that moment, so accepting and declining weren't compared on
+real ones.
+
 It can't show what an answer does, as it sends none. The first real answer shows
 that: to one made-up event, in a room that the Administrator names, and only on
 his word at that time, as Google sends mail for it.
@@ -278,6 +284,14 @@ event. So the made-up event has at least two other guests, and afterwards each m
 still be there, with the answer that they gave. Until then the module's settings
 have that one room, where nobody else has an invitation waiting. If a guest is
 missing, the module stays off, and the way of answering changes.
+
+**Sync holds itself to that** (`calendar_reservations/trial.py`). Until the constant
+there is changed, a run answers one invitation in one calendar at most. With more
+calendars in the settings it fails before it asks Google, and with more to answer
+before the first answer, each with the reason. A Preview lists everything, and says
+that a run would answer nothing. The module's page says so for as long as it holds.
+The CLI tool's schedule is off during this test, as it could answer first: the run
+must say "Accepted 1" and its log have the event's line.
 
 Another question is whether answering one date of a
 series changes the version of its other dates, and one room's answer that of the

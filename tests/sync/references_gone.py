@@ -23,7 +23,7 @@ from django.test import TestCase
 
 from parishkit.parishsoft import RosterChoice
 from parishkit.sync import notify, worker
-from parishkit.sync.calendar_reservations import google
+from parishkit.sync.calendar_reservations import google, trial
 from parishkit.sync.calendar_reservations import job as reservations
 from parishkit.sync.jobs import graph, queue
 from parishkit.sync.jobs.graph import JobKey
@@ -473,6 +473,7 @@ class Calendars:
         with in_googles_place() as server, pytest.MonkeyPatch.context() as patch:
             patch.setattr(reservations, "timezone", SimpleNamespace(now=lambda: MARCH))
             patch.setattr(google.time, "sleep", lambda seconds: None)
+            patch.setattr(trial, "TRIAL", False)  # it answers in two rooms
             self.rooms = bookings.connected(server, made_up_credential())
             yield
 

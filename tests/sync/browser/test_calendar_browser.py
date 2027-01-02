@@ -35,9 +35,12 @@ LONG = (
     "the autumn festival, with everybody who has ever helped with one of the three"
 )
 BOOKER = "maximiliana.alexandrina.featherstonehaugh-cholmondeley@example.org"
-# What is wider than its place, but for what only a screen reader has.
+# What is wider than its place, but for what only a screen reader has, and for a
+# help button's unseen edge: it makes the button easier to press, and sticks out of
+# what holds it.
 OVER = """() => [...document.querySelectorAll("main *")]
-  .filter((each) => !each.closest("thead, .visually-hidden"))
+  .filter((each) => !each.closest("thead, .visually-hidden, .tip-toggle"))
+  .filter((each) => !each.querySelector(".tip-toggle"))
   .filter((each) => each.clientWidth && each.scrollWidth > each.clientWidth + 1)
   .filter((each) => getComputedStyle(each).overflowX === "visible")
   .map((each) => each.textContent.trim().slice(0, 60))"""

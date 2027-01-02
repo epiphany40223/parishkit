@@ -16,7 +16,9 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   _Spec: spec.md#access, spec.md#asking-google, spec.md#the-first-real-request_
 - [x] **3** The job (`job.py`): read every calendar, decide, check the limit, answer; Preview, log and summary; a calendar that is missing or can't be used. An invitation left for a person is logged once, and again if its time, who booked it or the reason is another. A test plants a guest, a description, a place, a link and a key in every answer of the made-up Google, and finds them nowhere; a planted title and booker only in the log line of their answer and in a Preview's list.
   _Spec: spec.md#behavior, spec.md#what-a-run-says_
-- [x] **4** The module in Sync: its line in `SYNC_MODULES`, its `World` for the test of missing references, the check of a Google credential (`apps.py`, `google.check`), memory, browser tests and [the guide for the Administrator](../../../guides/sync-calendar-reservations.md). It waits for the first look to show that Google behaves as planned.
+- [x] **4** The module in Sync: its line in `SYNC_MODULES`, its `World` for the test of missing references, the check of a Google credential (`apps.py`, `google.check`), memory, browser tests and [the guide for the Administrator](../../../guides/sync-calendar-reservations.md). The first look has shown that Google behaves as planned. `trial.py` holds a run to one answer in one calendar.
   _Spec: spec.md#access, ../modules/spec.md, ../credential-store/spec.md#kinds_
+- [ ] **4b** End the hold: `TRIAL = False` in `trial.py`, once the Administrator's made-up event has shown that all guests stay.
+  _Spec: spec.md#the-first-real-request_
 - [ ] **5** Retire `pk-validate-gcalendar-reservations`, once those who use it have moved, with the comparison and `tools/calendar_first_look.py`. Closes #2223.
   _Spec: ../spec.md#retiring-the-command-line-tools_

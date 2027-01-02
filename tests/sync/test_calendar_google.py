@@ -212,6 +212,7 @@ def test_a_scope_that_is_missing_is_no_fault_of_the_credential(checked, made_up)
         ((400, {"error": "invalid_grant"}), google_calendar.REFUSED),
         ((503, PRIVATE), google_calendar.BUSY),
         ((200, PRIVATE), google_calendar.UNCLEAR),
+        (CUT, f"{google_calendar.UNREACHABLE} Try again later."),
     ],
 )
 def test_a_credential_that_fails_is_told_in_syncs_words(
@@ -226,8 +227,18 @@ def test_a_credential_that_fails_is_told_in_syncs_words(
     assert PRIVATE not in said and "admin@example.org" not in said
 
 
+def test_the_libraries_log_nothing_of_a_check(checked, made_up, caplog):
+    """They would say what was asked, and of whom."""
+    with caplog.at_level(logging.DEBUG):
+        assert checked() is True
+        assert caplog.records == []
+        logging.getLogger("urllib3").debug("afterwards")
+    assert "afterwards" in caplog.text
+
+
 def test_the_check_ends_in_time(checked, made_up, monkeypatch):
     """A person waits for the page."""
+    assert client.CHECKING == 20
     monkeypatch.setattr(client, "CHECKING", 0)
     with pytest.raises(kinds.CheckFailed, match="Try again in a few minutes"):
         checked()

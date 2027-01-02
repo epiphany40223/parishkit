@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from parishkit.sync.calendar_reservations import job
+from parishkit.sync.calendar_reservations import job, trial
 from parishkit.sync.calendar_reservations.google import Google
 from parishkit.sync.jobs import queue
 from parishkit.sync.jobs.context import Context, Outbox, context_for
@@ -45,8 +45,10 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def rooms(made_up, credential, monkeypatch):  # noqa: F811
-    """Two calendars, and the module, on, with its credential."""
+    """Two calendars, and the module, on, with its credential, as it is once
+    ``trial`` holds it no more."""
     monkeypatch.setattr(job, "timezone", SimpleNamespace(now=lambda: NOW))
+    monkeypatch.setattr(trial, "TRIAL", False)
     return connected(made_up, credential)
 
 
@@ -241,6 +243,52 @@ def test_too_many_declines_stop_the_run(rooms):
     assert "But a run would answer nothing, as it would decline 4" in result.summary
     step(settings_of(most=4))
     assert len(rooms.answers) == 7
+
+
+@pytest.fixture
+def held(rooms, monkeypatch):
+    """The same calendars, while a run is held to one answer in one of them."""
+    monkeypatch.setattr(trial, "TRIAL", True)
+    return rooms
+
+
+def test_one_answer_in_one_calendar_is_sent_while_it_is_held(held):
+    """The Administrator's made-up event. The next run has nothing to do."""
+    held.book(HALL, "choir")
+    held.book(HALL, "blank", "10:00-11:00", booker="")  # left for a person
+    result, _ = step(settings_of(HALL))
+    assert held.answers == [(HALL, "choir", "accepted")]
+    assert result.status == "succeeded" and trial.WORDS not in result.summary
+    assert step(settings_of(HALL))[0].status == "succeeded"
+
+
+@pytest.mark.parametrize("booker", ["pat@example.org", "sam@elsewhere.example"])
+def test_two_answers_are_refused_before_the_first(held, booker):
+    """Accepting and declining alike. A Preview lists both, and says so."""
+    held.book(HALL, "choir")
+    held.book(HALL, "club", "10:00-11:00", booker=booker)
+    why = f"{trial.WORDS} 2 invitations would be answered."
+    result, events = step(settings_of(HALL))
+    assert held.answers == [] and logged(events) == []
+    assert result.reason == f"Nothing was answered. {why}"
+    result, events = step(settings_of(HALL), preview=True)
+    assert result.status == "succeeded" and len(listed(events)) == 2
+    assert result.summary.endswith(f"But a run would answer nothing. {why}")
+
+
+@pytest.mark.parametrize("record", ["", "hall"])
+def test_two_calendars_are_refused_before_google_is_asked(held, record):
+    """Though one invitation waits in all. A Preview of one calendar says so
+    too, as a run goes over both."""
+    held.book(HALL, "choir")
+    why = f"{trial.WORDS} The settings have 2 calendars."
+    result, _ = step(settings_of())
+    assert held.server.asked == []
+    assert result.reason == f"Nothing was answered. {why}"
+    record = record and settings_of()["calendars"][0]["id"]
+    result, events = step(settings_of(), preview=True, record=record)
+    assert len(listed(events)) == 1 and held.answers == []
+    assert result.summary.endswith(f"But a run would answer nothing. {why}")
 
 
 @pytest.mark.parametrize("preview", [False, True])

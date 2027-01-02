@@ -65,9 +65,12 @@ CLOCK = (
     "Google refused this credential because of the time it was sent. Check this "
     "server's clock."
 )
+# Short, as Check now keeps room for two lines. So the scopes stand without the
+# beginning that all of Google's have; the guide has them whole.
 NO_GRANT = (
-    "Google doesn't let this credential read calendars. Grant it the two "
-    "read-only calendar scopes."
+    "Google doesn't allow this. In the Admin console, Domain Wide Delegation, add "
+    + " and ".join(scope.rsplit("/", 1)[1] for scope in SCOPES)
+    + "."
 )
 API_OFF = (
     "The Google Calendar API is off in this credential's Google Cloud project. "
