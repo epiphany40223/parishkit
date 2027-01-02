@@ -72,6 +72,10 @@ def test_a_type_shows_only_its_own_fields(page, app):
     expect(workgroup).to_be_hidden()
     expect(drops).to_have_text("")
     top = select.evaluate(TOP)
+    # One line of room for those words, and not one more for a problem.
+    room = drops.evaluate("el => el.offsetHeight")
+    under = drops.evaluate(TOP) - top - select.evaluate("el => el.offsetHeight")
+    assert room >= 20 and under < 10
     select.focus()
     select.select_option("workgroup")
     expect(workgroup).to_be_visible()
@@ -79,6 +83,7 @@ def test_a_type_shows_only_its_own_fields(page, app):
     expect(drops).to_have_text("Saving drops Ministry › Ministries.")
     expect(select).to_be_focused()
     assert abs(select.evaluate(TOP) - top) < 0.5
+    assert abs(drops.evaluate("el => el.offsetHeight") - room) < 0.5
     workgroup.fill("Ushers")
     # Back again: what was there is still there, and the other type's
     # words are kept too.
