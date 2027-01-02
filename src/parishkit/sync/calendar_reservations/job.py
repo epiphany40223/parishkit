@@ -298,10 +298,12 @@ def send(
             google.in_doubt = False  # only now does the log say what became of it
     except Failed as error:
         done = tally.accepted + tally.declined
+        # An answer in doubt was the one, while there is only one.
+        spent = trial.used(ctx) if google.in_doubt else ""
         told = (
             f"{error.words} {done} of {plural(total, 'invitation')} "
-            f"{'was' if 1 in (done, total) else 'were'} answered. The next run does "
-            "the rest."
+            f"{'was' if 1 in (done, total) else 'were'} answered. "
+            f"{spent or 'The next run does the rest.'}"
         )
         raise StepFailed(" ".join([told, *some(tally.faults)])) from None
     finally:

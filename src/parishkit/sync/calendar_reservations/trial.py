@@ -8,11 +8,18 @@ event has shown that they all stay.
 
 As the module runs every 15 minutes, the answer is marked as used before it is
 sent, with the number of the saved settings (``use``). Another needs somebody who
-changes the settings and saves them. An upgrade of the settings gives them a new
-number as well, so leave the module's ``config_version`` while this holds.
+changes the settings and saves them. Two things can allow another unasked:
 
-To end this, set ``TRIAL`` to False: nothing else has to change.
+* An upgrade of the settings gives them a new number as well. So leave the
+  module's ``config_version`` while this holds.
+* An older copy of the database that is restored brings back its own number and
+  mark. If it is from before the answer, one more may be sent.
+
+To end this, set ``TRIAL`` to False, and take the words on it from the guide and
+the spec (the spec's tasks, 4b, say how to find them).
 """
+
+from django.db import connection
 
 from parishkit.sync.jobs.context import Context, StepFailed
 from parishkit.sync.modules import storage
@@ -58,12 +65,33 @@ def used(ctx: Context) -> str:
 
 def use(ctx: Context) -> None:
     """Mark the one answer as sent, right before it is. Raises ``StepFailed`` if
-    it was before."""
+    it was before.
+
+    No power cut can undo the mark once this returns, as it could what a job
+    stores otherwise: the settings' ``synchronous=NORMAL`` lets the last commits
+    be lost. ``queue.flushed`` does the same for a step's start, but only the
+    jobs may use the queue.
+    """
     if not TRIAL:
         return
     if told := used(ctx):
         raise StepFailed(told)
-    ctx.state.set(KEY, ctx.config_revision)
+    # SQLite takes the setting only outside a transaction. A step is in none;
+    # most tests are.
+    wrapped = connection.in_atomic_block
+    if not wrapped:
+        synchronous("FULL")
+    try:
+        ctx.state.set(KEY, ctx.config_revision)
+    finally:
+        if not wrapped:
+            synchronous("NORMAL")
+
+
+def synchronous(level: str) -> None:
+    """How far this connection's commits wait for the disk."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"PRAGMA synchronous={level}")
 
 
 def give_back(ctx: Context) -> None:

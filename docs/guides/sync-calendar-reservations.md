@@ -75,6 +75,10 @@ calendar, and then no more. If more is waiting, it answers none at all.
    off while the run still waits for its turn, it is skipped. Then turn the module
    off, and the schedule of your old tool on. Do that too if the run ends and says
    anything else.
+
+   The module also runs by itself, and that run can come first. If your run says
+   that Sync has sent the one answer, open the run before it on the Runs page: that
+   is the one that must say "Accepted 1".
 7. Under Logs of this run there must be a line "Accepted" with your event's title.
    If it isn't there, or the run didn't say "Accepted 1", the event shows nothing:
    say so to whoever looks after Sync.
