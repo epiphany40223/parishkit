@@ -445,7 +445,8 @@ class Inputs(HTMLParser):
     the forms that only repair, read or switch: the switch, History's
     paging (history-nav), a collection table's reads (ct-nav-<name>:
     search, the Show filter, rows per page), and the Revert and Reset
-    dialogs."""
+    dialogs. A job's schedule (data-sched) is no part of the config, so its
+    form stays: a job can be turned off while its module's config is damaged."""
 
     ALLOWED = {"history-nav", "revert-dialog", "reset-dialog"}
 
@@ -459,8 +460,10 @@ class Inputs(HTMLParser):
         """Count a control outside an allowed container."""
         attrs = dict(attrs)
         if tag in ("form", "dialog"):
-            allowed = attrs.get("id", "") in self.ALLOWED or (
-                attrs.get("id", "").startswith(("switch-form-", "ct-nav-"))
+            allowed = (
+                attrs.get("id", "") in self.ALLOWED
+                or attrs.get("id", "").startswith(("switch-form-", "ct-nav-"))
+                or "data-sched" in attrs
             )
             self.stack.append(allowed)
             self.depth += allowed

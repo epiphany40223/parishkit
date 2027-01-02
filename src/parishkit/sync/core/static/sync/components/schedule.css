@@ -1,0 +1,68 @@
+/*
+ * The Schedule tab of a module's page (#2214): one panel for each job, with how
+ * it does and the form that sets when it runs. Panels, fields, badges and
+ * buttons come from the family layer, and what the forms share from
+ * config-form.css. Every class is prefixed "sched-".
+ */
+
+.sched { max-width: 48rem; }
+.sched + .sched { margin-top: var(--s6); }
+
+/* ---- How it does ---------------------------------------------------------- */
+
+.sched-state { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3) var(--s6); }
+.sched-facts { display: grid; flex: 1 1 20rem; gap: var(--s2); min-width: 0; margin: 0; font-variant-numeric: tabular-nums; }
+.sched-facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
+.sched-facts dt { color: var(--text-muted); font-size: var(--text-md); }
+.sched-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* When it runs next is what people come for. */
+.sched-facts > div:first-child dd { font-size: var(--text-lg); font-weight: 600; text-wrap: balance; }
+.sched-facts > div:first-child .sched-sub { font-size: var(--text-md); font-weight: 400; color: var(--text-muted); }
+/* The last run's date and time wrap as one, under its badge. */
+.sched-facts > div:last-child time { display: inline-block; }
+.sched-run { flex: none; }
+.sched-why { margin: var(--s1) 0 0; }
+.sched-line { margin: var(--s1) 0 0; }
+
+/* ---- When it runs --------------------------------------------------------- */
+
+.sched-form { margin-top: var(--s3); padding-top: var(--s5); border-top: 1px solid var(--border); }
+/* The bullet stays beside the first line of a problem that wraps. */
+.sched-form .error-summary li a { vertical-align: top; }
+.sched-when { margin-bottom: var(--s3); }
+.sched-when > .help { margin-bottom: var(--s2); }
+.sched-choice { display: flex; align-items: flex-start; gap: var(--s3); padding-block: var(--s1); }
+.sched-choice > input[type="radio"] { flex: none; width: 1rem; height: 1rem; margin: calc((var(--control-h) - 1rem) / 2) 0; accent-color: var(--accent); }
+.sched-phrase { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; min-height: var(--control-h); font-size: var(--text-md); }
+.sched-phrase + .sched-phrase { margin-top: var(--s2); }
+.sched-phrase label { cursor: pointer; }
+.sched-number { width: 4.5rem; font-variant-numeric: tabular-nums; }
+.sched-time { width: auto; min-width: 7.5rem; font-variant-numeric: tabular-nums; }
+.sched-day { width: auto; }
+/* Beside its phrase, or under it where that has no room. */
+.sched-error { flex: 0 1 auto; align-items: center; min-height: 0; }
+.sched-error .icon { flex: none; }
+
+/* What the choices mean. Its room is kept, as the words change with each edit
+   (UI-R-011): an interval's times, when it is next, or a missed time. */
+.sched-means { min-height: 4.5rem; margin-bottom: var(--s3); padding-inline-start: calc(1rem + var(--s3)); font-size: var(--text-md); color: var(--text-muted); }
+.sched-means p { max-width: 65ch; margin: 0; overflow-wrap: anywhere; }
+.sched-means p + p { margin-top: var(--s1); }
+.sched-means .sched-next { color: var(--text); font-weight: 600; }
+.sched-form:not(:has(.sched-when)) .sched-means { min-height: 1.5rem; padding-inline-start: 0; }
+
+/* ---- Its limits and actions ----------------------------------------------- */
+
+.sched-limits { margin-bottom: var(--s4); }
+.sched-limits summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 2rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 500; cursor: pointer; }
+.sched-limits summary .icon { transform: rotate(-90deg); }
+.sched-limits[open] summary .icon { transform: none; }
+.sched-limits .help { margin-block: var(--s1) var(--s2); }
+.sched-own { flex: 1 1 100%; order: 1; }
+
+@media (width < 40rem) {
+  .sched-run { flex: 1 1 100%; }
+  .sched-run .btn { flex: 1 1 auto; }
+  .sched-run form { display: flex; flex: 1 1 auto; }
+  .sched-means { min-height: 7rem; }
+}

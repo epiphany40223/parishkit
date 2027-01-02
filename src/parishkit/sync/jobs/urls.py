@@ -3,7 +3,7 @@
 
 from django.urls import path
 
-from . import history, views
+from . import history, settings_views, views
 
 urlpatterns = [
     path("", views.runs_page, name="runs"),
@@ -12,4 +12,9 @@ urlpatterns = [
     path("<int:number>/cancel/", views.cancel, name="run-cancel"),
     path("<slug:module>/<slug:job>/run/", views.run_now, name="job-run"),
     path("<slug:module>/<slug:job>/turn-on/", views.turn_on, name="job-turn-on"),
+    path(
+        "<slug:module>/<slug:job>/settings/",
+        settings_views.job_settings,
+        name="job-settings",
+    ),
 ]

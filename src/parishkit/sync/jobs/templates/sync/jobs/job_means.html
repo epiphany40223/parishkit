@@ -1,0 +1,1 @@
+{% comment %}What the choices in a job's form mean (jobs/settings_views.py, ``means``), in the words of the parish's clock.{% endcomment %}{% if means.times %}<p>Each day at {{ means.times }}.</p>{% endif %}{% if means.next %}<p class="sched-next">{{ means.next }}</p>{% endif %}{% if means.missed %}<p class="sched-missed">{{ means.missed }}</p>{% endif %}

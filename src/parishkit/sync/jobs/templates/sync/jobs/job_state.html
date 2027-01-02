@@ -1,0 +1,17 @@
+{% load static sync_time %}{% comment %}
+How one job does, on its module's Schedule tab: when it runs next, how it went the
+last time, and Run now, unavailable with its reason under it (UI-R-013). The words
+and the states are the Runs page's (jobs.html).
+{% endcomment %}<div class="sched-state">
+  <dl class="sched-facts">
+    <div><dt>Next run</dt><dd>{% if job.entry.paused %}{% include "sync/jobs/badge.html" with badge=job.badge_paused %} <span class="sched-sub">It crashed three times in a row. Run now still works.</span>{% elif not job.set_on %}None, as the job is off{% elif not job.module_on %}None, as the module is off{% elif job.lacks %}<span class="runs-lacks"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{{ job.lacks }}</span>{% elif not job.entry.schedule %}When another job needs its data{% elif job.no_zone %}<a href="{% url 'sync:settings-parish' %}">Time zone not chosen</a>{% else %}<time datetime="{{ job.next|date:'c' }}">{{ job.due }}</time>{% endif %}</dd></div>
+    <div><dt>Last run</dt><dd>{% if job.last %}{% include "sync/jobs/badge.html" with badge=job.last.badge %} {% if job.last.step.ended_at %}{% local_time job.last.step.ended_at %}{% endif %}{% if job.last.see_log %} <a href="{% url 'sync:logs' %}?run={{ job.last.step.run_id }}&amp;step={{ job.last.step.pk }}&amp;range=all" id="sched-log-{{ job.name }}">See the log<span class="visually-hidden"> of {{ job.entry.title }}</span></a>{% endif %}{% else %}None yet{% endif %}</dd></div>
+  </dl>
+  <div class="sched-run">
+    <div class="actions">
+      <form method="post" action="{% url 'sync:job-run' job.key.module job.key.job %}" data-inplace data-inplace-region="sched-state-{{ job.name }}" data-inplace-status="sched-line-{{ job.name }}" data-inplace-working="Starting…">{% csrf_token %}<button class="btn" type="submit" id="sched-run-{{ job.name }}" data-inplace-status="sched-line-{{ job.name }}" data-cf-action="sched-why-{{ job.name }}-reason"{% if turned_on %} data-inplace-focus{% endif %} data-reason-line="sched-why-{{ job.name }}" aria-describedby="sched-why-{{ job.name }}-reason"{% if job.refusal and not updating %} aria-disabled="true" data-unavailable="prerequisite"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-play"/></svg>Run now<span class="visually-hidden">: {{ job.entry.title }}</span></button></form>
+      {% if job.entry.paused %}<form method="post" action="{% url 'sync:job-turn-on' job.key.module job.key.job %}" data-inplace data-inplace-region="sched-state-{{ job.name }}" data-inplace-status="sched-line-{{ job.name }}" data-inplace-working="Turning it back on…">{% csrf_token %}<button class="btn" type="submit" id="sched-turn-on-{{ job.name }}" data-inplace-status="sched-line-{{ job.name }}" data-cf-action="sched-why-{{ job.name }}-reason" data-reason-line="sched-why-{{ job.name }}">Turn back on<span class="visually-hidden">: {{ job.entry.title }}</span></button></form>{% endif %}
+    </div>
+    <p class="status-line sched-why" id="sched-why-{{ job.name }}" data-line-parts><span class="status-words"><span id="sched-why-{{ job.name }}-outcome" data-line-part="outcome" role="status"></span><span id="sched-why-{{ job.name }}-reason" data-line-part="reason">{% if not updating %}{{ job.refusal }}{% endif %}</span></span></p>
+  </div>
+</div>

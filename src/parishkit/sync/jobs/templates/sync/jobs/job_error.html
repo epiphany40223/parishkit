@@ -1,0 +1,1 @@
+{% load static %}{% comment %}The error line of the field ``name`` in a job's form, beside the phrase that the field is in.{% endcomment %}<p class="field-error sched-error" id="sched-{{ job.name }}-{{ name }}-error">{% if text %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ text }}{% endif %}</p>

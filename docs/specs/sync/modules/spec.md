@@ -305,8 +305,8 @@ renderer instead.
   unsaved edits and shows the planned changes (for example "adds 14 members
   to the group"). What it is asked with, how the edits reach the child, and
   how Preview queues, is in [Preview runs](../jobs/spec.md#preview-runs).
-  Run now is unavailable with its reason until
-  [#2214](https://github.com/epiphany40223/parishkit/issues/2214).
+  When each job runs is set on the module's Schedule tab
+  ([UI spec](../ui/spec.md#configuration-form)).
 - Each save creates a **revision**: who, when, the `config_version` it was
   written in, and the full document. The UI shows diffs between revisions
   and can **revert** to any one. A revert runs the upgrade functions from the

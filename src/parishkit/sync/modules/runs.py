@@ -1,7 +1,5 @@
 """Where a module's pages meet the job runner (#2214).
 
-Run now on the Schedule tab is still unavailable, with its reason (UI-R-013).
-
 A run reads its saved settings through ``storage.current()``, which refuses
 damaged config with a plain reason (``storage.Damaged``). What a Preview is
 asked for is in the jobs spec (Preview runs).
@@ -54,7 +52,8 @@ def tries_what_is_saved(run) -> bool:
     return storage.saved_mark(asked.module, asked.record) == asked.mark
 
 
-RUNS = (
-    "Sync can't run jobs yet: runs and schedules arrive in a later version. "
-    "Until then nothing here runs, even while the module is on."
-)
+def schedule(name: str) -> list[dict]:
+    """The module's jobs, as its Schedule tab shows them."""
+    from parishkit.sync.jobs import settings_views
+
+    return settings_views.of_module(name, timezone.now())
