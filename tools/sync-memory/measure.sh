@@ -13,12 +13,15 @@
 #
 # It makes an installation of its own for each scenario, in volumes named
 # pk-sync-measure-*, without a network, and removes it afterwards. It touches no
-# other container, volume or file, and stops where Sync or ParishKit is installed.
+# other container, volume or file, and stops where Sync or ParishKit is installed,
+# or where another measurement runs or has left something.
 set -euo pipefail
 
 [ $# -ge 4 ] || { sed -n '2,16p' "$0"; exit 2; }
 engine=$1 image=$2 out=$3 limit=$4
 shift 4
+# For the engines 0, in any unit, is no limit.
+[[ $limit =~ ^0+[a-zA-Z]*$ ]] && limit=none
 if [ $# -eq 0 ]; then
     set -- idle one two three
     if [ "$limit" = none ]; then
@@ -28,9 +31,13 @@ if [ $# -eq 0 ]; then
     fi
 fi
 case $engine in docker | podman) ;; *) echo "ENGINE is docker or podman"; exit 2 ;; esac
+for scenario; do
+    case $scenario in
+        idle | one | two | three | greedy) ;;
+        *) echo "There is no scenario \"$scenario\"."; exit 2 ;;
+    esac
+done
 kit=$(cd "$(dirname "$0")" && pwd)
-mkdir "$out" # a new one, or stop
-out=$(cd "$out" && pwd)
 name=pk-sync-measure
 site=/usr/local/lib/python3.12/site-packages
 
@@ -40,6 +47,22 @@ if [ -e /etc/parishkit-sync ] || [ -e /etc/parishkit ] ||
     echo "Sync or ParishKit is installed here. Measure on a server without it."
     exit 1
 fi
+if "$engine" container inspect "$name" >/dev/null 2>&1 ||
+    "$engine" volume inspect "$name-data" >/dev/null 2>&1 ||
+    "$engine" volume inspect "$name-keys" >/dev/null 2>&1; then
+    echo "Another measurement runs here, or was cut off. If none runs, remove what it left:"
+    echo "  $engine rm -f -v $name; $engine volume rm $name-data $name-keys"
+    exit 1
+fi
+# The image's own settings, for the made-up modules in its empty list.
+base=$("$engine" run --rm --network none --entrypoint cat "$image" \
+    "$site/parishkit/sync/settings/base.py")
+grep -q '^SYNC_MODULES: list\[str\] = \[\]$' <<<"$base" ||
+    { echo "The image has modules of its own: this kit doesn't fit it."; exit 1; }
+
+# The last thing that can refuse, so that a refused call leaves nothing behind.
+mkdir "$out" # a new one, or stop
+out=$(cd "$out" && pwd)
 
 clean() {
     "$engine" rm -f -v "$name" >/dev/null 2>&1 || true
@@ -53,11 +76,7 @@ allowed_hosts: [sync.example.org]
 trusted_proxies: [127.0.0.1/32]
 bind: 0.0.0.0:8000
 YAML
-# The image's own settings, with the made-up modules in its empty list.
-"$engine" run --rm --network none --entrypoint cat "$image" \
-    "$site/parishkit/sync/settings/base.py" >"$out/base.py"
-grep -q '^SYNC_MODULES: list\[str\] = \[\]$' "$out/base.py" ||
-    { echo "The image has modules of its own: this kit doesn't fit it."; exit 1; }
+printf '%s\n' "$base" >"$out/base.py"
 cat >>"$out/base.py" <<'PYTHON'
 SYNC_MODULES = [
     f"measure_module.{each}"
