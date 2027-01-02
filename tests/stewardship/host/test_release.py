@@ -130,3 +130,20 @@ def test_a_machine_with_no_pin_is_refused():
     assert release.pin("x86_64") == release.COSIGN_PINS["x86_64"]
     with pytest.raises(cosign.Refused, match="'aarch64'"):
         release.pin("aarch64")
+
+
+PUBLISHED = sorted((ROOT / "tests/stewardship/release_records").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", PUBLISHED, ids=lambda path: path.stem)
+def test_an_installed_updater_reads_every_published_record_whole(path):
+    """test_release_record.py holds the writer to these bytes (#2225)."""
+    data = path.read_bytes()
+    said = json.loads(data)
+    assert tuple(said) == release.PRODUCT.fields
+    read = releases.record(data, release.PRODUCT, path.stem)
+    assert read.image == said["stewardship_image"]
+    assert read.min_from == said["upgrade"]["min_from_version"]
+    assert read.paired == {name: said[name] for name in release.PRODUCT.paired}
+    assert read.updater == said["updater"]
+    assert read.unread == read.unknown == read.prerequisites == ()

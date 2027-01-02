@@ -961,3 +961,154 @@ def test_the_release_after_the_version_file_passes_or_waits_for_the_floor(
         "min_from_version": COMMITTED_FLOOR,
         "manual_prerequisites": [],
     }
+
+
+# The tool also writes Sync's record, by another entry of PRODUCTS (task 15.1 of
+# docs/specs/sync/deployment/tasks.md). Stewardship's stays as it was.
+
+# The release.json of each published release whose record has today's form, as it
+# was published. Never change one.
+PUBLISHED = sorted((Path(__file__).parent / "release_records").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", PUBLISHED, ids=lambda path: path.stem)
+def test_a_published_record_is_written_again_byte_for_byte(tmp_path, monkeypatch, path):
+    """From that release's own values, in the order of its image's answer."""
+    data, version = path.read_bytes(), path.stem
+    said = json.loads(data)
+    monkeypatch.setattr(
+        tool.release_tags, "UPGRADE_FLOOR", said["upgrade"]["min_from_version"]
+    )
+    answer = {service: said[field] for service, field in tool.SERVICES.items()}
+    out = tmp_path / "out"
+    out.mkdir()
+    arguments = [
+        *("write", "--tag", f"stewardship-v{version}"),
+        *("--image", said["stewardship_image"]),
+        *("--services", services(tmp_path, answer)),
+        *("--updater-sha256", said["updater"]["sha256"]),
+        *("--previous", "stewardship-v1.52.0"),
+        *("--fingerprint", fingerprint(tmp_path, release=version)),
+        *("--installer", installer(tmp_path, version)),
+        *("--script", script(tmp_path, version)),
+        *("--out", str(out)),
+    ]
+    assert tool.main(arguments) == 0
+    assert (out / "release.json").read_bytes() == data
+
+
+def test_the_published_records_are_all_there():
+    """Twelve when this was written, from 1.53.1 on; a later one may be added."""
+    assert len(PUBLISHED) >= 12
+    assert {"1.53.1", "1.64.0"} <= {path.stem for path in PUBLISHED}
+
+
+def test_what_other_tools_use_of_this_one_is_stewardships():
+    """release_fingerprint.py loads this tool by its path and uses these names; so
+    does the test that holds the updater's values to them."""
+    ours = tool.PRODUCTS["stewardship"]
+    assert ours is tool.STEWARDSHIP and ours.name == tool.PRODUCT == "stewardship"
+    assert tool.NAME == "release.json"
+    assert ours.repository == tool.REPOSITORY
+    assert ours.repository == "ghcr.io/epiphany40223/parishkit/stewardship"
+    for image in (
+        IMAGE,
+        IMAGE + "0",
+        IMAGE.upper(),
+        IMAGE.replace("@sha256", ":1.51.0@sha256"),
+        IMAGE.replace("/stewardship@", "-sync@"),
+    ):
+        assert ours.owns(image) is (tool.APPLICATION.fullmatch(image) is not None)
+        assert ours.owns(image) is (image == IMAGE)
+    assert ours.services is tool.SERVICES and ours.fields == tool.FIELDS
+    assert ours.pinned is tool.BY_DIGEST
+    assert ours.updater_path == tool.UPDATER_PATH
+    assert ours.installer == tool.INSTALLER and ours.fingerprint and not ours.first
+    assert ours.prerequisites() == tool.PREREQUISITES
+    assert ours.floor() == tool.release_tags.UPGRADE_FLOOR
+    assert tool.strict_json(b"{}", "x") == {} and callable(tool.read)
+    assert issubclass(tool.Refused, Exception)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "stewardship-v1.51.0",
+        "stewardship-v0.0.0",
+        "stewardship-v1.51.0\n",
+        "stewardship-v01.51.0",
+        "stewardship-v1.51",
+        "stewardship-v1.51.0-rc1",
+        "stewardship-vv1.51.0",
+        "stewardship-stewardship-v1.51.0",
+        "v1.23.0",
+        "v1.23.0 ",
+        "vv1.23.0",
+        "1.51.0",
+        "V1.23.0",
+        "sync-v1.51.0",
+        "statements-v1.51.0",
+        "",
+    ],
+)
+def test_a_stewardship_tag_is_what_release_tags_says(tag):
+    """A new release has the one prefix; one before it may have the old one."""
+    match = tool.release_tags.TAG_RE.fullmatch(tag)
+    prefix = match and match.group("prefix")
+    new = prefix == tool.release_tags.TAG_PREFIX
+    for earlier, right in ((False, new), (True, match is not None)):
+        if right:
+            version = tool.version_of(tag, earlier=earlier)
+            assert version == tag.removeprefix(prefix)
+            continue
+        with pytest.raises(tool.Refused, match="not a Stewardship release tag"):
+            tool.version_of(tag, earlier=earlier)
+
+
+def test_stewardship_may_be_named_and_is_the_same(tmp_path, capsys):
+    named = ["--product", "stewardship", "floor", "--tag", TAG]
+    named += ["--previous", "stewardship-v1.50.0"]
+    assert tool.main(named) == tool.main(named[2:]) == 0
+    first, second = capsys.readouterr().out.splitlines()
+    assert first == second == "stewardship-v1.50.0"
+
+
+def test_every_stewardship_release_has_one_before_it(capsys):
+    """Only a product that is new may say that it has none."""
+    status, out = floor_of(TAG, "none", capsys)
+    assert status == 1
+    assert "'none' is not a Stewardship release tag" in out
+
+
+@pytest.mark.parametrize("name", ["statements", "", "Sync"])
+def test_an_unknown_product_is_a_usage_error(capsys, name):
+    with pytest.raises(SystemExit) as no:
+        tool.main(["--product", name, "floor"])
+    assert no.value.code == 2
+    assert "is none of stewardship, sync" in capsys.readouterr().err
+
+
+def test_the_floor_needs_only_what_release_sh_copies(tmp_path):
+    """release.sh runs it on copies of the files that it names, before it merges."""
+    text = (ROOT / "tools/stewardship-ops/release.sh").read_text()
+    _, _, rest = text.partition('archive "$pull_head" ')
+    names = rest.partition("|")[0].replace("\\", " ").split()
+    assert "tools/ci/release_record.py" in names and "docs" in names
+    for name in names:
+        copy = tmp_path / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        if name == "docs":  # Large, and only looked into.
+            copy.symlink_to(ROOT / name)
+        else:
+            copy.write_bytes((ROOT / name).read_bytes())
+    major, minor, _ = tool.parts(COMMITTED_FLOOR)
+    ran = subprocess.run(
+        [sys.executable, "-I", "-B", str(tmp_path / "tools/ci/release_record.py")]
+        + ["floor", "--tag", f"stewardship-v{major}.{minor + 1}.0"]
+        + ["--previous", f"stewardship-v{COMMITTED_FLOOR}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert (ran.returncode, ran.stdout) == (0, f"stewardship-v{COMMITTED_FLOOR}\n")
