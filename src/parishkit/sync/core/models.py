@@ -65,6 +65,9 @@ class CoreSettings(models.Model):
     # then, for the pages alone.
     parishsoft_organization_id = models.PositiveBigIntegerField(null=True, blank=True)
     parishsoft_organization = models.CharField(max_length=500, blank=True, default="")
+    # The mark (``slots.version``) of the key that ParishSoft last answered
+    # for, so that the page can say that a new one hasn't been checked.
+    parishsoft_checked_key = models.CharField(max_length=100, blank=True, default="")
 
     @classmethod
     def load(cls) -> "CoreSettings":

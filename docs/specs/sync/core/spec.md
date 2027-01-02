@@ -178,19 +178,29 @@ organization. Which one that is, an administrator confirms in Settings; nobody
 types its name (the Administrator, 2027-01-02).
 
 - **The key** is stored and replaced on the Credentials page, as every key is.
-  A new key stays, whatever a check says of it.
+  A new key stays, whatever a check says of it. Until ParishSoft has answered
+  for it, the page says that it hasn't been checked yet.
 - **Check connection** asks ParishSoft which organizations the key opens, once
-  and for at most 30 seconds, and saves nothing. It is there for every
-  administrator, one check at a time. If ParishSoft refuses the key or doesn't
-  answer, the page says so in Sync's words, and all stays as it was.
+  and for at most 30 seconds, without the time for finding ParishSoft's address
+  (DNS), which the system itself bounds. It never changes which organization is
+  confirmed. It is there for every administrator, one check at a time. If
+  ParishSoft refuses the key or doesn't answer, or the check breaks, the page
+  says so in Sync's words, and all stays as it was.
+- **A new name** of the confirmed organization is taken over by a check, with an
+  audit record, and the page says so: its number shows that it is the same.
 - **Confirming** saves the organization's number and name, with the
   administrator in the audit record. If the key opens several organizations,
   none is chosen beforehand. Only what the check found can be confirmed, within
   10 minutes and while the same key is chosen.
 - **A key that opens another organization** never changes the confirmed one by
-  itself. The page warns, and says how many ministries and workgroups that the
-  modules use belong to the old one: after a change they would be missing, and
-  the rules that use them would fail.
+  itself. The page warns, with the numbers of both, as two can have the same
+  name.
+- **Before the confirmed one is changed,** also by a choice among several, the page
+  says how many ministries and workgroups that the modules' rules use belong to it,
+  the rules that are off included: with another they would be missing, and each of
+  those rules that is on would fail.
+- **If the key opens only others,** the key is most likely what is wrong. So Choose
+  another key stands first there, and is the strongest button.
 - **The log** says how many organizations a key opens, not which: some may be
   other parishes.
 

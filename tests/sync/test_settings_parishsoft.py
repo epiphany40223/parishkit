@@ -8,6 +8,8 @@ having seen its name.
 import html
 import logging
 import re
+import time
+from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
@@ -164,7 +166,15 @@ def test_another_organization_is_never_taken_silently(admin, answer, monkeypatch
     checked = post(admin, CHECK)
     assert parishsoft.saved() == OURS
     assert "It doesn&#x27;t open" in checked.text or "It doesn't open" in checked.text
-    assert "Change organization" in checked.text
+    # The advised way comes first, and is the strongest.
+    advised, change = re.findall(
+        r'<(?:a|button) class="([^"]*)" id="parishsoft-(?:other-key|save)"',
+        checked.text,
+    )
+    assert advised == "btn btn-primary" and change == "btn"
+    assert checked.text.index("Choose another key") < checked.text.index(
+        "Change organization"
+    )
     belongs = {
         0: None,
         1: "1 ministry or workgroup that Sync's rules use belongs to St. Example",
@@ -174,6 +184,113 @@ def test_another_organization_is_never_taken_silently(admin, answer, monkeypatch
     assert belongs is None or belongs in checked.text
     confirm(admin, checked, 8)
     assert parishsoft.saved() == OTHER
+
+
+def test_a_choice_among_several_says_what_it_would_break(admin, answer, monkeypatch):
+    """The key opens the parish's own too, so nothing is wrong yet, and the
+    words stand beside the choice. Before the first one is confirmed no rule
+    can depend on it."""
+    asked = []
+
+    def in_use(kinds):
+        """Two, of whatever is asked for."""
+        asked.append(set(kinds))
+        return {Use("ps_ministry", 1), Use("ps_ministry", 2)}
+
+    monkeypatch.setattr(missing, "in_use", in_use)
+    answer.organizations = dict([OURS, OTHER])
+    first = post(admin, CHECK)
+    assert "would show" not in first.text and "organization-use" not in first.text
+    confirm(admin, first, 7)
+    checked = post(admin, CHECK)
+    assert "2 ministries and workgroups that Sync's rules use belong to St. Ex" in (
+        checked.text
+    )
+    assert "each rule that uses one and is on would fail" in checked.text
+    assert 'aria-describedby="s-organization-use s-organization-error"' in checked.text
+    assert "notice-warning" not in checked.text.partition("settings-found")[2]
+    assert asked and all(
+        kinds == {"ps_ministry", "ps_member_workgroup", "ps_family_workgroup"}
+        for kinds in asked
+    )
+
+
+def test_two_of_the_same_name_are_told_apart(admin, answer):
+    """By their numbers, or the warning would contradict itself."""
+    changes.set_organization(*OURS, actor=ME)
+    answer.organizations = {8: OURS[1]}
+    found = post(admin, CHECK).text.partition("settings-found")[2]
+    assert "This key opens St. Example Parish" in found
+    assert "ParishSoft's number for it: 8" in found
+    assert "open St. Example Parish (7)" in found
+
+
+def test_a_new_name_is_taken_over(admin, answer):
+    """The number says that it is the same organization."""
+    confirm(admin, post(admin, CHECK), 7)
+    answer.organizations = {7: "St. Example and St. Sample"}
+    checked = post(admin, CHECK)
+    assert words(checked) == (
+        "Connected. The key opens St. Example and St. Sample. That is its new name "
+        "at ParishSoft, and Sync has it now."
+    )
+    assert parishsoft.saved() == (7, "St. Example and St. Sample")
+    assert "St. Example and St. Sample</strong>" in checked.text
+    records = AuditRecord.objects.filter(action="settings.set")
+    assert [r.details["parishsoft_organization"] for r in records] == [
+        "St. Example and St. Sample",
+        "St. Example Parish",
+    ]
+    assert records[0].actor == ME
+    assert "new name" not in words(post(admin, CHECK)) and records.count() == 2
+
+
+def test_a_new_key_says_that_it_wasnt_checked(admin, answer):
+    """Beside Check connection, until ParishSoft has answered for it."""
+    unchecked = "This key hasn&#x27;t been checked yet."
+
+    def told():
+        """Whether the page says so."""
+        return unchecked.replace("&#x27;", "'") in html.unescape(admin.get(PAGE).text)
+
+    assert not told()  # the page asks for the first check anyway
+    confirm(admin, post(admin, CHECK), 7)
+    assert not told()
+    choose_key("another-key")
+    assert told()
+    answer.organizations = lookups.Failed("ParishSoft can't answer now.")
+    post(admin, CHECK)
+    assert told()
+    answer.organizations = dict([OTHER])
+    post(admin, CHECK)
+    assert not told() and parishsoft.saved() == OURS
+
+
+@pytest.mark.parametrize("error", [RecursionError, RuntimeError, OverflowError])
+def test_an_error_of_syncs_own_is_told_too(admin, answer, caplog, error):
+    """By its kind alone in the log, as its words could hold the key."""
+    caplog.set_level(logging.INFO)
+    answer.organizations = error(f"about {KEY}")
+    response = post(admin, CHECK)
+    assert response.status_code == 409
+    assert response.json()["message"] == lookups.BROKEN
+    assert f"failed with {error.__name__}" in caplog.text and KEY not in caplog.text
+    answer.organizations = dict([OURS])
+    assert post(admin, CHECK).status_code == 200
+
+
+def test_an_update_that_began_meanwhile_keeps_everything(admin, answer, monkeypatch):
+    """Nothing is stored after it began."""
+    changes.set_organization(*OURS, actor=ME)
+
+    def began(key, ends):
+        monkeypatch.setattr(maintenance, "active", lambda: True)
+        return {7: "Another name"}
+
+    monkeypatch.setattr(parishsoft, "import_string", lambda path: began)
+    response = post(admin, CHECK)
+    assert response.json()["message"] == lookups.UPDATING
+    assert parishsoft.saved() == OURS
 
 
 @pytest.mark.parametrize(
@@ -223,8 +340,22 @@ def test_the_libraries_are_quiet_while_it_asks(admin, answer, monkeypatch):
     assert seen == [True]
 
 
-def test_one_check_at_a_time(admin, answer):
-    """Each holds one of the portal's few threads."""
+def test_one_check_at_a_time(admin, answer, monkeypatch):
+    """Each holds one of the portal's few threads. So another is refused at
+    once, and doesn't wait for the first."""
+    waits = []
+
+    class Busy:
+        """The lock while another check has it."""
+
+        def acquire(self, blocking=True, timeout=-1):
+            waits.append(blocking)
+            return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(parishsoft, "_asking", Busy())
+        assert post(admin, CHECK).json()["message"] == parishsoft.ASKED
+    assert waits == [False]
     with parishsoft._asking:
         response = post(admin, CHECK)
     assert response.status_code == 409 and not answer.asked
@@ -243,13 +374,30 @@ def test_only_what_was_shown_can_be_confirmed(admin, answer):
     assert parishsoft.saved() == (None, "")
 
 
+def test_the_saved_name_is_the_signed_one(admin, answer):
+    """Whatever else the browser sends."""
+    checked = post(admin, CHECK)
+    sent = {"found": found_in(checked), "organization": "7"}
+    for field in ("name", "organization_name", "parishsoft_organization"):
+        sent[field] = "Another name"
+    assert post(admin, PAGE, sent).status_code == 200
+    assert parishsoft.saved() == OURS
+
+
 def test_an_old_check_doesnt_count(admin, answer, monkeypatch):
     """After ten minutes it is asked again."""
-    checked = post(admin, CHECK)
-    monkeypatch.setattr(parishsoft, "GOOD_FOR", -1)
-    response = confirm(admin, checked, 7)
+    checked, began = post(admin, CHECK), time.time()
+
+    def later(seconds):
+        """Confirm it so long after the check."""
+        clock = SimpleNamespace(time=lambda: began + seconds)
+        monkeypatch.setattr(signing, "time", clock)
+        return confirm(admin, checked, 7)
+
+    response = later(605)
     assert response.status_code == 400 and parishsoft.TOO_OLD in response.text
     assert parishsoft.saved() == (None, "")
+    assert later(595).status_code == 200 and parishsoft.saved() == OURS
 
 
 def test_a_key_changed_after_the_check(admin, answer, monkeypatch):
@@ -310,3 +458,8 @@ def test_names_from_parishsoft_are_escaped(admin, answer):
     assert "&lt;b&gt;St. Example&lt;/b&gt;" in checked.text
     saved = confirm(admin, checked, 7)
     assert "<b>St. Example" not in saved.text
+    answer.organizations = {7: "<b>St. Example</b>", 8: "<i>Another</i>"}
+    for response in (post(admin, CHECK), post(admin, CHECK, script=False)):
+        assert "&lt;i&gt;Another&lt;/i&gt;" in response.text
+        assert "<i>Another" not in response.text
+        assert "<b>St. Example" not in response.text

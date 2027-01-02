@@ -18,7 +18,7 @@ beforehand, and its button waits for a choice (settings.js, UI-R-013).
 <form method="post" action="{% url 'sync:settings-parishsoft-check' %}" autocomplete="off" data-inplace data-inplace-region="parishsoft-region" data-inplace-limit="40000">
   {% csrf_token %}
   <button class="btn settings-check" id="parishsoft-check" type="submit" data-inplace-working="Asking ParishSoft…" data-inplace-ended="Not checked: your session ended." aria-describedby="parishsoft-status-reason"{% if not key.usable %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Choose a key first."{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg>Check connection</button>
-  <p class="status-line" id="parishsoft-status" data-line-parts><span class="status-words"><span id="parishsoft-status-outcome" data-line-part="outcome" role="status"></span><span id="parishsoft-status-reason" data-line-part="reason">{% if not key.usable %}Choose a key first.{% endif %}</span></span></p>
+  <p class="status-line" id="parishsoft-status" data-line-parts><span class="status-words"><span id="parishsoft-status-outcome" data-line-part="outcome" role="status"></span><span id="parishsoft-status-reason" data-line-part="reason">{% if not key.usable %}Choose a key first.{% elif key.unchecked %}This key hasn't been checked yet.{% endif %}</span></span></p>
 </form>
 {% include "sync/settings_notices.html" with what="the organization" reload=True %}
 {% if found %}<form class="settings-found" method="post" action="{% url 'sync:settings-parishsoft' %}" autocomplete="off" novalidate data-inplace data-inplace-region="parishsoft-region" data-settings-form tabindex="-1" aria-labelledby="parishsoft-found-h"{% if not form.summary and not form.stale %} data-inplace-focus data-inplace-status="parishsoft-status"{% endif %}{% if form.stale %} data-stale{% endif %}>
@@ -28,20 +28,23 @@ beforehand, and its button waits for a choice (settings.js, UI-R-013).
   {% if found|length == 1 %}{% with single=found.0 %}
   <input type="hidden" name="organization" value="{{ single.number }}">
   <h3 class="settings-sub" id="parishsoft-found-h">This key opens {{ single.name }}</h3>
-  {% if not other %}<p>Is this your parish? Then confirm it. Otherwise choose another key.</p>{% endif %}
+  {% if other %}<p class="help">ParishSoft's number for it: {{ single.number }}</p>{% else %}<p>Is this your parish? Then confirm it. Otherwise choose another key.</p>{% endif %}
   {% endwith %}{% else %}
   <h3 class="settings-sub" id="parishsoft-found-h">This key opens {{ found|length }} organizations</h3>
   {% endif %}
   {% if other %}<div class="notice notice-warning settings-warning">
     <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
-    <div class="notice-body"><p class="notice-title">It doesn't open {{ organization.name }}</p><p>Nothing was changed, and with this key Sync can't read from ParishSoft. If the key is wrong, choose another one. Change the organization only if your parish has a new one.</p>{% if in_use %}<p>{{ in_use }} {% if in_use == 1 %}ministry or workgroup that Sync's rules use belongs{% else %}ministries and workgroups that Sync's rules use belong{% endif %} to {{ organization.name }}. After the change Sync would show {% if in_use == 1 %}it{% else %}them{% endif %} as missing, and the rules would fail until you choose others.</p>{% endif %}</div>
+    <div class="notice-body"><p class="notice-title">It doesn't open {{ organization.name }} ({{ organization.number }})</p><p>Nothing was changed, and with this key Sync can't read from ParishSoft. If the key is wrong, choose another one. Change the organization only if your parish has a new one.</p>{% if in_use %}<p>{% include "sync/settings_parishsoft_use.html" %}</p>{% endif %}</div>
   </div>{% endif %}
-  {% if found|length > 1 %}<fieldset class="field" aria-describedby="s-organization-error">
+  {% if found|length > 1 %}<fieldset class="field" aria-describedby="{% if in_use and not other %}s-organization-use {% endif %}s-organization-error">
     <legend class="label">Which one is your parish?</legend>
+    {% if in_use and not other %}<p class="help" id="s-organization-use">{% include "sync/settings_parishsoft_use.html" %}</p>{% endif %}
     {% for one in found %}<label class="check"><input type="radio" id="s-organization{% if not forloop.first %}-{{ one.number }}{% endif %}" name="organization" value="{{ one.number }}" autocomplete="off"{% if one.checked %} checked{% endif %}{% if organization_error %} aria-invalid="true"{% endif %}><span>{{ one.name }} <span class="help">({{ one.number }})</span></span></label>
     {% endfor %}
     <p class="field-error" id="s-organization-error">{% if organization_error %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>{{ organization_error }}{% endif %}</p>
   </fieldset>{% endif %}
-  <button class="btn btn-primary" id="parishsoft-save" type="submit" data-inplace-status="parishsoft-save-status" aria-describedby="parishsoft-save-status-reason"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif found|length > 1 %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{% if organization.number and not other %}This is the saved one.{% else %}Choose your parish first.{% endif %}"{% endif %}>{% if organization.number %}Change organization{% else %}Confirm organization{% endif %}</button>
+  {% comment %}With another parish's key, the key is most likely what is wrong.{% endcomment %}
+  <div class="settings-found-actions">{% if other %}<a class="btn btn-primary" id="parishsoft-other-key" href="{{ key.url }}">Choose another key</a>{% endif %}
+  <button class="btn{% if not other %} btn-primary{% endif %}" id="parishsoft-save" type="submit" data-inplace-status="parishsoft-save-status" aria-describedby="parishsoft-save-status-reason"{% if form.stale %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="Reload the page to save again."{% elif found|length > 1 %} aria-disabled="true" data-unavailable="prerequisite" data-reason-prerequisite="{% if organization.number and not other %}This is the saved one.{% else %}Choose your parish first.{% endif %}"{% endif %}>{% if organization.number %}Change organization{% else %}Confirm organization{% endif %}</button></div>
   <p class="status-line" id="parishsoft-save-status" data-line-parts><span class="status-words"><span id="parishsoft-save-status-outcome" data-line-part="outcome" role="status"></span><span id="parishsoft-save-status-reason" data-line-part="reason">{% if form.stale %}Reload the page to save again.{% elif found|length > 1 %}{% if organization.number and not other %}This is the saved one.{% else %}Choose your parish first.{% endif %}{% endif %}</span></span></p>
 </form>{% endif %}

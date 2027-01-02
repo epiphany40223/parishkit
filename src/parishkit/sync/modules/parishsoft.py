@@ -39,6 +39,7 @@ from .names import Found, plain
 API = DEFAULT_API_BASE_URL
 ORGANIZATIONS = "organizations/search"
 MOST_BYTES = 2 * 1024 * 1024  # of one lookup's answers together
+LARGEST = 2**63 - 1  # the largest number of an organization that can be stored
 
 REFUSED = "ParishSoft refused the key. It may have been replaced or withdrawn."
 # Not a word about the key itself: a site that is closed for now says the same.
@@ -167,7 +168,9 @@ def organizations(credential: str, ends: float) -> dict[int, str]:
             number, name = row["organizationID"], plain(row["organizationReportName"])
         except (LookupError, TypeError):
             raise Failed(UNCLEAR) from None
-        if type(number) is not int or number < 1 or not name or number in found:
+        if type(number) is not int or not 1 <= number <= LARGEST or not name:
+            raise Failed(UNCLEAR)
+        if number in found:
             raise Failed(UNCLEAR)
         found[number] = name
     return found

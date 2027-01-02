@@ -470,6 +470,8 @@ def test_the_organizations_of_a_key(service):
     assert [asked[:2] for asked in service.asked] == [
         ("POST", parishsoft.ORGANIZATIONS)
     ]
+    service.organizations = (200, [organization(2**63 - 1)])
+    assert organizations() == {2**63 - 1: PRIVATE}
 
 
 @pytest.mark.parametrize(
@@ -484,6 +486,7 @@ def test_the_organizations_of_a_key(service):
         ((200, [organization("7")]), parishsoft.UNCLEAR),
         ((200, [organization(0)]), parishsoft.UNCLEAR),
         ((200, [organization(True)]), parishsoft.UNCLEAR),
+        ((200, [organization(2**63)]), parishsoft.UNCLEAR),  # can't be stored
         ((200, [organization(), organization()]), parishsoft.UNCLEAR),
         (
             (200, [{"organizationID": 7, "organizationReportName": " "}]),

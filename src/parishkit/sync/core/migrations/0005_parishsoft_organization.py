@@ -19,4 +19,9 @@ class Migration(migrations.Migration):
             name="parishsoft_organization",
             field=models.CharField(blank=True, default="", max_length=500),
         ),
+        migrations.AddField(
+            model_name="coresettings",
+            name="parishsoft_checked_key",
+            field=models.CharField(blank=True, default="", max_length=100),
+        ),
     ]

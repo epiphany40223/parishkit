@@ -108,6 +108,23 @@ def set_organization(number: int, name: str, *, actor: str) -> None:
         audit.record("settings.set", actor=actor, details=values)
 
 
+def note_parishsoft_check(found: dict[int, str], key: str, *, actor: str) -> bool:
+    """Keep that ParishSoft answered for the key with the mark ``key``, with
+    what it opens. If the parish's organization has another name there now, it
+    is taken over, with its audit record: the number says that it is the same.
+    Returns whether it was."""
+    with transaction.atomic():
+        settings = CoreSettings.load()
+        settings.parishsoft_checked_key = key
+        settings.save(update_fields=["parishsoft_checked_key"])
+        number = settings.parishsoft_organization_id
+        name = found.get(number)
+        if name is None or name == settings.parishsoft_organization:
+            return False
+        set_organization(number, name, actor=actor)
+        return True
+
+
 # Log retention's fields as Settings posts them, each with the model field
 # it sets, the unit it is typed in (the size cap in megabytes) and the
 # words for a value the model refuses (logging spec, Retention).

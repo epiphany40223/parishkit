@@ -15,7 +15,7 @@ import time
 from django.core import signing
 from django.utils.module_loading import import_string
 
-from parishkit.sync import inplace
+from parishkit.sync import inplace, maintenance
 from parishkit.sync.core import changes, credentials_page
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.modules import lookups, missing, references
@@ -68,10 +68,12 @@ def opened(sealed: str) -> tuple[dict[int, str], str]:
     return dict(found), ""
 
 
-def check(user) -> tuple[str, str]:
+def check(user, who: str) -> tuple[str, str]:
     """Ask ParishSoft for ``user`` which organizations the key opens. Returns
     the status line's words and the sealed answer, which is empty if there is
-    nothing to confirm. Saves nothing. Raises ``NotChecked``."""
+    nothing to confirm. Saves no organization, only that the key was checked,
+    and for ``who`` a new name of the one that is confirmed. Raises
+    ``NotChecked``."""
     if not _asking.acquire(blocking=False):
         raise NotChecked(ASKED)
     try:
@@ -88,6 +90,11 @@ def check(user) -> tuple[str, str]:
     except lookups.Failed as error:
         LOGGER.info("Checked the ParishSoft connection: %s", error.words)
         raise NotChecked(error.words) from None
+    except Exception as error:  # its words could hold the key
+        LOGGER.info(
+            "Checked the ParishSoft connection: failed with %s", type(error).__name__
+        )
+        raise NotChecked(lookups.BROKEN) from None
     finally:
         _asking.release()
     LOGGER.info(
@@ -96,9 +103,14 @@ def check(user) -> tuple[str, str]:
     )
     if slots.version(*SLOT) != before:
         raise NotChecked(OTHER_KEY)
+    if maintenance.active():  # one that began while ParishSoft was asked
+        raise NotChecked(lookups.UPDATING)
+    renamed = changes.note_parishsoft_check(found, before, actor=who)
     number, _ = saved()
     if number in found:
         words = f"Connected. The key opens {found[number]}."
+        if renamed:
+            words += " That is its new name at ParishSoft, and Sync has it now."
         # Of several, another may be the right one after all.
         return words, seal(found) if len(found) > 1 else ""
     return "ParishSoft answered. Nothing is saved yet.", seal(found)
@@ -116,6 +128,8 @@ def context(request, form: dict) -> dict:
     found, _ = opened(sealed) if sealed else ({}, "")
     chosen = posted.get("organization", str(number or ""))
     other = bool(number and found and number not in found)
+    usable = status.state in (slots.VALID, slots.EXPIRING_SOON)
+    checked = CoreSettings.load().parishsoft_checked_key == slots.version(*SLOT)
     return {
         "key": {
             "credential": status.credential,
@@ -130,7 +144,9 @@ def context(request, form: dict) -> dict:
                 if note != "Not checked"
             ],
             "url": slots.binding_url(*SLOT),
-            "usable": status.state in (slots.VALID, slots.EXPIRING_SOON),
+            "usable": usable,
+            # Without an organization the page asks for a check anyway.
+            "unchecked": bool(number) and usable and not checked,
         },
         "organization": {"number": number, "name": name},
         "sealed": sealed if found else "",
@@ -141,7 +157,8 @@ def context(request, form: dict) -> dict:
             )
         ],
         "other": other,
-        "in_use": len(missing.in_use(KINDS)) if other else 0,
+        # Of the confirmed one, which whatever can be chosen here would replace.
+        "in_use": len(missing.in_use(KINDS)) if number and found else 0,
         "organization_error": form["errors"].get("organization", ""),
     }
 
@@ -168,6 +185,7 @@ SECTION = Section(
         "parishsoft_connection",
         "parishsoft_organization_id",
         "parishsoft_organization",
+        "parishsoft_checked_key",
     ),
     region="parishsoft-region",
     template="sync/settings_parishsoft.html",

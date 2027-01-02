@@ -59,6 +59,7 @@
 .settings-found { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .settings-found > p, .settings-found .field { margin-bottom: var(--s4); }
 .settings-found .btn, .btn.settings-check { max-width: 100%; white-space: normal; }
+.settings-found-actions { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); }
 
 /* The administrators table: an address may be long, the rest stays short. */
 .settings-admins tbody th { font-weight: 500; text-align: start; overflow-wrap: anywhere; min-width: 10rem; }

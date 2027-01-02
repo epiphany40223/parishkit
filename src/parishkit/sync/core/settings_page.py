@@ -229,9 +229,9 @@ def administrators_action(view):
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def check_parishsoft(request):
-    """Ask ParishSoft which organizations the key opens. It saves nothing, so
-    no write lock is held while ParishSoft is waited for. A GET (sign-in
-    returning here) goes to the page."""
+    """Ask ParishSoft which organizations the key opens. No write lock is held
+    while ParishSoft is waited for. A GET (sign-in returning here) goes to the
+    page."""
     section = parishsoft.SECTION
     if request.method != "POST":
         return HttpResponseRedirect(section.url, status=303)
@@ -239,7 +239,7 @@ def check_parishsoft(request):
     if mine is None or not mine.bound:
         return refuse_signed_out(request, section)
     try:
-        words, found = parishsoft.check(request.user)
+        words, found = parishsoft.check(request.user, mine.address)
     except parishsoft.NotChecked as error:
         if inplace.is_script_request(request):
             return inplace.refuse(request, 409, "not_checked", str(error))
