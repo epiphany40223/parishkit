@@ -39,17 +39,21 @@
 .sched-number { width: 4.5rem; font-variant-numeric: tabular-nums; }
 .sched-time { width: auto; min-width: 7.5rem; font-variant-numeric: tabular-nums; }
 .sched-day { width: auto; }
+.sched-unusable { margin-bottom: var(--s2); }
 /* Beside its phrase, or under it where that has no room. */
 .sched-error { flex: 0 1 auto; align-items: center; min-height: 0; }
 .sched-error .icon { flex: none; }
 
-/* What the choices mean. Its room is kept, as the words change with each edit
-   (UI-R-011): an interval's times, when it is next, or a missed time. */
-.sched-means { min-height: 4.5rem; margin-bottom: var(--s3); padding-inline-start: calc(1rem + var(--s3)); font-size: var(--text-md); color: var(--text-muted); }
+/* What the choices mean. The longest it can say stands unseen in the same place,
+   so that its room is kept as the words change with each edit (UI-R-011). */
+.sched-room { display: grid; margin-bottom: var(--s3); }
+.sched-room > * { grid-area: 1 / 1; min-width: 0; }
+.sched-longest { visibility: hidden; }
+.sched-means { padding-inline-start: calc(1rem + var(--s3)); font-size: var(--text-md); color: var(--text-muted); }
 .sched-means p { max-width: 65ch; margin: 0; overflow-wrap: anywhere; }
 .sched-means p + p { margin-top: var(--s1); }
 .sched-means .sched-next { color: var(--text); font-weight: 600; }
-.sched-form:not(:has(.sched-when)) .sched-means { min-height: 1.5rem; padding-inline-start: 0; }
+.sched-form:not(:has(.sched-when)) .sched-means { padding-inline-start: 0; }
 
 /* ---- Its limits and actions ----------------------------------------------- */
 
@@ -64,5 +68,4 @@
   .sched-run { flex: 1 1 100%; }
   .sched-run .btn { flex: 1 1 auto; }
   .sched-run form { display: flex; flex: 1 1 auto; }
-  .sched-means { min-height: 7rem; }
 }

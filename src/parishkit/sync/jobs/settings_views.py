@@ -39,6 +39,7 @@ DAYS = tuple(
 # A form's fields that say when the job runs: what its meaning is made from.
 WHEN = ("on", "kind", *settings.FRESH)
 ERRORS = {
+    "on": "This job is",
     "kind": "When it runs",
     "minutes": "Minutes",
     "hours": "Hours",
@@ -53,6 +54,11 @@ MISSED = (
     "If Sync is down at that time, the job runs once Sync is back, unless its next "
     "run is less than 2 hours away."
 )
+
+
+AT_NEED = "If you save this, it runs when another job needs its data."
+# The longest that a coming time can be, in words.
+LONGEST = "Wednesday, September 30, at 12:30 PM"
 
 
 def of_module(name: str, now) -> list[dict]:
@@ -132,6 +138,8 @@ def row(key, now) -> dict:
     return found | {
         "name": key.job,
         "due": due and due[0].upper() + due[1:],
+        "zone_name": str(zone),
+        "zone_words": changes.zone_label(str(zone)),
         "module_on": registry_on(key.module),
         "set_on": settings.saved(key).on,
         "action": reverse("sync:job-settings", args=key),
@@ -170,10 +178,12 @@ def described(key, now, *, posted=None, errors=None, stale=False) -> dict:
         "version": version,
         "refused": posted is not None,
         "stale": stale,
+        "unusable": declared.schedule is not None and bool(settings.unusable(key)),
         "days": DAYS,
         "own": settings.fields(default),
         "own_words": own_words(default),
         "means": means(key, shown, now),
+        "longest": longest(key),
         "zone": changes.zone_label(changes.saved_timezone()),
     }
 
@@ -185,15 +195,9 @@ def own_words(default: settings.Values) -> str:
         words = schedule.parse(default.schedule).words()
         # "every hour", but a day keeps its capital: "Mondays at 6:00 AM".
         when = f"{words.replace('Every', 'every', 1)}, "
-    total = minutes_words(default.timeout)
-    stall = minutes_words(default.stall_timeout)
+    total = settings.minutes_words(default.timeout)
+    stall = settings.minutes_words(default.stall_timeout)
     return f"{when}for at most {total}, or {stall} without progress"
-
-
-def minutes_words(seconds: int) -> str:
-    """A limit in words."""
-    text = settings.in_minutes(seconds)
-    return f"{text} minute{'' if text == '1' else 's'}"
 
 
 def means(key, posted, now) -> dict:
@@ -217,13 +221,24 @@ def means(key, posted, now) -> dict:
     if not on:
         return found | {"next": "If you save this, it no longer runs."}
     if when is None:
-        words = "If you save this, it runs when another job needs its data."
-        return found | {"next": words}
+        return found | {"next": AT_NEED}
     entries, zone = catalog.entries(), queue.parish_zone()
     if entries[key].paused or views.lacking(key, entries) or zone is None:
         return found  # the job's state says why none is next
     due = schedule.moment_words(when.next_due(now, zone), zone, now)
+    return found | {"next": next_words(key, due)}
+
+
+def next_words(key, due: str) -> str:
+    """When a job would run if its form were saved."""
     if not registry_on(key.module):
-        words = f"Saved, and with the module on, it would run next {due}."
-        return found | {"next": words}
-    return found | {"next": f"If you save this, it runs next {due}."}
+        return f"Saved, and with the module on, it would run next {due}."
+    return f"If you save this, it runs next {due}."
+
+
+def longest(key) -> dict:
+    """The most that ``means`` ever says for a job. The page keeps the room for
+    it, so that no choice moves Save (UI-R-011)."""
+    if catalog.declared(*key).schedule is None:
+        return {"next": AT_NEED}
+    return {"next": next_words(key, LONGEST), "missed": MISSED}

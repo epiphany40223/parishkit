@@ -8,7 +8,9 @@
  *   minutes");
  * - what the choices mean and when the job would run next, asked of the
  *   server a moment after each edit, as only the server works out times;
- * - "Use the defaults", which fills in the module's own values and saves nothing.
+ * - "Use the defaults", which fills in the module's own values and saves nothing;
+ * - the parish's time zone beside the next run, where the browser's clock is
+ *   another one, as the last run is told by that.
  *
  * Every listener is delegated, so swapped-in content works like the first. No
  * dependencies, no inline script (UI-S-001, UI-S-002).
@@ -138,6 +140,19 @@
       filled ? "Filled in. Save to use them." : "These are the defaults already.");
   }
 
+  /** Names the parish's time zone only where its clock isn't the browser's. */
+  function nameZones() {
+    document.querySelectorAll("[data-sched-zone]").forEach(function (words) {
+      var when = new Date(words.parentNode.querySelector("time").getAttribute("datetime"));
+      var zone = { timeZone: words.getAttribute("data-sched-zone") };
+      try {
+        words.hidden = when.toLocaleString("en-US", zone) === when.toLocaleString("en-US");
+      } catch (unknown) {
+        words.hidden = false;
+      }
+    });
+  }
+
   /** Wires the page, when sync.js and a Schedule tab are there. */
   function init() {
     sync = window.ParishKitSync;
@@ -148,6 +163,8 @@
     document.addEventListener("input", onEdit, true);
     document.addEventListener("change", onEdit, true);
     document.addEventListener("click", onClick);
+    nameZones();
+    new MutationObserver(nameZones).observe(document.body, { childList: true, subtree: true });
   }
 
   document.addEventListener("DOMContentLoaded", init);

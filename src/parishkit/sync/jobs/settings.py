@@ -31,6 +31,7 @@ FRESH = {
     "weekly_at": "07:00",
 }
 UNITS = {MINUTES: "m", HOURS: "h"}
+LIMITS = ("timeout", "stall_timeout")
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,8 @@ class Values:
 
 
 class OutOfDate(Refused):
-    """Someone else has changed the job's settings since the page was shown."""
+    """The job's settings have changed since the page was shown: someone else
+    saved some, or an update brought other ones."""
 
 
 def own(job: Job) -> Values:
@@ -61,6 +63,20 @@ def saved(key: JobKey) -> Values:
     return Values(entry.on, when, entry.timeout, entry.stall_timeout)
 
 
+def unusable(key: JobKey) -> str:
+    """A stored schedule that isn't in force, since an update left one that this
+    version can't read, or a job that no longer has any. Else nothing."""
+    stored = JobSetting.objects.filter(module=key.module, job=key.job)
+    text = stored.values_list("schedule", flat=True).first() or ""
+    if text and catalog.declared(*key).schedule is not None:
+        try:
+            schedule.parse(text)
+        except schedule.BadSchedule:
+            return text
+        return ""
+    return text
+
+
 def version(values: Values) -> str:
     """What a form carries of the values that it showed as saved."""
     return inplace.fingerprint(
@@ -74,6 +90,23 @@ def version(values: Values) -> str:
 def in_minutes(seconds: int) -> str:
     """A limit as its field shows it. A module's own can be no whole minute."""
     return f"{seconds / MINUTE:g}"
+
+
+def minutes_words(seconds: int) -> str:
+    """A limit in words."""
+    text = in_minutes(seconds)
+    return f"{text} minute{'' if text == '1' else 's'}"
+
+
+def words(values: Values) -> dict[str, str]:
+    """The values as a page says them, for the audit record."""
+    when = values.schedule
+    return {
+        "on": "on" if values.on else "off",
+        "schedule": "" if when is None else schedule.parse(when).words(),
+        "timeout": minutes_words(values.timeout),
+        "stall_timeout": minutes_words(values.stall_timeout),
+    }
 
 
 def fields(values: Values) -> dict[str, str]:
@@ -102,16 +135,20 @@ def fields(values: Values) -> dict[str, str]:
 
 def read(posted, job: Job, before: Values) -> tuple[Values | None, dict[str, str]]:
     """The values that a form asks for, or what is wrong with its fields. A
-    limit that shows what was saved ``before`` is kept to the second."""
+    limit that shows what was saved ``before``, or the module's own, is taken to
+    the second."""
     errors: dict[str, str] = {}
+    on = posted.get("on")
+    if on not in ("on", "off"):
+        errors["on"] = "Choose On or Off."
     when = None
     if job.schedule is not None:
         when = read_schedule(posted, errors)
     limits = {}
-    for name in ("timeout", "stall_timeout"):
+    for name in LIMITS:
         text = posted.get(name, "").strip()
-        kept = getattr(before, name)
-        found = kept if text == in_minutes(kept) else None
+        known = (getattr(values, name) for values in (before, own(job)))
+        found = next((each for each in known if text == in_minutes(each)), None)
         if found is None:
             whole = number(text, MAX_TIMEOUT // MINUTE)
             found = whole and whole * MINUTE
@@ -126,7 +163,7 @@ def read(posted, job: Job, before: Values) -> tuple[Values | None, dict[str, str
         )
     if errors:
         return None, errors
-    return Values(posted.get("on") != "off", when, total, stall), {}
+    return Values(on == "on", when, total, stall), {}
 
 
 def read_schedule(posted, errors: dict[str, str]) -> str | None:
@@ -174,17 +211,20 @@ def save(key: JobKey, values: Values, shown: str, actor: str) -> bool:
         if version(before) != shown:
             raise OutOfDate(
                 "stale",
-                "Nothing was saved: someone else has changed this job since you "
+                "Nothing was saved: this job's settings have changed since you "
                 "opened the page.",
             )
-        # Also a stored value that an update left and that can't be used, which
-        # the page doesn't show: it goes with the next save of anything.
-        store(key, values, own(catalog.declared(*key)))
+        was, now = words(before), words(values)
         changed = {
-            name: {"from": getattr(before, name), "to": getattr(values, name)}
-            for name in ("on", "schedule", "timeout", "stall_timeout")
+            name: {"from": was[name], "to": now[name]}
+            for name in was
             if getattr(before, name) != getattr(values, name)
         }
+        # Any save takes away a schedule that an update left and that can't be
+        # used. Nothing else tells what it was.
+        if old := unusable(key):
+            changed["removed_schedule"] = old
+        store(key, values, before)
         if changed:
             audit.record(
                 "job.settings",
@@ -196,23 +236,37 @@ def save(key: JobKey, values: Values, shown: str, actor: str) -> bool:
     return bool(changed)
 
 
-def store(key: JobKey, values: Values, default: Values) -> None:
-    """Keep what differs from the module's own values, or nothing at all."""
-    mine = {
-        "enabled": None if values.on == default.on else values.on,
-        "schedule": "" if values.schedule == default.schedule else values.schedule,
-        "timeout": None if values.timeout == default.timeout else values.timeout,
-        "stall_timeout": None
-        if values.stall_timeout == default.stall_timeout
-        else values.stall_timeout,
-    }
+def store(key: JobKey, values: Values, before: Values) -> None:
+    """Keep what differs from the module's own values, or nothing at all.
+
+    A limit that wasn't changed from ``before`` stays as it is stored, if it
+    still gives the same: one may be in force only because the other, or an
+    update, holds it lower (``catalog.in_force``), and a save of something else
+    must not make that last.
+    """
+    job = catalog.declared(*key)
+    default = own(job)
     found = JobSetting.objects.filter(module=key.module, job=key.job).first()
-    if not any(each not in (None, "") for each in mine.values()):
-        if found:
-            found.delete()
-        return
     setting = found or JobSetting(module=key.module, job=key.job)
-    for name, value in mine.items():
-        setattr(setting, name, value)
-    setting.full_clean()
-    setting.save()
+    setting.enabled = None if values.on == default.on else values.on
+    setting.schedule = "" if values.schedule == default.schedule else values.schedule
+
+    def limits(names: tuple[str, ...]) -> None:
+        """Set these as the values have them."""
+        for name in names:
+            value = getattr(values, name)
+            setattr(setting, name, None if value == getattr(default, name) else value)
+
+    limits(tuple(n for n in LIMITS if getattr(values, n) != getattr(before, n)))
+    now = catalog.in_force(job, setting, True)
+    if any(getattr(now, name) != getattr(values, name) for name in LIMITS):
+        limits(LIMITS)
+    for name in LIMITS:
+        if getattr(setting, name) == getattr(default, name):
+            setattr(setting, name, None)
+    kept = (setting.enabled, setting.schedule, setting.timeout, setting.stall_timeout)
+    if any(each not in (None, "") for each in kept):
+        setting.clean_fields()  # the database holds the limits to each other
+        setting.save()
+    elif found:
+        found.delete()

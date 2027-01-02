@@ -1,6 +1,7 @@
 """The Schedule tab of a module's page (#2214 task 11): what each job's part shows,
 what its choices mean, and what its Save stores and refuses."""
 
+import dataclasses
 import re
 from html import unescape
 from types import SimpleNamespace
@@ -26,6 +27,8 @@ pytestmark = [
 ]
 
 ADMIN = "admin@example.org"
+SAVE_WAITS = "No changes to save.</span>"
+WAITS = re.compile(r'id="sched-save-sync"[^>]* aria-disabled="true"')
 CRON = re.compile(r"\bcron|crontab|\* \*", re.IGNORECASE)
 
 
@@ -187,10 +190,56 @@ def test_the_form_names_its_time_zone(tab):
     assert "Times are UTC until the parish's time zone is chosen in Settings" in html
 
 
+def test_the_next_run_is_on_the_parishs_clock(tab, monkeypatch):
+    """And names its zone, which schedule.js hides if the browser's is the same."""
+    clock = SimpleNamespace(now=lambda: NOW)
+    monkeypatch.setattr(settings_views, "timezone", clock)
+    setting(GROUPS, schedule="daily 07:00")
+    html = tab.read(GROUPS, "sched-state-sync")
+    assert '<time datetime="2027-01-05T12:00:00+00:00">Tomorrow at 7:00 AM<' in html
+    assert 'data-sched-zone="America/New_York"> Eastern (New York)</span>' in html
+    CoreSettings.objects.update(timezone="")
+    html = tab.read(GROUPS, "sched-state-sync")
+    assert '<time datetime="2027-01-05T07:00:00+00:00">Tomorrow at 7:00 AM<' in html
+    assert 'data-sched-zone="UTC"> Coordinated Universal Time (UTC)</span>' in html
+
+
+def test_what_the_form_keeps_room_for(tab):
+    """The longest of what a choice can mean, which nobody is read."""
+    room = r'sched-longest" aria-hidden="true">(.*?)</div>'
+    on = words(re.search(room, tab.page(GROUPS), re.S)[1])
+    assert "it runs next Wednesday, September 30, at 12:30 PM." in on
+    assert on.endswith("2 hours away.")
+    off = words(re.search(room, tab.page(ROSTERS), re.S)[1])
+    assert off.startswith("Saved, and with the module on, it would run next Wed")
+    data = words(re.search(room, tab.page(DOWNLOAD), re.S)[1])
+    assert data == "If you save this, it runs when another job needs its data."
+
+
+def test_the_form_has_its_token(tab, signed_in):
+    """Each of the page's forms, or a browser's save is refused."""
+    html = tab.page(GROUPS)
+    form = html[html.index('id="sched-form-sync"') :]
+    assert 'name="csrfmiddlewaretoken"' in form[: form.index("<fieldset")]
+
+
+def test_why_run_now_waits_for_an_update(tab, settings):
+    """The page's own words say so, and no second reason stands beside them."""
+    setting(GROUPS, enabled=False)
+    reason = 'sched-why-sync-reason" data-line-part="reason">'
+    assert f"{reason}It is off.<" in tab.page(GROUPS)
+    settings.SYNC_MAINTENANCE_FILE.write_text("Updating to version 1.4.0\n")
+    html = tab.page(GROUPS)
+    assert f"{reason}<" in html and "It is off." not in html
+
+
 def test_a_paused_job_is_turned_back_on_here(tab, signed_in):
-    """Its button goes, and Run now beside it has the focus."""
+    """Its button goes, and Run now beside it has the focus. Until then no next
+    run is promised."""
     tab.enter("paused")
-    assert "It crashed three times in a row" in tab.page(ROSTERS)
+    html = tab.page(ROSTERS)
+    assert "It crashed three times in a row" in html
+    assert "<time datetime" not in html[: html.index("Last run")]
     answer = signed_in.post(
         "/runs/rosters/sync/turn-on/",
         headers={"X-ParishKit-Region": "sched-state-sync"},
@@ -288,16 +337,25 @@ def test_the_page_asks_what_a_choice_means(tab):
 
 
 @pytest.mark.parametrize(
-    ("changed", "schedule"),
+    ("changed", "schedule", "told"),
     [
-        ({"kind": "minutes", "minutes": "20"}, "every 20m"),
-        ({"kind": "hours", "hours": " 4 "}, "every 4h"),
-        ({"kind": "daily", "daily_at": "06:45"}, "daily 06:45"),
-        ({"kind": "weekly", "day": "sun", "weekly_at": "21:00"}, "weekly sun 21:00"),
+        ({"kind": "minutes", "minutes": "20"}, "every 20m", "Every 20 minutes"),
+        ({"kind": "hours", "hours": " 4 "}, "every 4h", "Every 4 hours"),
+        (
+            {"kind": "daily", "daily_at": "06:45"},
+            "daily 06:45",
+            "Every day at 6:45 AM",
+        ),
+        (
+            {"kind": "weekly", "day": "sun", "weekly_at": "21:00"},
+            "weekly sun 21:00",
+            "Sundays at 9:00 PM",
+        ),
     ],
 )
-def test_save_a_schedule(tab, changed, schedule):
-    """Only what differs is kept, with who changed it, and it holds at once."""
+def test_save_a_schedule(tab, changed, schedule, told):
+    """Only what differs is kept, with who changed it, and it holds at once. The
+    Audit page tells it in the page's words."""
     answer = tab.save(GROUPS, **changed)
     assert (answer.status_code, said(answer)) == (200, "Saved.")
     assert stored(GROUPS) == (None, schedule, None, None)
@@ -305,7 +363,7 @@ def test_save_a_schedule(tab, changed, schedule):
     assert tab.loop.woken == 1
     event = AuditRecord.objects.get(action="job.settings")
     assert (event.actor, event.module) == (ADMIN, GROUPS.module)
-    assert event.details == {"schedule": {"from": "every 1h", "to": schedule}}
+    assert event.details == {"schedule": {"from": "Every hour", "to": told}}
 
 
 def test_what_stands_in_another_line_is_not_refused(tab):
@@ -327,12 +385,28 @@ def test_the_modules_own_values_keep_no_row(tab):
 
 def test_turn_a_job_off(tab):
     """It no longer runs; its schedule stays for when it is on again."""
+    job_settings_off = {"on": {"from": "on", "to": "off"}}
     words = "When it is off, the job doesn't run at all, not even with Run now."
     assert words in tab.page(GROUPS)
     setting(GROUPS, schedule="every 4h")
     assert said(tab.save(GROUPS, on="off")) == "Saved."
     assert stored(GROUPS)[:2] == (False, "every 4h")
     assert not catalog.entries()[GROUPS].on
+    assert AuditRecord.objects.get(action="job.settings").details == job_settings_off
+
+
+@pytest.mark.parametrize("on", [None, "", "yes", "On"])
+def test_neither_on_nor_off(tab, signed_in, on):
+    """A request that the form didn't make turns nothing on."""
+    setting(GROUPS, enabled=False)
+    fields = tab.form(GROUPS) | {"on": on}
+    if on is None:
+        del fields["on"]
+    headers = {"X-ParishKit-Region": "sched-sync"}
+    answer = signed_in.post(address(GROUPS), fields, headers=headers)
+    assert answer.status_code == 400
+    assert "This job is: Choose On or Off." in unescape(answer.content.decode())
+    assert stored(GROUPS) == (False, "", None, None)
 
 
 @pytest.mark.parametrize(
@@ -386,6 +460,59 @@ def test_a_limit_that_is_no_whole_minute_is_kept(tab):
     assert stored(GROUPS) == (None, "every 4h", 90, 45)
 
 
+def brought(monkeypatch, **values):
+    """The job's module as another version brings it. Only what this page and its
+    save ask for it is changed."""
+    job = dataclasses.replace(catalog.declared(*GROUPS), **values)
+    monkeypatch.setattr(catalog, "declared", lambda *key: job)
+
+
+def test_a_default_that_is_no_whole_minute(tab, monkeypatch):
+    """The button fills it in as the page tells it, and Save takes it."""
+    brought(monkeypatch, timeout=90, stall_timeout=45)
+    setting(GROUPS, timeout=300, stall_timeout=300)
+    html = tab.page(GROUPS)
+    assert re.search(r'name="timeout"[^>]* data-own="1.5"', html)
+    assert re.search(r'name="stall_timeout"[^>]* data-own="0.75"', html)
+    answer = tab.save(GROUPS, timeout="1.5", stall_timeout="0.75")
+    assert said(answer) == "Saved." and stored(GROUPS) is None
+    assert tab.save(GROUPS, timeout="2.5").status_code == 400
+
+
+def test_a_limit_that_is_held_lower_is_not_stored(tab, monkeypatch):
+    """A save of something else leaves it as it was stored, so it is higher
+    again once nothing holds it."""
+    setting(GROUPS, timeout=60)  # the module's own 120 without progress is cut
+    assert tab.form(GROUPS)["stall_timeout"] == "1"
+    tab.save(GROUPS, on="off")
+    assert stored(GROUPS) == (False, "", 60, None)
+    JobSetting.objects.all().delete()
+    setting(GROUPS, stall_timeout=500)
+    with monkeypatch.context() as update:
+        brought(update, timeout=300)
+        assert tab.form(GROUPS)["stall_timeout"] == "5"
+        tab.save(GROUPS, on="off")
+    assert stored(GROUPS) == (False, "", None, 500)
+
+
+def test_a_limit_that_was_held_lower_is_saved_as_it_was_shown(tab):
+    """Once the other limit is raised, it would be higher than the page said."""
+    setting(GROUPS, timeout=60)
+    tab.save(GROUPS, timeout="20")
+    assert stored(GROUPS) == (None, "", 1200, 60)
+
+
+@pytest.mark.parametrize("values", [{"timeout": 900}, {"stall_timeout": 60}])
+def test_an_update_changed_what_the_page_shows(tab, monkeypatch, values):
+    """A save of the old page is refused, and blames nobody."""
+    shown = tab.form(GROUPS)["version"]
+    brought(monkeypatch, **values)
+    answer = tab.save(GROUPS, on="off", version=shown)
+    words = "this job's settings have changed since you opened the page"
+    assert answer.status_code == 409 and words in said(answer)
+    assert stored(GROUPS) is None
+
+
 def test_two_people_change_one_job(tab):
     """The second is refused, keeps the edits, and is refused again until the
     page is loaded anew."""
@@ -395,7 +522,7 @@ def test_two_people_change_one_job(tab):
         answer = tab.save(GROUPS, kind="minutes", minutes="20", version=shown)
         html = unescape(answer.content.decode())
         assert answer.status_code == 409
-        assert "someone else has changed this job" in html
+        assert "this job's settings have changed since you opened the page" in html
         assert re.search(r"<form[^>]* data-stale", html)  # and Save doesn't
         assert 'name="minutes" value="20"' in html and checked(html)[1] == "minutes"
         assert f'name="version" value="{shown}"' in html
@@ -403,14 +530,30 @@ def test_two_people_change_one_job(tab):
 
 
 def test_a_stored_schedule_that_cannot_be_used(tab):
-    """An update left it. The module's own is in force and shown, and the next
-    save clears it."""
-    JobSetting.objects.create(module=GROUPS.module, job=GROUPS.job, schedule="every 4h")
-    JobSetting.objects.update(schedule="0 */4 * * *")
+    """An update left it. The module's own is in force and shown, and the page
+    says so. Save is ready, and the next one clears it."""
+    gone = "The saved schedule can't be used any more since an update, so the module's"
+    assert gone not in tab.page(GROUPS)
+    setting(GROUPS, schedule="0 */4 * * *")
     html = tab.page(GROUPS)
     assert checked(html) == ["on", "hours"] and not CRON.search(html)
+    assert gone in html and SAVE_WAITS not in html and " data-new" in html
+    assert not WAITS.search(html)
+    assert said(tab.save(GROUPS)) == "Saved."
+    assert stored(GROUPS) is None
+    html = tab.page(GROUPS)
+    assert gone not in html and SAVE_WAITS in html and " data-new" not in html
+    assert WAITS.search(html)
+    event = AuditRecord.objects.get(action="job.settings")
+    assert event.details == {"removed_schedule": "0 */4 * * *"}
+    setting(GROUPS, schedule="0 */4 * * *")
     tab.save(GROUPS, timeout="20")
     assert stored(GROUPS) == (None, "", 1200, None)
+    event = AuditRecord.objects.filter(action="job.settings").latest("pk")
+    assert event.details == {
+        "timeout": {"from": "10 minutes", "to": "20 minutes"},
+        "removed_schedule": "0 */4 * * *",
+    }
 
 
 def test_a_stored_schedule_of_a_job_that_now_makes_data(tab):
@@ -418,7 +561,11 @@ def test_a_stored_schedule_of_a_job_that_now_makes_data(tab):
     the page doesn't show, and clears it."""
     JobSetting.objects.create(module=DOWNLOAD.module, job=DOWNLOAD.job)
     JobSetting.objects.update(schedule="every 4h")
+    html = tab.page(DOWNLOAD)  # it says nothing, so Save isn't ready for it
+    assert "The saved schedule can't be used" not in html and " data-new" not in html
     assert said(tab.save(DOWNLOAD, on="off")) == "Saved."
+    event = AuditRecord.objects.get(action="job.settings")
+    assert event.details["removed_schedule"] == "every 4h"
     assert stored(DOWNLOAD) == (False, "", None, None)
 
 

@@ -826,9 +826,14 @@ its module's schema. The example's fields are illustrative; the
     phrase. Only the chosen phrase's fields are checked.
   - Under them, in words, what the choice means: an interval's times of day,
     when the job would run next if this were saved, and what becomes of a
-    time that Sync misses. The server works it out after each edit.
+    time that Sync misses. The server works it out after each edit. The room
+    for the longest of them is kept, so no choice moves Save.
   - Times are in the parish's time zone, which the form names
-    ([exception](#exceptions)).
+    ([exception](#exceptions)). The next run names it too where the browser's
+    clock is another one, as the last run is told by that.
+  - A saved schedule that can't be used since an update gives way to the
+    module's own. The form says so, and Save is available to keep that. The
+    audit record of that save has the old one.
   - "Use the defaults" fills in the module's own values, which stand beside it.
     It saves nothing; Save does.
   - A job that makes a dataset has no schedule: it runs when another job
