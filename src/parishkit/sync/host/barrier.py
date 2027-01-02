@@ -241,7 +241,7 @@ def barrier_off(context):
     tries again, but one by hand is then marked failed, and every later one refuses."""
     try:
         _undo(context)
-    except HookFailed:
+    except (HookFailed, OSError):  # The second as on a full disk.
         context.note(BY_HAND)
         raise
 

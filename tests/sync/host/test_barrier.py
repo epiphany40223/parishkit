@@ -8,6 +8,7 @@ for themselves. What is not written yet is the tests' own: the database is not r
 reaches a real Sync, Podman or service.
 """
 
+import errno
 import json
 import re
 from pathlib import Path
@@ -417,6 +418,50 @@ def test_a_person_who_lowers_their_own_flag_in_such_a_turn_ends_the_wait(host):
     assert host.podman.flag is None and not stops(host)
 
 
+def test_a_person_who_lowers_the_flag_as_a_call_fails_ends_the_wait(host):
+    """That call was not held to its limit, so it was not the one that did it."""
+    _, hook = raised(host, 9000)
+    real, made = host.podman.drain, []
+
+    def drained(argv, call):
+        made.append(argv)
+        if len(made) != 2:
+            return real(argv, call)
+        host.podman.flag = None
+        return ended(Outcome(1, b"healthcheck: no HTTP\n"), call)
+
+    host.podman.drain = drained
+    refused(hook, "somebody turned Sync's maintenance mode off", "quiesce")
+    assert host.podman.flag is None and not stops(host)
+
+
+def test_a_flag_that_a_person_puts_up_after_such_a_turn_keeps_its_reason(host):
+    jobs, hook = raised(host, 600)
+    made = held_to_its_limit(host, jobs, 2)
+    held = host.podman.drain
+
+    def drained(argv, call):
+        if len(made) == 2:  # The turn is over, and Sync is asked again.
+            assert host.podman.flag is None
+            host.podman.flag = TOLD
+        return held(argv, call)
+
+    host.podman.drain = drained
+    barrier.quiesce(hook)
+    assert host.podman.flag == TOLD and state.held(hook.store)
+    barrier.barrier_off(hook)
+    assert host.podman.flag == TOLD and running(host) == BOTH
+
+
+def test_a_silent_sync_has_the_whole_wait_from_when_the_flag_went_up_again(host):
+    jobs, hook = raised(host, 100_000, limit=600)
+    held_to_its_limit(host, jobs, 8)
+    jobs.mute = 600
+    refused(hook, "no answer that can be used", "quiesce")
+    assert 300 < jobs.raised < jobs.mute  # Late in the first wait.
+    assert jobs.now > jobs.raised + 600 + drain.SLACK and not stops(host)
+
+
 def test_a_flag_that_does_not_go_up_again_gives_the_update_up(host):
     jobs, hook = raised(host, 9000)
     held_to_its_limit(host, jobs, 2)
@@ -473,6 +518,22 @@ def test_a_sync_that_somebody_stopped_fails_the_undoing(host):
     down(host)
     assert barrier.BY_HAND in refused(hook, "Sync is stopped", "barrier_off")
     assert host.podman.flag == OURS
+
+
+def test_a_full_disk_fails_the_undoing_and_the_log_has_the_command(host, monkeypatch):
+    _, hook = raised(host)
+    barrier.quiesce(hook)
+
+    def full(*_):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(state, "clear_pending", full)
+    with pytest.raises(OSError, match="No space left"):
+        barrier.barrier_off(hook)
+    assert hook.notes[-1] == barrier.BY_HAND and host.podman.flag == OURS
+    monkeypatch.undo()
+    barrier.barrier_off(hook)
+    assert host.podman.flag is None and running(host) == BOTH
 
 
 def test_a_flag_that_does_not_go_down_fails(host):

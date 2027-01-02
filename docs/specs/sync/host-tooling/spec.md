@@ -2343,7 +2343,10 @@ calls as [a repair](#how-a-repair-waits-for-a-job).
   update raises it again once Sync answers, as a repair does, and the job has its whole
   time from then. So here too `quiesce` can run out of its own time, late in a very long
   job. The update is then given up with nothing stopped, and `barrier_off` lowers the
-  flag.
+  flag. **A known limit:** during such a call, or while Sync gives no answer after it,
+  the update cannot tell a person who lowers its flag from the call that does, so it
+  raises the flag again; and a flag that a person puts up in its place then can be
+  lost.
 - **Whose the flag is:** an update's own has one form of reason (`barrier.MINE`), which
   the next run knows. One that a killed repair left is taken over, and lowered at the
   end: no repair can be at work while an update has the locks. Anybody else's stays up
