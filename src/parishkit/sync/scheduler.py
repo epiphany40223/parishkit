@@ -10,6 +10,7 @@ before Django is ready.
 import fcntl
 import logging
 import os
+import re
 import sys
 import threading
 from contextlib import suppress
@@ -28,11 +29,15 @@ LOGGER = logging.getLogger(__name__)
 # with its datasets, and of the database in it. ``sync.yaml`` can name a database
 # elsewhere (``database``); two such installations that share one aren't noticed.
 # While a scheduler runs it holds the kernel's boot ID, or ``NO_BOOT``, so that the
-# next one can tell a crash, and a crash of Sync from a restart of the server.
+# next one can tell a crash, and a crash of Sync from a restart of the server. After
+# a crash it keeps the ID from before until that crash is settled: if Sync goes down
+# again first, the next start still knows whether the server restarted.
 LOCK_FILE = "scheduler.lock"
 # The kernel makes this up anew each time it starts. It isn't the container's own:
 # Docker and Podman show the host's.
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+# Anything else, half an ID too, says nothing about the server.
+BOOT_FORM = re.compile(rb"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 NO_BOOT = b"1"
 # Seconds that the worker waits for the scheduler as it ends: until the last
 # ends are recorded, and less than gunicorn's ``graceful_timeout``.
@@ -46,8 +51,6 @@ CAN_NOT_START = 3
 _loop: "Loop | None" = None
 # Held for as long as this process lives: the kernel drops the lock.
 _lock: int | None = None
-# What the file held before this process, for a crash that isn't counted yet.
-_before = b""
 # Set as the worker ends for another reason than gunicorn's wish.
 _ending = threading.Event()
 
@@ -60,7 +63,7 @@ def start(worker) -> None:
     without one. Only a scheduler that may run takes the volume's lock, and
     without that lock this doesn't return: the worker ends, and the container.
     """
-    global _loop, _lock, _before
+    global _loop, _lock
     if sys.platform != "linux" or worker.ppid != 1:
         LOGGER.warning("No job runs here: jobs run only in Sync's own container.")
         return
@@ -68,23 +71,21 @@ def start(worker) -> None:
 
     paths = runtime.current()
     _lock = take_lock(paths.data_dir / LOCK_FILE)
-    _before = os.pread(_lock, 64, 0)
-    crashed, boot = bool(_before), boot_id()
-    known = crashed and NO_BOOT not in (_before, boot)
+    before, boot = os.pread(_lock, 64, 0), boot_id()
+    crashed, known = bool(before), all(map(BOOT_FORM.fullmatch, (before, boot)))
     if crashed:
         LOGGER.warning(
             "Sync did not end in the normal way the last time: it crashed, was "
             "killed or took too long to stop, or the server went down."
         )
-    with suppress(OSError):  # A full disk is no reason not to start.
+    else:
         note(boot)
-        # Or a server that goes down may forget it.
-        os.fsync(_lock)
     loop = Loop(
         paths,
         alive=lambda: worker.alive and not _ending.is_set(),
         after_a_crash=crashed,
-        rebooted=_before != boot if known else None,
+        rebooted=before != boot if known else None,
+        settled=lambda: note(boot),
     )
     loop.start()
     _loop = loop
@@ -94,15 +95,14 @@ def stop(*, normal: bool) -> None:
     """Have the scheduler end with the worker, and wait for it. It has seen a
     stop of Sync by itself long before, if requests held up the worker's end.
     After one that isn't ``normal``, the next start says so. So it does if the
-    crash before this start hasn't been counted yet."""
+    crash before this start hasn't been counted yet: the file still holds that."""
     if _loop is None:
         return
     _ending.set()
     _loop.wake()
     _loop.join(STOP_WAIT)
-    if normal:
-        with suppress(OSError):
-            note(_before if _loop.owes_a_crash() else b"")
+    if normal and not _loop.owes_a_crash():
+        note(b"")
 
 
 def steps() -> tuple[int, int]:
@@ -177,18 +177,21 @@ def take_lock(path: Path) -> int:
 
 
 def note(what: bytes) -> None:
-    """Have the lock's file hold this alone. It is never empty in between, or a
-    crash just then would be forgotten."""
-    os.pwrite(_lock, what, 0)
-    os.ftruncate(_lock, len(what))
+    """Have the lock's file hold this alone, also if the server goes down next. It
+    is never empty in between, or a crash just then would be forgotten."""
+    with suppress(OSError):  # A full disk is no reason not to start.
+        os.pwrite(_lock, what, 0)
+        os.ftruncate(_lock, len(what))
+        os.fsync(_lock)
 
 
 def boot_id() -> bytes:
     """What tells this start of the server from any other, or ``NO_BOOT``."""
     try:
-        return BOOT_ID.read_bytes().strip()[:64] or NO_BOOT
+        found = BOOT_ID.read_bytes().strip()
     except OSError:
         return NO_BOOT
+    return found if BOOT_FORM.fullmatch(found) else NO_BOOT
 
 
 def refuse(why: str) -> None:

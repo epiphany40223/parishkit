@@ -28,6 +28,8 @@ pinned image the Podman fact uses (``spawn.IMAGE``), that:
   the image, with 0 and no "Deleted" line for one of two names, with 0 and that line
   for the last, and with 1 for one that is not there;
 - a container may open at least 100,000 files when nothing sets a limit;
+- a container reads the boot ID of the host's kernel, with the options of Sync's
+  unit, and the same one after it starts again;
 - ``podman info --format json`` names where it keeps images and stages a pull;
 - ``podman rm --force`` of a container that is not there ends with 0 or 1;
 - ``podman network inspect`` prints a JSON array of the one network, with its
@@ -65,6 +67,7 @@ from parishkit.sync.host import (  # noqa: E402
     release,
     state,
 )
+from parishkit.sync.scheduler import BOOT_FORM, BOOT_ID  # noqa: E402
 
 from .spawn import IMAGE, PODMAN, run  # noqa: E402
 
@@ -299,6 +302,25 @@ def test_a_container_may_open_far_more_files_than_sync_has_connections(image):
     status, output, errors = call(PODMAN, "run", *alone, image, *shell)
     assert status == 0, errors
     assert output.strip() == "unlimited" or int(output) >= 100_000, output
+
+
+def test_a_container_reads_the_boot_id_of_the_host(image):
+    """So Sync can tell a restart of the server from a crash of its own (the jobs
+    spec, Crashed beside others). The options are those of Sync's unit."""
+    name = f"pk-podman-boot-fact-{os.getpid()}-{time.time_ns()}"
+    options = ("--network", "none", "--log-driver", "none", "--name", name)
+    options += ("--cap-drop", "ALL", "--security-opt", "no-new-privileges")
+    options += ("--read-only", "--tmpfs", "/tmp")
+    try:
+        first = call(PODMAN, "run", *options, image, "cat", str(BOOT_ID))
+        again = call(PODMAN, "start", "--attach", name)
+    finally:
+        failure = removed(name)
+    assert not failure, failure
+    host = BOOT_ID.read_text()
+    assert BOOT_FORM.fullmatch(host.strip().encode()), host
+    assert first[:2] == (0, host), first
+    assert again[:2] == (0, host), again
 
 
 def test_an_image_is_gone_only_with_its_last_name(tmp_path):

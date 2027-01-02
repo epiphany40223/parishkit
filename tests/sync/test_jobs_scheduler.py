@@ -127,6 +127,7 @@ class Stage:
     """A loop, and what it deals with."""
 
     def __init__(self, limit=1, after_a_crash=False, rebooted=False):
+        self.settled = []  # whether anything ran by then
         self.up, self.seconds, self.start = True, 1_000_000.0, NOW
         self.threads, self.given_up, self.no_thread = [], [], False
         self.limit = limit
@@ -136,6 +137,7 @@ class Stage:
             limit=lambda: self.limit,
             after_a_crash=after_a_crash,
             rebooted=rebooted,
+            settled=lambda: self.settled.append(bool(self.threads)),
             step_thread=self.thread,
             clock=lambda: self.seconds,
             now=self.now,
@@ -1536,15 +1538,23 @@ def test_the_notice_after_a_crash_alone_says_nothing_of_others(stage, sent):
 
 
 def test_a_crash_is_owed_until_what_was_left_is_settled(stage, monkeypatch):
-    """Or a stop in between would have the next start forget it."""
+    """Or a stop in between would have the next start forget it. That it is
+    settled is told once, before a step starts, and only after a crash."""
+    turn_on(CALENDARS)
+    queue.run_now(CALENDARS, PAT, NOW)
     play = stage(after_a_crash=True)
     with monkeypatch.context() as patch:
         failing(patch, queue, "settle")
         play.look()
-        assert play.loop.owes_a_crash()
+        assert play.loop.owes_a_crash() and play.settled == []
+    play.look(loop.EVERY)
     play.look(loop.EVERY)
     assert not play.loop.owes_a_crash()
-    assert not stage().loop.owes_a_crash()
+    assert play.settled == [False] and play.threads
+    other = stage()
+    assert not other.loop.owes_a_crash()
+    other.look()
+    assert other.settled == []
 
 
 def test_a_notification_that_fails_changes_nothing(stage, monkeypatch, caplog):

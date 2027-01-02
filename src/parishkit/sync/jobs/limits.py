@@ -55,8 +55,8 @@ def in_force() -> int:
 
 def lowered_at() -> datetime | None:
     """When Sync itself went back to one at a time (jobs spec, Crashed beside
-    others), or None if a person has chosen since. The audit trail says who
-    changed it last, so there is nothing else to keep in step."""
+    others), or None once a person has changed the number since. The audit trail
+    says who changed it last, so there is nothing else to keep in step."""
     from . import queue
 
     if CoreSettings.run_limit() != 1:

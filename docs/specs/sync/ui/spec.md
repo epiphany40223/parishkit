@@ -1264,8 +1264,8 @@ what each section holds and how it saves is in the
     long an update waits for those that run. *Proposed:* beside the first
     stand the most memory a job has used on this server and the memory that
     the server has, and when Sync itself went
-    [back to one](../jobs/spec.md#crashed-beside-others), until a person
-    chooses. With too little, two and three are unavailable with the
+    [back to one](../jobs/spec.md#crashed-beside-others), until the
+    number is changed. With too little, two and three are unavailable with the
     reason ([jobs spec](../jobs/spec.md#concurrency)).
   - **Coming later**, last (below).
 - **Moving between sections** is moving between pages: each section's

@@ -104,6 +104,7 @@ class Loop:
         alive: Callable[[], bool],
         after_a_crash: bool = False,
         rebooted: bool | None = False,
+        settled: Callable[[], None] = lambda: None,
         limit: Callable[[], int] = limits.in_force,
         step_thread: Callable[..., StepThread] = StepThread,
         clock: Callable[[], float] = time.monotonic,
@@ -118,6 +119,7 @@ class Loop:
         self._alive = alive
         self._after_a_crash = after_a_crash
         self._rebooted = rebooted  # the server, at that crash; None: unknown
+        self._tell_settled = settled  # once that crash is counted
         self._limit = limit
         self._step_thread = step_thread
         self._clock = clock
@@ -464,6 +466,8 @@ class Loop:
         )
         self._left = [step for step in left if not step.preview]
         self._several = len(left) > 1
+        if self.owes_a_crash():
+            self._tell_settled()  # before anything starts, or its crash is that one
         self._settled = True
         for step in left:
             with tagged(step):

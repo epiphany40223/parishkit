@@ -204,7 +204,8 @@ whether what made it crash is gone.
   brought Sync down, for its memory for example. The file with the
   scheduler's lock tells a crash from a normal stop, and goes on doing so until
   the crash is counted. It holds the kernel's boot ID, which also tells whether
-  the server itself restarted. A stop that took too long, so that the container was
+  the server itself restarted, and after a crash the one from before it until
+  that crash is counted. A stop that took too long, so that the container was
   killed, looks like a crash.
 - **Only a success ends the row**, or a person who turns the job back on. A
   reported failure, a stop or a skip between two crashes changes nothing. Runs
@@ -274,7 +275,8 @@ again and again, each of them succeeding alone in between. So after the third
 crash within 7 days in which several steps ran, Sync goes back to one job at a
 time, with an alert that says why and where to change it, and a record in the
 audit trail as the scheduler's. Settings says so beside the choice, with the time,
-until a person chooses. Whoever then chooses two or three again has three more.
+until the number is changed: to save the one that is there stores nothing.
+Whoever then chooses two or three again has three more.
 
 **A restart of the server isn't one of these three**, as a power cut says nothing
 of the jobs. But each of them still runs alone the next time, since a job can take
