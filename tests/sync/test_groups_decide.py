@@ -194,12 +194,45 @@ def test_a_domain_decides_only_for_those_whom_its_source_brings():
             {"member_roles": ["Chairperson"]},
             {"ann@example.org": "OWNER", "ann@staff.example.org": "OWNER"},
         ),
-        ({"member_roles": ["greeter"]}, {}),  # as ParishSoft writes it
+        # In any case, and whatever spaces are around it.
+        ({"member_roles": ["greeter"]}, {"dee@example.org": "MEMBER"}),
+        ({"owner_roles": ["GREETER "]}, {"dee@example.org": "OWNER"}),
+        ({"member_roles": ["Usher"]}, {}),
     ],
 )
 def test_roles_choose(four, fields, expected):
     source = {"type": "roles", "ministries": [LECTORS, USHERS], **fields}
     assert roles(wanted(four, source)) == expected
+
+
+@pytest.mark.parametrize("typed, stored", [("chairperson", " Chairperson"), ("A", "a")])
+def test_a_leader_role_in_another_case_is_the_same(typed, stored):
+    """Else a group of leaders alone would be emptied."""
+    found = parish([member(1, "Ann", "ann@example.org")], {LECTORS: [(1, stored)]})
+    config = Config(leader_roles=[typed])
+    for source in (
+        {"type": "ministries"},
+        {"type": "leaders"},
+        {"type": "roles", "member_roles": [stored]},
+    ):
+        chosen = rule({**source, "ministries": [LECTORS]})
+        assert roles(people(chosen, config, found)) == {"ann@example.org": "OWNER"}
+
+
+def test_a_source_that_brings_nobody_is_named(four):
+    """By its place in the form, so that it is known before anybody is removed.
+    One whose people have no address did bring them."""
+    found = wanted(
+        four,
+        {"type": "ministries", "ministries": [LECTORS]},
+        {"type": "leaders", "ministries": [USHERS]},
+        {"type": "workgroup", "workgroup": COUNCIL},
+        {"type": "roles", "ministries": [LECTORS], "member_roles": ["Usher"]},
+    )
+    assert found.barren == (2, 4)
+    cal = parish([member(3, "Cal", None)], {LECTORS: [(3, "Member")]})
+    found = wanted(cal, {"type": "ministries", "ministries": [LECTORS]})
+    assert found.barren == () and found.without == (3,) and found.people == ()
 
 
 def test_all_sources_together(four):
@@ -282,6 +315,7 @@ def test_a_roster_that_is_gone_is_never_an_empty_one(gone):
         ("pat+choir@school.example", "pat@school.example", True),  # Google serves it
         ("p.at@school.example", "pat@school.example", False),
         ("pat@googlemail.com", "pat@gmail.com", False),
+        ("p.at@googlemail.com", "pat@googlemail.com", False),  # it isn't listed
     ],
 )
 def test_when_two_addresses_are_one(one, other, same):
@@ -289,6 +323,18 @@ def test_when_two_addresses_are_one(one, other, same):
     mail = mail_domains(Config(mail_domains=["Gmail.com", "school.example"]))
     found = [addresses.comparable(each, mail) for each in (one, other)]
     assert (found[0] == found[1]) is same
+
+
+@pytest.mark.parametrize("domain", ["gmail.com", "googlemail.com"])
+def test_dots_dont_count_at_either_of_googles_own_domains(domain):
+    """Both are in the list as the module starts. A dot would else remove
+    somebody and add them again, every night."""
+    mail = mail_domains(Config())
+    found = {
+        addresses.comparable(f"{each}@{domain}", mail)
+        for each in ("p.a.t", "pat", "P.at+choir")
+    }
+    assert found == {f"pat@{domain}"}
 
 
 # ---- What to change ----------------------------------------------------------
@@ -357,6 +403,34 @@ def test_google_is_asked_about_whom_no_text_finds():
     assert done(plan) == [(What.OWNER, "bob"), (What.ADD, "dee")]
 
 
+def test_two_without_an_id_are_not_one_member():
+    """Google says that home@ is Ann's, and gives no ID. Else the stranger would
+    be made an owner in her place, and she be removed."""
+    entries = [Entry("", "ann@example.org"), Entry("", "stranger@example.org")]
+    answers = {"home@example.org": Entry("", "ann@example.org")}
+    for order in (entries, entries[::-1]):
+        plan = compare(brought(home=True), order, MAIL, answers)
+        assert done(plan) == [(What.REMOVE, "stranger"), (What.OWNER, "home")]
+        assert plan.changes[1].entry.address == "ann@example.org"
+
+
+def test_of_two_with_one_id_the_first_counts():
+    """As today."""
+    entries = [entry("ann", number="7"), entry("old", number="7")]
+    answers = {"home@example.org": Entry("7", "")}
+    plan = compare(brought(home=True), entries, MAIL, answers)
+    assert done(plan) == [(What.REMOVE, "old"), (What.OWNER, "home")]
+    assert plan.changes[1].entry is entries[0]
+
+
+def test_an_entry_in_another_case_has_the_same_role():
+    """Else each run would set a role that is set."""
+    entries = [entry("ann", "owner"), entry("bob", "Member")]
+    assert compare(brought(ann=True, bob=False), entries, MAIL, {}) == Plan()
+    plan = compare(brought(ann=False, bob=True), entries, MAIL, {})
+    assert done(plan) == [(What.OWNER, "bob"), (What.MEMBER, "ann")]
+
+
 def test_no_answer_is_never_taken_for_nobody():
     """Else she would be added, and her other address removed."""
     with pytest.raises(KeyError):
@@ -395,8 +469,14 @@ def test_a_member_without_an_address_is_left():
 # ---- The same as today's tool ------------------------------------------------
 
 ROLES = ["Chairperson", "Staff", "Member", "Greeter", "", None]
-DOMAINS = ["example.org", "staff.example.org", "gmail.com", "school.example"]
-MAIL_DOMAINS = ["gmail.com", "school.example"]
+DOMAINS = [
+    "example.org",
+    "staff.example.org",
+    "gmail.com",
+    "googlemail.com",
+    "school.example",
+]
+MAIL_DOMAINS = ["gmail.com", "googlemail.com", "school.example"]
 
 
 def made_up_address(rng, number):
@@ -429,10 +509,11 @@ def made_up_parish(rng):
         (None, None),
     ]
     ministries = {}
+    full = rng.choice([0.6, 0.6, 0])
     for number in (1, 2, 3):
         rows = []
         for who in members:
-            if rng.random() < 0.6:
+            if rng.random() < full:
                 start, end = rng.choice(terms[:2] if rng.random() < 0.7 else terms)
                 role = rng.choice(ROLES)
                 rows.append(
@@ -578,6 +659,18 @@ def made_up_group(rng, found):
     for index in range(rng.randrange(3)):
         address = rng.choice([f"old{index}@example.org", "person1@gmail.com"])
         entries.append({"id": f"x{index}", "email": address, "role": "MEMBER"})
+    if rng.random() < 0.3:
+        # A group inside the group. office@ is sometimes always a member.
+        address = rng.choice(["choir-group@example.org", "office@example.org"])
+        if address not in {each["email"] for each in entries}:
+            entries.append({"id": "g", "email": address, "role": "member"})
+    for each in entries:  # as both see it: an alias is the same dictionary
+        if rng.random() < 0.2:
+            each["email"] = each["email"].upper()
+        if rng.random() < 0.2:
+            each["id"] = ""
+        elif rng.random() < 0.1:
+            each["id"] = rng.choice(entries)["id"]
     rng.shuffle(entries)
     return entries, aliases
 
@@ -630,7 +723,7 @@ def test_the_same_as_todays_tool(seed):
             (
                 *SAME[each.what](each),
                 each.address,
-                each.entry.id if each.entry else None,
+                (each.entry.id or each.entry.address) if each.entry else None,
                 each.person.names if each.person else None,
             )
             for each in plan.changes
@@ -640,5 +733,51 @@ def test_the_same_as_todays_tool(seed):
         seen["shared"] += any(len(each.names) > 1 for each in new.people)
         seen["unreadable"] += bool(new.unreadable)
         seen["nobody"] += not new.people
+        ids = [each.id for each in entries]
+        seen["no ID"] += "" in ids
+        seen["one ID twice"] += any(ids.count(each) > 1 for each in ids if each)
+        seen["alias without an ID"] += any(
+            each is not None and not each.id for each in answers.values()
+        )
+        seen["capitals"] += any(each.address.isupper() for each in entries)
+        seen["group"] += "g" in ids
+        seen["googlemail"] += any("googlemail" in each.address for each in new.people)
     # Else the two would agree about nothing much.
-    assert all(seen[each] > 10 for each in [*What, "alias", "shared", "unreadable"])
+    for each in [*What, "alias", "shared", "unreadable", "nobody"]:
+        assert seen[each] > 10, each
+    for each in ["no ID", "one ID twice", "alias without an ID", "capitals"]:
+        assert seen[each] > 10, each
+    assert seen["group"] > 10 and seen["googlemail"] > 10
+
+
+@pytest.mark.parametrize(
+    "start, end, counts",
+    [
+        ("2020-01-01", None, True),
+        ("2027-01-02", None, True),  # begins today
+        ("2027-01-03", None, False),  # begins tomorrow
+        ("2020-01-01", "2027-01-03", True),  # ends tomorrow
+        ("2020-01-01", "2027-01-02", False),  # ends today: the last day was yesterday
+        ("2020-01-01", "2027-01-01", False),  # ended yesterday
+        (None, "2027-01-03", True),
+        (None, None, False),
+    ],
+)
+def test_when_a_term_counts(start, end, counts):
+    """On January 2, 2027, written down here: both sides ask the same filter, so
+    that they agree says nothing of it."""
+    ann = {**member(1, "Ann", "ann@example.org"), "py emailAddresses": []}
+    row = {
+        "py member duid": 1,
+        "ministryRoleName": "Staff",
+        "startDate": start,
+        "endDate": end,
+    }
+    ministry = {"id": 1, "name": "Ministry 1", "membership": [row]}
+    theirs, ours = both_parishes({1: data.Member(ann)}, {1: ministry}, {})
+    expected = ["ann@example.org"] if counts else []
+    old = desired_members(theirs, GroupSync("g1", (), ministries=("Ministry 1",)))
+    assert [each.email for each in old] == expected
+    new = wanted(ours, {"type": "ministries", "ministries": [1]})
+    assert [each.address for each in new.people] == expected
+    assert new.barren == (() if counts else (1,))

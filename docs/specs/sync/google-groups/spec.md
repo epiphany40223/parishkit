@@ -36,6 +36,10 @@ Besides, two plain lists of addresses: **Always members** and **Always owners**.
   and is an owner if any of them says so.
 - **Leader roles** are a setting of the module, "Chairperson" and "Staff" at
   first. The list can't be empty: every owner would become a member.
+- **Roles are compared without regard to case,** or to spaces around them, here and
+  in Ministry roles: "chairperson" is "Chairperson".
+- **A source that brings nobody is named,** in the Preview and in what a run says,
+  before its people are removed. It may be right, or a role that nobody has.
 - **Every address of a person counts.** By domain decides for each address by
   itself. Somebody without one isn't in the group. What is no address, such as two
   with a comma between them, is passed over, and the person is known by their
@@ -53,14 +57,18 @@ Besides, two plain lists of addresses: **Always members** and **Always owners**.
 
 ### What is changed
 
-- **When two addresses are one.** Upper and lower case are the same. At one of
-  Google's mail domains (a setting, `gmail.com` at first) a `+` and what follows
-  it don't count. Dots don't count at gmail.com and googlemail.com alone: in any
-  other domain they do.
+- **When two addresses are one.** Upper and lower case are the same. At a domain in
+  the setting "Google's mail domains" (`gmail.com` and `googlemail.com` at first) a
+  `+` and what follows it before the @ don't count. At `gmail.com` and
+  `googlemail.com` dots before the @ don't count either, as long as the domain is
+  in the setting. At any other domain they count. The domain itself always counts:
+  pat@gmail.com and pat@googlemail.com are two addresses, and only Google's answer
+  says that they are one person's.
 - **Google lists a member under one address only.** So each address that no member
   has by its text is one to ask Google about: it may be another address of
-  somebody who is in the group, and matches by Google's own ID. An address that
-  Google didn't answer about is never taken for one that isn't there.
+  somebody who is in the group, and matches by Google's own ID, or by the address
+  where Google gives no ID. An address that Google didn't answer about is never
+  taken for one that isn't there.
 - **The order:** removals, then roles, then additions. An old address of somebody
   must be gone before Google takes their new one.
 - **A manager,** Google's role between the two, becomes a member or an owner.
@@ -75,13 +83,13 @@ Besides, two plain lists of addresses: **Always members** and **Always owners**.
 
 *To be decided by the Administrator:* how many people a run may remove before it
 stops and asks, and whether a rule that meets its group for the first time may
-remove anybody. Until then `decide.py` has a place for them and no more, and no job
-uses it. Today's tool stops at more than 25 people who are also more than half of
+remove anybody. Until then `decide.py` has a place for them and no more, and a test
+fails if anything uses its `compare`. Today's tool stops at more than 25 people who are also more than half of
 the group.
 
 ### Differences
 
-From today's tool:
+Meant to differ from today's tool:
 
 1. **Ministries, workgroups and groups go by ID,** not by name. A name that changes
    is no longer a ministry that is gone.
@@ -92,6 +100,11 @@ From today's tool:
    of its own.
 4. **A source that would bring nobody is refused.** Today's tool takes some of
    them, and a group could be emptied.
+5. **Roles are compared without regard to case** and to spaces around them. In
+   today's tool "chairperson" is a role that nobody has, so a group of ministry
+   leaders would be emptied.
+6. **`googlemail.com` is one of Google's mail domains at first.** Today's tool
+   starts with `gmail.com` alone.
 
 ## The forms
 

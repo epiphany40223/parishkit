@@ -4,15 +4,20 @@ It isn't in ``SYNC_MODULES`` yet: that comes with a later slice
 (docs/specs/sync/google-groups/tasks.md).
 """
 
-from typing import Annotated, Literal, Self
+from collections.abc import Callable
+from functools import partial
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
     Field,
+    ModelWrapValidatorHandler,
+    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
 )
+from pydantic_core import InitErrorDetails
 
 from parishkit.parishsoft import is_plain_email_address
 from parishkit.sync.modules import domains
@@ -42,12 +47,19 @@ def role(value: str) -> str:
     return value
 
 
-def no_twins(what: str) -> AfterValidator:
-    """Refuse a list that has something twice."""
+def comparable_role(value: str) -> str:
+    """The form in which two roles are compared: in any case, and without spaces
+    around them. Else "chairperson" would be a role that nobody has, and a group
+    of leaders would be emptied."""
+    return value.strip().casefold()
+
+
+def no_twins(what: str, comparable: Callable = lambda value: value) -> AfterValidator:
+    """Refuse a list that has something twice, in the form it is compared in."""
 
     def once(values: list) -> list:
         """The list as it is."""
-        if len(values) != len(set(values)):
+        if len(values) != len(set(map(comparable, values))):
             raise ValueError(f"The same {what} is listed twice.")
         return values
 
@@ -71,7 +83,9 @@ def some_role(values: list[str]) -> list[str]:
 Addresses = Annotated[
     list[Annotated[str, AfterValidator(address)]], no_twins("address")
 ]
-Roles = Annotated[list[Annotated[str, AfterValidator(role)]], no_twins("role")]
+Roles = Annotated[
+    list[Annotated[str, AfterValidator(role)]], no_twins("role", comparable_role)
+]
 Domains = Annotated[
     list[Annotated[str, AfterValidator(domains.domain)]], AfterValidator(domains.once)
 ]
@@ -101,7 +115,10 @@ class WorkgroupSource(ConfigModel):
 
     type: Literal["workgroup"] = "workgroup"
     workgroup: PSMemberWorkgroupRef | None = Field(
-        None, title="Workgroup", description="Everybody in it is a member."
+        None,
+        title="Workgroup",
+        description="Everybody in it is a member. Leave this empty only if the "
+        "group is for leaders alone.",
     )
     leaders: Annotated[list[PSMemberWorkgroupRef], no_twins("workgroup")] = Field(
         default_factory=list,
@@ -235,14 +252,34 @@ class Rule(Record):
         json_schema_extra={"widget": "textarea"},
     )
 
-    @model_validator(mode="after")
-    def has_people(self) -> Self:
-        """A rule that brings nobody would empty its group."""
-        if not self.sources and not self.members and not self.owners:
-            raise ValueError(
-                "Add a source, or an address under Always members or Always owners."
+    @model_validator(mode="wrap")
+    @classmethod
+    def has_people(cls, given: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """A rule that brings nobody would empty its group. It is said at Sources,
+        and together with whatever else is wrong, such as a group that isn't
+        chosen yet: a check after the fields would wait until they are right."""
+        problems, found = [], None
+        try:
+            found = handler(given)
+        except ValidationError as error:
+            problems = [InitErrorDetails(**each) for each in error.errors()]
+        known = given.get if isinstance(given, dict) else partial(getattr, given)
+        nobody = not any(known(key, None) for key in ("sources", "members", "owners"))
+        # Nothing at all is how Sync asks whether the defaults alone are right
+        # (``schema.check_defaults``). It has no group either, so it is refused.
+        if nobody and given != {}:
+            words = "Add a source, or an address under Always members or Always owners."
+            problems.append(
+                InitErrorDetails(
+                    type="value_error",
+                    loc=("sources",),
+                    input=None,
+                    ctx={"error": ValueError(words)},
+                )
             )
-        return self
+        if problems:
+            raise ValidationError.from_exception_data(cls.__name__, problems)
+        return found
 
 
 class Config(ConfigModel):
@@ -255,7 +292,7 @@ class Config(ConfigModel):
         "as ParishSoft does.",
     )
     mail_domains: Domains = Field(
-        default_factory=lambda: ["gmail.com"],
+        default_factory=lambda: ["gmail.com", "googlemail.com"],
         title="Google's mail domains",
         description="Domains whose mail is at Google. There, pat+choir@ is the same "
         "person as pat@, and Sync doesn't add them twice.",

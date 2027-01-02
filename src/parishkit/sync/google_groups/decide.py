@@ -28,6 +28,7 @@ from .manifest import (
     Rule,
     Source,
     WorkgroupSource,
+    comparable_role,
 )
 
 OWNER, MEMBER = "OWNER", "MEMBER"  # as Google calls them
@@ -56,11 +57,14 @@ class People:
     """Who should be in the group: each person once, however their addresses
     are written. ``unreadable`` are the ParishSoft numbers of those who have
     something in their record that is no address, and ``without`` of those who
-    have no address that can be used."""
+    have no address that can be used. ``barren`` are the sources that brought
+    nobody, by their place in the form: the first is 1. Each may be as it should,
+    or a role that nobody has, so it is said before its people are removed."""
 
     people: tuple[Person, ...] = ()
     unreadable: tuple[int, ...] = ()
     without: tuple[int, ...] = ()
+    barren: tuple[int, ...] = ()
 
 
 @dataclass(slots=True)
@@ -81,9 +85,13 @@ def people(rule: Rule, config: Config, parish: Parish) -> People:
     returned: without it, those whom only it brings would be removed.
     """
     found: dict[int, Standing] = {}
-    leader_roles = frozenset(config.leader_roles)
-    for source in rule.sources:
-        for row, owner in brought(source, leader_roles, parish):
+    leader_roles = comparable_roles(config.leader_roles)
+    barren = []
+    for place, source in enumerate(rule.sources, 1):
+        rows = list(brought(source, leader_roles, parish))
+        if not rows:
+            barren.append(place)
+        for row, owner in rows:
             number = int(row.person["memberDUID"])
             standing = found.setdefault(number, Standing(row.person))
             standing.owner = standing.owner or owner
@@ -106,7 +114,14 @@ def people(rule: Rule, config: Config, parish: Parish) -> People:
     for listed, owner in ((rule.members, False), (rule.owners, True)):
         for address in listed:
             merge(merged, Person(address, owner), mail)
-    return People(tuple(merged.values()), tuple(unreadable), tuple(without))
+    return People(
+        tuple(merged.values()), tuple(unreadable), tuple(without), tuple(barren)
+    )
+
+
+def comparable_roles(roles: Iterable[str]) -> frozenset[str]:
+    """Roles in the form in which they are compared (``comparable_role``)."""
+    return frozenset(map(comparable_role, roles))
 
 
 def brought(
@@ -114,7 +129,7 @@ def brought(
 ) -> Iterable[tuple[Row, bool]]:
     """Each row of its rosters that ``source`` brings, and whether it makes an
     owner. A member with two roles in a ministry has two rows, and either
-    counts."""
+    counts. ``leader_roles`` are ``comparable_roles``."""
     if isinstance(source, WorkgroupSource):
         if source.workgroup is not None:
             for row in parish.member_workgroups[source.workgroup].rows:
@@ -123,9 +138,14 @@ def brought(
             for row in parish.member_workgroups[number].rows:
                 yield row, True
         return
+    owners = members = frozenset()
+    if isinstance(source, RoleSource):
+        owners = comparable_roles(source.owner_roles)
+        members = comparable_roles(source.member_roles)
     for number in source.ministries:
         for row in parish.ministries[number].rows:
-            leads = row.role in leader_roles
+            role = comparable_role(row.role)
+            leads = role in leader_roles
             match source:
                 case MinistrySource():
                     yield row, leads
@@ -133,9 +153,9 @@ def brought(
                     if leads:
                         yield row, source.owners == "everyone"
                 case RoleSource():
-                    if row.role in source.owner_roles:
+                    if role in owners:
                         yield row, True
-                    elif row.role in source.member_roles:
+                    elif role in members:
                         yield row, leads
                 case _:
                     raise TypeError(f"A source of no known type: {type(source)}.")
@@ -166,7 +186,7 @@ def mail_domains(config: Config) -> frozenset[str]:
 @dataclass(frozen=True, slots=True)
 class Entry:
     """One member of the group at Google. ``address`` is "" where Google gives
-    none, as for everybody in the organization together."""
+    none, as for everybody in the organization together, and so is ``id``."""
 
     id: str
     address: str
@@ -232,7 +252,10 @@ def compare(
     somebody who isn't there.
     """
     known = by_address(entries, mail)
-    numbers = {entry.id: index for index, entry in enumerate(entries)}
+    numbers: dict[str, int] = {}
+    for index, entry in enumerate(entries):
+        if entry.id:  # else any two without one would be the same member
+            numbers.setdefault(entry.id, index)
     matched: dict[int, list[Person]] = {}
     changes = []
     for person in wanted.people:
@@ -248,7 +271,7 @@ def compare(
             matched.setdefault(index, []).append(person)
     for index, same in matched.items():
         entry, person = entries[index], together(same)
-        if entry.role != person.role:
+        if entry.role.upper() != person.role:
             what = What.OWNER if person.owner else What.MEMBER
             changes.append(Change(what, person.address, entry, person))
     untouched = []
@@ -278,4 +301,5 @@ def by_address(entries: Sequence[Entry], mail: Collection[str]) -> dict[str, int
 # what a rule may do when it first meets its group. Both wait for the
 # Administrator's answers (spec, "Limits"). They belong here: functions that take
 # the plans of all groups and say which of them may be carried out. Until they are
-# here no job may use ``compare``.
+# here nothing may use ``compare``, and a test fails if anything does. With them
+# comes a type that they alone make, and that a job needs to carry out a plan.

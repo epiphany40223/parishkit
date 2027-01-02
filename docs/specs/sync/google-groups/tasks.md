@@ -12,7 +12,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
 
 - [x] **1** Settings and decisions: `parishkit/sync/google_groups/` with `manifest.py`, `addresses.py` (when two addresses are one) and `decide.py` (who should be in a group, and what to change), and the comparison with today's tool. Nothing asks Google yet, and `SYNC_MODULES` doesn't list the module.
   _Spec: spec.md#behavior, spec.md#differences, spec.md#the-forms_
-- [!] **1b** The limits, in the place that `decide.py` has for them, and their settings. Waits for the Administrator's answers.
+- [!] **1b** The limits, in the place that `decide.py` has for them, and their settings. They make a type of their own, which nothing else makes and without which a job can't carry out a plan. It takes the place of the test that nothing uses `compare`. Waits for the Administrator's answers.
   _Spec: spec.md#limits_
 - [ ] **2** The picker for Google Groups, and Check now.
   _Spec: ../modules/spec.md#pickers_

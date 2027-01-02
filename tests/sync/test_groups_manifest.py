@@ -3,13 +3,20 @@
 ``SYNC_MODULES`` doesn't list the module yet, so the tests do.
 """
 
+import ast
+import re
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+import parishkit
 from parishkit.sync.google_groups.manifest import MANIFEST, Config, Rule
 from parishkit.sync.modules import manifest, registry, schema, storage
 
+from .test_modules_pages import region
 from .test_modules_table import body
+from .test_modules_unions import sent
 
 PATHS = [
     "parishkit.sync.google_groups.manifest.MANIFEST",
@@ -18,6 +25,7 @@ PATHS = [
 NAME = "google-groups"
 PAGE = f"/modules/{NAME}/"
 LECTORS = {"type": "ministries", "ministries": [1]}
+NOBODY = "Add a source, or an address under Always members or Always owners."
 
 
 @pytest.fixture
@@ -53,7 +61,7 @@ def test_sync_takes_the_manifest(listed):
     }
     assert Config().model_dump() == {
         "leader_roles": ["Chairperson", "Staff"],
-        "mail_domains": ["gmail.com"],
+        "mail_domains": ["gmail.com", "googlemail.com"],
         "rules": [],
     }
 
@@ -135,12 +143,39 @@ def test_a_field_with_a_fault_of_its_own_has_that_one_alone():
 
 
 def test_a_rule_that_brings_nobody_is_refused():
-    """It would empty its group. One address is enough."""
-    assert refused_rule(sources=[]) == {
-        "": "Add a source, or an address under Always members or Always owners."
+    """It would empty its group. One address is enough. It is said at Sources,
+    with whatever else is wrong."""
+    assert refused_rule(sources=[]) == {"sources": NOBODY}
+    assert refused(rules=[{"note": "x" * 501, "notify": ["pat"]}]) == {
+        "rules.0.group": "This field is required.",
+        "rules.0.sources": NOBODY,
+        "rules.0.notify.0": "Enter a whole email address, such as name@example.org.",
+        "rules.0.note": "Enter at most 500 characters.",
     }
     for field in ("members", "owners"):
-        Rule(group="g1", **{field: ["office@example.org"]})
+        found = Rule(group="g1", **{field: ["office@example.org"]})
+        assert Rule.model_validate(found) == found  # one that is a rule already
+        # One that is no address is a fault of its own.
+        assert refused_rule(sources=[], **{field: ["x"]}).keys() == {f"{field}.0"}
+
+
+@pytest.mark.django_db
+def test_an_empty_form_says_all_that_it_lacks(signed_in, listed):
+    """At the first try. The summary links each to its field, which is marked."""
+    url = f"{PAGE}rules/new/"
+    form = sent(signed_in.get(url).content.decode())
+    response = signed_in.post(url, form, headers=region("cf-region"))
+    assert response.status_code == 400
+    page = body(response)
+    links = re.findall(r'<a href="([^"]+)" data-error-for="[^"]+">([^<]+)</a>', page)
+    assert [(to, said.strip()) for to, said in links] == [
+        ("#f-group", "Google Group: This field is required."),
+        ("#f-sources-add", f"Sources: {NOBODY}"),
+    ]
+    (beside,) = re.findall(
+        r'<p class="field-error" id="f-sources-error">(.*?)</p>', page
+    )
+    assert NOBODY in beside
 
 
 @pytest.mark.parametrize("field", ["members", "owners", "notify"])
@@ -161,6 +196,68 @@ def test_there_is_always_a_leader_role():
     words = "Enter at least one role, such as Chairperson."
     assert refused(leader_roles=[]) == {"leader_roles": words}
     assert refused(leader_roles=[" "]) == {"leader_roles.0": "Enter a role."}
+
+
+def test_a_role_in_another_case_is_the_same_one():
+    """It keeps the letters it was typed with."""
+    assert Config(leader_roles=[" chairPerson "]).leader_roles == ["chairPerson"]
+    words = "The same role is listed twice."
+    assert refused(leader_roles=["Staff", "STAFF "]) == {"leader_roles": words}
+
+
+def uses_compare(source, own):
+    """Whether a file's code uses ``decide.compare``. In a file of the module's
+    ``own`` any ``compare`` is taken for it, and elsewhere all of ``decide``."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            where = getattr(node, "module", None) or ""
+            names = [f"{where}.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.Attribute):
+            names = [node.attr]
+        else:
+            continue
+        if not own:
+            if any("google_groups" in name for name in names):
+                return True
+        elif {"compare", "*"} & {name.rpartition(".")[2] for name in names}:
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "source, own, found",
+    [
+        ("from .decide import people", True, False),
+        ("from .decide import compare", True, True),
+        ("from .decide import compare as plan", True, True),
+        ("from .decide import *", True, True),
+        ("from . import decide\ndecide.compare()", True, True),
+        ("from parishkit.sync.modules import storage\nstorage.compare()", False, False),
+        ("from parishkit.sync.google_groups.decide import compare", False, True),
+        ("from parishkit.sync.google_groups import decide", False, True),
+        ("from ..google_groups.decide import compare", False, True),
+        ("import parishkit.sync.google_groups.decide as rules", False, True),
+    ],
+)
+def test_what_uses_compare(source, own, found):
+    assert uses_compare(source, own) is found
+
+
+def test_nothing_uses_compare_before_the_limits_are_there():
+    """A job that did could empty every group in one night. Whoever builds the
+    limits takes the TODO away, and with it this test."""
+    source = Path(parishkit.__file__).parent
+    module = source / "sync" / "google_groups"
+    decide = module / "decide.py"
+    if "TODO(#2220): how many people" not in decide.read_text(encoding="utf-8"):
+        pytest.fail("With the limits, take this test away (tasks.md, 1b).")
+    found = [
+        path.relative_to(source).as_posix()
+        for path in source.rglob("*.py")
+        if path != decide
+        and uses_compare(path.read_text(encoding="utf-8"), module in path.parents)
+    ]
+    assert found == []
 
 
 def test_googles_domains_are_domains():
