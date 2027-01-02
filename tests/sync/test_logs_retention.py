@@ -156,7 +156,8 @@ def set_limits(path, **limits) -> None:
         "INSERT OR REPLACE INTO sync_core_coresettings (id, timezone, "
         "log_max_age_days, log_size_cap_bytes, audit_max_age_days, "
         "drain_limit_minutes, concurrent_runs, parishsoft_organization, "
-        "parishsoft_checked_key) VALUES (1, '', ?, ?, ?, 60, 1, '', '')",
+        "parishsoft_checked_key, mail_sender_name) "
+        "VALUES (1, '', ?, ?, ?, 60, 1, '', '', 'Sync')",
         tuple(values.values()),
     )
 

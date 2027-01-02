@@ -126,8 +126,8 @@ Overview: [Sync spec](../spec.md).
   `google.directory`, `constant_contact`); see
   [modules](../modules/spec.md#manifest).
 - Sync itself owns slots too, under the owner name `core`, which no module
-  may take: today one, `parishsoft` (API key), the ParishSoft connection.
-  They are declared by the credential store, not a manifest, and the core
+  may take: today two. `parishsoft` (API key) is the ParishSoft connection.
+  `mail` (Google service account) sends Sync's email, and is optional. They are declared by the credential store, not a manifest, and the core
   is always on.
   - A module whose jobs use one names it in its manifest's
     `core_credentials`. Its page then shows that slot's state with its own

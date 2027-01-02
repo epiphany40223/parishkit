@@ -253,9 +253,9 @@ def test_no_client_library_is_loaded_until_a_lookup_needs_it():
     """The portal's pages load neither google-auth nor the reader."""
     script = (
         "import django, sys; django.setup();"
-        "import parishkit.sync.modules.urls;"
+        "import parishkit.sync.core.urls, parishkit.sync.modules.urls;"
         "print([m for m in sys.modules if m.startswith('google.')"
-        " or m.endswith(('google_calendar', 'modules.bounded'))])"
+        " or m.endswith(('google_calendar', 'modules.bounded', 'gmail_api'))])"
     )
     done = subprocess.run(
         [sys.executable, "-c", script],

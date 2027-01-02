@@ -71,6 +71,27 @@ Used by the [ministry rosters](../ministry-rosters/spec.md) module.
   configured: Google Workspace, Microsoft 365, or a future back-end. Modules
   never import or call a provider directly, so a new back-end needs no
   module changes.
+- **Today's back-end is Google Workspace alone**
+  (`parishkit.sync.mail`, [#2468](https://github.com/epiphany40223/parishkit/issues/2468)).
+  Microsoft 365 is offered only once somebody has tried it with a real
+  account.
+  - One account sends everything: the credential in the core's slot `mail`, a
+    Google service account. The mailbox that it acts as is the sender, so no
+    address is typed in Settings. The name in front of it is a setting.
+  - **From a module's job** a message that surely wasn't sent is tried again
+    for up to a minute, and one that was perhaps sent never: a second copy to
+    a ministry's leaders is worse than none, and the run says so. After a
+    message that came to nothing in its minute, the next ones get one try each
+    until one gets through. *Proposed:* a message goes to at most 50 addresses,
+    and one job sends at most 300 in a run, so that a mistake can't write to
+    the whole parish. A Preview shows both.
+  - **The test message** of Settings goes to the signed-in administrator
+    alone, within 30 seconds, and one at a time. The portal sends it, in a
+    thread of its own. It is audited as `mail.test`, with its outcome.
+  - **`ctx.mail` has no hidden recipients** while the back-end refuses them: a
+    module's author sees that at once, and not in a run.
+  - The log says how many addresses an email went to, or why it failed. It
+    never has an address, a subject, or a word of Google's.
 - **Back-ends** build on the shared `parishkit.email` providers, with
   credentials from the credential store. They are tested with fake HTTP in
   normal CI, plus a human-run smoke test. A back-end is **not offered** in

@@ -31,9 +31,9 @@ class Later(NamedTuple):
 LATER = (
     Later(("parish_name", "parish_logo"), "Parish name and logo", ", in Parish", 2437),
     Later(
-        ("notifications", "mail"),
-        "Notifications and mail",
-        ": where problems are reported, and how Sync sends mail",
+        ("notifications",),
+        "Notifications",
+        ": who is told when something goes wrong, and how",
         2468,
     ),
     Later(("updates",), "Updates", ": when Sync installs new versions", 2226),

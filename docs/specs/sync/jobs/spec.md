@@ -546,6 +546,13 @@ reference for a module's author; this is what it holds:
   back-end (see [providers](../providers/spec.md#mail)); in a Preview it
   records what would be sent instead of sending. Of a long list of
   recipients it names those that fit, and gives the number of the others.
+  - It raises `MailNotSent` for a message that Google didn't take after up to a
+    minute of trying, and `MailUnsure` for one that was perhaps sent. The job
+    catches both, counts an error and goes on: what it changed stays changed.
+    It never sends the second kind again. Uncaught, each is a crash.
+  - If no message at all can be sent, as nothing is set up or Google refuses
+    the account, the step fails.
+  - Limits: see [providers](../providers/spec.md#mail).
 - `ctx.zone` — the parish's time zone. If this server doesn't know the one
   that is saved, a job that asks for it fails with that reason. Another zone
   is never used in its place, as in [Scheduling](#scheduling).

@@ -187,11 +187,17 @@ def test_the_page_needs_sign_in(client):
 
 
 def test_slots_list_the_core_first_then_each_module(page):
-    """The core's ParishSoft slot first ("Sync itself", always on), then
+    """The core's slots first ("Sync itself", always on), then
     each module's slots by module name, with On or Off."""
     body = text(page.get("/credentials/"))
     order = re.findall(r'<code class="cred-slot">([^<]+)</code>', body)
-    assert order == ["parishsoft", "constant_contact", "google.directory", "slack"]
+    assert order == [
+        "mail",
+        "parishsoft",
+        "constant_contact",
+        "google.directory",
+        "slack",
+    ]
     core = row(body, "parishsoft")
     assert "ParishSoft connection" in core
     assert 'Sync itself<span class="cell-sub">On</span>' in core
@@ -200,11 +206,14 @@ def test_slots_list_the_core_first_then_each_module(page):
     )
 
 
-def test_with_no_modules_the_core_slot_still_shows(signed_in, settings):
-    """An empty module list renders: the core's slot is always there."""
+def test_with_no_modules_the_core_slots_still_show(signed_in, settings):
+    """An empty module list renders: the core's slots are always there."""
     settings.SYNC_MODULES = []
     body = text(signed_in.get("/credentials/"))
-    assert re.findall(r'<code class="cred-slot">([^<]+)</code>', body) == ["parishsoft"]
+    assert re.findall(r'<code class="cred-slot">([^<]+)</code>', body) == [
+        "mail",
+        "parishsoft",
+    ]
 
 
 def test_unset_slots_say_what_they_need(page):

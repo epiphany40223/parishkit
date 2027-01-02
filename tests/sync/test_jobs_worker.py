@@ -795,7 +795,7 @@ def test_a_job_must_say_whether_a_change_loses_something(preview):
 
 
 def test_mail():
-    """A Preview lists it; a real run can't send until #2468."""
+    """A Preview lists it. ``test_mail.py`` has real runs."""
     message = {"to": [ZOE], "cc": [YAN], "subject": "Hi", "text": "Hello"}
     ctx, events = ctx_of(previewed())
     ctx.mail.send(**message)
@@ -810,20 +810,12 @@ def test_mail():
 def test_mail_to_many_says_how_many():
     """Never a list that is cut without a word."""
     ctx, events = ctx_of(previewed())
-    people = [f"person{n:03}@example.org" for n in range(400)]
+    people = [f"person{n:03}.of.a.long.name@example.org" for n in range(50)]
     ctx.mail.send(to=people, subject="Hi", text="Hello")
     named, _, more = events[0].whom.rpartition(" and ")
     named = named.split(", ")
     assert named == people[: len(named)] and len(named) > 10
-    assert more == f"{400 - len(named)} more"
-
-
-def test_mail_of_a_real_run_fails_plainly():
-    """Never silently: the job would take it for sent."""
-    ctx, events = ctx_of(started())
-    with pytest.raises(StepFailed, match="can't send email yet"):
-        ctx.mail.send(to=[ZOE], subject="Hi", text="Hello")
-    assert events == []
+    assert more == f"{50 - len(named)} more"
 
 
 def test_progress_is_sent_now_and_then(monkeypatch):

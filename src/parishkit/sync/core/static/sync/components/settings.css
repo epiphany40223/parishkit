@@ -39,12 +39,30 @@
 
 .settings-warning { margin-bottom: var(--s4); }
 
+/* The account that sends email: its name, its state and the link to change
+   it, in one row that wraps. */
+.settings-account { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding-block: var(--s3); border-block: 1px solid var(--border); }
+.settings-account-name { flex: 1 1 12rem; min-width: 0; }
+.settings-account-name .label { margin: 0; }
+.settings-account-state { flex: 1 1 14rem; min-width: 0; }
+.settings-sub { display: block; font-size: var(--text-sm); color: var(--text-muted); overflow-wrap: anywhere; }
+.settings-from { margin-block: var(--s3) 0; overflow-wrap: anywhere; }
+.settings-steps { margin: 0; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+.settings-steps li + li { margin-top: var(--s2); }
+.settings-region-form { margin-top: var(--s5); }
+/* A part of a section under a heading of its own. */
+.settings-part { margin-block: var(--s6) var(--s2); }
+.settings-test .help { margin-bottom: var(--s3); overflow-wrap: anywhere; }
+/* Wide enough for the spinner too. */
+.settings-test .btn { min-width: min(13.5rem, 100%); }
+.settings-test .status-line { overflow-wrap: anywhere; }
+
 /* Save, above its reserved status line, under a rule (as config-form). */
 .settings-actions { margin-top: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--border); }
 /* Wide enough for the spinner too, so saving moves nothing beside it. */
 .settings-save { min-width: 6rem; }
-.settings-actions .status-line, .settings-dialog-status { align-items: flex-start; }
-.settings-actions .status-line .icon, .settings-actions .status-line .spinner { margin-top: .15rem; }
+.settings-actions .status-line, .settings-test .status-line, .settings-dialog-status { align-items: flex-start; }
+:is(.settings-actions, .settings-test) .status-line :is(.icon, .spinner) { margin-top: .15rem; }
 
 /* ParishSoft: the key's row, as on a module's page, the organization, and
    what a check found. */

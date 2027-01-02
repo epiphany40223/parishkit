@@ -67,6 +67,12 @@ It runs in a process of its own, which ends with it. What it must keep to:
   exception, such as one message that can't be sent: catch it, count it with
   ``ctx.count(errors=1)`` and go on. A missing credential, or mail that isn't
   set up, would fail every record, so those end the job.
+* **An email that fails is not the end.** ``ctx.mail.send`` raises
+  ``MailNotSent`` or ``MailUnsure`` for one message, after trying for up to a
+  minute. Catch both, ``ctx.count(errors=1)`` and go on: what the job changed
+  stays changed, and uncaught they are a crash. Never send the message of a
+  ``MailUnsure`` again. Where no message at all can be sent, the step fails by
+  itself.
 * **Show that it is alive.** A job that reports nothing for its stall timeout
   is stopped. ``phase.advance`` and ``ctx.count`` count, and ``ctx.log``
   doesn't; ``ctx.heartbeat`` is for work with nothing else to say. Call it when
@@ -97,6 +103,7 @@ from django.db import DatabaseError, OperationalError, transaction
 from django.utils import timezone
 
 from parishkit.logging import _jsonable
+from parishkit.sync import mail
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.logbook import redact
 from parishkit.sync.logbook.handler import is_secret_name
@@ -107,7 +114,7 @@ from parishkit.sync.secrets import slots
 
 from . import schedule
 from .datasets import Datasets
-from .errors import StepFailed
+from .errors import MailNotSent, MailUnsure, StepFailed
 from .missing import MissingReference
 from .models import PreviewDocument, Step
 from .protocol import (
@@ -469,12 +476,26 @@ def named(people: list[str]) -> str:
     return whom
 
 
+# What one job may send, so that a mistake can't write to the whole parish.
+MOST_ADDRESSES = 50  # of one message
+MOST_MESSAGES = 300  # of one step
+# How long ``Mail.send`` tries one message, and the seconds between two tries.
+MAIL_SECONDS, MAIL_PAUSE = 60.0, 5.0
+
+
 class Mail:
-    """Sends email through whichever service the administrator set up."""
+    """Sends email through the account that the administrator chose
+    (``parishkit.sync.mail``)."""
 
     def __init__(self, outbox: Outbox, preview: bool):
         self._outbox = outbox
         self._preview = preview
+        self._sender: mail.Sender | None = None  # once a message needs it
+        self._messages = 0
+        # Whether the last message got through. After one that didn't in all
+        # of its time the next ones get one try each, or a long list would
+        # take hours to fail.
+        self._patient = True
 
     def send(
         self,
@@ -484,28 +505,76 @@ class Mail:
         text: str = "",
         html: str = "",
         cc: Iterable[str] = (),
-        bcc: Iterable[str] = (),
     ) -> None:
         """Send one message, from the address in Sync's settings. In a
-        Preview it is listed as a change instead.
+        Preview it is listed as a change instead. Everybody sees who else gets it:
+        there are no hidden recipients yet (providers spec, Mail).
 
-        The step fails if mail isn't set up. A problem with this message alone
-        is an ordinary exception.
+        The step fails if mail isn't set up, if Google doesn't take the
+        account, or after ``MOST_MESSAGES``. A problem with this message alone
+        is an ordinary exception: ``MailNotSent``, ``MailUnsure``, or
+        ``ValueError`` for more than ``MOST_ADDRESSES``. A message that surely
+        wasn't sent is tried again for up to ``MAIL_SECONDS``.
         """
         self._outbox.check()
-        if any(isinstance(people, str) for people in (to, cc, bcc)):
-            raise TypeError("to, cc and bcc are lists of addresses.")
-        people = [*to, *cc, *bcc]
+        if any(isinstance(people, str) for people in (to, cc)):
+            raise TypeError("to and cc are lists of addresses.")
+        to, cc = [*to], [*cc]  # each may be read only once
+        people = [*to, *cc]
         if not people or not (text or html):
             raise ValueError("A message needs somebody to go to, and a body.")
-        if not self._preview:
+        if len(people) > MOST_ADDRESSES:
+            raise ValueError(f"A message goes to at most {MOST_ADDRESSES} addresses.")
+        if self._messages >= MOST_MESSAGES:
             raise StepFailed(
-                "Sync can't send email yet: its mail settings arrive in a later "
-                "version."
+                f"This job wanted to send more than {MOST_MESSAGES} emails in one "
+                "run. Sync stops there, in case it is a mistake."
             )
-        self._outbox.send(
-            Change, what=f"Send the email “{subject}”", whom=named(people), why=""
+        self._messages += 1
+        if self._preview:
+            self._outbox.send(
+                Change, what=f"Send the email “{subject}”", whom=named(people), why=""
+            )
+            return
+        self._deliver(
+            {"to": to, "cc": cc, "subject": subject, "text": text, "html": html}
         )
+        count = len(people)
+        mail.LOGGER.info(
+            "Sent an email to %d %s.", count, "address" if count == 1 else "addresses"
+        )
+
+    def _deliver(self, message: dict[str, Any]) -> None:
+        """Send one message, trying again only while it surely wasn't sent."""
+        from parishkit.email.gmail_api import GmailError
+
+        ends = time.monotonic() + (MAIL_SECONDS if self._patient else mail.SECONDS)
+        while True:
+            try:
+                if self._sender is None:
+                    self._sender = mail.sender(self._outbox.hide)
+                left = ends - time.monotonic()
+                self._sender.send(**message, seconds=min(mail.SECONDS, left))
+                self._patient = True
+                return
+            except mail.NotSetUp as error:
+                raise StepFailed(str(error)) from None
+            except GmailError as error:
+                words = str(error)
+                if error.code in mail.SETUP:
+                    raise StepFailed(f"Sync can't send email. {words}") from None
+                if error.perhaps_sent:
+                    mail.LOGGER.warning("An email was perhaps not sent. %s", words)
+                    raise MailUnsure(words) from None
+                pause = max(MAIL_PAUSE, error.retry_after or 0)
+                again = error.code in mail.AGAIN
+                late = time.monotonic() + pause + MAIL_PAUSE > ends
+                if not again or late or not self._patient:
+                    self._patient = self._patient and not again
+                    mail.LOGGER.warning("An email was not sent. %s", words)
+                    raise MailNotSent(words) from None
+            self._outbox.latest(Heartbeat)
+            time.sleep(pause)
 
 
 class Phase:

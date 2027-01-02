@@ -20,6 +20,7 @@ from .models import (
     MAX_AGE_DAYS,
     MAX_CONCURRENT_RUNS,
     MAX_DRAIN_MINUTES,
+    MAX_MAIL_SENDER_NAME,
     MIB,
     CoreSettings,
 )
@@ -123,6 +124,38 @@ def note_parishsoft_check(found: dict[int, str], key: str, *, actor: str) -> boo
             return False
         set_organization(number, name, actor=actor)
         return True
+
+
+def saved_mail_sender() -> str:
+    """The name that Sync's email is sent under, as saved."""
+    return CoreSettings.load().mail_sender_name
+
+
+def set_mail_sender(name: str, *, actor: str) -> dict:
+    """Save the name that Sync's email is sent under.
+
+    Refused under ``mail_sender_name``; saved with its audit record, but for
+    the name that is saved already. An address in it, or the signs around
+    one, would look like another sender.
+    """
+    name = " ".join(name.split())
+    if not name:
+        return {"mail_sender_name": "Enter a name, such as your parish's."}
+    if len(name) > MAX_MAIL_SENDER_NAME:
+        return {"mail_sender_name": f"Enter at most {MAX_MAIL_SENDER_NAME} characters."}
+    if not name.isprintable() or set(name) & set("<>@"):
+        return {"mail_sender_name": "Enter a name without an address, < or >."}
+    if "=?" in name:  # a mail program would decode it (``parishkit.email.gmail_api``)
+        return {"mail_sender_name": "Enter a name without =?."}
+    with transaction.atomic():
+        settings = CoreSettings.load()
+        if settings.mail_sender_name != name:
+            settings.mail_sender_name = name
+            settings.save(update_fields=["mail_sender_name"])
+            audit.record(
+                "settings.set", actor=actor, details={"mail_sender_name": name}
+            )
+    return {}
 
 
 # Log retention's fields as Settings posts them, each with the model field

@@ -5,15 +5,18 @@ form", "Collection table" and "Common states"; UI-R-004, UI-R-010,
 UI-R-013, UI-R-014, UI-R-015, UI-R-032, UI-A-002.
 """
 
+import json
 import re
 
 import pytest
 from playwright.sync_api import expect
 
+from parishkit.sync import mail
 from parishkit.sync.accounts.models import AllowlistEntry, IdentityProvider
 from parishkit.sync.accounts.providers import GOOGLE
 from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import limits
+from parishkit.sync.secrets import credentials, slots
 
 from .conftest import (
     ENGINES,
@@ -33,10 +36,11 @@ ADMINS = "/settings/administrators/"
 SIGN_IN = "/settings/sign-in/"
 PARISH = "/settings/parish/"
 PARISHSOFT = "/settings/parishsoft/"
+EMAIL = "/settings/email/"
 JOBS = "/settings/jobs/"
 LOGS = "/settings/logs/"
 LATER = "/settings/later/"
-URLS = [ADMINS, SIGN_IN, PARISH, PARISHSOFT, JOBS, LOGS, LATER]
+URLS = [ADMINS, SIGN_IN, PARISH, PARISHSOFT, EMAIL, JOBS, LOGS, LATER]
 MARK = "document.querySelector('h1').dataset.mark = 'kept'"
 MARKED = "document.querySelector('h1').dataset.mark"
 OTHER = "other@example.org"
@@ -243,6 +247,7 @@ def test_the_section_links_fit_a_laptop_and_open_each_page(settings_page, app):
         ("Sign-in", SIGN_IN, "Sign-in provider"),
         ("Parish", PARISH, "Time zone"),
         ("ParishSoft", PARISHSOFT, "ParishSoft connection"),
+        ("Email", EMAIL, "Email"),
         ("Logs", LOGS, "Log limits"),
         ("Coming later", LATER, "Coming later"),
         ("Administrators", ADMINS, "Administrators"),
@@ -383,6 +388,79 @@ def test_how_many_jobs_run_at_once(
     expect(page.locator("#jobs-status-outcome")).to_contain_text("This counts at once.")
     expect(page.get_by_role("radio", name="Up to two")).to_be_checked()
     assert limits.in_force() == 2
+
+
+def send_from(monkeypatch, answer="sent"):
+    """Choose a made-up account for Sync's email. Its tests are answered with
+    ``answer`` and sent nowhere. Returns whom each went to."""
+    key = {
+        "type": "service_account",
+        "client_email": "mail@example-project.iam.gserviceaccount.com",
+        "private_key_id": "made-up",
+        "private_key": "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+    }
+    fields = {"key_json": json.dumps(key), "subject": "no-reply@example.org"}
+    name, _ = credentials.save(
+        "google_service_account", fields, label="Parish mail", actor=OTHER
+    )
+    slots.bind("core", mail.SLOT, name, actor=OTHER)
+    asked = []
+
+    def send_test(who, to, link):
+        """In the place of the real one."""
+        asked.append(to)
+        return answer
+
+    monkeypatch.setattr(mail, "sender", lambda: None)
+    monkeypatch.setattr(mail, "send_test", send_test)
+    return asked
+
+
+def test_a_test_message_waits_for_the_save(settings_page, app, monkeypatch):
+    """It uses what is saved (UI-R-013), and its answer stands on its own
+    line. Nothing is swapped, so focus and what is typed stay."""
+    asked = send_from(monkeypatch)
+    page = settings_page
+    visit(page, app.url(EMAIL))
+    name, test = page.get_by_label("Sender's name"), page.locator("#mail-test")
+    name.fill("St. Example Parish")
+    expect(test).to_have_attribute("aria-disabled", "true")
+    expect(test).to_have_accessible_description("Save your changes first.")
+    test.click(force=True)
+    name.fill("ParishKit Sync")
+    expect(test).not_to_have_attribute("aria-disabled", "true")
+    name.fill("St. Example Parish")
+    page.locator("#email-save").click()
+    expect(page.locator("#email-status-outcome")).to_have_text(
+        "Saved. The next email uses this name."
+    )
+    assert asked == []
+    page.evaluate(MARK)
+    test.click()
+    line = page.locator("#mail-test-status-outcome")
+    expect(line).to_have_text("Sent. It should arrive within a minute.")
+    expect(test).to_be_focused()
+    expect(name).to_have_value("St. Example Parish")
+    assert page.evaluate(MARKED) == "kept" and len(asked) == 1
+
+
+def test_a_test_message_that_fails_says_why(settings_page, app, monkeypatch):
+    """While it is out the name can still be changed, and stays."""
+    send_from(monkeypatch, "not_allowed")
+    page = settings_page
+    held = hold_posts(page, "/settings/email/test/")
+    visit(page, app.url(EMAIL))
+    test = page.locator("#mail-test")
+    test.click()
+    expect(page.locator("#mail-test-status")).to_contain_text("Sending…")
+    expect(test).to_have_attribute("aria-busy", "true")
+    page.get_by_label("Sender's name").fill("St. Example Parish")
+    held[0].continue_()
+    line = page.locator("#mail-test-status-outcome")
+    expect(line).to_contain_text("this key may not send email yet")
+    expect(page.get_by_label("Sender's name")).to_have_value("St. Example Parish")
+    expect(page.locator("#email-save")).not_to_have_attribute("aria-disabled", "true")
+    expect(test).to_have_attribute("aria-disabled", "true")
 
 
 def test_a_stale_save_is_refused_out_of_date(settings_page, app):
@@ -1119,6 +1197,12 @@ def show_dialog(page):
     expect(page.locator(f"#remove-dialog-{entry.pk}")).to_be_visible()
 
 
+def show_failed_test(page):
+    """A test message that Google didn't take, with its longest words."""
+    page.locator("#mail-test").click()
+    expect(page.locator("#mail-test-status-outcome")).to_contain_text("gmail.send")
+
+
 # Each state's page and what shows it. Every other section's page as it
 # opens is in test_axe.py.
 STATES = {
@@ -1127,6 +1211,7 @@ STATES = {
     "out-of-date": (PARISH, show_stale),
     "remove-dialog": (ADMINS, show_dialog),
     "maintenance": (ADMINS, None),
+    "email-account": (EMAIL, show_failed_test),
 }
 
 
@@ -1134,13 +1219,23 @@ STATES = {
 @pytest.mark.parametrize("width", WIDTHS)
 @pytest.mark.parametrize("state", list(STATES))
 def test_settings_states_have_no_axe_violations(
-    browser_engine, app, axe_source, settings, tmp_path, state, width, scheme
+    browser_engine,
+    app,
+    axe_source,
+    settings,
+    tmp_path,
+    monkeypatch,
+    state,
+    width,
+    scheme,
 ):
     """Each Settings state, at each width, in each scheme."""
     app.configure_provider()
     other(bound=True)
     if state == "maintenance":
         flag(settings, tmp_path)
+    if state == "email-account":
+        send_from(monkeypatch, "not_allowed")
     context = browser_engine.new_context(
         viewport={"width": width, "height": 900},
         color_scheme=scheme,

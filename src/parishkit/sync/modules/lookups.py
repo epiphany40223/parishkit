@@ -1,8 +1,9 @@
 """Lookups: a page asks a service what the entities config refers to are
 called (modules spec, Lookups; #2217).
 
-A lookup runs in a thread of the portal, the one exception to the rule that
-the portal never loads a module's client libraries: the smallest server has
+A lookup runs in a thread of the portal, an exception to the rule that the
+portal never loads a module's client libraries (the other one is the test
+message of Settings > Email, ``parishkit.sync.mail``): the smallest server has
 no memory for a process more. So the thread may do little: one bounded
 read of names and IDs, never a write to the service, by a function that
 ``READERS`` names and that is imported when the first lookup needs it.
