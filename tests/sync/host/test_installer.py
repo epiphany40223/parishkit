@@ -72,10 +72,12 @@ from .test_install_setup import (
     UNIT,
     Killed,
     Steps,
+    frozen,
     keys,
     mine,
     no_health,
     running,
+    server_state,
     stops,
 )
 from .test_update_published import PIN, publish
@@ -986,44 +988,6 @@ def host_files(host):
     return units | {path.name for path in there if host.stat(path)}
 
 
-# What the fakes keep of the past, which no later run can see; and their way to each
-# other.
-PAST = {"calls", "started", "reloads"}
-BESIDE = {"host", "podman"}
-
-
-def frozen(value):
-    """What ``value``, of a fake, holds, to compare: its functions aside."""
-    if dataclasses.is_dataclass(value):
-        fields = vars(value).items()
-        return tuple((n, frozen(v)) for n, v in fields if n not in PAST | BESIDE)
-    if isinstance(value, dict):
-        return frozenset((name, frozen(each)) for name, each in value.items())
-    if isinstance(value, set | frozenset):
-        return frozenset(map(frozen, value))
-    if isinstance(value, list | tuple):
-        return tuple(map(frozen, value))
-    return None if callable(value) else value
-
-
-def server_state(host):
-    """All that the next run can find on ``host``: the disk, without the words of the
-    log, and everything that each fake and the world hold. So two stops that leave the
-    same have the same next run."""
-
-    def quiet(shape, at=paths.ROOT):
-        if shape[0] == "dir":
-            inside = tuple((name, quiet(each, at / name)) for name, each in shape[-1])
-            return (*shape[:-1], inside)
-        logged = shape[0] == "file" and at.parent == paths.LOG_DIR
-        return (*shape[:4], *shape[5:]) if logged else shape
-
-    world = {name: each for name, each in vars(host.world).items() if name != "host"}
-    fakes = (host.podman, host.systemctl, host.getent, host.server, host.cosign)
-    more = (host.quadlet, host.curl, host.space, host.listens, host.odd, world)
-    return quiet(host.snapshot()), frozen((*fakes, *more))
-
-
 @pytest.fixture(scope="module")
 def tried():
     """The servers, each as a stop left it, from which the next run has finished: so
@@ -1035,7 +999,8 @@ def finishes(host, expected, tried, multipathd=True):
     """That the next run finishes; with ``multipathd`` off, if it must be: an install
     goes on without that, and a repair does not turn it off."""
     name = host.read(GIVEN)  # Which ``expected`` this is.
-    this = (server_state(host), name, multipathd)
+    world = {name: each for name, each in vars(host.world).items() if name != "host"}
+    this = (server_state(host, world), name, multipathd)
     if this in tried:
         return
     status, said = run(host)
