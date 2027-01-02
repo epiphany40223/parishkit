@@ -452,7 +452,8 @@ class Job(flow.Run):
             f"Backed up the database to {published} (owner root, mode 0600). "
             "It holds no master key: every key in the keyring, retired ones "
             "too, must be in the parish password manager, or the backup's "
-            "credentials cannot be read."
+            "credentials cannot be read. Nor does it say who is signed in: "
+            "after it is put back, everybody signs in again."
         )
         ids = backup.key_ids(self.store)
         if not ids:

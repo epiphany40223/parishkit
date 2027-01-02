@@ -331,6 +331,23 @@ expected=$'^directory 10001:10001 700\nsync-[0-9]{8}T[0-9]{6}Z\\.key regular fil
 limited "removing the first key" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/new'
 log "ok: the installer's first key"
 
+# A backup as the host command's `backup DIR` asks for it, in the same words
+# (tests/sync/host/test_backup.py). It is written anew, without who is signed in,
+# and nothing else may be left beside it.
+limited "making a person's backup directory" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'mkdir -m 0700 /first/person && chown 10001:10001 /first/person'
+limited "making a person's backup" "$STEP_LIMIT" "$RT" run --rm --name "$TAG-backup" \
+    --network none "${HARDENED[@]}" "${SYNC_MOUNTS[@]}" \
+    -v "$WORK/first/person:/parishkit/backup" \
+    "$IMAGE" backup /parishkit/backup/sync.sqlite3 >/dev/null
+got=$(limited "looking at a person's backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'cd /first/person && ls -A && head -c 15 sync.sqlite3')
+[ "$got" = $'sync.sqlite3\nSQLite format 3' ] ||
+    fail "a person's backup is not one database alone: $got"
+limited "removing a person's backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'rm -rf /first/person'
+log "ok: a backup without who is signed in"
+
 # The database's copy as an update asks for it before it changes anything: into a
 # directory that belongs to the image's user, like the first key's.
 limited "making the backup's directory" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \

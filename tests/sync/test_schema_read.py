@@ -152,6 +152,35 @@ def test_a_live_database_is_read_as_it_is_and_left_as_it_is(sites, tmp_path):
     ]
 
 
+def rows(path):
+    """All that each table of a database holds, with its rows' numbers."""
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        listed = connection.execute("SELECT name, sql FROM sqlite_master")
+        tables = {
+            name: "" if "WITHOUT ROWID" in sql else "rowid, "
+            for name, sql in listed
+            if sql and sql.startswith("CREATE TABLE")
+        }
+        return {
+            name: connection.execute(f'SELECT {number}* FROM "{name}"').fetchall()
+            for name, number in tables.items()
+        }
+
+
+def test_a_backup_is_the_whole_database_but_for_who_is_signed_in(sites, tmp_path):
+    """Its schema too: a backup is written anew, not copied page by page."""
+    live, path = tmp_path / "live.sqlite3", tmp_path / "sync.sqlite3"
+    dbcopy.backup(sites["fresh"][0], live, sessions=True)
+    with contextlib.closing(sqlite3.connect(live)) as connection:
+        connection.execute("INSERT INTO django_session VALUES ('key', 'data', 'then')")
+        connection.commit()
+    dbcopy.backup(live, path)
+    assert schema_fingerprint.render(schema_read.fingerprint(path)) == sites["fresh"][1]
+    before, after = rows(live), rows(path)
+    assert len(before.pop("django_session")) == 1 and after.pop("django_session") == []
+    assert before == after and len(before) > 20
+
+
 def test_what_changes_while_it_reads_is_not_in_it(sites, tmp_path, monkeypatch):
     """All of it is of one moment."""
     path, real = tmp_path / "sync.sqlite3", schema_read.definitions

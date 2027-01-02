@@ -237,11 +237,16 @@ REAL = [
     (
         "backup",
         ["/parishkit/backup/sync.sqlite3"],
-        {"path": "/parishkit/backup/sync.sqlite3"},
+        {"path": "/parishkit/backup/sync.sqlite3", "keep_sessions": False},
     ),
 ]
 # The installer's, with the arguments its one-off gives.
 REAL_INSTALLERS = [
+    (
+        "backup",
+        ["--keep-sessions", "/parishkit/backup/sync.sqlite3"],
+        {"path": "/parishkit/backup/sync.sqlite3", "keep_sessions": True},
+    ),
     (
         "restore",
         ["/parishkit/restore/sync.sqlite3"],

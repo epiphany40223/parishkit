@@ -194,6 +194,12 @@ MAKE_EXAMPLE = f"sudo install -d -m 0700 {EXAMPLE}"
 # not hasten that; btrfs or ZFS compression can shrink a real copy as
 # far). A larger database cannot be backed up: a known bound (the spec).
 LARGEST = 2 * 1024**3
+# Of a working directory that is left: Sync's first copy, with its sessions, may be
+# in it still (``parishkit.sync.dbcopy``).
+SIGNED_IN = (
+    "It may hold who is signed in, so delete it once no backup runs, and copy it "
+    "nowhere."
+)
 
 HOW = (
     "A backup is written there as Sync's own user, then copied and published "
@@ -479,7 +485,7 @@ class Backup:
             self.say(
                 f"Note: {listed} is another backup's working directory or "
                 "temporary copy (one killed outright, or one that runs now); "
-                "it is left as it is. Remove it once no backup runs."
+                f"it is left as it is. {SIGNED_IN}"
             )
         self.work = work_name(one_off)
         try:
@@ -858,8 +864,8 @@ class Backup:
                 if not one_off_gone:
                     self.say(
                         f"Left the backup's working directory {self._shown_work()}, "
-                        "as its one-off container may still use it; remove it "
-                        "once the container is gone."
+                        "as its one-off container may still use it: wait until that "
+                        f"is gone. {SIGNED_IN}"
                     )
                 elif not self.kept:
                     self._remove_work()
@@ -891,7 +897,7 @@ class Backup:
         except OSError as error:
             self.say(
                 f"Left the backup's working directory {self._shown_work()} "
-                f"({error.strerror or error}); remove it once no backup runs."
+                f"({error.strerror or error}). {SIGNED_IN}"
             )
             return
         # The removal on the disk, so a power cut cannot bring the working
@@ -906,7 +912,7 @@ class Backup:
             self.say(
                 f"Note: {output.shown(self.given)} could not be flushed after the "
                 f"backup's working directory was removed ({error.error}); after a "
-                f"power cut, {self._shown_work()} may be back: remove it then."
+                f"power cut, {self._shown_work()} may be back. {SIGNED_IN}"
             )
 
     def _shown_work(self, *more):

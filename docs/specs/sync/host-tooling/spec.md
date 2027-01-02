@@ -2481,7 +2481,8 @@ the new release is in place. In `/var/lib/parishkit-sync`, one after the other:
 2. The database's size is read again, now that nothing can change it. Twice that and the
    margin must be free.
 3. A one-off of the release that ran, with no network and no key, runs Sync's own
-   `backup` into `snapshotting/`, a directory of Sync's user made for it.
+   `backup --keep-sessions` into `snapshotting/`, a directory of Sync's user made
+   for it.
 4. **The same release is asked whether it can use that copy** (`restore --check`),
    in a second one-off that can write neither the copy nor the database. In going back
    it would be too late to learn that it refuses its own database. Root's copy gets the
@@ -2944,6 +2945,34 @@ live database with the write-ahead log's committed pages, made one file
 (`journal_mode` DELETE) and checked with `quick_check`. PATH must not
 exist (`O_EXCL | O_NOFOLLOW`); a copy that fails is removed.
 
+**No sessions in a backup**
+([#2590](https://github.com/epiphany40223/parishkit/issues/2590)). Django keeps
+the key of each session in its table `django_session` as it is in the cookie, so
+whoever reads a fresh backup could go on as an administrator who is signed in.
+`backup PATH` therefore leaves those rows out:
+
+- **Deleting them in the copy is not enough.** SQLite marks the room as free and
+  leaves what was there, and rows that moved between pages leave their old bytes
+  even with `secure_delete`. A test looks for a session's key and data in the
+  file's bytes.
+- So a first copy, `sync.sqlite3.whole` beside PATH, is made and checked as above;
+  its sessions are deleted; `VACUUM INTO` writes PATH from it, a new file of only
+  what is still there, which is checked too; and the first copy is removed. There
+  are never more than two copies at a time, as root makes its own after that. If
+  the disk is full, the command says how much room it needs.
+- **A working directory that is left may still hold the first copy.** Only root can
+  reach it. It is left if the tool is killed outright, if the one-off may still use
+  it, or if something in it can't be removed; and a power cut may bring it back if
+  its removal could not be flushed. Whatever names it, this backup or the next, says
+  that it may hold who is signed in: delete it once no backup runs, and copy it
+  nowhere.
+- `backup DIR`'s last words say that everybody signs in again.
+- **After such a backup is put back, everybody signs in again.** Nothing else is
+  lost: a session holds nothing that is not made anew at sign-in.
+- **An update's [snapshot](#the-snapshot) keeps them** (`--keep-sessions`). It
+  never leaves root's own state directory, and a release that fails at night
+  should sign nobody out.
+
 **Publishing** (R-DUR-21, R-DUR-22, R-OTH-10, R-OTH-11). Any process of
 the image's user can change any name in the working directory, or write
 the copy, at any moment, so the copy's name is resolved once: it is
@@ -2963,7 +2992,9 @@ copy as far, so such a check could refuse a real backup.
 **A known bound.** A database over 2 GiB cannot be backed up with this
 command: the refusal says so, with the database's size and the limit
 ("The database is N bytes …; backups are limited to 2 GiB (2147483648
-bytes) …"), and nothing is backed up. A database over the disk budget's
+bytes) …"), and nothing is backed up. Sync's own command looks first, before it
+writes two copies: at the live database without its free pages, which no backup
+has. A database over the disk budget's
 1 GB but within 2 GiB is backed up, though its copies are larger than the
 budget counts (DIR needs twice its size free while the backup runs, and
 the copies of it for going back by hand, 14.5, are as large).

@@ -27,7 +27,7 @@ import contextlib
 import errno
 import os
 import signal
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 import pytest
 from hosttools.fakefs import PowerCut
@@ -36,6 +36,7 @@ from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import durable, output, supervise
 from parishkit.hosttools.supervise import Interrupted, Supervisor
+from parishkit.sync import dbcopy
 from parishkit.sync.host import backup, oneoff, paths
 from parishkit.sync.host import command as tool
 
@@ -125,6 +126,14 @@ def work_dirs(host, directory=DIR):
 # A backup, end to end.
 
 
+def test_the_smoke_test_asks_the_image_for_the_same_backup(host):
+    """Otherwise no built image would ever write one before it is published."""
+    backed_up(host)
+    (command,) = [each[3] for each in host.podman.started]
+    smoke = (Path(__file__).parents[3] / "deploy/sync/smoke.sh").read_text()
+    assert f'"$IMAGE" {" ".join(command)} >/dev/null\n' in smoke
+
+
 def test_a_backup_is_published_roots_0600_by_a_new_name(host):
     status, out, errors = backed_up(host)
     assert (status, errors) == (0, "")
@@ -135,6 +144,7 @@ def test_a_backup_is_published_roots_0600_by_a_new_name(host):
     assert host.names(DIR) == [PUBLISHED.name]
     assert f"Backed up the database to {PUBLISHED} (owner root, mode 0600)" in out
     assert "It holds no master key" in out
+    assert "everybody signs in again" in out
     assert "The keys, by ID: k1, k2" in out
     assert "Backed up the database" in log_of(host)
     assert locks_free(host)
@@ -282,6 +292,20 @@ def test_after_its_removal_no_reboot_brings_the_working_directory_back():
         assert work_dirs(host) == [], cut
         for rebooted in host.reboots():
             assert work_dirs(rebooted) == [], cut
+
+
+def test_a_removal_that_could_not_be_flushed_says_what_may_come_back():
+    clean = swept()
+    backed_up(clean)
+    flush = clean.operation_names().index("fs_rmdir_at") + 1
+    host = swept()
+    host.failures[flush] = OSError(errno.EIO, "Input/output error")
+    status, out, _ = backed_up(host)
+    assert status == 0 and host.read(PUBLISHED) == DB
+    assert (
+        "could not be flushed after the backup's working directory was removed" in out
+    )
+    assert f"may be back. {backup.SIGNED_IN}" in out
 
 
 # The backup directory (R-OTH-11, the PM's decision of 2026-12-08).
@@ -864,8 +888,8 @@ def test_a_sparse_looking_copy_under_the_cap_is_backed_up(host, allocated):
 
 
 def test_the_cap_is_as_the_spec_says():
-    # The refusal's words say 2 GiB; this keeps them true.
-    assert backup.LARGEST == 2 * 1024 * 1024 * 1024
+    # The refusal's words say 2 GiB; this keeps them true. The image looks first.
+    assert backup.LARGEST == dbcopy.LARGEST == 2 * 1024 * 1024 * 1024
 
 
 @pytest.mark.parametrize("over", [True, False], ids=["over", "at"])
@@ -1478,6 +1502,7 @@ def test_a_working_directory_the_one_off_may_still_use_is_left_and_named(host):
     assert status == 3
     (work,) = work_dirs(host)
     assert f"Left the backup's working directory {DIR / work}, as its one-off" in out
+    assert backup.SIGNED_IN in out
     assert host.read(DIR / work / COPY) == DB
 
 
@@ -1492,6 +1517,7 @@ def test_cleanup_removes_only_files_and_names_what_it_cannot(host):
     (work,) = work_dirs(host)
     assert host.names(DIR / work) == ["nested"]
     assert f"Left the backup's working directory {DIR / work}" in out
+    assert backup.SIGNED_IN in out
 
 
 def test_cleanup_never_removes_a_directory_that_took_the_working_directorys_name(
@@ -1512,6 +1538,7 @@ def test_cleanup_never_removes_a_directory_that_took_the_working_directorys_name
     (work,) = [n for n in work_dirs(host) if not n.endswith(".old")]
     assert host.names(DIR / work) == []
     assert f"Left the backup's working directory {DIR / work}" in out
+    assert backup.SIGNED_IN in out
 
 
 def test_other_backups_working_directories_are_named_never_removed(host):
@@ -1521,6 +1548,7 @@ def test_other_backups_working_directories_are_named_never_removed(host):
     status, out, _ = backed_up(host)
     assert status == 0
     assert f"Note: {other} is another backup's working directory" in out
+    assert backup.SIGNED_IN in out
     assert host.read(other / COPY) == DB[:4]
 
 

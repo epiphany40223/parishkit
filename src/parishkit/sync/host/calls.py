@@ -154,9 +154,10 @@ CALLS = {
     "bootstrap": one_off_call(
         "bootstrap", mounts=("--volume", f"<yaml>:{paths.IMAGE_SYNC_YAML}:ro")
     ),
-    # Into the directory that ``snapshot`` makes for it, and no other.
+    # Into the directory that ``snapshot`` makes for it, and no other. It is only
+    # ever put back here, and then nobody should have to sign in again.
     "backup": one_off_call(
-        *("backup", str(paths.IMAGE_BACKUP / paths.DATABASE)),
+        *("backup", "--keep-sessions", str(paths.IMAGE_BACKUP / paths.DATABASE)),
         mounts=(
             *("--volume", f"{oneoff.DATA_VOLUME}:{paths.IMAGE_DATA}"),
             *("--volume", f"{paths.SYNC_YAML}:{paths.IMAGE_SYNC_YAML}:ro"),
