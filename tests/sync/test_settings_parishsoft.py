@@ -19,6 +19,7 @@ from django.utils import timezone
 from parishkit.sync import maintenance
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core import changes
+from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.core.settings_sections import parishsoft
 from parishkit.sync.modules import lookups, missing
 from parishkit.sync.modules.references import Use
@@ -415,6 +416,26 @@ def test_a_key_changed_after_the_check(admin, answer, monkeypatch):
     monkeypatch.setattr(parishsoft, "import_string", lambda path: changed_meanwhile)
     response = post(admin, CHECK)
     assert response.json()["message"] == parishsoft.OTHER_KEY
+
+
+@pytest.mark.parametrize("organizations", [[OTHER], [OURS, OTHER]])
+def test_a_key_changed_as_its_answer_is_kept(admin, answer, monkeypatch, organizations):
+    """Just after the check compared the keys: what the old one opens is never
+    signed, nor noted, as the new one's."""
+    changes.set_organization(*OURS, actor=ME)
+    old = slots.version(*parishsoft.SLOT)
+    answer.organizations = dict(organizations)
+
+    def active():
+        """What the check asks between the two."""
+        choose_key("another-key")
+        return False
+
+    monkeypatch.setattr(parishsoft, "maintenance", SimpleNamespace(active=active))
+    response = post(admin, CHECK)
+    assert response.status_code == 200 and found_in(response) == ""
+    assert slots.version(*parishsoft.SLOT) != old
+    assert CoreSettings.load().parishsoft_checked_key == old
 
 
 def test_a_stale_confirmation_is_refused(admin, answer):

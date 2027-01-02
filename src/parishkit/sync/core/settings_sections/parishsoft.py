@@ -52,9 +52,9 @@ def saved() -> tuple[int | None, str]:
     return settings.parishsoft_organization_id, settings.parishsoft_organization
 
 
-def seal(found: dict[int, str]) -> str:
-    """What ParishSoft said of the key that is chosen now, signed."""
-    return signing.dumps([slots.version(*SLOT), list(found.items())], salt=SALT)
+def seal(found: dict[int, str], key: str) -> str:
+    """What ParishSoft said of the key with the mark ``key``, signed."""
+    return signing.dumps([key, list(found.items())], salt=SALT)
 
 
 def opened(sealed: str) -> tuple[dict[int, str], str]:
@@ -112,8 +112,8 @@ def check(user, who: str) -> tuple[str, str]:
         if renamed:
             words += " That is its new name at ParishSoft, and Sync has it now."
         # Of several, another may be the right one after all.
-        return words, seal(found) if len(found) > 1 else ""
-    return "ParishSoft answered. Nothing is saved yet.", seal(found)
+        return words, seal(found, before) if len(found) > 1 else ""
+    return "ParishSoft answered. Nothing is saved yet.", seal(found, before)
 
 
 def context(request, form: dict) -> dict:

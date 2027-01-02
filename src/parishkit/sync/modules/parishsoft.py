@@ -39,7 +39,10 @@ from .names import Found, plain
 API = DEFAULT_API_BASE_URL
 ORGANIZATIONS = "organizations/search"
 MOST_BYTES = 2 * 1024 * 1024  # of one lookup's answers together
-LARGEST = 2**63 - 1  # the largest number of an organization that can be stored
+# The largest number of an organization that the shared client takes: it has
+# ``1 <= self.organization_id < 2**31`` in ``ParishSoftConfig.__post_init__``.
+# One it refuses must never be confirmed, as no lookup could be made with it.
+LARGEST = 2**31 - 1
 
 REFUSED = "ParishSoft refused the key. It may have been replaced or withdrawn."
 # Not a word about the key itself: a site that is closed for now says the same.

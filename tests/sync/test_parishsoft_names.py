@@ -18,6 +18,7 @@ import requests
 
 from parishkit import parishsoft as client
 from parishkit import retry
+from parishkit.config import ConfigError
 from parishkit.sync.modules import lookups, names, parishsoft, references
 from parishkit.sync.modules.lookups import Failed, TimedOut
 from parishkit.sync.modules.models import EntityName
@@ -470,8 +471,18 @@ def test_the_organizations_of_a_key(service):
     assert [asked[:2] for asked in service.asked] == [
         ("POST", parishsoft.ORGANIZATIONS)
     ]
-    service.organizations = (200, [organization(2**63 - 1)])
-    assert organizations() == {2**63 - 1: PRIVATE}
+
+
+def test_the_client_takes_each_number_that_is_accepted(service):
+    """And no larger one: a confirmed organization can always be asked for."""
+    service.organizations = (200, [organization(1), organization(parishsoft.LARGEST)])
+    found = organizations()
+    assert list(found) == [1, parishsoft.LARGEST]
+    with parishsoft.Session(time.monotonic() + 30, "unused") as session:
+        for number in found:
+            parishsoft.client_for(session, KEY, number)
+        with pytest.raises(ConfigError):
+            parishsoft.client_for(session, KEY, parishsoft.LARGEST + 1)
 
 
 @pytest.mark.parametrize(
@@ -486,7 +497,7 @@ def test_the_organizations_of_a_key(service):
         ((200, [organization("7")]), parishsoft.UNCLEAR),
         ((200, [organization(0)]), parishsoft.UNCLEAR),
         ((200, [organization(True)]), parishsoft.UNCLEAR),
-        ((200, [organization(2**63)]), parishsoft.UNCLEAR),  # can't be stored
+        ((200, [organization(2**31)]), parishsoft.UNCLEAR),  # the client refuses it
         ((200, [organization(), organization()]), parishsoft.UNCLEAR),
         (
             (200, [{"organizationID": 7, "organizationReportName": " "}]),
