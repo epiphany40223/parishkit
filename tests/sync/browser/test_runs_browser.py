@@ -387,6 +387,16 @@ READ_NOW = "document.dispatchEvent(new Event('visibilitychange'))"
 NUMBERS = """[...document.querySelectorAll('.runs-log-words')]
   .map((el) => el.textContent.match(/^Line (\\d+)$/)).filter(Boolean)
   .map((found) => Number(found[1]))"""
+# Notes when a scroll to the log's start has ended, which is a little after it
+# is there. A browser without the event for it only says that it is there.
+WATCH_START = """() => {
+  const box = document.getElementById("runs-log");
+  window.started = () => box.scrollTop === 0 && !("onscrollend" in window);
+  box.addEventListener("scrollend", () => {
+    if (box.scrollTop === 0) window.started = () => true;
+  });
+}"""
+AT_START = "() => window.started()"
 AT_END = """() => {
   const box = document.getElementById("runs-log");
   return box.scrollHeight - box.scrollTop - box.clientHeight < 2;
@@ -484,9 +494,12 @@ def test_scrolled_up_the_log_stays_where_it_is(page, log, read):
 
 def test_scrolling_back_to_the_end_follows_again(page, log):
     """Without the button."""
+    page.evaluate(WATCH_START)
     page.locator("#runs-log").focus()
     page.keyboard.press("Home")
     expect(page.locator(LOG_LINE)).to_contain_text("Paused")
+    # Browsers scroll there bit by bit, and lose an End pressed meanwhile.
+    page.wait_for_function(AT_START)
     page.keyboard.press("End")
     expect(page.locator(LOG_LINE)).to_contain_text("Following")
     log(1)
