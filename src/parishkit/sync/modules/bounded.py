@@ -53,6 +53,10 @@ class Unreachable(Failed):
         super().__init__(unreachable(service))
 
 
+class TooLarge(Failed):
+    """An answer with more than ``most`` bytes, which a job may explain better."""
+
+
 class Reply(NamedTuple):
     """An answer, read whole. A client written for ``requests`` can read it as
     one of those: its ``text``, its ``json()``, and its ``url``, which holds
@@ -292,7 +296,7 @@ class Session(requests.Session):
             found += part
             self.left()
             if len(found) > (MOST_BYTES if self.most is None else self.most):
-                raise Failed(unclear(self.service))
+                raise TooLarge(unclear(self.service))
         self.left()  # one that was cut off can look like one that ended
         return bytes(found)
 

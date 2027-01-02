@@ -64,15 +64,24 @@ NO_ANSWER = (
     "ParishSoft didn't answer in time, also when asked again. The next run tries again."
 )
 TOO_MUCH = (
-    "ParishSoft sent far more data than a parish has. Nothing was changed. Report "
-    "this to the ParishKit project."
+    "The parish's data in ParishSoft is larger than this version of Sync takes. "
+    "Nothing was changed. Tell the ParishKit project."
 )
+ONE_TOO_LARGE = (
+    "One of ParishSoft's answers is larger than this version of Sync takes. Nothing "
+    "was changed. Tell the ParishKit project."
+)
+NO_GROUPS = (
+    "None of ParishSoft's families says which family group it is in, so Sync can't "
+    "tell which are inactive. Nothing was changed. Tell the ParishKit project."
+)
+AGAIN = "The next run tries again."
 MISTAKE = (
     "Sync couldn't work with what ParishSoft sent. The log says where it stopped. "
     "Report this to the ParishKit project."
 )
 
-GROUPS = "families/group/lookup/list"
+FAMILIES, GROUPS = "families/search", "families/group/lookup/list"
 CONTACTS = "members/contact/list"
 MINISTRIES = "ministry/type/list"
 # ParishSoft's searches are POST requests, and change nothing. Everything else
@@ -88,6 +97,11 @@ ADDRESSES = (
     f"{API}/members/workgroup/",
     f"{API}/ministry/",
 )
+# A family's group: the first that isn't empty, as the shared loader takes it. 0 is
+# none.
+GROUP_OF = ("famGroupID", "familyGroupID")
+# One that can't be read is no reason to stop, unless so many can't.
+BIRTHDAYS, MOST_BIRTHDAYS = {"birthdate", "dateOfBirth"}, 10
 OWNERS = {name: field for name, (field, _) in ORGANIZATION_FIELDS.items()} | {
     CONTACTS: "ownerOrganizationID"
 }
@@ -96,8 +110,8 @@ OWNERS = {name: field for name, (field, _) in ORGANIZATION_FIELDS.items()} | {
 class List(NamedTuple):
     """What a list is called, the IDs that each of its rows must have, those it may
     lack, its dates, and the field with the name of what the row is. An ID has one
-    of several fields. ``more`` is what else of a row is used, here or by the
-    shared loader (``Row``)."""
+    of several fields. ``must`` is another field that none may lack, and ``more``
+    what else of a row is used, here or by the shared loader (``Row``)."""
 
     what: str
     ids: tuple[tuple[str, ...], ...]
@@ -105,17 +119,18 @@ class List(NamedTuple):
     dates: tuple[str, ...] = ()
     name: str = ""
     more: Collection[str] = ()
+    must: str = ""
 
 
 MEMBER, FAMILY = ("memberDUID", "memberId"), ("familyDUID", "familyId")
 # What the shared loader reads of each: it takes an ID that is empty, or a date
 # that is none, for a reason to end with an error that quotes the row.
 LISTS = {
-    "families/search": List(
+    FAMILIES: List(
         "families",
         (("familyDUID",),),
         dates=("dateModified",),
-        more=data.Family.KEPT | {"eMailAddress", "famGroupID", "familyGroupID"},
+        more=data.Family.KEPT | {"eMailAddress", *GROUP_OF},
     ),
     "members/search": List(
         "members",
@@ -134,7 +149,7 @@ LISTS = {
         "family workgroups",
         (("workgroupDUID",),),
         name="workgroupName",
-        more={"workgroupID"},
+        must="workgroupID",
     ),
     "members/workgroup/lookup/list": List("member workgroups", (("id",),), name="name"),
     MINISTRIES: List("ministries", (("id",),), name="name"),
@@ -157,8 +172,8 @@ LISTS = {
 def used(endpoint: str) -> frozenset[str]:
     """The fields of a list's rows that are used."""
     about = LISTS[endpoint]
-    given = {*about.dates, *about.more, about.name, OWNERS.get(endpoint, "")}
-    given.add(ROW_TOTAL_FIELDS.get(endpoint, ""))
+    given = {*about.dates, *about.more, about.name, about.must}
+    given |= {OWNERS.get(endpoint, ""), ROW_TOTAL_FIELDS.get(endpoint, "")}
     for names in (*about.ids, *about.maybe):
         given.update(names)
     return frozenset(given - {""})
@@ -187,11 +202,6 @@ class Row(dict):
         if name not in self.used and not name.startswith("py "):
             raise KeyError(f"Sync leaves {name!r} out of ParishSoft's lists.")
 
-    def __getitem__(self, name: str) -> Any:
-        """One value."""
-        self.check(name)
-        return super().__getitem__(name)
-
     def get(self, name: str, default: Any = None) -> Any:
         """One value, or ``default``."""
         self.check(name)
@@ -209,6 +219,7 @@ class Page(bounded.Reply):
     person whom it drops, and for a large parish that would take a minute more."""
 
     endpoint = ""
+    session: "Session | None" = None
 
     def json(self) -> Any:
         """The page, or whatever came in its place."""
@@ -216,11 +227,43 @@ class Page(bounded.Reply):
         name = name_of(self.endpoint)
         rows = page.get("data") if isinstance(page, dict) else page
         if name in LISTS and isinstance(rows, list):
+            count = count_of(page, name)
+            if self.session and count is not None:
+                self.session.count = count
+            unique = UNIQUE_IDS.get(name)
+            if unique and any(
+                isinstance(each, dict) and each.get(unique) is None for each in rows
+            ):
+                # The shared client would say that the list isn't whole.
+                raise Unread(
+                    f"ParishSoft's {LISTS[name].what} have an entry without its "
+                    f"{unique}. Nothing was changed."
+                )
             fields, kind = used(name), cut if "{}" in name else Row
             rows[:] = [
                 kind(each, fields) if isinstance(each, dict) else each for each in rows
             ]
         return page
+
+
+def count_of(page: Any, endpoint: str) -> int | None:
+    """How many rows the whole list has, as this page of it says."""
+    if isinstance(page, dict):
+        info = page.get("pagingInfo")
+        count = info.get("totalRecords") if isinstance(info, dict) else None
+    else:
+        first = page[0] if page and isinstance(page[0], dict) else {}
+        count = first.get(ROW_TOTAL_FIELDS.get(endpoint, ""))
+    return count if type(count) is int and count >= 0 else None
+
+
+class Unread(Failed):
+    """A list with an entry that stops the download. ``entry`` is ParishSoft's
+    number of it, if it has one, for the log alone."""
+
+    def __init__(self, words: str, entry: int | None = None):
+        super().__init__(words)
+        self.entry = entry
 
 
 class Session(bounded.Session):
@@ -239,6 +282,7 @@ class Session(bounded.Session):
         self.requests = 0  # that were answered
         self.pause_until = 0.0
         self.asked = ""  # the newest address, for the log
+        self.count: int | None = None  # of the list's rows, as its pages say
 
     def request(self, method, url, **kwargs) -> bounded.Reply:
         """One request, once ParishSoft's pause is over."""
@@ -262,7 +306,7 @@ class Session(bounded.Session):
         if reply.status_code in (429, 503):
             self.pause_until = time.monotonic() + pause(reply)
         page = Page(*reply)
-        page.endpoint = self.asked
+        page.endpoint, page.session = self.asked, self
         return page
 
     def wait(self) -> None:
@@ -290,7 +334,8 @@ def pause(reply: bounded.Reply) -> float:
 
 class Client(ParishSoftClient):
     """The shared client, which looks at each list before the loader gets it.
-    ``listed`` is which ministries there are, once they are read."""
+    ``listed`` is which ministries there are, once they are read, and
+    ``no_birthday`` the members with one that can't be read."""
 
     def __init__(self, session: Session, credential: str, number: int):
         super().__init__(
@@ -304,6 +349,9 @@ class Client(ParishSoftClient):
             retry_policy=RETRIES,
         )
         self.listed: frozenset[int] = frozenset()
+        self.no_birthday: set[int] = set()
+        self.groups: frozenset[int] = frozenset()  # those on ParishSoft's list
+        self.in_groups: list[int] = []  # that of each family which has one
 
     def validate_organization(self) -> int:
         """The first request of a load: whether the key opens the parish's."""
@@ -318,33 +366,69 @@ class Client(ParishSoftClient):
         self.check(endpoint, rows)
         return rows
 
+    def _scan(self, method, endpoint, parameters, send, offset_name):
+        """One reading of a list with pages. The shared client compares the rows with
+        ParishSoft's count, but takes them without one too."""
+        self.session.count = None
+        rows, repeats = super()._scan(method, endpoint, parameters, send, offset_name)
+        # The contacts never have one. An empty list has words of its own.
+        if rows and endpoint != CONTACTS and self.session.count != len(rows):
+            raise Failed(
+                f"ParishSoft's {about_list(endpoint).what} came without saying how "
+                f"many there are, so some may be missing. Nothing was changed. {AGAIN}"
+            )
+        return rows, repeats
+
+    def unlisted(self) -> list[int]:
+        """The group of each family whose group isn't on ParishSoft's list: if that
+        came short, it may be the one of the inactive families."""
+        return [each for each in self.in_groups if each not in self.groups]
+
     def _own_organization(self, endpoint, rows):
         """Every list with pages comes here, whole. The shared client leaves out
         another organization's rows if the key opens several."""
         about = about_list(endpoint)
         if endpoint in UNIQUE_IDS:
-            numbers = {row[UNIQUE_IDS[endpoint]] for row in rows}
+            numbers = {number_of(row[UNIQUE_IDS[endpoint]]) for row in rows}
             if len(numbers) != len(rows):
                 # One that came twice stands in the count for one that didn't.
                 raise Failed(NOT_WHOLE)
         if self.organizations_reached == 1 and (field := OWNERS.get(endpoint)):
             number = str(self.config.organization_id)
-            if any(str(row.get(field)) != number for row in rows):
-                raise Failed(
-                    f"ParishSoft's {about.what} have an entry that isn't this "
-                    "parish's, although the key opens no other. Nothing was changed."
-                )
+            for row in rows:
+                if str(row.get(field)) != number:
+                    raise Unread(
+                        f"ParishSoft's {about.what} have an entry that isn't marked as "
+                        "this parish's. Nothing was changed.",
+                        entry_of(row, about),
+                    )
         try:
             own = super()._own_organization(endpoint, rows)
-        except ConfigError:  # a row that doesn't say whose it is, of a key for more
-            raise Failed(
-                f"ParishSoft's {about.what} have an entry that doesn't say whose it "
-                "is. Nothing was changed."
-            ) from None
+        except ConfigError:  # of a key that opens more
+            raise self.nobodys(endpoint, rows) from None
         self.check(endpoint, own)
         if endpoint == MINISTRIES:
             self.listed = frozenset(int(row["id"]) for row in own)
         return own
+
+    def nobodys(self, endpoint: str, rows: list[dict[str, Any]]) -> Unread:
+        """The first row that doesn't say whose it is. Or else a contact record of
+        one of the parish's members that names another organization."""
+        about, field = about_list(endpoint), OWNERS[endpoint]
+        if endpoint == CONTACTS:
+            rows = [row for row in rows if row["memberDUID"] in self.kept_members]
+        for row in rows:
+            if type(row.get(field)) is not int or row[field] < 1:
+                words = "an entry that doesn't say whose it is"
+                break
+        else:
+            own = self.config.organization_id
+            row = next((row for row in rows if row[field] != own), {})
+            words = "an entry of another organization for one of the parish's members"
+        return Unread(
+            f"ParishSoft's {about.what} have {words}. Nothing was changed.",
+            entry_of(row, about),
+        )
 
     def check(self, endpoint: str, rows: list[dict[str, Any]]) -> None:
         """Refuse a list that is empty without being shown to be, and one that the
@@ -370,14 +454,41 @@ class Client(ParishSoftClient):
                 if name is None and names in about.maybe:
                     continue
                 if name is None or not is_number(row[name]):
-                    raise Failed(unreadable(about.what, name or names[0]))
+                    raise unreadable(about, name or names[0], row)
             if about.name and not isinstance(row.get(about.name), str):
-                raise Failed(unreadable(about.what, about.name))
+                raise unreadable(about, about.name, row)
+            if about.must and row.get(about.must) is None:
+                raise unreadable(about, about.must, row)
             for name in about.dates:
                 try:
                     normalize_dates([{name: row.get(name)}], [name])
                 except ConfigError:
-                    raise Failed(unreadable(about.what, name)) from None
+                    if name not in BIRTHDAYS:
+                        raise unreadable(about, name, row) from None
+                    row[name] = None
+                    self.no_birthday.add(int(row["memberDUID"]))
+        if len(self.no_birthday) > MOST_BIRTHDAYS:
+            raise Failed(
+                f"More than {MOST_BIRTHDAYS} birthdays in ParishSoft can't be read. "
+                "Nothing was changed. Tell the ParishKit project."
+            )
+        if endpoint == GROUPS:
+            self.groups = frozenset(int(row["famGroupID"]) for row in rows)
+        if endpoint == FAMILIES:
+            self.look_at_groups(rows)
+
+    def look_at_groups(self, rows: list[dict[str, Any]]) -> None:
+        """Note the families' groups: one of them means that a family is inactive."""
+        if not any(name in row for row in rows for name in GROUP_OF):
+            raise Failed(NO_GROUPS)
+        for row in rows:
+            name = next((each for each in GROUP_OF if row.get(each)), None)
+            if name is None:
+                continue
+            if not is_number(row[name]):
+                raise unreadable(about_list(FAMILIES), name, row)
+            if group := int(row[name]):
+                self.in_groups.append(group)
 
 
 def name_of(endpoint: str) -> str:
@@ -397,12 +508,31 @@ def is_number(value: Any) -> bool:
     )
 
 
-def unreadable(what: str, field: str) -> str:
-    """The words for one row that can't be used."""
-    return (
-        f"ParishSoft's {what} have an entry whose {field} is missing or can't be "
-        "read. Nothing was changed."
+def number_of(value: Any) -> Any:
+    """An ID as a number, as the loader takes it, or whatever else it is."""
+    return int(value) if is_number(value) else value
+
+
+def entry_of(row: dict[str, Any], about: List) -> int | None:
+    """ParishSoft's number of a row, or of whom it is about."""
+    given = (row[name] for names in about.ids for name in names if name in row)
+    return next((int(each) for each in given if is_number(each)), None)
+
+
+def unreadable(about: List, field: str, row: dict[str, Any]) -> Unread:
+    """What ends the load for one row that can't be used."""
+    return Unread(
+        f"ParishSoft's {about.what} have an entry whose {field} is missing or can't "
+        "be read. Nothing was changed.",
+        entry_of(row, about),
     )
+
+
+def in_a_job(words: str) -> str:
+    """The words that a lookup has too, for a job: nobody has to try again."""
+    for each in ("Try again in a few minutes.", "Try again later."):
+        words = words.replace(each, AGAIN)
+    return words
 
 
 def told(error: Exception, session: Session) -> str:
@@ -411,6 +541,8 @@ def told(error: Exception, session: Session) -> str:
     words = None
     if isinstance(error, TimedOut):
         words = TOO_LONG
+    elif isinstance(error, bounded.TooLarge):
+        words = ONE_TOO_LARGE
     elif isinstance(error, Failed):
         words = error.words
     elif isinstance(error, RetryError):
@@ -426,11 +558,12 @@ def told(error: Exception, session: Session) -> str:
                 "exception": type(error).__name__,
                 "where": where(error),
                 "last_asked": session.asked,
+                "entry": getattr(error, "entry", None),
                 "status": session.last.status_code if session.last else None,
             }
         },
     )
-    return words or MISTAKE
+    return in_a_job(words) if words else MISTAKE
 
 
 class Shown:
@@ -475,16 +608,41 @@ def run(ctx: Context) -> str:
             )
         except data.LoadFailed as failed:
             raise StepFailed(told(failed.error, session)) from failed.error
+        finally:
+            say_birthdays(client.no_birthday)
+    unlisted = client.unlisted()
+    if unlisted:
+        LOGGER.warning(
+            "ParishSoft's list of family groups doesn't have the group of some "
+            "families. If it is that of the inactive ones, they count as active.",
+            extra={"fields": {"families": len(unlisted), "groups": several(unlisted)}},
+        )
     numbers = asdict(counts) | {
         "requests": session.requests,
         "bytes": session.read,
         "seconds": round(time.monotonic() - began),
     }
     ctx.log.info("The ParishSoft data is loaded.", extra={"fields": numbers})
-    return summary(counts)
+    return summary(counts, len(unlisted))
 
 
-def summary(counts: data.Counts) -> str:
+def several(numbers: Collection[int]) -> str:
+    """ParishSoft's numbers, each once and in order, for the log."""
+    return ", ".join(map(str, sorted(set(numbers))))
+
+
+def say_birthdays(members: Collection[int]) -> None:
+    """Log whose birthday can't be read, by ParishSoft's number alone, so that
+    somebody can put it right there."""
+    if members:
+        LOGGER.warning(
+            "ParishSoft has birthdays that can't be read. These members count as "
+            "without one.",
+            extra={"fields": {"members": several(members)}},
+        )
+
+
+def summary(counts: data.Counts, unlisted: int = 0) -> str:
     """What the run's page says of a load."""
     parts = [
         counted(counts.families, "family", "families"),
@@ -494,6 +652,12 @@ def summary(counts: data.Counts) -> str:
     said = f"Loaded {parts[0]}, {parts[1]} and {parts[2]}."
     if counts.unusable:
         said += f" {counted(counts.unusable, 'roster')} can't be used: see the log."
+    if unlisted:
+        have = "has a group" if unlisted == 1 else "have groups"
+        said += (
+            f" {counted(unlisted, 'family', 'families')} {have} that ParishSoft's list "
+            "lacks: see the log."
+        )
     return said
 
 

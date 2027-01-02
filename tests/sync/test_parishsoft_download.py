@@ -46,6 +46,9 @@ OURS, OTHER = parish.OURS, 6
 # What only ParishSoft said: never in an event, a log or a reason.
 PRIVATE = "Jane Doe's hospital visits"
 ORGANIZATIONS = "organizations/search"
+NOT_WHOLE, UNCLEAR, BUSY = (
+    download.in_a_job(each) for each in (words.NOT_WHOLE, words.UNCLEAR, words.BUSY)
+)
 PAGED = {"PageNumber", "startRowIndex", "Offset"}  # each list's name for it
 
 pytestmark = pytest.mark.django_db
@@ -192,6 +195,18 @@ def run(*rules, term=None, number=1):
     return step, result, sent
 
 
+def logs(sent):
+    """What the run's log got."""
+    return [each for each in sent if hasattr(each, "msg")]
+
+
+EVERY = data.RosterChoice(
+    ministries={300, 301, 302},
+    member_workgroups={200, 201},
+    family_workgroups={100},
+)
+
+
 def failed(**instead):
     """The reason of a download that fails without having written anything."""
     step, result, sent = run()
@@ -251,15 +266,12 @@ def test_only_the_rosters_in_use_are_asked_for(service):
 def test_only_what_is_used_of_a_row_is_kept(service, monkeypatch):
     """The data is the same as of whole rows, and a field that was left out is a
     mistake, as it would read as empty. Of every kind of roster."""
-    every = data.RosterChoice(
-        ministries={300, 301, 302},
-        member_workgroups={200, 201},
-        family_workgroups={100},
-    )
-    monkeypatch.setattr(data, "choice", lambda wanted: every)
+    monkeypatch.setattr(data, "choice", lambda wanted: EVERY)
     people = service.rows["members/search"]
     people[0] |= {"emailAddress": "One@example.org; two@example.org"}
-    service.rows["families/search"][0]["eMailAddress"] = "Home@example.org"
+    families = service.rows["families/search"]
+    families[0] |= {"eMailAddress": "Home@example.org", "famGroupID": 0}
+    families[1]["famGroupID"] = None
 
     def stored(number):
         """All that a download stores."""
@@ -277,7 +289,8 @@ def test_only_what_is_used_of_a_row_is_kept(service, monkeypatch):
         data.FAMILY_WORKGROUP,
     }
     Run.objects.all().delete()  # the reader still waits in it
-    monkeypatch.setattr(download.Page, "json", bounded.Reply.json)
+    for name in ("cut", "Row"):
+        monkeypatch.setattr(download, name, lambda row, used: dict(row))
     assert stored(2) == cut
 
 
@@ -288,7 +301,7 @@ def test_a_field_that_was_left_out_is_a_mistake():
     page = download.Page(200, {}, content)
     page.endpoint = download.MINISTRIES
     (row,) = page.json()["data"]
-    assert row == {"id": 1} and "name" not in row and row.get("name") is None
+    assert dict(row) == {"id": 1} and "name" not in row and row.get("name") is None
     row["py members"] = [1]
     assert row["py members"] == [1] and "py other" not in row
     for ask in (row.__getitem__, row.get, row.__contains__):
@@ -395,7 +408,18 @@ def test_a_key_that_opens_both_brings_no_row_of_nobody(service, endpoint):
 def test_a_key_of_one_brings_no_others_row(service, endpoint, owner):
     """It can't, so the list isn't what it seems."""
     service.rows[endpoint][0][download.OWNERS[endpoint]] = owner
-    assert "isn't this parish's" in failed()
+    assert "isn't marked as this parish's" in failed()
+
+
+def test_a_contact_record_of_another_organization(service):
+    """Of one of the parish's members, with a key that opens both."""
+    service.rows[ORGANIZATIONS] = [organization(OTHER), organization()]
+    service.rows[download.CONTACTS][0]["ownerOrganizationID"] = OTHER
+    # One of somebody else's, which is left out and so isn't the one to name.
+    service.rows[download.CONTACTS].insert(0, {"memberDUID": 99, "nickName": "Evie"})
+    _, result, sent = run()
+    assert "of another organization for one of the parish's members" in result.reason
+    assert logs(sent)[-1].fields["entry"] == 11
 
 
 @pytest.mark.parametrize("what", ["organization", "key", "none"])
@@ -511,7 +535,10 @@ def test_an_id_that_is_none_is_told_by_its_field(service, endpoint, field, value
     service.rows[endpoint][0][field] = value
     reason = failed()
     if value is None and client.UNIQUE_IDS.get(endpoint) == field:
-        assert reason == words.NOT_WHOLE  # the shared client is the first to see it
+        assert reason == (
+            f"ParishSoft's {download.LISTS[endpoint].what} have an entry without its "
+            f"{field}. Nothing was changed."
+        )
         return
     assert field in reason and "can't be read" in reason
 
@@ -520,9 +547,8 @@ def test_an_id_that_is_none_is_told_by_its_field(service, endpoint, field, value
     ("endpoint", "field"),
     [
         ("families/search", "dateModified"),
-        ("members/search", "birthdate"),
         ("members/search", "dateOfDeath"),
-        (download.CONTACTS, "dateOfBirth"),
+        (download.CONTACTS, "dateOfDeath"),
         ("ministry/300/minister/list", "startDate"),
         ("ministry/300/minister/list", "endDate"),
     ],
@@ -532,6 +558,121 @@ def test_a_date_that_is_none_is_told_by_its_field(service, endpoint, field, valu
     """The loader's own error quotes it."""
     service.rows[endpoint][0][field] = value
     assert field in failed()
+
+
+@pytest.mark.parametrize("field", ["workgroupID", "workgroupDUID"])
+def test_a_family_workgroup_has_both_numbers(service, field, monkeypatch):
+    """The loader takes both."""
+    monkeypatch.setattr(data, "choice", lambda wanted: EVERY)
+    del service.rows["families/workgroup/list"][0][field]
+    assert field in failed()
+
+
+@pytest.mark.parametrize("value", ["0000-00-00", PRIVATE, 7])
+@pytest.mark.parametrize(
+    ("endpoint", "field"),
+    [("members/search", "birthdate"), (download.CONTACTS, "dateOfBirth")],
+)
+def test_a_birthday_that_is_none_stops_nobody(service, endpoint, field, value):
+    """It counts as without one. The log has ParishSoft's number of the member, and
+    nothing else does."""
+    service.rows[endpoint][0][field] = value
+    step, result, sent = run()
+    assert result.status == "succeeded", result.reason
+    given = datasets.Datasets(parish.CHOIRS, step.run_id, lambda: None)
+    first = next(iter(given.read(data.DATASET, "members")))
+    assert endpoint == download.CONTACTS or first["record"]["birthdate"] is None
+    (line,) = [each for each in logs(sent) if "birthdays" in each.msg]
+    assert line.fields == {"members": "11"} and PRIVATE not in str(sent)
+    assert "birthday" not in result.summary
+
+
+@pytest.mark.parametrize("many", [10, 11])
+def test_so_many_birthdays_that_are_none(service, many):
+    """Are a form that Sync doesn't know. The log says whose all the same."""
+    service.rows["members/search"] += [
+        parish.member(100 + n, 1, "Eve", organizationID=OURS, birthdate="soon")
+        for n in range(many)
+    ]
+    _, result, sent = run()
+    assert (result.status == "succeeded") == (many == 10)
+    assert many == 10 or "More than 10 birthdays" in result.reason
+    (line,) = [each for each in logs(sent) if "birthdays" in each.msg]
+    assert line.fields["members"].startswith("100, 101, ")
+
+
+def test_the_log_says_which_entry_stopped_it(service):
+    """By ParishSoft's number, so that somebody can put it right."""
+    service.rows["members/search"][1]["dateOfDeath"] = PRIVATE
+    _, result, sent = run()
+    assert "12" not in result.reason
+    assert logs(sent)[-1].fields["entry"] == 12
+
+
+def counted(endpoint, rows, number):
+    """A page that says how many rows there are, or doesn't if ``number`` is None."""
+    if field := client.ROW_TOTAL_FIELDS.get(endpoint):
+        return [{**row, field: number} for row in rows]
+    return {"data": rows, "pagingInfo": {"totalRecords": number}}
+
+
+@pytest.mark.parametrize("number", [None, "3", -1])
+@pytest.mark.parametrize("opens", [1, 2])
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "families/search",
+        "members/search",
+        "families/workgroup/list",
+        "members/workgroup/lookup/list",
+        download.MINISTRIES,
+        "families/workgroup/100/list",
+        "members/workgroup/200/list",
+        "ministry/300/minister/list",
+    ],
+)
+def test_a_list_without_its_count_may_be_short(
+    service, monkeypatch, endpoint, number, opens
+):
+    """Its first row alone, and then nothing, would take out all others."""
+    monkeypatch.setattr(data, "choice", lambda wanted: EVERY)
+    if opens == 2:
+        service.rows[ORGANIZATIONS] = [organization(OTHER), organization()]
+    page = counted(endpoint, service.rows[endpoint][:1], number)
+    empty = counted(endpoint, [], None)
+    service.instead[endpoint] = [(200, page, {}), (200, empty, {})]
+    assert "without saying how many there are" in failed()
+
+
+def test_the_contacts_have_no_count(service):
+    """Which is known. Whoever has none there has no nickname, and nothing else."""
+    assert run()[1].status == "succeeded"
+    assert all("recordCount" not in row for row in service.rows[download.CONTACTS])
+
+
+def test_families_that_name_no_group_are_not_used(service):
+    """ParishSoft may have renamed the field: the inactive ones would be back."""
+    for row in service.rows["families/search"]:
+        del row["famGroupID"]
+    assert failed() == download.NO_GROUPS
+
+
+def test_a_familys_group_that_is_none_is_told(service):
+    """By its field."""
+    service.rows["families/search"][0] |= {"famGroupID": 0, "familyGroupID": PRIVATE}
+    assert "familyGroupID" in failed()
+
+
+def test_a_group_that_is_not_on_the_list_is_told(service):
+    """How many families have one: the list may have come short."""
+    service.rows["families/search"][0]["famGroupID"] = 12
+    service.rows["families/search"][1] |= {"famGroupID": None, "familyGroupID": "0"}
+    _, result, sent = run()
+    assert result.status == "succeeded"
+    said = "1 family has a group that ParishSoft's list lacks: see the log."
+    assert result.summary.endswith(said)
+    (line,) = [each for each in logs(sent) if "family groups" in each.msg]
+    assert line.fields == {"families": 1, "groups": "12"}
 
 
 def test_a_rosters_row_may_lack_the_family(service):
@@ -550,8 +691,8 @@ def test_a_row_that_comes_twice_hides_one_that_didnt_come(service):
     """Both are counted, so the total says nothing."""
     service.size = 500
     members = service.rows["members/search"]
-    members[1] = dict(members[0])
-    assert failed() == words.NOT_WHOLE
+    members[1] = dict(members[0]) | {"memberDUID": "11"}  # as text, too
+    assert failed() == NOT_WHOLE
 
 
 def test_a_list_that_goes_on_changing_is_not_used(service, slept):
@@ -566,7 +707,7 @@ def test_a_list_that_goes_on_changing_is_not_used(service, slept):
         for page in pages
         for each in ((200, page, {}), (200, {"data": [], "pagingInfo": {}}, {}))
     ]
-    assert failed() == words.NOT_WHOLE
+    assert failed() == NOT_WHOLE
     assert slept == [2, 5, 10]
 
 
@@ -612,7 +753,7 @@ def test_a_mistake_of_syncs_is_logged_by_its_place_and_is_no_crash(
 
 @pytest.mark.parametrize(
     ("status", "said"),
-    [(401, words.REFUSED), (403, words.NOT_ALLOWED), (404, words.UNCLEAR)],
+    [(401, words.REFUSED), (403, words.NOT_ALLOWED), (404, UNCLEAR)],
 )
 @pytest.mark.parametrize("endpoint", [ORGANIZATIONS, "members/search"])
 def test_a_refusal_is_final(service, slept, endpoint, status, said):
@@ -637,8 +778,8 @@ def test_an_outage_that_passes_is_waited_for(service, slept):
 @pytest.mark.parametrize(
     ("answer", "said"),
     [
-        ((503, PRIVATE, {}), words.BUSY),
-        ((429, PRIVATE, {}), words.BUSY),
+        ((503, PRIVATE, {}), BUSY),
+        ((429, PRIVATE, {}), BUSY),
         (requests.ConnectionError(PRIVATE), bounded.unreachable("ParishSoft")),
     ],
 )
@@ -726,7 +867,7 @@ def test_an_answer_may_be_too_large(service, monkeypatch):
     """It isn't asked for again."""
     monkeypatch.setattr(download, "MOST_OF_ONE", 100)
     service.instead[ORGANIZATIONS] = [(200, "[" + " " * 200 + "]", {})]
-    assert failed() == words.UNCLEAR
+    assert failed() == download.ONE_TOO_LARGE
     assert service.asked == [ORGANIZATIONS]
 
 
@@ -855,6 +996,12 @@ def test_the_words_of_the_summary(numbers, said):
         families=families, members=members, rosters=rosters, unusable=unusable
     )
     assert download.summary(counts) == said
+
+
+def test_no_word_of_a_job_asks_a_person_to_try_again():
+    """It runs again by itself."""
+    for name in ("REFUSED", "NOT_ALLOWED", "ANOTHER", "BUSY", "NOT_WHOLE", "UNCLEAR"):
+        assert "Try again" not in download.in_a_job(getattr(words, name))
 
 
 # ---- Stop, and silence -------------------------------------------------------

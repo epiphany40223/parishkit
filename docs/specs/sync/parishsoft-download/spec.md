@@ -41,8 +41,9 @@ consumer. Overview: [Sync spec](../spec.md). Datasets:
 ## Time, limits and failures
 
 - **Each request has 30 seconds, and the whole load 10 minutes.** One answer may
-  have 8 MB, and all together 64 MB. It only reads: any other request is refused
-  before it is sent.
+  have 8 MB, and all together 64 MB, which is enough for about 3,000 to 4,000
+  active families. A larger parish is told that this version of Sync doesn't take
+  its data. It only reads: any other request is refused before it is sent.
 - **An outage is waited for:** a request that gets no answer, or 429, 500, 502,
   503 or 504, is sent up to 4 times, after 2, 6 and 18 seconds. A `Retry-After`
   counts up to a minute.
@@ -137,9 +138,18 @@ options of the load and the parish's day can't differ from what is stored.
     real parish had none;
   - a list that is empty, other than a roster of which ParishSoft says that it
     has 0 rows, or that didn't come whole by ParishSoft's own count;
+  - a list with pages that comes without that count, as some rows may be missing.
+    ParishSoft gives one with each of them
+    ([what it sends](../../stewardship/local-environment/spec.md)), other than
+    with the contact records. Nor does the list of family groups have one, which
+    comes at once;
   - a number or a date that can't be read, and, of a key that opens one
     organization, a row that names another. The reason names the list and the
-    field;
+    field, and the log ParishSoft's number of the entry;
+  - more than 10 birthdays that can't be read. Up to 10 count as none, and the log
+    has ParishSoft's numbers of these members;
+  - no family that has the field of its family group, as the inactive families
+    would be back;
   - rows that name people who aren't among ParishSoft's active members or
     families. *Proposed:* at least 10 rows and more than 10% of them, or, where
     the rows name nobody known, at least 3 different people. This is judged for
@@ -147,6 +157,10 @@ options of the load and the parish's day can't differ from what is stored.
     itself, and then for all together. So a few workgroups can't hide behind
     many ministries, and one small old roster stops nothing. Fewer are left out,
     as in today's tools, and counted.
+- **A family whose group isn't on ParishSoft's list** counts as active, as in
+  today's tools. It may be an inactive one, if that list came short. The run's
+  summary and the log say how many there are. *To be seen in the next real look:*
+  if a healthy parish has none, this becomes a failure.
 - **A member without a status counts as active,** as in today's tools. A real
   parish has a few.
 - **An inactive or deceased person on a roster stops nothing** and is left out
