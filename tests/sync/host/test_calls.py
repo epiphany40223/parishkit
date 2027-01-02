@@ -232,7 +232,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "maintenance off stopped": "parishkit-sync maintenance off",
         "health": f"{health} --json",
         "idle": f"{health} --idle",
-        "flag": "head -c 4096 /parishkit/sync/maintenance",
+        "flag": "parishkit-sync maintenance reason",
         "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
         "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
@@ -242,9 +242,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
     }
     spec = (ROOT / SPEC).read_text()
     section = spec.split("## The image's commands for the host\n")[1].split("\n## ")[0]
-    commands = re.findall(
-        r"^\| `((?:parishkit-sync|python3|head) [^`]+)` \|", section, re.M
-    )
+    commands = re.findall(r"^\| `((?:parishkit-sync|python3) [^`]+)` \|", section, re.M)
     assert sorted(commands) == sorted(set(asked.values()))
 
 

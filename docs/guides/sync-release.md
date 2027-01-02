@@ -18,6 +18,12 @@ releases are independent of Stewardship's (`release.yml`, `release.sh`).
    public in the organization's package settings, so VMs can pull without
    a token. GHCR creates packages private.
 
+**The first release must have the command `parishkit-sync maintenance reason`** (task
+13.5a of the [deployment plan](../specs/sync/deployment/tasks.md)). A server with a release
+that lacks it can never be updated by hand: the update would turn maintenance mode on, and
+could not tell afterwards that it was its own, so it would stay on. The image's smoke test
+(`deploy/sync/smoke.sh`) runs the command, and fails without it.
+
 ## A release
 
 Every merge of a Sync release pull request, and every rehearsal, needs the

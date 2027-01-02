@@ -107,8 +107,8 @@ CALLS = {
     "maintenance off stopped": one_off_call("maintenance", "off"),
     "health": (*_HEALTH, "--json"),
     "idle": (*_HEALTH, "--idle"),
-    # Why the flag is up, in its own file, where the image's commands keep it.
-    "flag": (*_INSIDE, "head", "-c", "4096", str(paths.IMAGE_FLAG)),
+    # Why the flag is up. Sync itself knows where ``sync.yaml`` has its file.
+    "flag": (*_INSIDE, "parishkit-sync", "maintenance", "reason"),
     # The running job waited for (``drain``): first the flag raised and ``/health``
     # asked; then a turn of the wait, the same again. That leaves the flag as it is if
     # it is somebody else's.

@@ -1118,11 +1118,11 @@ def watched(host, asked):
 
 def left_on(host):
     """A repair's maintenance mode, whose reason can be read only the second time."""
-    name = str(paths.IMAGE_FLAG)
+    name = "reason"
 
     def once(*_):
         del host.podman.answers[name]
-        return Outcome(126, b"no head\n")
+        return Outcome(1, b"no answer\n")
 
     host.podman.flag, host.podman.answers[name] = drain.REASON.format(60), once
 

@@ -55,11 +55,15 @@ MINE = re.compile(
     ).replace(r"\{\}", "[0-9]{1,3}")
 )
 # What a person can do about a flag that an update could not lower.
+OFF = f"sudo podman {' '.join(calls.argv('maintenance off')[1:])}"
+# It does not say whose the flag is, as nobody may know.
 BY_HAND = (
-    "Sync's maintenance mode may still be on because of this update, and then no job "
-    "starts. To turn it off, once Sync runs: sudo podman "
-    + " ".join(calls.argv("maintenance off")[1:])
+    "Sync's maintenance mode may still be on, and then no job starts. Unless somebody "
+    f"needs it, turn it off once Sync runs: {OFF}"
 )
+# What is wrong with a flag whose reason Sync cannot read, as one that somebody made by
+# hand without the right to read it, or that is a link or a directory.
+UNREADABLE = "why Sync is in maintenance mode cannot be read"
 RECORD_IT = (
     "If this run or a later one says that the change is marked failed, record the "
     "release that runs, once Sync is well: sudo parishkit-sync-update --record-running"
@@ -76,6 +80,8 @@ GO_ON = (
 # longest limit that Sync's settings have, as no constant can follow a setting, and
 # for the snapshot after it.
 LIMITS = {"barrier_on": 500.0, "quiesce": 14300.0}
+# ``busy`` has the shared limit of 300. After so many it has no time for one call more.
+ENOUGH = 200.0
 
 
 def preflight(context, target):
@@ -163,6 +169,23 @@ class Update(drain.Drain):
         words = REASON.format(self.context.target.version, -(-limit // 60))
         return self.once("drain begin", reason=words)
 
+    def reason(self):
+        """Why the flag that is up is so. ``HookFailed`` if Sync cannot read it: nothing
+        would tell at the end whether the flag is an update's to lower, and the update
+        would fail for that after all its work. ``busy`` asks it, so before there is
+        anything to undo."""
+        ended = self.make("flag", "reading why Sync is in maintenance mode")
+        reason = drain.reason_in(ended)
+        if reason is None:
+            self.context.note(
+                "Sync could not read why it is in maintenance mode: "
+                f"{said(ended, 'it')}. Look at the file that maintenance_file in "
+                f"{paths.SYNC_YAML} names. Sync has to be able to read it. Or, if "
+                f"nobody needs it, turn it off: {OFF}"
+            )
+            raise HookFailed(f"{UNREADABLE}, so nothing of Sync's was stopped")
+        return reason
+
     def refuse(self, why):
         """Give up. The engine shows a short reason, so what to do is in the log too."""
         self.context.note(f"{why[0]}. {why[1]}".strip())
@@ -191,6 +214,8 @@ def busy(context):
     if kind == drain.REFUSED and why == drain.STUCK:
         return [f"{why[0]}. To end it: {drain.RESTART}"]
     update.hold_to((kind, why))
+    if found.up and update.waited < ENOUGH:  # Else only ``barrier_on`` asks.
+        update.reason()
     return []
 
 
@@ -204,12 +229,13 @@ def ours(reason):
 
 def barrier_on(context):
     """Have Sync start nothing more: raise its maintenance flag, unless somebody's is
-    up. A Sync that is stopped starts nothing."""
+    up. A Sync that is stopped starts nothing. ``HookFailed``, with nothing stopped, if
+    nobody can tell whose the flag is that is up."""
     update = Update(context)
     found = update.look()
     if found is None:
         return
-    reason = drain.flag(context) if found.up else ""
+    reason = update.reason() if found.up else ""
     if found.up and not ours(reason):
         context.note(f"{drain.theirs(reason)} The update goes on behind it.")
         return

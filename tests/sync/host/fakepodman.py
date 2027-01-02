@@ -311,9 +311,9 @@ class FakePodman:
         if words[-1] == "--json":
             said = self.healthy | {"maintenance": self.flag is not None}
             return Outcome(0, json.dumps(said).encode() + b"\n")
-        if words[:1] == ("head",) and words[-1] == str(paths.IMAGE_FLAG):
+        if words == ("parishkit-sync", "maintenance", "reason"):
             if self.flag is None:
-                return Outcome(1, b"head: cannot open it: No such file or directory\n")
+                return Outcome(1, b"maintenance reason failed: No such file\n")
             return Outcome(0, f"{self.flag}\n".encode())
         if words[:2] == ("parishkit-sync", "maintenance"):
             return self._maintenance(*words[2:])

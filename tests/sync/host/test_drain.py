@@ -545,7 +545,7 @@ def test_a_refusal_leaves_a_flag_that_somebody_changed_meanwhile(host, reason):
 
 
 def test_a_refusal_lowers_its_own_flag_though_its_reason_cannot_be_read(host):
-    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    host.podman.answers["reason"] = lambda *_: Outcome(1, b"no answer\n")
     refused(host, "could not be stopped", Jobs(host, 9000, stuck=100))
 
 
@@ -591,7 +591,7 @@ def test_a_repairs_flag_that_stays_up_is_said_to_be_a_repairs(host):
 
 def test_a_flag_whose_reason_cannot_be_read_is_nobodys_for_sure(host):
     host.podman.flag = MINE
-    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    host.podman.answers["reason"] = lambda *_: Outcome(1, b"no answer\n")
     hook = Hook(host)
     assert install_start.health(hook, given()) == [] and host.podman.flag == MINE
     (said,) = hook.notes
@@ -601,7 +601,7 @@ def test_a_flag_whose_reason_cannot_be_read_is_nobodys_for_sure(host):
 
 def test_a_flag_whose_reason_cannot_be_read_stays(host):
     host.podman.flag = MINE
-    host.podman.answers[str(paths.IMAGE_FLAG)] = lambda *_: Outcome(126, b"no head\n")
+    host.podman.answers["reason"] = lambda *_: Outcome(1, b"no answer\n")
     install(host)
     start(host)
     assert host.podman.flag == MINE and running(host) == BOTH

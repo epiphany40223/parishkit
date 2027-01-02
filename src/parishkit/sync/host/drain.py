@@ -301,10 +301,13 @@ def flag(context):
 
 
 def reason_in(ended):
-    """The reason that the call ``flag`` read, or None if it failed."""
+    """The reason that the call ``flag`` read, or None if it failed. It is the last
+    line, as Podman may warn of something before it, and that line is empty if the flag
+    has no reason."""
     if status(ended) != 0:
         return None
-    return (ended.output or b"").decode("utf-8", "replace").strip()
+    lines = (ended.output or b"").decode("utf-8", "replace").removesuffix("\n")
+    return lines.rpartition("\n")[2].strip()
 
 
 def repairs(reason):
