@@ -182,9 +182,22 @@ class FakePodman:
         }
     )
     also_named: set = field(default_factory=set)
-    flag: str | None = None
+    raised: str | None = None  # ``flag``'s own value.
+    # Told each time that the flag changes: what keeps it as a file on the fake host.
+    flagged: Callable | None = None
     healthy: dict = field(default_factory=lambda: dict(WELL))
     passes: Callable[[int, Callable[[], bool]], float] | None = None
+
+    @property
+    def flag(self):
+        """Why Sync's maintenance flag is up, or None."""
+        return self.raised
+
+    @flag.setter
+    def flag(self, reason):
+        self.raised = reason
+        if self.flagged:
+            self.flagged(reason)
 
     def __call__(self, argv, call):
         """Answer one call: ``argv`` is Podman's own argument list,

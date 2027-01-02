@@ -59,7 +59,8 @@ WORK=$(mktemp -d)
 # one-off left running by an interrupted client.
 CONTAINERS=("$TAG-version" "$TAG-create-key" "$TAG-migrate" "$TAG-collectstatic"
     "$TAG-sync" "$TAG-caddy" "$TAG-host-event" "$TAG-bootstrap"
-    "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-maintenance")
+    "$TAG-first-key" "$TAG-first-key-host" "$TAG-backup" "$TAG-restore"
+    "$TAG-maintenance")
 # A shell command as the root of a container (the runtime may itself run without
 # root), on the directory in which the first key and the backup are made.
 AS_ROOT=(run --rm --name "$TAG-first-key-host" --network none --user 0:0
@@ -316,8 +317,13 @@ got=$(limited "looking at the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
     'cd /first/backup && stat -c "%n %F %u:%g" * && head -c 15 sync.sqlite3')
 expected=$'sync.sqlite3 regular file 10001:10001\nSQLite format 3'
 [ "$got" = "$expected" ] || fail "the backup is not as an update needs it: $got"
+# And put back, as an update that fails does it: root's copy, which the image's user
+# can only read.
+limited "having the backup be root's" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" \
+    'cd /first/backup && chown 0:10001 . * && chmod 0750 . && chmod 0440 *'
+one_off restore -v "$WORK/first/backup:/parishkit/restore:ro" >/dev/null
 limited "removing the backup" "$STEP_LIMIT" "$RT" "${AS_ROOT[@]}" 'rm -rf /first/backup'
-log "ok: a copy of the database before an update"
+log "ok: a copy of the database before an update, and put back"
 
 # The flag as an update has it up before it starts a Sync that was down. The second
 # call finds it up, and leaves its reason. Sync is asked for it once it runs.

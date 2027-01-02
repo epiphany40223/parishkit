@@ -165,6 +165,7 @@ def test_each_calls_limit_is_its_own():
     assert {name: limit for name, limit in seen.items() if limit != 60} == {
         "pull": 3600,
         "backup": 1800,
+        "restore": 1800,
         "migrate": 1800,
         "collectstatic": 1800,
         "wait down": 90,
@@ -233,6 +234,7 @@ def test_what_each_call_asks_the_image_is_the_specs_contract():
         "idle": f"{health} --idle",
         "flag": "head -c 4096 /parishkit/sync/maintenance",
         "backup": f"parishkit-sync backup {paths.IMAGE_BACKUP / paths.DATABASE}",
+        "restore": f"parishkit-sync restore {paths.IMAGE_RESTORE / paths.DATABASE}",
         "migrate": "parishkit-sync migrate",
         "collectstatic": "parishkit-sync collectstatic --noinput",
         "bootstrap": "parishkit-sync bootstrap",
@@ -269,6 +271,9 @@ def test_the_images_smoke_test_takes_its_commands_from_the_table():
     assert kept == f"{paths.SNAPSHOT_WORK}:{paths.IMAGE_BACKUP}"
     backup = f'one_off backup -v "$WORK/first/backup:{paths.IMAGE_BACKUP}" >/dev/null'
     assert f"\n{backup}\n" in SMOKE
+    assert f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro" in calls.CALLS["restore"]
+    mount = f'"$WORK/first/backup:{paths.IMAGE_RESTORE}:ro"'
+    assert f"\none_off restore -v {mount} >/dev/null\n" in SMOKE
     words = calls.inside("create key", table=install_config.CALLS)
     assert words == ("--keyring-dir", str(paths.KEYRING), "create-key")
     assert '-v "$WORK/first/new:${WORDS[1]}:rw"' in SMOKE

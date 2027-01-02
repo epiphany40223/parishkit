@@ -1048,6 +1048,19 @@ def test_a_start_that_fails_too_leaves_the_copys_own_reason(host, monkeypatch):
     assert "--resume" in said and "lift its hold by hand" in said
 
 
+def test_a_sync_that_is_not_held_by_then_is_not_to_be_left_alone(host, monkeypatch):
+    """Its files and its database are the old release's, so a person may start it."""
+
+    def fails(context):
+        state.lift_hold(context.store)
+        raise HookFailed("Sync did not get healthy")
+
+    monkeypatch.setattr(units, "start", fails)
+    said = no_copy(host)
+    assert "could not be brought back: Sync did not get healthy" in said
+    assert barrier.HANDS_OFF not in said and "--resume" in said
+
+
 def test_a_sync_whose_flag_stays_up_then_is_not_called_stopped(host):
     real = host.podman._maintenance
     host.podman._maintenance = lambda action, *reason: (

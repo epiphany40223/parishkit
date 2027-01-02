@@ -5,8 +5,7 @@ files. The fake database and pages say whose they are: each image's ``migrate`` 
 ``collectstatic`` write its own name. So after whatever ends a run, a test can see
 **whether Sync is held, or has files, a database and pages of one release**. No released
 updater gets this far before task 15.7: these tests lift the one refusal for themselves.
-A change that fails from ``migrate`` on stays held for a person, whose ``--resume`` ends
-it: putting the database back is not written yet. Before that the old release comes back
+After a change that fails, the old release comes back, with its database
 (``test_back.py``). No test reaches a real Sync, Podman or service.
 """
 
@@ -25,6 +24,7 @@ from hosttools.fakeprogram import ended
 from parishkit.hosttools import durable, engine, hooks
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.sync.host import (
+    barrier,
     before,
     calls,
     change,
@@ -37,7 +37,7 @@ from parishkit.sync.host import (
     units,
 )
 
-from . import test_barrier
+from . import test_backup, test_barrier
 from .fakepodman import Outcome
 from .test_backup import DB
 from .test_barrier import (
@@ -65,14 +65,39 @@ ADDED = paths.QUADLET_DIR / "parishkit-sync-added.volume"
 DROPPED = paths.QUADLET_DIR / "parishkit-sync-dropped.container"
 
 
+# Sync's maintenance flag, where root finds it.
+FLAG = preflight.VOLUME / paths.VOLUME_DATA / paths.IMAGE_FLAG.name
+
+
 def of(target):
-    """What a database has that ``target``'s ``migrate`` brought to its tables."""
-    return f"the database of {target.image}".encode()
+    """What a database has that ``target``'s ``migrate`` brought to its tables: a whole
+    one, as its header says."""
+    said = f"the database of {target.image}".encode()
+    return DB[:32] + said.ljust(len(DB) - 32)
+
+
+def flag_file(host):
+    """Keep the fake Podman's flag as a file too, as Sync does: one that is raised again
+    is another file."""
+
+    def flagged(reason):
+        content = None if reason is None else f"{reason}\n".encode()
+        if content is not None and host.read(FLAG) == content:
+            return
+        data = host.plant_dir(FLAG.parent)
+        for names in (data.entries, data.disk):
+            names.pop(FLAG.name, None)
+        if content is not None:
+            host.plant(FLAG, content, uid=10001, gid=10001)
+
+    host.podman.flagged = flagged
+    flagged(host.podman.flag)
 
 
 def commands(host, tmp_path):
     """Have the images' own commands act on this ``host``."""
     podman = host.podman
+    flag_file(host)
 
     def writes(place, data):
         return lambda _, command: Outcome(acts=lambda *_: host.plant(place, data()))
@@ -81,11 +106,26 @@ def commands(host, tmp_path):
         return podman.started[-1][1]
 
     podman.answers["bootstrap"] = bootstrap(host, tmp_path)
-    podman.answers["migrate"] = writes(
-        preflight.DATABASE, lambda: f"the database of {image()}".encode()
-    )
+
+    def migrated():
+        """An older release knows none of a newer one's migrations, and leaves them."""
+        has = host.read(preflight.DATABASE)
+        return has if has == of(TWO) else of({ONE.image: ONE, TWO.image: TWO}[image()])
+
+    def restored(options, command):
+        assert f"{paths.RESTORING}:{paths.IMAGE_RESTORE}:ro" in options["--volume"]
+        assert command[1] == str(paths.IMAGE_RESTORE / paths.DATABASE)
+        assert host.stat(paths.RESTORE_COPY)[1:] == (0o440, 0, 10001)
+        host.plant(preflight.DATABASE, host.read(paths.RESTORE_COPY))
+
+    podman.answers["migrate"] = writes(preflight.DATABASE, migrated)
     podman.answers["collectstatic"] = writes(PAGES, lambda: image().encode())
-    test_barrier.copies(host)
+    podman.answers["backup"] = lambda *_: Outcome(
+        acts=lambda *given: test_backup.writes(host, host.read(preflight.DATABASE))(
+            *given
+        )
+    )
+    podman.answers["restore"] = lambda *_: Outcome(acts=restored)
     return host
 
 
@@ -168,7 +208,7 @@ def whose(host):
     return {
         re.search("^Image=(.*)$", unit, re.M)[1],
         (TWO if new else ONE).image,
-        host.read(preflight.DATABASE).decode().removeprefix("the database of "),
+        host.read(preflight.DATABASE)[32:].decode().split()[-1],
         host.read(PAGES).decode(),
     }
 
@@ -224,7 +264,7 @@ def test_an_update_ends_with_the_new_release_and_its_jobs_going_on(host):
     }
     # The way back stays until the next update.
     named = json.loads(host.read(paths.SNAPSHOT_FOR))
-    assert named["release"] == ONE.tag and host.read(paths.SNAPSHOT) == DB
+    assert named["release"] == ONE.tag and host.read(paths.SNAPSHOT) == of(ONE)
 
 
 def test_a_persons_maintenance_mode_stays_on_through_an_update(host):
@@ -310,15 +350,15 @@ def fails(host, name, **how):
 
 
 @pytest.mark.parametrize("name", ["migrate", "collectstatic"])
-def test_a_command_of_the_new_release_that_fails_leaves_sync_held(host, name):
-    """Before those, going back needs only the files (``test_back.py``)."""
+def test_a_command_that_fails_in_both_releases_leaves_sync_held(host, name):
+    """The old one's are run in going back."""
     answer = host.podman.answers[name]
     fails(host, name, output=b"CommandError: it is broken\n")
     status, said = run(host)
     assert status != 0 and "it is broken" in said and together(host) == "held"
     record = json.loads(host.read(paths.CHANGING))
     assert (record["failed"], record["migrations"]) == (True, "partial")
-    assert host.read(paths.SNAPSHOT) == DB and host.podman.flag == OURS
+    assert host.read(paths.SNAPSHOT) == of(ONE) and host.podman.flag == OURS
     # Once the cause is gone, a person goes on with it.
     host.podman.answers[name] = answer
     status, said = run(host, engine.RESUME)
@@ -333,12 +373,21 @@ def test_a_command_of_the_new_release_that_fails_leaves_sync_held(host, name):
         ({"status": "unavailable"}, "is not well"),
     ],
 )
-def test_a_new_release_that_is_not_well_fails_in_maintenance_mode(host, wrong, words):
+def test_a_new_release_that_is_not_well_fails_in_maintenance_mode(
+    host, monkeypatch, wrong, words
+):
     """So none of its jobs has run, and going back loses nothing."""
+    seen, real = [], before.HOOKS["rollback"]
+
+    def noted(*given):
+        seen.append(host.podman.flag)
+        real(*given)
+
+    monkeypatch.setitem(before.HOOKS, "rollback", noted)
     host.podman.healthy |= wrong
     status, said = run(host)
-    assert status != 0 and words in said and host.podman.flag == OURS
-    assert json.loads(host.read(paths.CHANGING))["migrations"] == "finished"
+    assert status != 0 and words in said and seen == [OURS]
+    assert together(host) == "old" and host.podman.flag is None
 
 
 def test_one_missed_answer_does_not_make_an_update_go_back(host):
@@ -389,7 +438,7 @@ def test_without_a_sync_that_runs_there_is_no_page(host):
 def test_a_site_that_does_not_answer_fails_the_update(host):
     host.curl.defaults[PAGE] = scripted(code=b"503")
     status, said = run(host)
-    assert status != 0 and "answered HTTP 503" in said and host.podman.flag == OURS
+    assert status != 0 and "answered HTTP 503" in said and together(host) == "old"
 
 
 def test_files_that_podman_cannot_use_stop_it_before_any_is_installed(host):
@@ -413,12 +462,38 @@ def test_a_portal_with_no_public_name_is_refused(host, hosts):
         change.portal_name(Hook(host), calls.OneOffs(RUN_ID), TWO.image)
 
 
+def test_the_flag_that_is_up_is_written_down_before_the_new_release_starts(
+    host, monkeypatch
+):
+    seen = []
+
+    def prepare(*_):
+        named = json.loads(host.read(paths.SNAPSHOT_FOR))
+        seen.append((named["flag"], barrier.mark(host.durable(), paths.IMAGE_FLAG)))
+        raise HookFailed("enough")
+
+    monkeypatch.setattr(units, "prepare", prepare)
+    run(host)
+    path, mark = str(paths.IMAGE_FLAG), seen[0][1]
+    assert mark and seen[0][0] == {"path": path, "mark": mark}
+
+
+def test_a_flag_that_is_gone_at_once_stops_the_change(host, monkeypatch):
+    def flag_up(*_):
+        host.podman.flag = None
+
+    monkeypatch.setattr(barrier, "flag_up", flag_up)
+    status, said = run(host)
+    assert status != 0 and "went off again while Sync was down" in said
+    assert together(host) == "old" and host.read(preflight.DATABASE) == of(ONE)
+
+
 def test_the_database_is_left_alone_without_a_snapshot(host):
     """Somebody removed it, or a step before this was left out."""
     failed_change(host, "none", kept=False)
     with pytest.raises(HookFailed, match="no snapshot"):
-        change._way_back(Hook(host, {"failed": False}))
-    change._way_back(Hook(host, {"failed": True}))  # Nothing of that is undone.
+        change.way_back(Hook(host, {"failed": False}))
+    change.way_back(Hook(host, {"failed": True}))  # Nothing of that is undone.
 
 
 def test_a_change_whose_snapshot_goes_meanwhile_leaves_the_database_alone(host):
@@ -436,7 +511,7 @@ def test_the_way_back_is_on_the_disk_before_the_record_says_partial(host):
     failed_change(host, "none")
     hook, flushed = Hook(host, {"failed": False}), []
     hook.store.flush = lambda what, places: flushed.extend(places)
-    change._way_back(hook)
+    change.way_back(hook)
     assert flushed == [*change.NEEDED, paths.STATE_DIR]
 
     def fails_to(*_):
@@ -444,7 +519,7 @@ def test_the_way_back_is_on_the_disk_before_the_record_says_partial(host):
 
     hook.store.flush = fails_to
     with pytest.raises(HookFailed, match="no room"):
-        change._way_back(hook)
+        change.way_back(hook)
 
 
 # ``resume``.
@@ -522,7 +597,9 @@ def recorded(host):
     return run(host, engine.RECORD)
 
 
-def test_a_person_can_record_what_runs_after_a_failed_change(host):
+def test_a_person_can_record_what_runs_after_a_failed_change(host, monkeypatch):
+    """Going back failed too."""
+    monkeypatch.setitem(before.HOOKS, "rollback", before.refuses)
     host.podman.healthy["config_upgrades"] = "failed"
     run(host)
     status, said = recorded(host)
@@ -690,13 +767,13 @@ def test_an_update_cut_at_any_call_leaves_sync_held_or_of_one_release(
         ends.add(together(made))
         record = json.loads(made.read(paths.CHANGING) or b"{}")
         if record.get("migrations", "none") != "none":
-            assert made.read(paths.SNAPSHOT) == DB, at
+            assert made.read(paths.SNAPSHOT) == of(ONE), at
             assert json.loads(made.read(paths.SNAPSHOT_FOR))["release"] == ONE.tag
         elif record:
             # What goes back then is the files alone.
             assert made.read(preflight.DATABASE) == of(ONE), at
         assert finished(again(made, tmp_path), tmp_path), at
-    assert ends >= {"old", "held"}
+    assert ends >= ({"old", "new"} if how == "fails" else {"old", "held"})
 
 
 def test_a_power_cut_at_any_write_of_the_record_leaves_it_so_too(host, tmp_path):

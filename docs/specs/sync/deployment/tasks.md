@@ -1213,7 +1213,7 @@ today's values, in seconds:
 | `change` | the portal's name read by a one-off, host files with a unit that goes, the flag raised by a one-off, `migrate` and `collectstatic`, and one removal | 4,420 | 4,600 |
 | `resume` | the flag's reason read, the flag lowered, and `/health` asked for up to a minute, all of it twice | 550 | 700 |
 | `undo` | the look for one-offs, the old image's label, the portal's name read by a one-off, the pair stopped, host files with a unit that goes, the network and its subnet as in `start` | 1,630 | 1,750 |
-| `rollback` | as `undo`, without the label; a one-off removed; then the start as in `barrier_off` | 2,780 | 2,900 |
+| `rollback` | as `undo`; a one-off removed; the snapshot read, in at most 900, and copied, in at most 1,800; `restore`, `migrate` and `collectstatic`, each with its removal; then the start as in `barrier_off` | 11,190 | 11,700 |
 
 Each call counts at its limit and its 10 s grace. All sums are tests', which make the
 calls and add them up (`test_install_setup.py`, `test_install_start.py`,
@@ -1827,23 +1827,35 @@ updater still refuses, so a host that took it over stays as it was.
     after the `install`. The snapshot is to be read before anything stops.
   - **13.4b:** `tests/sync/host/test_back.py` has the sweep of an update that fails before
     `migrate`: every call in four ways, and every operation of `rollback` with a power cut.
-- [ ] 13.4b **Going back with the database** (about 900; needs 13.4a; shared paths:
+- [x] 13.4b **Going back with the database** (about 900; needs 13.4a; shared paths:
   `deploy/sync/smoke.sh`; `Refs #2226`). `rollback` from `migrate` on. It reads the
   snapshot before anything stops: `snapshot.for` must name the old release and fit the
   file (R-DUR-9). Under the hold it gives the restore a copy of it, flushes that and the
   record (R-DUR-5), and has the old image's `restore` put it in place (R-OTH-12). Once the
   old files are in, it runs the old `migrate` and `collectstatic` (`units.prepare`).
   `disk_needs` asks for the database's size once more, where the database is. Decided:
-  - **If the new Sync runs and somebody lowered the update's flag, nothing goes back:**
-    jobs may have run since. The new release stays up, and the log says why and what a
-    person can do.
+  - **If somebody lowered the update's flag, nothing goes back:** jobs may have run
+    since. The new release stays up, and the log says why and what a person can do.
+  - **The flag must surely have been up all the time**
+    ([the rule](../host-tooling/spec.md#going-back)). `snapshot.for` has the inode number
+    and the change time of the flag that was up before the new release first started. If
+    that can't be compared, a person decides, also where Podman keeps its volumes
+    elsewhere.
   - **The engine's rule stays:** a cut from `migrate` on, also while going back, is left
     for a person. The record never says `none` again.
 
-  `smoke.sh` gets the `restore` command. Tests: a whole update with a kill, a power cut, a
-  signal and a failure at every host operation, for a failure at each step; after each,
-  Sync runs on the release of its database, or is held and the log says so. Also going
-  back to 0.0.1, which has no recovery tool. Within 60 s with 13.4a's on a Mac. Tier L.
+  `smoke.sh` has the `restore` command. Tests: an update that fails at each step from
+  `migrate` on. For one that fails once the new release runs, going back is cut at every
+  call, and at every operation that changes something. After each cut Sync runs on the
+  release of its database, or is held and the log says so; and what the log says then
+  ends it well. Tier L.
+
+  What later tasks need to know:
+  - **14.5:** `snapshot.checked` and `snapshot.restore` are what a rollback with the
+    snapshot needs.
+  - **15.4:** the rehearsal has to go back with a real database once, also to a release
+    that has no recovery tool, and has to show that Podman leaves the flag's change time
+    as it is when a container starts.
 - [ ] 13.5 **Telling people** (about 900; needs 13.3b and the answer to
   [Q1](#questions-for-the-administrator); shared paths: `deploy/sync/`; `Refs
   #2226`). `notify` and `renotify` by the path that Q1 chooses, which needs
@@ -1858,6 +1870,11 @@ updater still refuses, so a host that took it over stays as it was.
   what to do. **No parish may get automatic updates before somebody is told of a
   failure:** the second release has this task, or its policy is off by default.
   Tier L; `tests/sync/test_host_files.py`.
+- [ ] 13.5a **The flag's path in the older hooks** (about 150; needs 13.5; `Refs #2226`).
+  `barrier_off`, `resume`, `serving` and the installer read why the flag is up at
+  `/parishkit/sync/maintenance`. With another `maintenance_file` in `sync.yaml` they
+  can't, so an update's own flag stays up. They are to read it where `sync.yaml` says.
+  Tier L.
 - [ ] 14.5 **The recovery tool** (about 1,450; needs 13.4b; shared paths:
   `deploy/sync/`; `Refs #2225`). `parishkit-sync-recover --to X.Y.Z --backup
   FILE`, a host file of the image, in place of the installer's `--rollback`.

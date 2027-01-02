@@ -1,6 +1,7 @@
 """The snapshot: a copy of Sync's database that an update makes right before it changes
 anything, so that a release which fails can be undone (the host-tooling spec, The
-snapshot).
+snapshot). ``back`` has it put back: ``checked`` proves it while nothing is changed yet,
+and ``restore`` has the old release's own command write it over the database.
 
 ``backup`` makes it, with Sync stopped and held (``barrier.quiesce``). Sync's own user
 writes a first copy, and root makes its own of that, which nobody else can change, as
@@ -34,8 +35,8 @@ from parishkit.hosttools.durable import (
     Untrusted,
 )
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.output import reason
-from parishkit.hosttools.records import dumped
+from parishkit.hosttools.output import reason, shown
+from parishkit.hosttools.records import dumped, load
 from parishkit.hosttools.supervise import status
 
 from . import backup as copies
@@ -44,6 +45,8 @@ from . import calls, failed, paths, preflight, state
 # What ``durable`` raises: each is told as a failure of the hook.
 ERRORS = (OSError, Mislinked, NotFlushed, NotRemoved, TimedOut, TooLarge, Untrusted)
 WHAT = "copying Sync's database"
+READS = "reading the copy of Sync's database"
+RESTORES = "putting Sync's database back"
 # How long each of the two copies, and reading root's again for its sha256, may take for
 # the largest database, in seconds; and for an empty one (``_within``).
 COPY_LIMIT, READ_LIMIT, LEAST = calls.limit("backup"), 900.0, 300.0
@@ -110,21 +113,32 @@ def refusals(context):
 
 
 def needs(context, others):
-    """What a snapshot needs free, in bytes by directory: two copies of the database,
-    and a margin, unless the directory ``others``, which has one, is on the same
-    filesystem. What a failed change's snapshot has is free by then: ``prune`` leaves
-    it, but the new one is made in its place."""
+    """What a snapshot and going back need free, in bytes by directory; and a margin on
+    each filesystem but that of the directory ``others``, which has one.
+
+    Two copies of the database are made. In going back the second one's room is the
+    restore's copy's, and SQLite then needs as much again where the database is. Only a
+    new update goes back. What a failed change's snapshot has is free by then: ``prune``
+    leaves it, but the new one is made in its place."""
     if not _makes(context):
         return {}
     size = preflight.database_size(context.store) or 0
-    here, there = (
-        preflight.filesystem(context.store, at)[0] for at in (paths.STATE_DIR, others)
-    )
-    need = 2 * size + (0 if here == there else preflight.MARGIN)
     if again(context):
+        parts = {paths.STATE_DIR: 2 * size}
         with contextlib.suppress(FileNotFoundError):
-            need -= context.store.lstat(paths.SNAPSHOT).st_size
-    return {paths.STATE_DIR: max(0, need)}
+            parts[paths.STATE_DIR] -= context.store.lstat(paths.SNAPSHOT).st_size
+    else:
+        # The data volume's directory: the engine can open no name that is not there.
+        data = preflight.filesystem(context.store, preflight.VOLUME)[2]
+        parts = {paths.STATE_DIR: 2 * size}
+        parts[data] = parts.get(data, 0) + size
+    margins = {preflight.filesystem(context.store, others)[0]}
+    for at in parts:
+        device = preflight.filesystem(context.store, at)[0]
+        if device not in margins:
+            margins.add(device)
+            parts[at] += preflight.MARGIN
+    return {at: max(0, need) for at, need in parts.items()}
 
 
 def _within(size, longest):
@@ -168,10 +182,12 @@ def _tidied(store, at):
 
 
 def prune(context):
-    """Remove the last update's snapshot, unless a change that failed needs it."""
+    """Remove the last update's snapshot, unless a change that failed needs it; and what
+    a restore that was cut left, which nobody needs."""
     if context.record is None:
         with _place(context.store, "removing the last update's snapshot") as at:
             _removed(context.store, at)
+    _unstaged(context.store)
 
 
 def backup(context):
@@ -321,3 +337,102 @@ def _named(store, release, size, sha256):
     fields = {"release": release.tag, "sync_image": release.image}
     fields |= {"size": size, "sha256": sha256}
     store.write(paths.SNAPSHOT_FOR, dumped(fields, problem))
+
+
+# Going back.
+
+
+def keep_mark(store, flag, mark):
+    """Have ``snapshot.for`` say too which maintenance flag is up, at the path ``flag``
+    in Sync's image, by its ``mark`` (``barrier.mark``), before the new release first
+    starts. Going back then sees whether it ever came down. Without a snapshot there is
+    nothing to say it in, and ``change.way_back`` refuses."""
+    try:
+        fields = load(store, paths.SNAPSHOT_FOR, problem)
+    except FileNotFoundError:
+        return
+    except ValueError as error:
+        raise HookFailed(f"{paths.SNAPSHOT_FOR} cannot be used: {error}") from None
+    fields["flag"] = {"path": str(flag), "mark": mark}
+    store.write(paths.SNAPSHOT_FOR, dumped(fields, problem))
+
+
+def kept_mark(store):
+    """The path and the mark that ``keep_mark`` wrote, or ``HookFailed``."""
+    try:
+        found = load(store, paths.SNAPSHOT_FOR, problem).get("flag")
+        return found["path"], found["mark"]
+    except (*ERRORS, ValueError, TypeError, KeyError):
+        raise HookFailed(
+            "this update did not write down which maintenance flag was up"
+        ) from None
+
+
+def checked(context):
+    """The size of the snapshot, once it is proved to be the one of the release that ran
+    (R-DUR-9). It only reads."""
+    store, old = context.store, context.running
+    try:
+        fields = load(store, paths.SNAPSHOT_FOR, problem)
+    except FileNotFoundError:
+        raise HookFailed("There is no copy of Sync's database to put back") from None
+    except ValueError as error:
+        raise HookFailed(f"{paths.SNAPSHOT_FOR} cannot be used: {error}") from None
+    if (fields["release"], fields["sync_image"]) != (old.tag, old.image):
+        raise HookFailed(
+            f"{paths.SNAPSHOT} is the database of {shown(fields['release'], 40)}, not "
+            f"of {shown(old.tag, 40)}"
+        )
+    size = fields["size"]
+    with _place(store, READS) as at:
+        # Which also refuses a copy of another size.
+        if _sha256(store, at, size) != fields["sha256"]:
+            raise HookFailed(
+                f"{paths.SNAPSHOT} is not as this update made it, so it is not used"
+            )
+    return size
+
+
+def restore(context, made, size):
+    """Have the database be the snapshot's again, which ``checked`` found to have
+    ``size`` bytes, by the old release's own command in one of the one-offs ``made``,
+    with Sync held and down.
+
+    The command reads a copy, as it runs as Sync's user, who must not reach root's own
+    (R-OTH-12). That copy goes again: Sync needs the room."""
+    store = context.store
+    context.note("Putting Sync's database back. This can take some minutes.")
+    try:
+        try:
+            copies.stage_restore(store, paths.SNAPSHOT, _within(size, COPY_LIMIT))
+        except copies.RestoreError as error:
+            raise HookFailed(str(error)) from None
+        except ERRORS as error:
+            why = reason(error) if isinstance(error, OSError) else str(error)
+            raise HookFailed(f"{RESTORES} failed: {why}") from None
+        ended = made.result(
+            context.run, "restore", RESTORES, image=context.running.image
+        )
+        if status(ended) != 0:
+            for line in failed.whole(ended):
+                context.note(line)
+            raise HookFailed(f"{RESTORES} failed: {failed.words(ended, 'it')}")
+    except HookFailed:
+        with contextlib.suppress(HookFailed):
+            _unstaged(store)
+        raise
+    try:
+        _unstaged(store)
+    except HookFailed as error:
+        context.note(f"{error}. Going back goes on without that.")
+
+
+def _unstaged(store):
+    """Remove the restore's own copy, if there is one."""
+    try:
+        copies.clear_restoring(store)
+    except copies.RestoreError as error:
+        raise HookFailed(str(error)) from None
+    except ERRORS as error:
+        why = reason(error) if isinstance(error, OSError) else str(error)
+        raise HookFailed(f"removing {paths.RESTORING} failed: {why}") from None

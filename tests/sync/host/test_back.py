@@ -1,4 +1,4 @@
-"""Going back by itself, as long as the database was not touched (tier L).
+"""Going back by itself, with the files alone or with the database too (tier L).
 
 Whole runs as in ``test_change.py``, with the same rule after every cut: Sync is held,
 or has files, a database and pages of one release (``together``). No test reaches a real
@@ -10,8 +10,10 @@ import dataclasses
 import errno
 import json
 import re
+import types
 
 import pytest
+from hosttools.fakecurl import scripted
 from hosttools.fakefs import PowerCut
 from hosttools.fakeprogram import ended
 
@@ -21,24 +23,42 @@ from parishkit.sync.host import (
     back,
     barrier,
     before,
+    change,
     hostfiles,
     needs,
     oneoff,
     paths,
+    preflight,
+    snapshot,
     state,
     units,
     update,
 )
+from parishkit.sync.host import backup as copies
 
 from .fakepodman import Container, Outcome
-from .test_barrier import OURS, PLAN, SHORT, TOLD, Hook, Source, longest, silent
+from .test_barrier import (
+    OURS,
+    PLAN,
+    SHORT,
+    TOLD,
+    Hook,
+    Source,
+    down,
+    longest,
+    silent,
+)
 from .test_change import (
+    FLAG,
     NEW_FILES,
+    PAGE,
+    PAGES,
     SHIPPED,
     again,
     distinct,
     fails,
     like,
+    of,
     run,
     together,
     updated,
@@ -67,6 +87,26 @@ def was_put_back(host):
     return True
 
 
+def new_fails(host, name):
+    """Have a command fail in the new release alone, once it has done its work."""
+    real = host.podman.answers[name]
+
+    def answer(options, words):
+        found = real(options, words)
+        if host.podman.started[-1][1] != TWO.image:
+            return found
+        return Outcome(1, b"CommandError: it is broken\n", acts=found.acts)
+
+    host.podman.answers[name] = answer
+    return host
+
+
+def not_well(host):
+    """Have the change fail once the new release runs, and its database is changed."""
+    host.podman.healthy["config_upgrades"] = "failed"
+    return host
+
+
 def breaks(host):
     """Have the change fail once all its files are in, before ``migrate``."""
     fails(host, "maintenance", output=b"CommandError: it is broken\n")
@@ -86,6 +126,7 @@ def test_an_update_that_fails_before_its_migration_goes_back(host):
     told = said[first:]
     assert "What failed: " in told and "it is broken" in told
     assert f"Rolled back to {ONE.tag}." in told
+    assert "is gone" not in told  # Its database was left as it is.
     # The timer doesn't try that release again.
     assert json.loads(host.read(paths.STATE))["failed"]["release"] == TWO.tag
     its = [each[3][0] for each in host.podman.started if each[1] == TWO.image]
@@ -218,15 +259,14 @@ def test_sync_is_down_before_any_file_changes(host, monkeypatch, name):
 
 
 @pytest.mark.parametrize("migrations", ["partial", "finished"])
-def test_a_database_that_may_be_migrated_is_left_to_a_person(host, migrations):
+def test_undo_leaves_a_database_that_may_be_migrated_to_a_person(host, migrations):
     hook = changing(host, migrations)
-    for name in ASKS:
-        host.calls.clear()
-        with pytest.raises(HookFailed) as no:
-            ASKS[name](hook)
-        assert host.calls == [] and state.held(host.durable())
-        # Only then does the next run mark it, the timer's too.
-        assert no.value.outcome == (FAILED if name == "undo" else None)
+    with pytest.raises(HookFailed) as no:
+        back.undo(hook)
+    assert host.calls == [] and state.held(host.durable())
+    assert no.value.outcome == FAILED  # Only then the timer's run marks it too.
+    assert "Sync stays stopped. Do not start it" in hook.notes[-1]
+    assert "--resume" in hook.notes[-1]
 
 
 def test_an_old_image_that_names_no_caddy_is_refused(host):
@@ -240,60 +280,213 @@ def test_an_old_image_that_names_no_caddy_is_refused(host):
     assert state.held(host.durable())
 
 
-def test_a_failure_from_the_migration_on_is_said_as_it_is(host):
-    """Sync is held, or the new one is up in its maintenance mode: the log tells which,
-    and what to do."""
-    fails(host, "collectstatic")
-    _, said = run(host)
-    assert together(host) == "held" and "Sync stays stopped. Do not start it" in said
-    assert "sudo parishkit-sync-update --resume" in said
-
-
-def test_a_new_release_that_is_not_well_is_said_to_run(host):
-    host.podman.healthy["status"] = "unavailable"
-    _, said = run(host)
-    assert together(host) == "new" and host.podman.flag == OURS
-    assert "Sync 2.0.0 was started, in maintenance mode" in said
-    assert "stays stopped" not in said and "update --resume" in said
-
-
-@pytest.mark.parametrize("answers", [True, False])
-def test_a_maintenance_mode_that_somebody_turned_off_is_the_reason_then(
-    host, monkeypatch, answers
-):
-    """Its jobs may run already, also if Sync gives no answer just now."""
+def back_after(host, monkeypatch, act):
+    """An update whose new release is not well, if somebody ``act``s right before it
+    goes back: what it said."""
     real = before.HOOKS["rollback"]
 
-    def turned_off(*given):
-        host.podman.flag = None
-        if not answers:
-            silent(host)
+    def rollback(*given):
+        act(host)
         host.calls.clear()
         real(*given)
 
-    monkeypatch.setitem(before.HOOKS, "rollback", turned_off)
-    host.podman.healthy["status"] = "unavailable"
-    _, said = run(host)
-    assert together(host) == "new" and running(host) >= BOTH
-    assert "Sync 2.0.0 runs, and its maintenance mode is off" in said
-    assert "would lose what they did" in said and "no job of its starts" not in said
+    monkeypatch.setitem(before.HOOKS, "rollback", rollback)
+    return run(not_well(host))[1]
+
+
+def stays(host, said):
+    """That the new release is as it was: nothing of it was put back or stopped, and the
+    log says why and what a person can do."""
+    assert together(host) == "new", said
+    assert host.read(preflight.DATABASE) == of(TWO)
+    assert not [each for each in host.podman.started if each[3][:1] == ("restore",)]
+    assert "Sync 2.0.0 stays, as its jobs may have begun" in said
+    assert "no job of its starts" not in said and "stays stopped" not in said
     assert "--record-running" in said and "--resume" in said
-    # And the record can then be made, once Sync is well.
-    host.podman.healthy["status"] = "ok"
-    host.podman._exec = type(host.podman)._exec.__get__(host.podman)
+    return True
+
+
+def lowered(host):
+    host.podman.flag = None
+
+
+def raised_again(host):
+    """With the same words too."""
+    reason = host.podman.flag
+    host.podman.flag = None
+    host.podman.flag = reason
+
+
+def crashes(host):
+    """It has no container between two starts, and systemd calls it neither up nor
+    stopped."""
+    host.podman.containers.pop("parishkit-sync")
+
+
+WAYS = {
+    "lowered": (lowered, "is off, so somebody may have turned it off"),
+    "raised again": (raised_again, "was turned on anew"),
+}
+
+
+@pytest.mark.parametrize("how", [lambda host: None, silent, crashes, down])
+@pytest.mark.parametrize("what", WAYS)
+def test_a_flag_that_was_down_keeps_the_new_release(host, monkeypatch, what, how):
+    """Also if Sync gives no answer just now, keeps crashing, or is stopped: its jobs
+    may have run until then."""
+    act, words = WAYS[what]
+
+    def acts(host):
+        act(host)
+        how(host)
+
+    said = back_after(host, monkeypatch, acts)
+    assert stays(host, said) and words in said
+    assert not [each for each in host.calls if each.argv[-2:-1] == ("stop",)]
+
+
+def test_a_release_that_stays_can_be_recorded_once_it_is_well(host, monkeypatch):
+    assert stays(host, back_after(host, monkeypatch, lowered))
+    host.podman.healthy["config_upgrades"] = "ok"
     assert run(host, engine.RECORD)[0] == 0 and updated(host)
 
 
-def test_a_new_release_that_keeps_crashing_is_not_said_to_run_jobs(host):
-    """It has no container just now, so nothing tells of its flag."""
-    hook = Hook(host, {"migrations": "finished", "failed": False})
-    host.podman.containers.pop("parishkit-sync")
-    with pytest.raises(HookFailed, match="cannot put the old one back"):
-        back.rollback(hook, FAILURE, None)
-    assert "was started, in maintenance mode" in hook.notes[-1]
-    host.systemctl.active.clear()
-    with pytest.raises(HookFailed, match="cannot put the old one back"):
-        back.rollback(hook, FAILURE, None)
+def test_going_on_leaves_what_was_written_of_the_flag(host, monkeypatch):
+    """Jobs may have run since: the flag that going on raises proves nothing."""
+    back_after(host, monkeypatch, lowered)
+    named = host.read(paths.SNAPSHOT_FOR)
+    host.podman.healthy["config_upgrades"] = "ok"
+    assert run(host, engine.RESUME)[0] == 0 and updated(host)
+    assert b'"flag"' in named and host.read(paths.SNAPSHOT_FOR) == named
+
+
+@pytest.mark.parametrize("starts", [True, False])
+@pytest.mark.parametrize("what", WAYS)
+def test_a_flag_that_comes_down_until_sync_is_down_counts_too(
+    host, monkeypatch, what, starts
+):
+    """Nothing was changed by then, so the new release runs again."""
+    act, words = WAYS[what]
+    real, start = units.hold_and_stop, units.start
+
+    def hold_and_stop(context, going_back=False):
+        if going_back:
+            act(host)
+            if not starts:
+                monkeypatch.setattr(units, "start", fails)
+        real(context, going_back=going_back)
+
+    def fails(context):
+        raise HookFailed("it did not start")
+
+    monkeypatch.setattr(units, "hold_and_stop", hold_and_stop)
+    _, said = run(not_well(host))
+    assert host.read(preflight.DATABASE) == of(TWO) and words in said
+    assert "Sync 2.0.0 stays, as its jobs may have begun" in said
+    if starts:
+        assert stays(host, said) and running(host) >= BOTH
+        return
+    assert together(host) == "held" and "did not start again: it did not" in said
+    assert "Sync stays stopped. Do not start it" in said
+    monkeypatch.setattr(units, "start", start)
+    monkeypatch.setattr(units, "hold_and_stop", real)
+    host.podman.healthy["config_upgrades"] = "ok"
+    assert run(host, engine.RESUME)[0] == 0 and updated(host)
+
+
+def test_a_release_that_never_started_is_not_started_by_going_back(host, monkeypatch):
+    """Its database may be half migrated, whatever became of the flag."""
+    real = units.hold_and_stop
+
+    def hold_and_stop(context, going_back=False):
+        real(context, going_back=going_back)
+        if going_back:
+            lowered(host)
+
+    monkeypatch.setattr(units, "hold_and_stop", hold_and_stop)
+    _, said = run(new_fails(host, "migrate"))
+    assert together(host) == "held" and host.read(preflight.DATABASE) == of(TWO)
+    assert "Sync stays stopped. Do not start it" in said and "--resume" in said
+
+
+def unreadable(host):
+    real = host.fs_stat_at
+
+    def fs_stat_at(at, name):
+        if name == FLAG.name:
+            raise OSError(errno.EIO, "Input/output error")
+        return real(at, name)
+
+    host.fs_stat_at = fs_stat_at
+
+
+def unwritten(host):
+    found = json.loads(host.read(paths.SNAPSHOT_FOR))
+    del found["flag"]
+    host.plant(paths.SNAPSHOT_FOR, json.dumps(found).encode() + b"\n")
+
+
+def other_flag(host, path="/parishkit/sync/other"):
+    """Have ``sync.yaml`` name another flag: Sync then goes by that one alone."""
+    was = host.read(paths.SYNC_YAML)
+    line = f"maintenance_file: {path}\n".encode()
+    host.plant(paths.SYNC_YAML, was + line, 0o644)
+
+
+@pytest.mark.parametrize("how", [unreadable, unwritten, other_flag])
+def test_a_flag_that_nothing_tells_of_keeps_the_new_release(host, monkeypatch, how):
+    said = back_after(host, monkeypatch, how)
+    assert stays(host, said) and "it cannot be told whether its maintenance" in said
+
+
+@pytest.mark.parametrize("path", ["/parishkit/sync/deeper/flag", "/elsewhere/flag"])
+def test_a_flag_that_root_cannot_look_at_is_said_before_the_database_changes(
+    host, path
+):
+    other_flag(host, path)
+    _, said = run(not_well(host))
+    assert stays(host, said)
+    at = said.index("If this update fails from here on, a person has to decide")
+    assert at < said.index("Sync 2.0.0 stays")
+
+
+@pytest.mark.parametrize("stays_up", [True, False])
+def test_the_flag_is_the_one_that_sync_yaml_names(host, monkeypatch, stays_up):
+    other_flag(host, "/parishkit/sync/other")
+    place = FLAG.with_name("other")
+    host.plant(place, b"")
+    act = (lambda host: None) if stays_up else (lambda host: host.fs_unlink(place))
+    said = back_after(host, monkeypatch, act)
+    assert was_put_back(host) if stays_up else stays(host, said)
+
+
+def test_whatever_is_at_the_flags_name_is_a_flag(host):
+    """As for Sync: a directory, or a link to nothing."""
+    host.plant_dir(FLAG.with_name("directory"))
+    host.plant_link(FLAG.with_name("link"), "/nowhere")
+    for name in ("directory", "link"):
+        place = FLAG.with_name(name)
+        assert barrier.mark(host.durable(), paths.IMAGE_DATA / place.name)
+    assert barrier.mark(host.durable(), paths.IMAGE_DATA / "none") is None
+    for path in (None, "..", paths.IMAGE_DATA, paths.IMAGE_DATA / ".."):
+        with pytest.raises(HookFailed, match="names no file right in"):
+            barrier.mark(host.durable(), path)
+
+
+def test_a_flag_with_the_old_inode_number_is_another_one(host):
+    """The kernel gives a number again at once; the time it changed is then another."""
+    real, times = host.fs_stat_at, []
+
+    def fs_stat_at(at, name):
+        found = real(at, name)
+        if name != FLAG.name:
+            return found
+        times.append(len(times))
+        return types.SimpleNamespace(st_ino=7, st_ctime_ns=times[-1])
+
+    host.fs_stat_at = fs_stat_at
+    _, said = run(not_well(host))
+    assert stays(host, said) and "was turned on anew" in said
 
 
 def test_an_old_sync_that_does_not_start_again_is_not_said_to_be_held(
@@ -348,6 +541,288 @@ def test_only_a_whole_name_of_the_run_is_its_own(name):
     assert not oneoff.is_of(oneoff.name(1, RUN_ID), "00000000000000ff")
     assert not oneoff.is_of(f"{oneoff.PREFIX}{name}-{RUN_ID}", RUN_ID)
     assert not oneoff.is_of(oneoff.name(1, RUN_ID), RUN_ID[1:])
+
+
+# The database.
+
+
+BREAKS = {
+    "migrate": lambda host: new_fails(host, "migrate"),
+    "collectstatic": lambda host: new_fails(host, "collectstatic"),
+    "the site": lambda host: host.curl.defaults.update({PAGE: scripted(code=b"503")}),
+    "its health": not_well,
+}
+
+
+@pytest.mark.parametrize("what", BREAKS)
+def test_an_update_that_fails_after_its_migration_goes_back_whole(host, what):
+    BREAKS[what](host)
+    status, said = run(host)
+    assert status != 0 and was_put_back(host) and host.podman.flag is None, said
+    assert host.read(preflight.DATABASE) == of(ONE)
+    told = said[said.index("Sync 1.0.0 runs again") :]
+    assert "What Sync wrote after that is gone" in told and "What failed: " in told
+    assert json.loads(host.read(paths.STATE))["failed"]["release"] == TWO.tag
+    # Nothing is left of it but the copy, which the next update removes.
+    assert host.stat(paths.RESTORING) is None
+    assert host.read(paths.SNAPSHOT) == of(ONE)
+    made = [(each[3][0], each[1]) for each in host.podman.started if each[3]]
+    after = made[made.index(("restore", ONE.image)) :]
+    assert [name for name, _ in after][:3] == ["restore", "migrate", "collectstatic"]
+    assert {image for _, image in after} == {ONE.image}
+
+
+def test_a_flag_that_stays_up_makes_it_go_back_too(host, monkeypatch):
+    """``resume`` fails only then. Its own calls fail here, not the old release's."""
+    real, left = host.podman._maintenance, [1, 1]
+
+    def answer(action, *reason):
+        if action == "off" and left:
+            return Outcome(left.pop(), b"no\n")
+        return real(action, *reason)
+
+    host.podman._maintenance = answer
+    status, said = run(host)
+    assert status != 0 and was_put_back(host) and host.podman.flag is None, said
+
+
+@pytest.mark.parametrize("how", [lambda host: silent(host, 1), crashes, down])
+def test_a_new_release_that_gives_no_answer_goes_back(host, monkeypatch, how):
+    """Its flag was up all the time, which needs no Sync that runs."""
+    back_after(host, monkeypatch, how)
+    assert was_put_back(host) and host.read(preflight.DATABASE) == of(ONE)
+
+
+def test_the_database_goes_back_while_sync_is_held_and_before_its_files(host):
+    real, seen = host.podman.answers["restore"], []
+
+    def restore(options, words):
+        new = b"# of TWO" in host.read(paths.CADDYFILE)
+        seen.append((state.held(host.durable()), running(host) & BOTH, new))
+        return real(options, words)
+
+    host.podman.answers["restore"] = restore
+    run(not_well(host))
+    assert seen == [(True, set(), True)] and was_put_back(host)
+
+
+def test_the_way_back_is_on_the_disk_before_the_database_goes_back(host, monkeypatch):
+    real, flushed = change.way_back, []
+
+    def noted(context):
+        asked = [each[3][:1] for each in host.podman.started]
+        flushed.append(("restore",) in asked)
+        real(context)
+
+    monkeypatch.setattr(change, "way_back", noted)
+    run(not_well(host))
+    assert flushed == [False, False]
+
+
+def named(host, **fields):
+    found = json.loads(host.read(paths.SNAPSHOT_FOR))
+    host.plant(paths.SNAPSHOT_FOR, json.dumps(found | fields).encode() + b"\n")
+
+
+WRONG = {
+    "no name": lambda host: host.fs_unlink(paths.SNAPSHOT_FOR),
+    "a damaged name": lambda host: host.plant(paths.SNAPSHOT_FOR, b"{"),
+    "no copy": lambda host: host.fs_unlink(paths.SNAPSHOT),
+    "another release": lambda host: named(host, release="sync-v0.0.9"),
+    "another image": lambda host: named(host, sync_image=TWO.image),
+    "another size": lambda host: named(host, size=511),
+    "more at its end": lambda host: host.plant(paths.SNAPSHOT, of(ONE) + b"x"),
+    "other content": lambda host: host.plant(paths.SNAPSHOT, of(TWO)),
+}
+
+
+@pytest.mark.parametrize("what", WRONG)
+def test_a_copy_that_is_not_the_old_releases_changes_nothing(host, monkeypatch, what):
+    """It is read before anything stops, so the new release stays up."""
+    real, seen = before.HOOKS["rollback"], []
+
+    def spoilt(*given):
+        WRONG[what](host)
+        seen.append({path: host.read(path) for path in (preflight.DATABASE, PAGES)})
+        host.calls.clear()
+        real(*given)
+
+    monkeypatch.setitem(before.HOOKS, "rollback", spoilt)
+    status, said = run(not_well(host))
+    assert status != 0 and together(host) == "new" and host.podman.flag == OURS
+    assert not [each for each in host.calls if each.argv[-2:-1] == ("stop",)]
+    assert seen == [{path: host.read(path) for path in (preflight.DATABASE, PAGES)}]
+    assert "Sync 1.0.0 could not be brought back" in said and "--resume" in said
+    # What names the copy also says which flag was up.
+    known = "name" not in what
+    assert ("Sync 2.0.0 was started, in maintenance mode" in said) is known
+    assert ("Sync 2.0.0 was started, and its jobs may have begun" in said) is not known
+    assert "stays stopped" not in said
+
+
+def test_a_key_that_the_old_release_does_not_know_stops_nothing(host, monkeypatch):
+    """Somebody wrote it for the new one, which stays up."""
+    real = host.podman.answers["bootstrap"]
+
+    def answer(options, words):
+        if host.podman.started[-1][1] == ONE.image:
+            return Outcome(hostfiles.REFUSED, b"sync.yaml: new_key is unknown\n")
+        return real(options, words)
+
+    said = back_after(
+        host, monkeypatch, lambda host: host.podman.answers.update(bootstrap=answer)
+    )
+    assert together(host) == "new" and host.read(preflight.DATABASE) == of(TWO)
+    assert "new_key is unknown" in said and "--resume" in said
+    assert "Sync 2.0.0 was started, in maintenance mode" in said
+
+
+@pytest.mark.parametrize("name", ["restore", "migrate", "collectstatic"])
+def test_a_command_of_the_old_release_that_fails_leaves_sync_held(host, name):
+    """What it was at may be half done. Going on with the new release puts it right."""
+    real = host.podman.answers[name]
+
+    def answer(options, words):
+        if host.podman.started[-1][1] != ONE.image:
+            return real(options, words)
+
+        def half(*_):
+            if name == "restore":
+                host.plant(preflight.DATABASE, of(ONE)[:300] + of(TWO)[300:])
+
+        return Outcome(1, b"CommandError: it is broken\n", acts=half)
+
+    host.podman.answers[name] = answer
+    status, said = run(not_well(host))
+    assert status != 0 and together(host) == "held" and "it is broken" in said
+    assert "Sync stays stopped. Do not start it" in said and "--resume" in said
+    assert host.stat(paths.RESTORING) is None and host.read(paths.SNAPSHOT) == of(ONE)
+    host.podman.healthy["config_upgrades"] = "ok"
+    assert run(host, engine.RESUME)[0] == 0 and updated(host)
+
+
+def test_what_is_not_a_restores_own_stops_it(host):
+    real, other = before.HOOKS["rollback"], paths.RESTORING / "mine"
+
+    def rollback(*given):
+        host.plant_dir(paths.RESTORING, mode=0o750)
+        host.plant(other, b"mine")
+        real(*given)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setitem(before.HOOKS, "rollback", rollback)
+        _, said = run(not_well(host))
+    assert together(host) == "held" and host.read(other) == b"mine"
+    assert "holds mine" in said and "--resume" in said
+
+
+def test_a_disk_that_fills_while_the_copy_is_staged_leaves_no_part_of_it(
+    host, monkeypatch
+):
+    def full(store, source, limit):
+        host.plant_dir(paths.RESTORING, mode=0o750)
+        host.plant(paths.RESTORE_COPY, b"half")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(copies, "stage_restore", full)
+    _, said = run(not_well(host))
+    assert together(host) == "held" and "No space left" in said
+    assert host.stat(paths.RESTORING) is None
+
+
+def test_a_staged_copy_that_cannot_go_is_only_said(host, monkeypatch):
+    """Going back is worth more, and the next update removes it."""
+    real = copies.clear_restoring
+
+    def fails_then(store):
+        if host.stat(paths.RESTORE_COPY):
+            raise OSError(errno.EIO, "Input/output error")
+        real(store)
+
+    monkeypatch.setattr(copies, "clear_restoring", fails_then)
+    _, said = run(not_well(host))
+    assert was_put_back(host) and "Going back goes on without that" in said
+    assert host.stat(paths.RESTORE_COPY)
+    monkeypatch.undo()
+    for record in ({"failed": True, "migrations": "partial"}, None):
+        host.plant_dir(paths.RESTORING, mode=0o750)
+        host.plant(paths.RESTORE_COPY, b"half")
+        snapshot.prune(Hook(host, record))
+        assert host.stat(paths.RESTORING) is None
+
+
+def test_the_copys_limit_follows_its_size(host, monkeypatch):
+    seen, real = [], copies.stage_restore
+    monkeypatch.setattr(
+        copies, "stage_restore", lambda *given: (seen.append(given[2]), real(*given))
+    )
+    run(not_well(host))
+    assert seen == [pytest.approx(300, abs=1)]
+
+
+@pytest.mark.parametrize("how", ["before", "after", "signal", "fails"])
+def test_going_back_with_the_database_cut_at_any_call(host, tmp_path, how):
+    """From ``rollback`` on: ``test_change.py`` has those before it."""
+    whole = not_well(again(host, tmp_path))
+    marks = marked(whole)
+    ends = set()
+    for at in range(marks[0][0], len(whole.calls)):
+        made = not_well(again(host, tmp_path))
+        made.at, made.how = at, how
+        said = ""
+        with contextlib.suppress(Killed):
+            _, said = run(made)
+        ends.add(together(made))
+        ended_well(made, said, tmp_path, at)
+    assert ends >= {"old", "held", "new"}
+
+
+def marked(whole):
+    """Run ``whole``, and give where ``rollback`` began and ended: the numbers of its
+    calls, and of its operations."""
+    marks, real = [], before.HOOKS["rollback"]
+
+    def noted(*given):
+        marks.append((len(whole.calls), len(whole.operations)))
+        real(*given)
+        marks.append((len(whole.calls), len(whole.operations)))
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setitem(before.HOOKS, "rollback", noted)
+        run(whole)
+    return marks
+
+
+def ended_well(made, said, tmp_path, at):
+    """That what a cut in going back left is right, or ends right by what the log says,
+    here or in the next run: ``--record-running`` for an old Sync that is back, and
+    ``--resume`` for the rest."""
+    record = json.loads(made.read(paths.CHANGING) or b"{}")
+    if not record:
+        assert was_put_back(made), at
+        return
+    assert record["migrations"] != "none", at
+    after = again(made, tmp_path)
+    if not record["failed"]:
+        assert record["stage"] == "change", at
+        status, said = run(after)
+        assert status != 0 and json.loads(after.read(paths.CHANGING))["failed"], at
+        if together(after) == "old":  # Nothing is left to do but to record it.
+            assert "Sync 1.0.0 is back" in said and barrier.RECORD_IT in said, at
+    elif made.signalled:  # It says so in its next run.
+        _, said = run(after)
+    after.podman.healthy["config_upgrades"] = "ok"
+    if barrier.RECORD_IT in said and "can be started" not in said:
+        assert together(after) == "old", at
+        after.podman.flag = None
+        status, said = run(after, engine.RECORD)
+        assert status == 0 and was_put_back(after), (at, said)
+        return
+    assert "--resume" in said, at
+    if state.held(after.durable()) and not made.signalled:
+        assert "Sync stays stopped. Do not start it" in said, (at, said)
+    status, said = run(after, engine.RESUME)
+    assert status == 0 and updated(after), (at, said)
 
 
 # ``undo``.
@@ -541,7 +1016,48 @@ def test_going_back_cut_at_any_call_ends_well_or_held_and_said(host, tmp_path, h
 LOOKS = ("fs_read", "fs_close", "fs_lstat", "fs_fstat", "fs_stat", "fs_open", "fs_list")
 
 
-@pytest.mark.parametrize("how", ["power cut", "kill", "full disk"])
+def left_by(made, seen, how):
+    """The servers that the next run may find: after a ``cut`` what a kill there leaves,
+    and what each power cut there may, but none that is like one in ``seen``."""
+    if how != "cut":
+        return [made.killed()]
+    killed = made.killed()
+    for names in (killed.root.entries["var"].entries, killed.root.entries["var"].disk):
+        names.pop(
+            "log", None
+        )  # As ``distinct`` does: each line of it is another state.
+    servers = list(distinct(made, seen))
+    if (found := ("kill", killed.snapshot())) not in seen:
+        seen.add(found)
+        killed.plant_dir("/var/log")
+        servers.append(killed)
+    return servers
+
+
+@pytest.mark.parametrize("how", ["cut", "full disk"])
+def test_going_back_with_the_database_cut_at_any_operation(host, tmp_path, how):
+    """As below; but what the next run finds is left to a person."""
+    whole = not_well(again(host, tmp_path))
+    (_, first), (_, last) = marked(whole)
+    ends, seen = set(), set()
+    for at in range(first, last):
+        if whole.operations[at][0].startswith(LOOKS):
+            continue
+        made, said = not_well(again(host, tmp_path)), ""
+        if how == "full disk":
+            made.failures[at] = OSError(errno.ENOSPC, "No space left on device")
+        else:
+            made.cut_at = at
+        with contextlib.suppress(PowerCut):
+            _, said = run(made)
+        for found in left_by(made, seen, how):
+            after = like(found, made, tmp_path)
+            ends.add(together(after))
+            ended_well(after, said, tmp_path, at)
+    assert ends >= {"old", "held"} and (len(seen) > 20) is (how == "cut")
+
+
+@pytest.mark.parametrize("how", ["cut", "full disk"])
 def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
     """At each that changes something: a cut at one that only looks leaves the same."""
     whole = breaks(again(host, tmp_path))
@@ -568,7 +1084,7 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
         said = ""
         with contextlib.suppress(PowerCut):
             _, said = run(made)
-        for found in distinct(made, seen) if how == "power cut" else [made.killed()]:
+        for found in left_by(made, seen, how):
             after = like(found, made, tmp_path)
             ends.add(together(after))
             record = json.loads(after.read(paths.CHANGING) or b"{}")
@@ -585,7 +1101,7 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
             listed(after, ONE)
             assert run(after)[0] == 0 and was_put_back(after), at
             listed(after, TWO, ONE)
-    assert ends == {"old", "held"} and (len(seen) > 20) is (how == "power cut")
+    assert ends == {"old", "held"} and (len(seen) > 20) is (how == "cut")
 
 
 # The time.
@@ -593,35 +1109,40 @@ def test_going_back_cut_at_any_operation_ends_well(host, tmp_path, how):
 
 def test_going_back_has_time_for_every_call_in_it(host, tmp_path, monkeypatch):
     """Each after all the new files are in, with what it may find owed: a unit that is
-    not Sync's, a reload, and a network with another subnet."""
-    sums, plan = {}, PLAN.read_text()
+    not Sync's, a reload, and a network with another subnet. ``rollback`` with the
+    largest database too."""
+    spent, plan = {}, PLAN.read_text()
     real = {name: before.HOOKS[name] for name in ASKS}
 
     def measured(name):
-        made = breaks(again(host, tmp_path))
+        made = again(host, tmp_path)
+        made = breaks(made) if name == "undo" else not_well(made)
         made.plant(MINE, b"[Container]\nImage=example.org/mine\n")
-        made.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]
 
         def hook(context, *given):
+            made.podman.networks[oneoff.NETWORK] = ["10.89.7.0/24"]
             state.record_pending(made.durable(), ["daemon-reload"])
             begun = len(made.calls)
-            if name == "undo":  # From the record, which has no Caddy image.
-                bare = engine.Release(ONE.tag, ONE.version, ONE.image)
-                context = dataclasses.replace(context, running=bare)
-                given = ()
-            real[name](context, *given)
-            its = made.calls[begun:]
-            # Each that reads sync.yaml is removed too, if its command is cut; and
-            # before them the one that the change left.
-            readers = [each for each in its if "bootstrap" in each.argv]
-            assert len(readers) == 3
-            sums[name] = longest(its) + (3 + (name == "rollback")) * SHORT
+            # From the record, which has no Caddy image.
+            bare = engine.Release(ONE.tag, ONE.version, ONE.image)
+            context = dataclasses.replace(context, running=bare)
+            real[name](context, *(given if name == "rollback" else ()))
+            spent[name] = made.calls[begun:]
 
-        monkeypatch.setitem(before.HOOKS, "rollback", hook)
-        run(made)
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setitem(before.HOOKS, "rollback", hook)
+            run(made)
 
+    sums = {}
     for name in ASKS:
         measured(name)
+        # Each one-off is removed too, if its command is cut; and before them the one
+        # that the change left.
+        made = [each for each in spent[name] if "--rm" in each.argv]
+        assert len(made) == {"undo": 3, "rollback": 6}[name]
+        sums[name] = longest(spent[name]) + len(made) * SHORT
+    # Its own one-off, and the copy read and made once more.
+    sums["rollback"] += SHORT + snapshot.READ_LIMIT + snapshot.COPY_LIMIT
     for name, total in sums.items():
         limit = before.LIMITS[name]
         row = rf"\| `{name}` \| [^|]+ \| {total:,.0f} \| {limit:,.0f} \|"

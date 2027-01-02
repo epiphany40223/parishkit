@@ -8,55 +8,65 @@ Going back).
   It puts back what was changed; then the engine has Sync started.
 
 **Both go by the record's ``migrations``.** While it is ``none`` the database was not
-touched, so the old release's host files are all that goes back. Anything else ``undo``
-leaves to a person, and ``rollback`` does too until it can restore the snapshot.
+touched, so the old release's host files are all that goes back. From ``partial`` on
+``rollback`` also has the snapshot put back, and then the old release's own ``migrate``
+and ``collectstatic``. ``undo`` leaves such a change to a person: the shared tools never
+count one as undone.
 
 **Nothing is changed before** the old release's image has read ``sync.yaml``, which no
-tool puts back, and given its files, and Podman's generator has taken them.
+tool puts back, and given its files, Podman's generator has taken them, and the snapshot
+is proved to be whole and the old release's.
 
-**A cut** leaves Sync held until all its files are the old release's again. Each step
-looks at what is there, so the next run does them all again.
+**The database goes back only if no job of the new release can have run.** None starts
+while the maintenance flag is up. So the flag that is up must be the very one that
+``change`` wrote down before the new release first started (``_lowered``). One that is
+gone, one that was raised anew, and one that nothing tells of all leave the new release
+as it is, for a person (``Stays``). That is looked at again once Sync is down, as
+somebody can lower the flag until then.
+
+**A cut** leaves Sync held until its files, its database and its pages are all the old
+release's again. Each step looks at what is there, so it can be done again.
 """
 
 from parishkit.hosttools.hooks import FAILED, HookFailed
-from parishkit.hosttools.supervise import Interrupted, Unfinished, status
+from parishkit.hosttools.supervise import Interrupted, Unfinished
 
-from . import barrier, calls, change, hostfiles, oneoff, paths, state, units
+from . import barrier, calls, change, hostfiles, oneoff, paths, snapshot, state, units
 
 # The limits of these hooks, in seconds, which tests add up.
-LIMITS = {"undo": 1750.0, "rollback": 2900.0}
+LIMITS = {"undo": 1750.0, "rollback": 11700.0}
 TOOL = "sudo parishkit-sync-update"
 RESUME = f"go on to the new release: {TOOL} --resume. Or ask for help: {state.HELP}"
 
 
+class Stays(HookFailed):
+    """Nothing goes back, as jobs of the new release may have run: ``why``."""
+
+    def __init__(self, why):
+        super().__init__(
+            f"Nothing goes back, as jobs of the new release may have run: {why}"
+        )
+        self.why = why
+
+
 def rollback(context, failure, report):
     """Have the old release back and running, after ``failure``."""
-    if context.record["migrations"] != "none":
-        new = context.target.version
-        if _is_off(context):
-            context.note(
-                f"Sync {new} runs, and its maintenance mode is off. Somebody may have "
-                "turned it off. So its jobs may have begun, and going back would lose "
-                "what they did. If it works well, record its release: "
-                f"{TOOL} --record-running. If not, {RESUME}"
-            )
-            raise HookFailed(
-                "Nothing goes back, as jobs of the new release may have run already"
-            )
-        context.note(
-            f"{_stays(context) or _in_maintenance(new)} Put right what failed, then "
-            f"{RESUME}"
-        )
-        raise HookFailed(
-            "The database may be the new release's already, and this updater cannot "
-            "put the old one back"
-        )
-    old = context.running
+    old, new = context.running, context.target
+    touched = context.record["migrations"] != "none"
     try:
         _removed(context)
-        _files(context)
+        _back(context, touched)
         units.start(context)
     except (Interrupted, Unfinished):
+        raise
+    except Stays as stays:
+        held = f"{_stays(context)} " if state.held(context.store) else ""
+        context.note(
+            f"Sync {new.version} stays, as its jobs may have begun, and going back "
+            f"would lose what they did: {stays.why}. {held}What failed: "
+            f"{failure.message} If Sync {new.version} works well all the same, record "
+            f"its release: {TOOL} --record-running. If not, {RESUME}"
+        )
         raise
     except Exception as error:  # Whatever it is, a person has to know what to do.
         context.note(
@@ -64,9 +74,14 @@ def rollback(context, failure, report):
             f"{RESUME}"
         )
         raise
+    lost = (
+        " Its database is the copy from right before the change, whose time is in this "
+        "log. What Sync wrote after that is gone: its log, who signed in, and a light "
+        "or dark look that somebody chose. No job ran in that time."
+    )
     context.note(
         f"Sync {old.version} runs again, with its files and its database as before the "
-        f"update. What failed: {failure.message}"
+        f"update.{lost if touched else ''} What failed: {failure.message}"
     )
 
 
@@ -74,13 +89,14 @@ def undo(context):
     """Put back what a change that was cut short did, if its database was not touched.
     Without an answer the timer's next run tries again."""
     if context.record["migrations"] != "none":
+        _for_a_person(context)
         raise HookFailed(
             "the change had begun on Sync's database, or may have", outcome=FAILED
         )
     try:
         if names := _listed(context):
             raise HookFailed(". ".join(oneoff.left(names)))
-        _files(context)
+        _back(context, False)
     except (Interrupted, Unfinished):
         raise
     except Exception as error:
@@ -90,6 +106,30 @@ def undo(context):
             f"is marked failed, go on to the new release: {TOOL} --resume"
         )
         raise
+
+
+def _for_a_person(context):
+    """Say what to do about a change that was cut once its database was touched. If the
+    old release's unit is there and the hold is not, all of that release is back: the
+    hold goes last."""
+    if not state.held(context.store) and _installed(context) == context.running.image:
+        context.note(
+            f"Sync {context.running.version} is back, with its files and its database: "
+            "only the end of going back was cut."
+        )
+        context.note(barrier.BY_HAND)
+        context.note(barrier.RECORD_IT)
+        return
+    stays = _stays(context)
+    context.note(f"{stays + ' ' if stays else ''}To go on with the update, {RESUME}")
+
+
+def _installed(context):
+    """The image that Sync's installed unit names, or None if that cannot be told."""
+    try:
+        return hostfiles.unit_image(context.store)
+    except HookFailed:
+        return None
 
 
 def _left(context, what, error):
@@ -102,34 +142,41 @@ def _left(context, what, error):
 
 
 def _stays(context):
-    """What the log says of a Sync that is held. One that is not has all its files of
-    one release, so nobody is told not to start it."""
+    """What the log says of a Sync that is held, or that is still the new release. The
+    old one has all its files again once it is not held, so nobody is told not to start
+    it."""
     if state.held(context.store):
         return f"Sync stays stopped. {barrier.HANDS_OFF}"
-    return ""
+    if _installed(context) != context.target.image:
+        return ""
+    new = context.target.version
+    if why := _lowered(context):
+        return f"Sync {new} was started, and its jobs may have begun: {why}."
+    return f"Sync {new} was started, in maintenance mode, so no job of its starts."
 
 
-def _in_maintenance(version):
-    return f"Sync {version} was started, in maintenance mode, so no job of its starts."
+def _lowered(context, flag=None):
+    """Why jobs of the new release may have run since it first started, or None if the
+    maintenance flag was up all that time. ``flag`` is its path as ``sync.yaml`` has it
+    now, if that was asked.
 
-
-def _is_off(context):
-    """Whether Sync runs with its maintenance mode off. One that is held has been down
-    since the flag went up. Of one that gives no answer the flag's own file tells, if
-    it can be asked: 1 is ``head``'s own "no such file", and Podman's failures have
-    other statuses."""
-    if state.held(context.store):
-        return False
-    sync = barrier.Update(context)
-    found, _ = sync.once("health")
-    if found is None and sync.down():
-        return False
-    if found is None:
-        found, _ = sync.once("health again")
-    if found is not None:
-        return not found.up
-    what = "looking whether Sync's maintenance mode is on"
-    return status(sync.make("flag", what)) == 1
+    What Sync itself says now would not do: it can't say that the flag was lowered and
+    raised again, and nothing at all while it is down."""
+    try:
+        path, kept = snapshot.kept_mark(context.store)
+        if flag is not None and str(flag) != path:
+            raise HookFailed(f"maintenance_file in {paths.SYNC_YAML} was changed")
+        now = barrier.mark(context.store, path)
+    except HookFailed as error:
+        return f"it cannot be told whether its maintenance mode stayed on, as {error}"
+    if now is None:
+        return "its maintenance mode is off, so somebody may have turned it off"
+    if now != kept:
+        return (
+            "its maintenance mode was turned on anew since it started, so it may have "
+            "been off"
+        )
+    return None
 
 
 def _listed(context):
@@ -155,28 +202,57 @@ def _removed(context):
         raise HookFailed(". ".join(oneoff.left(others)))
 
 
-def _files(context):
+def _up_again(context, why):
+    """Have the new release run again, as its flag came down just before it was stopped,
+    and raise ``Stays`` for ``why``. Nothing else of it was changed."""
+    try:
+        units.start(context)
+    except (Interrupted, Unfinished):
+        raise
+    except Exception as error:
+        why = f"{why}. It was stopped by then, and did not start again: {error}"
+    raise Stays(why.rstrip("."))
+
+
+def _back(context, touched):
     """Have every host file the old release's, its network up and trusted in
-    ``sync.yaml``, with Sync held and down. A Sync that has all of the old release's and
-    is not held is left alone: only the end of going back was cut. A restart may still
-    be owed, which ``barrier_off`` ends. To stop it here could cut off a job, if
-    somebody turned maintenance mode off since."""
+    ``sync.yaml``, with Sync held and down; and if the change ``touched`` the database,
+    that and the pages' files too.
+
+    If it did not, a Sync that has all of the old release's and is not held is left
+    alone: only the end of going back was cut. A restart may still be owed, which
+    ``barrier_off`` ends. To stop it here could cut off a job, if somebody turned
+    maintenance mode off since."""
     store, run = context.store, context.run
     made = calls.OneOffs(context.run_id)
     old = hostfiles.with_caddy(run, context.running)
-    name = change.portal_name(context, made, old.image)
+    name, flag = change.portal(context, made, old.image)
     files = hostfiles.take(run, store, paths.UPDATE_WORK_DIR, old, name).files
-    if (
+    if touched:
+        size = snapshot.checked(context)
+        if why := _lowered(context, flag):  # Last, as that reading may take minutes.
+            raise Stays(why)
+    elif (
         not state.held(store)
         and set(state.read_pending(store)) <= {"restart"}
         and not hostfiles.differences(store, files).needs
     ):
         return
+    started = not state.held(store)
     units.hold_and_stop(context, going_back=True)
+    if touched:
+        if why := _lowered(context, flag):
+            if started:  # Else its database may be half migrated.
+                _up_again(context, why)
+            raise Stays(why)
+        change.way_back(context)
+        snapshot.restore(context, made, size)
     hostfiles.install(
         *(store, run, files),
         *(lambda services: units.stop(context, services), context.note),
     )
+    if touched:
+        units.prepare(context, made, old.image)
     units.network(context)
     hostfiles.trusted_proxies(
         *(store, run, made, paths.UPDATE_WORK_DIR, old.image, context.note)
