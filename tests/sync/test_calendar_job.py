@@ -1,11 +1,9 @@
 """The job of the calendar reservations module, as a whole step (#2223).
 
-Nothing here reaches Google: ``rooms`` is the small server of
-``test_calendar_google``, with a list of events for each calendar. It takes
-over the answers that it gets, as Google does.
+Nothing here reaches Google: ``rooms`` is the made-up one of
+``calendar_rooms``.
 """
 
-import json
 import logging
 import time
 from types import SimpleNamespace
@@ -14,22 +12,19 @@ import pytest
 
 from parishkit.sync.calendar_reservations import job
 from parishkit.sync.calendar_reservations.google import Google
-from parishkit.sync.core.models import CoreSettings
 from parishkit.sync.jobs import queue
 from parishkit.sync.jobs.context import Context, Outbox, context_for
 from parishkit.sync.jobs.errors import Stopped
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import Kind, PreviewDocument, State
 from parishkit.sync.jobs.protocol import Change, Counts, Log
-from parishkit.sync.modules import google_calendar, names, references, storage
-from parishkit.sync.modules.models import ConfigRevision, ModuleState
-from parishkit.sync.modules.names import Found
+from parishkit.sync.modules import google_calendar, references, storage
+from parishkit.sync.modules.models import ConfigRevision
 from parishkit.sync.modules.references import Use
-from parishkit.sync.secrets import credentials, slots
 
+from .calendar_rooms import ACTOR, HALL, LIBRARY, NAME, connected, settings_of
 from .references_gone import perform
 from .revisions import plant_revision
-from .test_calendar_decide import ROOM
 from .test_calendar_google import (  # noqa: F401
     CUT,
     NOW,
@@ -39,10 +34,7 @@ from .test_calendar_google import (  # noqa: F401
 )
 from .test_google_calendar import PRIVATE, credential, error  # noqa: F401
 
-NAME = "calendar-reservations"
 ANSWER = JobKey(NAME, "answer")
-ACTOR = "admin@example.org"
-HALL, LIBRARY = ROOM, "library@example.org"
 WHEN = "Mar 4, 2027, 7:00 PM"
 OPEN = "The calendar is open then."
 TAKEN = "The calendar already has something then."
@@ -51,94 +43,11 @@ MAY_NOT = "Who booked isn't among those who may."
 pytestmark = pytest.mark.django_db
 
 
-class Rooms:
-    """What Google holds, by calendar, and what it was asked to change."""
-
-    def __init__(self, server):
-        self.server, self.held = server, {HALL: [], LIBRARY: []}
-        self.before = server.reply
-        server.reply = self.reply
-
-    def reply(self, method, name, query, headers, body):
-        """What Google says of one calendar. An answer changes its event."""
-        if name == "token":
-            return self.before(method, name, query, headers, body)
-        calendar = name.split("/")[1]
-        if calendar not in self.held:
-            return error(404, "notFound")
-        self.server.items = self.held[calendar]
-        found = self.before(method, name, query, headers, body)
-        if method == "PATCH" and found[0] == 200:
-            (told,) = body["attendees"]
-            one = next(e for e in self.held[calendar] if name.endswith(f"/{e['id']}"))
-            own = next(a for a in one["attendees"] if a["email"] == calendar)
-            own["responseStatus"] = told["responseStatus"]
-            one["etag"] = one["etag"][:-1] + '+"'
-        return found
-
-    def book(self, calendar, name, clock="19:00-20:00", day="2027-03-04", **more):
-        """Somebody invites a calendar to an event of theirs."""
-        begins, ends = clock.split("-")
-        begins, ends = (f"{day}T{at}:00-05:00" for at in (begins, ends))
-        one = event(name, start=begins, end=ends, **more)
-        for guest in one["attendees"]:
-            guest["email"] = guest["email"].replace(ROOM, calendar)
-        self.held[calendar].append(one)
-        return one
-
-    @property
-    def answers(self):
-        """Each answer that Google was sent, in order."""
-        return [
-            (
-                name.split("/")[1],
-                name.split("/")[3],
-                body["attendees"][0]["responseStatus"],
-            )
-            for name, _, _, body in self.server.changes
-        ]
-
-
 @pytest.fixture
-def rooms(made_up, credential, settings, monkeypatch):  # noqa: F811
+def rooms(made_up, credential, monkeypatch):  # noqa: F811
     """Two calendars, and the module, on, with its credential."""
-    settings.SYNC_MODULES = ["parishkit.sync.calendar_reservations.manifest.MANIFEST"]
     monkeypatch.setattr(job, "timezone", SimpleNamespace(now=lambda: NOW))
-    CoreSettings.objects.update_or_create(
-        pk=1, defaults={"timezone": "America/New_York"}
-    )
-    stored = json.loads(credential)
-    fields = {"key_json": json.dumps(stored["key"]), "subject": stored["subject"]}
-    name, wrong = credentials.save(
-        "google_service_account", fields, label="Google", actor=ACTOR
-    )
-    assert wrong == {}
-    ModuleState.objects.create(module=NAME, enabled=True)
-    slots.bind(NAME, "google", name, actor=ACTOR)
-    uses = {Use("calendar", HALL), Use("calendar", LIBRARY)}
-    names.register(uses)
-    names.saw(
-        "calendar",
-        {HALL: Found("Parish Hall"), LIBRARY: Found("Library")},
-        asked=NOW.replace(year=2026),
-        complete=False,
-    )
-    return Rooms(made_up)
-
-
-def settings_of(*calendars, domains=("example.org",), most=25):
-    """The module's settings, with these calendars, or both."""
-    calendars = calendars or (HALL, LIBRARY)
-    return {
-        "domains": list(domains),
-        "most_declines": most,
-        "calendars": [
-            {"id": one.split("@")[0], "calendar": one, "conflicts": True}
-            if isinstance(one, str)
-            else one
-            for one in calendars
-        ],
-    }
+    return connected(made_up, credential)
 
 
 def started(document, preview=False, record=""):

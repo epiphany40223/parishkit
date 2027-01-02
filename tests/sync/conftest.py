@@ -146,6 +146,15 @@ def sync_keyring(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_provider_checks(monkeypatch):
+    """Save credentials without asking anybody whether they work. The modules
+    register checks that ask Google; a test of one calls it by itself."""
+    from parishkit.sync.secrets import kinds
+
+    monkeypatch.setattr(kinds, "CHECKS", {})
+
+
+@pytest.fixture(autouse=True)
 def _fresh_log_writer(monkeypatch):
     """Give every test its own log writer, so no test sees another's records.
 

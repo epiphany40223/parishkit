@@ -11,15 +11,20 @@ it has one.
 import dataclasses
 import os
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
+from types import SimpleNamespace
 from typing import NamedTuple
 from unittest.mock import patch
 
+import pytest
 from django.test import TestCase
 
 from parishkit.parishsoft import RosterChoice
 from parishkit.sync import notify, worker
+from parishkit.sync.calendar_reservations import google
+from parishkit.sync.calendar_reservations import job as reservations
 from parishkit.sync.jobs import graph, queue
 from parishkit.sync.jobs.graph import JobKey
 from parishkit.sync.jobs.models import State
@@ -29,10 +34,14 @@ from parishkit.sync.modules.models import ConfigRevision, EntityName, ModuleStat
 from parishkit.sync.modules.references import Use
 from parishkit.sync.parishsoft import data
 
+from . import calendar_rooms as bookings
 from .fake_module import missing as fake
 from .fake_module import parish
 from .planned_jobs import NOW
 from .revisions import plant_revision
+from .test_calendar_decide import NOW as MARCH
+from .test_calendar_google import in_googles_place
+from .test_google_calendar import error, made_up_credential
 
 
 @dataclass(frozen=True)
@@ -50,7 +59,8 @@ class World:
     whatever is asked about it, as for an account without the right to, and
     ``fail`` makes it break down then; neither is asked about ParishSoft, which
     jobs read from a dataset. ``changed`` says for which records anything was
-    changed.
+    changed. ``around`` holds for the whole check, for a service that has to
+    be started and stopped.
 
     ``leave_out`` has the ParishSoft download not ask for one roster, as if the
     rule had been saved while it ran, and ``spoil`` has one name nobody whom
@@ -67,6 +77,7 @@ class World:
     refuse: Callable[[Use], None]
     fail: Callable[[Use], None]
     changed: Callable[[], set[str]]
+    around: Callable[[], AbstractContextManager] = nullcontext
     leave_out: Callable[[Use], None] | None = None
     spoil: Callable[[Use], None] | None = None
     together: Callable[[str], set[str]] | None = None
@@ -193,6 +204,12 @@ def perform(step) -> tuple[int, list[Event], Result]:
 
 
 def check(module: str, world: World) -> None:
+    """Check the module in its world; see ``check_within``."""
+    with world.around():
+        check_within(module, world)
+
+
+def check_within(module: str, world: World) -> None:
     """Take away each thing that ``module`` refers to, one at a time, and
     check for each of its jobs that the rule changes nothing, the others run
     and the step fails. A service that only refuses or breaks down about it
@@ -443,5 +460,66 @@ CHOIRS = World(
     together=lambda record: {"r1", "r2"},
 )
 
+
+class Calendars:
+    """The calendar reservations module's world: a made-up Google with two
+    rooms, and an invitation that waits in each."""
+
+    DOCUMENT = bookings.settings_of()
+
+    @contextmanager
+    def around(self) -> Iterator[None]:
+        """Google's stand-in, the time of its events, and no waits."""
+        with in_googles_place() as server, pytest.MonkeyPatch.context() as patch:
+            patch.setattr(reservations, "timezone", SimpleNamespace(now=lambda: MARCH))
+            patch.setattr(google.time, "sleep", lambda seconds: None)
+            self.rooms = bookings.connected(server, made_up_credential())
+            yield
+
+    def prepare(self) -> None:
+        """One waits in each room, and all is well."""
+        for calendar in (bookings.HALL, bookings.LIBRARY):
+            self.rooms.held[calendar] = []
+            self.rooms.book(calendar, "choir")
+        self.rooms.server.first.clear()
+        self.rooms.server.changes.clear()
+
+    def take_away(self, use: Use) -> None:
+        """Google has no such calendar any more."""
+        del self.rooms.held[use.id]
+
+    def answers_with(self, use: Use, *answer) -> None:
+        """Whatever is asked about the calendar gets this answer."""
+        for asked in ("", "/events", "/events/choir"):
+            self.rooms.server.first[f"calendars/{use.id}{asked}"] = [answer] * 20
+
+    def refuse(self, use: Use) -> None:
+        """The account may not see the calendar."""
+        self.answers_with(use, *error(403, "forbidden"))
+
+    def fail(self, use: Use) -> None:
+        """Google is down when it is asked about the calendar."""
+        self.answers_with(use, 503, "")
+
+    def changed(self) -> set[str]:
+        """The records, which ``settings_of`` names after the calendars."""
+        return {calendar.split("@")[0] for calendar, _, _ in self.rooms.answers}
+
+
+CALENDARS = Calendars()
+
 # By the module's path in ``SYNC_MODULES``. Each module adds its own.
-WORLDS = {f"{fake.HERE}.GROUPS": GROUPS, f"{parish.HERE}.CHOIRS": CHOIRS}
+WORLDS = {
+    f"{fake.HERE}.GROUPS": GROUPS,
+    f"{parish.HERE}.CHOIRS": CHOIRS,
+    "parishkit.sync.calendar_reservations.manifest.MANIFEST": World(
+        documents=(CALENDARS.DOCUMENT,),
+        prepare=CALENDARS.prepare,
+        take_away=CALENDARS.take_away,
+        refuse=CALENDARS.refuse,
+        fail=CALENDARS.fail,
+        changed=CALENDARS.changed,
+        around=CALENDARS.around,
+        one_each="The settings list a calendar once.",
+    ),
+}

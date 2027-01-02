@@ -97,9 +97,12 @@ def test_every_navigation_icon_exists_in_the_sprite():
 
 
 @pytest.mark.django_db
-def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(signed_in):
+def test_the_sidebar_lists_the_groups_with_icons_and_the_current_page(
+    signed_in, settings
+):
     """UI-R-002: the same groups and entries on every page, the current one
     marked; every link carries its sprite icon (aria-hidden) and its label."""
+    settings.SYNC_MODULES = []  # each has an entry of its own
     body = signed_in.get("/logs/").content.decode()
     items = outline(body)
     headings = [text for kind, *rest, text in items if kind == "heading"]

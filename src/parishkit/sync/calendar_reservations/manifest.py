@@ -1,8 +1,4 @@
-"""The module's manifest and its settings.
-
-It isn't in ``SYNC_MODULES`` yet: that comes with a later slice
-(docs/specs/sync/calendar-reservations/tasks.md).
-"""
+"""The module's manifest and its settings."""
 
 import re
 from typing import Annotated

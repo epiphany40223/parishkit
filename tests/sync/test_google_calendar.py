@@ -31,6 +31,11 @@ SIGNED_IN = {"access_token": "made-up-token", "expires_in": 3600}
 
 @pytest.fixture(scope="module")
 def credential():
+    """One for the whole file, as a key takes a while to make."""
+    return made_up_credential()
+
+
+def made_up_credential():
     """A stored credential with a working key, whose file names another
     token address than Google's."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

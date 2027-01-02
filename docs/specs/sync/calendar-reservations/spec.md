@@ -199,6 +199,14 @@ minutes, Sync doesn't see it, and may still accept an invitation for that time.
   console (domain-wide delegation). The CLI tool's full scope stays beside them
   until that tool is off: Google doesn't document whether a wider scope that is
   granted covers a narrower one.
+- **When such a credential is saved,** Sync asks Google for one token, and refuses
+  the save if Google doesn't accept the key or the account. A scope that isn't
+  granted is no reason to refuse: the modules that use this kind of credential need
+  different ones, and the Administrator may grant them later. A Preview and a run
+  say when this module's is missing. No calendar is asked for, and the check ends
+  after 20 seconds.
+- The Administrator's steps are in the
+  [guide](../../../guides/sync-calendar-reservations.md).
 
 ### Asking Google
 
@@ -229,6 +237,8 @@ minutes, Sync doesn't see it, and may still accept an invitation for that time.
   the next run tries.
 - **Limits:** 30 seconds for one request; 2 MB for one page; 20,000 events and 400
   pages for one calendar.
+- **Memory:** on Linux, a run over 18 calendars of 2,000 events each took 8 MB: 3 MB
+  for the module's code and 5 MB for its work (a made-up Google, 2027-01-02).
 - **One calendar alone is left,** with a reason, and the others go on: when Google
   doesn't have it, when the account may only read it, when it holds too much, or
   when any part of its list can't be read. A part of a list is never used, as the

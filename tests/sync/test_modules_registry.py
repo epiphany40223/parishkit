@@ -484,10 +484,9 @@ def test_only_manifests_are_accepted():
         check(object())
 
 
-def test_no_modules_by_default(settings):
-    """Base settings install none; each module's own issue adds its line."""
-    assert settings.SYNC_MODULES == []
-    assert registry.all() == []
+def test_the_modules_that_sync_has(settings):
+    """Each module's own issue adds its line to the base settings."""
+    assert [one.name for one in registry.all()] == ["calendar-reservations"]
     with pytest.raises(registry.UnknownModule):
         registry.get("fake-module")
 

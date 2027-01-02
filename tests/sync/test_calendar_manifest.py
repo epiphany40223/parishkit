@@ -1,7 +1,4 @@
-"""The calendar reservations module's settings and their forms (#2223).
-
-``SYNC_MODULES`` doesn't list the module yet, so the tests do.
-"""
+"""The calendar reservations module's settings and their forms (#2223)."""
 
 import pytest
 from pydantic import ValidationError

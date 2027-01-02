@@ -87,11 +87,15 @@ INSTALLED_APPS = [
     "parishkit.sync.jobs",
     # The log table and its handler (see the logging spec).
     "parishkit.sync.logbook",
+    # The modules that have something to register as Sync starts.
+    "parishkit.sync.calendar_reservations",
 ]
 
 # The installed modules: dotted paths of their Manifest objects (modules
 # spec, Manifest). Each module's own issue adds its line.
-SYNC_MODULES: list[str] = []
+SYNC_MODULES: list[str] = [
+    "parishkit.sync.calendar_reservations.manifest.MANIFEST",
+]
 
 MIDDLEWARE = [
     # First: everything after it reads the scheme, host and client address.

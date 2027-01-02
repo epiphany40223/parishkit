@@ -5,11 +5,16 @@ that stands in its place: it keeps events, gives them in pages, and records
 every change that it is asked for. Any other address fails the test.
 """
 
+import base64
 import json
 import logging
+import os
+import subprocess
+import sys
 import threading
 import time
 import traceback
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,11 +23,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import requests
+from django.apps import apps
 
 from parishkit.sync.calendar_reservations import google as client
 from parishkit.sync.calendar_reservations.google import Gone, Google, Sent, Unusable
 from parishkit.sync.modules import bounded, google_calendar
 from parishkit.sync.modules.lookups import Failed
+from parishkit.sync.secrets import kinds
 
 from .test_calendar_decide import ROOM, raw
 from .test_google_calendar import PRIVATE, credential, error  # noqa: F401
@@ -107,18 +114,27 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture(autouse=True)
-def made_up(monkeypatch):
+def made_up():
     """Google's stand-in, for the whole test."""
-    with MadeUp() as server:
+    with in_googles_place() as server:
+        yield server
+
+
+@contextmanager
+def in_googles_place():
+    """Run a ``MadeUp`` that everything asks instead of Google."""
+    with MadeUp() as server, pytest.MonkeyPatch.context() as patch:
         thread = threading.Thread(target=server.serve_forever, args=(0.01,))
         thread.start()
-        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-        monkeypatch.setattr(bounded, "SCHEMES", ("https", "http"))
-        monkeypatch.setattr(google_calendar, "TOKEN", f"{server.address}/token")
-        monkeypatch.setattr(google_calendar, "API", f"{server.address}/calendar")
-        yield server
-        server.shutdown()
-        thread.join(5)
+        patch.setenv("NO_PROXY", "127.0.0.1")
+        patch.setattr(bounded, "SCHEMES", ("https", "http"))
+        patch.setattr(google_calendar, "TOKEN", f"{server.address}/token")
+        patch.setattr(google_calendar, "API", f"{server.address}/calendar")
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join(5)
 
 
 @pytest.fixture(autouse=True)
@@ -162,6 +178,75 @@ def send(google, one, accept=True, seconds=300):
 def names(made_up, method="GET"):
     """The addresses asked with this method, in order."""
     return [name for how, name, *_ in made_up.asked if how == method]
+
+
+# ---- The check of a credential -----------------------------------------------
+
+
+@pytest.fixture
+def checked(credential):  # noqa: F811
+    """Checks the credential, as the module registers it when Sync starts."""
+    apps.get_app_config("sync_calendar_reservations").ready()
+    return lambda: kinds.run_check("google_service_account", credential)
+
+
+def test_a_credential_is_checked_with_a_token_alone(checked, made_up):
+    """For the account that it names. No calendar is asked for."""
+    assert checked() is True
+    ((how, name, _, body),) = made_up.asked
+    assert (how, name) == ("POST", "token")
+    claims = parse_qs(body)["assertion"][0].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(claims + "=="))
+    assert claims["sub"] == "admin@example.org"
+
+
+def test_a_scope_that_is_missing_is_no_fault_of_the_credential(checked, made_up):
+    """Another module may need it for something else, or it is granted later."""
+    made_up.first["token"] = [(401, {"error": "unauthorized_client"})]
+    assert checked() is True
+
+
+@pytest.mark.parametrize(
+    "answer, words",
+    [
+        ((400, {"error": "invalid_grant"}), google_calendar.REFUSED),
+        ((503, PRIVATE), google_calendar.BUSY),
+        ((200, PRIVATE), google_calendar.UNCLEAR),
+    ],
+)
+def test_a_credential_that_fails_is_told_in_syncs_words(
+    checked, made_up, caplog, answer, words
+):
+    """The form shows them, and nothing of what Google said or of the key."""
+    made_up.first["token"] = [answer] * 5  # the client library asks again
+    with caplog.at_level(logging.DEBUG), pytest.raises(kinds.CheckFailed) as caught:
+        checked()
+    assert str(caught.value) == words
+    said = "".join(traceback.format_exception(caught.value)) + caplog.text
+    assert PRIVATE not in said and "admin@example.org" not in said
+
+
+def test_the_check_ends_in_time(checked, made_up, monkeypatch):
+    """A person waits for the page."""
+    monkeypatch.setattr(client, "CHECKING", 0)
+    with pytest.raises(kinds.CheckFailed, match="Try again in a few minutes"):
+        checked()
+
+
+def test_the_portal_starts_without_the_client_library():
+    """google-auth comes with the first check, as the server is small."""
+    code = (
+        "import django, sys; django.setup(); "
+        "print(any(name.startswith('google') for name in sys.modules))"
+    )
+    env = {**os.environ, "DJANGO_SETTINGS_MODULE": "parishkit.sync.settings.test"}
+    done = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True
+    )
+    assert done.stdout.strip() == "False", done.stderr
+
+
+# ---- Reading -----------------------------------------------------------------
 
 
 def test_events_come_from_every_page(google, made_up):

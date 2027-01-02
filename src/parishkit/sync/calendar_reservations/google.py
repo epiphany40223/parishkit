@@ -33,6 +33,7 @@ from parishkit.sync.modules import google_calendar
 from parishkit.sync.modules.bounded import Reply
 from parishkit.sync.modules.google_calendar import content, fault, reasons
 from parishkit.sync.modules.lookups import Failed, TimedOut, quiet
+from parishkit.sync.secrets.kinds import CheckFailed
 
 from .decide import LOOK_BACK
 from .events import WAITING, Event, read
@@ -92,6 +93,26 @@ MAY_NOT_ANSWER = (
 )
 TOO_MANY = f"It has more than {MOST_EVENTS:,} events in the time that Sync looks at."
 BAD_LIST = "Google's list of its events can't be read."
+
+
+CHECKING = 20  # seconds for the check of a credential, while a person waits
+
+
+def check(credential: str) -> None:
+    """Whether Google accepts the credential's key and account. Raises
+    ``CheckFailed`` if not, with words for the person who saves it.
+
+    A scope that isn't granted is no fault of it: modules that need others use
+    this kind of credential too, and it may be granted later. A Preview and a
+    run say when this module's is missing."""
+    try:
+        with quiet(), google_calendar.Session(time.monotonic() + CHECKING) as session:
+            google_calendar.token(session, credential, SCOPES, NO_GRANT)
+    except TimedOut:
+        raise CheckFailed(google_calendar.BUSY) from None
+    except Failed as error:
+        if error.words != NO_GRANT:
+            raise CheckFailed(error.words) from None
 
 
 class Unusable(Exception):
