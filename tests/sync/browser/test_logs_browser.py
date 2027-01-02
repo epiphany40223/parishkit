@@ -20,7 +20,7 @@ from django.utils import timezone
 from playwright.sync_api import expect
 
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.logbook import pages, search
+from parishkit.sync.logbook import search
 from parishkit.sync.logbook.models import LogRecord
 
 from ..planned_jobs import DOWNLOAD, GROUPS
@@ -46,6 +46,7 @@ SKIPPED = (
     "That time doesn't exist here: the clocks went forward. "
     "Choose a time outside the change."
 )
+REFUSED = "The filters weren't applied: fix the problem marked above."
 
 
 def log(message="m", *, ago=timedelta(minutes=1), level=20, **kw):
@@ -82,6 +83,12 @@ def wait_until_held(page, held, count=1):
     while len(held) < count:
         assert time.monotonic() < deadline, "the held request never arrived"
         page.wait_for_timeout(50)
+
+
+def more_filters(page):
+    """Open More filters, where the less-used fields are."""
+    page.locator("#lf-more-toggle").click()
+    expect(page.locator("#lf-more")).to_be_visible()
 
 
 def no_sideways_scroll(page) -> bool:
@@ -186,7 +193,7 @@ def test_filters_survive_a_reload_with_the_custom_range_in_local_time(
 def test_a_time_the_clocks_skipped_is_refused_at_its_field(browser_engine, app):
     """UI-R-015, UI-R-018: in New York, 2026-03-08T02:30 never happens (the
     clocks go from 02:00 to 03:00). Apply sends nothing: From is marked,
-    with the reason on its line, Apply's line says why, and focus goes to
+    with the reason on its line, the bar's line says why, and focus goes to
     From. Editing clears the mark. 2026-11-01T01:30 happens twice (the
     clocks go back from 02:00 to 01:00): the earlier one, EDT, is sent."""
     context = browser_engine.new_context(
@@ -209,7 +216,7 @@ def test_a_time_the_clocks_skipped_is_refused_at_its_field(browser_engine, app):
         expect(page.locator("#lf-from-error")).to_have_text(SKIPPED)
         expect(start).to_have_attribute("aria-invalid", "true")
         expect(start).to_be_focused()
-        expect(page.locator("#lf-status")).to_have_text(pages.REFUSED)
+        expect(page.locator("#lf-status")).to_have_text(REFUSED)
         expect(end).not_to_have_attribute("aria-invalid", "true")
         assert sent == []
         start.fill("2026-11-01T01:30")
@@ -282,6 +289,7 @@ def test_an_edited_end_follows_the_typed_time_rules(browser_engine, app):
         visit(page, app.url(came))
         start = page.locator("#lf-from")
         expect(start).to_have_value("2026-11-01T01:30")
+        more_filters(page)
         start.fill("2026-11-01T01:31")
         start.fill("2026-11-01T01:30")
         with page.expect_request(lambda r: "range=custom" in r.url) as request:
@@ -377,9 +385,9 @@ def test_clear_filters_reason_is_sync_js_s(page, app):
 
 
 def test_a_refused_apply_moves_no_filter_or_button(page, app):
-    """UI-R-011: the error summary sits under Apply and Clear, so neither a
-    refused Apply nor the good retry that takes the summary away moves
-    them or any filter; the field's message stays beside it (UI-R-015)."""
+    """UI-R-011: the error summary sits under the bar's line, so neither a
+    refused Apply nor the good retry that takes the summary away moves the
+    buttons or any filter; Search's message is on that line (UI-R-015)."""
     log("lectors added")
     visit(page, app.url("/logs/"))
     apply, status = page.locator("#lf-apply"), page.locator("#lf-status")
@@ -403,8 +411,9 @@ def test_a_refused_apply_moves_no_filter_or_button(page, app):
 
 def test_a_search_syntax_message_shows_beside_the_search_box(page, app):
     """UI-R-015: a refused Apply marks the search field, puts the message
-    on its line and focuses the summary; the results stay those of the
-    last filters that worked, and editing the field clears its mark."""
+    on the bar's line, which says nothing else then, and focuses the
+    summary; the results stay those of the last filters that worked, and
+    editing the field clears its mark."""
     log("lectors added")
     visit(page, app.url("/logs/"))
     search_box = page.locator("#lf-q")
@@ -413,7 +422,10 @@ def test_a_search_syntax_message_shows_beside_the_search_box(page, app):
     expect(page.locator("#lf-q-error")).to_have_text(search.UNBALANCED)
     expect(search_box).to_have_attribute("aria-invalid", "true")
     expect(page.locator(".error-summary")).to_be_focused()
-    expect(page.locator("#lf-status")).to_contain_text("The filters weren't applied")
+    expect(page.locator(".error-summary")).to_contain_text(
+        "The filters weren't applied"
+    )
+    expect(page.locator("#lf-status")).to_have_text("")
     assert messages(page) == ["lectors added"]
     assert page.url == app.url("/logs/?range=24h&level=info")
     search_box.fill("lectors")
@@ -428,6 +440,7 @@ def test_step_lists_the_steps_of_the_run_that_was_applied(page, app, planned):
     visit(page, app.url("/logs/"))
     step, help_line = page.locator("#lf-step"), page.locator("#lf-step-help")
     expect(help_line).to_have_text("Enter a run first.")
+    more_filters(page)
     page.locator("#lf-run").fill(str(run.pk))
     expect(help_line).to_have_text("Apply the run first.")
     expect(step.locator("option")).to_have_text(["Any step"])
@@ -500,9 +513,14 @@ def test_newer_records_adds_rows_at_the_top(page, app):
     log("third")
     newer = page.locator("#logs-newer")
     newer.click()
-    expect(page.locator("#logs-newer-status")).to_have_text("Added 2 newer records.")
+    expect(page.locator("#logs-newer-status")).to_have_text(
+        "2 newer records added at the top."
+    )
     assert messages(page) == ["third", "second", "first"]
     expect(page.locator("[data-count-line]")).to_have_text("Showing 1–3 of 3 records")
+    expect(page.locator(".logs-summary")).to_have_text(
+        "3 records in the last 24 hours showing 1–3"
+    )
     expect(newer).to_be_focused()
     newer.click()
     expect(page.locator("#logs-newer-status")).to_have_text("No newer records.")
@@ -592,7 +610,7 @@ def test_a_page_request_out_holds_every_other_viewer_control(page, app):
         "Showing 26–30 of 30 records"
     )
     assert "before=" in page.url and "size=25" in page.url
-    for name in HELD[:3]:
+    for name in (*HELD[:3], HELD[4]):  # Newer records is for the first page
         assert not page.locator(name).evaluate("el => el.inert"), name
 
 
@@ -611,19 +629,23 @@ def test_a_read_out_holds_the_viewer(page, app, read):
     page.locator("#logs-newer" if read == "newer" else "#logs-export-csv").click()
     wait_until_held(page, held)
     assert page.locator("#lf-apply").evaluate("el => el.inert")
+    assert page.locator("#logs-export-jsonl").evaluate("el => el.inert")
     page.evaluate(SUBMIT, "lf-form")
     page.locator("#lf-q").press("Enter")
     page.wait_for_timeout(300)
     assert [url for url in sent if "after=" not in url] == []
     if read == "newer":
         held[0].continue_()
-        expect(page.locator("#logs-newer-status")).to_have_text("Added 1 newer record.")
+        expect(page.locator("#logs-newer-status")).to_have_text(
+            "1 newer record added at the top."
+        )
         assert messages(page) == ["second", "first"]
     else:
         with page.expect_download():
             held[0].continue_()
         expect(page.locator("#logs-export-status")).to_contain_text("Export ready")
-    assert not page.locator("#lf-apply").evaluate("el => el.inert")
+    for name in ("#lf-apply", "#logs-export-csv", "#logs-export-jsonl"):
+        assert not page.locator(name).evaluate("el => el.inert"), name
 
 
 # The focused element, named: its id, else its tag.
@@ -729,8 +751,7 @@ def test_an_export_downloads_with_its_ready_message(page, app):
     name = download.value.suggested_filename
     assert re.fullmatch(r"sync-logs-\d{4}-\d\d-\d\d\.csv", name)
     expect(page.locator("#logs-export-status")).to_have_text(
-        f"Export ready: {name}, 2 records. Your browser is saving it. "
-        "The export is recorded in Audit."
+        f"Export ready: {name}, 2 records. Recorded in Audit."
     )
     with page.expect_download() as download:
         page.locator("#logs-export-jsonl").click()
@@ -748,7 +769,7 @@ def test_an_export_in_an_unknown_time_zone_says_so(page, app):
     with page.expect_download():
         page.locator("#logs-export-csv").click()
     expect(page.locator("#logs-export-status")).to_contain_text(
-        "The export is recorded in Audit. The file's date is in UTC, as Sync "
+        "Recorded in Audit. The file's date is in UTC, as Sync "
         "doesn't know the saved time zone. Choose the time zone again in Settings."
     )
 
@@ -834,6 +855,21 @@ def custom_range(page):
     expect(page.locator("#lf-from")).not_to_have_attribute("aria-disabled", "true")
 
 
+def search_help(page):
+    """Search's help open, over the page."""
+    page.locator("#lf-q-tip").click()
+    expect(page.locator("#lf-q-help")).to_be_visible()
+
+
+def more_refused(page):
+    """A refused Apply with an error in More filters, which it opened."""
+    more_filters(page)
+    page.locator("#lf-run").fill("abc")
+    page.locator("#lf-more-toggle").click()
+    page.locator("#lf-apply").click()
+    expect(page.locator("#lf-run-error")).to_be_visible()
+
+
 def refuse_settings(page):
     """Settings' Logs section with a refused value."""
     page.locator("#s-log-age").fill("0")
@@ -849,7 +885,11 @@ STATES = {
     "logs-custom": ("/logs/", custom_range),
     "logs-export-ready": ("/logs/", export_ready),
     "logs-empty": ("/logs/?level=error", None),
+    "logs-filtered": ("/logs/?run=42&module=core", more_filters),
+    "logs-more-refused": ("/logs/", more_refused),
+    "logs-help": ("/logs/", search_help),
     "audit": ("/audit/", expand_first_row),
+    "audit-more": ("/audit/", more_filters),
     "settings-logs-refused": ("/settings/logs/", refuse_settings),
 }
 
@@ -931,6 +971,7 @@ def test_apply_out_when_the_page_comes_back_says_so_once(page, app):
     fields' and Clear's reasons are as their values say."""
     log("an info")
     visit(page, app.url("/logs/"))
+    more_filters(page)
     held = []
     page.route(
         "**/logs/**",

@@ -4,8 +4,11 @@ Sync UI spec, "Logs and Audit"; the prototype is ``prototypes/logs.html``.
 Everything the page shows comes from ``query`` (filters, keyset pages and
 the tail) and ``views`` (the exports), so the page and its address agree.
 
-* **The viewer region** (``VIEWER``) holds the filters, the results, the
-  pager and the exports. Apply filters, Clear filters, Previous, Next and
+* **The heading** says how long the records are kept, and has the exports
+  (#2517, results first). It is no part of the region below: the exports take
+  the results' filters from it (``logs.js``).
+* **The viewer region** (``VIEWER``) holds the filter bar, the results and
+  the pager. Apply filters, Clear filters, Previous, Next and
   Rows per page are GET forms the in-place helper (``sync.js``,
   ``submitInPlace``) sends with the region header (UI-R-010); the answer
   is the region again, and ``logs.js`` writes its ``data-query`` into the
@@ -38,6 +41,7 @@ from django.views.decorators.http import require_safe
 from parishkit.sync import inplace
 from parishkit.sync.accounts.models import AllowlistEntry
 from parishkit.sync.core.models import MIB, CoreSettings
+from parishkit.sync.jobs import schedule
 from parishkit.sync.modules import registry
 from parishkit.sync.modules.manifest import ManifestError
 
@@ -64,12 +68,26 @@ FIELDS = {
     "q": ("lf-q", "Search"),
     "size": ("logs-size", "Rows per page"),
 }
+# The filters in More filters' band; From and To count as one there.
+IN_BAND = ("from", "to", "module", "job", "run", "step")
+COUNTED = {LOGS: ("module", "job", "run", "step"), AUDIT: ("module",)}
+# The filters that the line above the table names; any other is "matching".
+NAMED = ("module", "run")
+# The time range in that line.
+WITHIN = {
+    "all": "in everything kept",
+    "1h": "in the last hour",
+    "24h": "in the last 24 hours",
+    "7d": "in the last 7 days",
+    "30d": "in the last 30 days",
+    query.CUSTOM: "in the custom range",
+}
 RANGES = (
     ("1h", "Last hour"),
     ("24h", "Last 24 hours"),
     ("7d", "Last 7 days"),
     ("30d", "Last 30 days"),
-    ("all", "Everything kept"),
+    ("all", "Everything"),  # the page's heading says how long that is
     (query.CUSTOM, "Custom range"),
 )
 # DEBUG records are never stored, so "Debug and above" is offered only when
@@ -90,7 +108,6 @@ LEVEL_WORDS = (
 )
 # An audit outcome's word and icon; any other outcome is its own word.
 OUTCOMES = {"ok": ("Succeeded", "ok"), "refused": ("Refused", "error")}
-REFUSED = "The filters weren't applied: fix the problem marked above."
 PAGE_INTRO = {
     LOGS: "What Sync did, newest first, in your time zone.",
     AUDIT: "Who did what in Sync, newest first, in your time zone.",
@@ -178,9 +195,11 @@ def viewer(request, kind: str):
         context,
         regions=REGIONS,
         # A refused Apply is an error for the helper's status line; a page
-        # load shows the marks with the page itself (never a 400 page).
+        # load shows the marks with the page itself (never a 400 page). Its
+        # summary, which takes focus, says so; the line under the bar is left
+        # to Search's own error.
         status=400 if errors and region else 200,
-        status_text=REFUSED if errors else context["showing"] + ".",
+        status_text=None if errors else context["showing"] + ".",
     )
 
 
@@ -212,10 +231,20 @@ def newer(request):
     }
     words = None
     if rows and not more:
-        words = f"Added {count_words(len(rows), 'newer record')}."
+        words = f"{count_words(len(rows), 'newer record')} added at the top."
     return inplace.respond(
         request, TEMPLATE, context, regions=REGIONS, status_text=words
     )
+
+
+def zone_known(settings) -> bool:
+    """Whether an export's line stays short: it says more when its date is in
+    UTC (views.UNKNOWN_ZONE), and the page then keeps room for that."""
+    try:
+        schedule.zone(settings.zone)
+    except schedule.UnknownZone:
+        return False
+    return True
 
 
 def page_context(request, kind, applied, shown, found, errors) -> dict:
@@ -230,16 +259,21 @@ def page_context(request, kind, applied, shown, found, errors) -> dict:
         rows = [log_row(row, labels) for row in rows]
     else:
         rows = [audit_row(row, labels) for row in rows]
-    count = found.count
     steps, run_found = labels.step_choices(applied.run, applied.step)
+    form = form_values(request, applied)
     return {
         "title": "Logs" if kind == LOGS else "Audit",
         "current": kind,
         "kind": kind,
         "intro": PAGE_INTRO[kind],
-        "retention": retention_words(kind, settings),
+        "kept": kept_words(kind, settings),
         "page_url": page_url,
-        "form": form_values(request, applied),
+        "form": form,
+        # How many filters are set in More filters' band, a custom range
+        # counting as one, and whether one in it is in error: it then opens.
+        "more_set": (form["range"] == query.CUSTOM)
+        + sum(bool(form[name].strip()) for name in COUNTED[kind]),
+        "more_open": not errors.keys().isdisjoint(IN_BAND),
         "errors": errors,
         "summary": [
             {"id": FIELDS[name][0], "text": f"{FIELDS[name][1]}: {text}"}
@@ -255,12 +289,7 @@ def page_context(request, kind, applied, shown, found, errors) -> dict:
         # nothing in error; logs.js adds the fields' edits (data-default).
         "at_defaults": not errors and applied.to_query() == default.to_query(),
         "defaults": default,
-        "ranges": [
-            (value, f"{text} ({age_words(max_age(kind, settings))})")
-            if value == "all"
-            else (value, text)
-            for value, text in RANGES
-        ],
+        "ranges": RANGES,
         "levels": [
             choice
             for choice in LEVEL_CHOICES
@@ -276,14 +305,17 @@ def page_context(request, kind, applied, shown, found, errors) -> dict:
         "rows": rows,
         "page": found,
         "empty": not rows and not query.model(kind).objects.exists(),
-        "export_words": f"{count_words(count, 'record')} to export",
+        "results": results_words(shown, found, labels),
         "showing": showing_words(found),
+        # The results' filters, which the exports send (logs.js).
+        "filters": shown.to_query(),
         "pairs": pairs,
         "size_pairs": [(k, v) for k, v in pairs if k != "size"],
         "exports": [
-            (fmt, label, f"{reverse(f'sync:{kind}-export-{fmt}')}?{shown.to_query()}")
+            (fmt, label, reverse(f"sync:{kind}-export-{fmt}"))
             for fmt, label in (("csv", "Export CSV"), ("jsonl", "Export JSON Lines"))
         ],
+        "zone_known": zone_known(settings),
         "first_page": found.start <= 1,
         "newest": rows[0]["id"] if rows and found.start <= 1 else 0,
         "newer_url": f"{page_url}?{shown.to_query()}",
@@ -474,6 +506,36 @@ def showing_words(found: query.Page) -> str:
     )
 
 
+def results_words(shown: Filters, found: query.Page, labels: Labels) -> dict[str, str]:
+    """The line above the table, in the parts that Newer records changes and
+    the one it doesn't: "3,214 records" "of run 42 from Google Groups in the
+    last 24 hours" "showing 1–50".
+
+    It names the run and the module if the results are of one, and the time
+    range, except for all that is kept of a run. The other filters stand in the
+    bar and in More filters: if one is set, the records are "matching" ones, as
+    there are more of the rest."""
+    default = Filters(kind=shown.kind)
+    others = [name for name in query.KIND_FIELDS[shown.kind] if name not in NAMED]
+    matching = shown.match or any(
+        getattr(shown, name) != getattr(default, name) for name in others
+    )
+    noun = "matching record" if matching else "record"
+    about = []
+    if shown.run:
+        about.append(f"of run {shown.run}")
+    if shown.module:
+        about.append(f"from {labels.module(shown.module)}")
+    if not (shown.run and shown.range == "all"):
+        about.append(WITHIN[shown.range])
+    return {
+        "noun": noun,
+        "count": count_words(found.count, noun) if found.count else f"No {noun}s",
+        "about": " ".join(about),
+        "showing": f"showing {found.start:,}–{found.end:,}" if found.count else "",
+    }
+
+
 def max_age(kind: str, settings: CoreSettings) -> int:
     """How many days ``kind``'s records are kept."""
     return settings.log_max_age_days if kind == LOGS else settings.audit_max_age_days
@@ -494,16 +556,10 @@ def size_words(size: int) -> str:
     return f"{size // MIB:,} MB"
 
 
-def retention_words(kind: str, settings: CoreSettings) -> str:
-    """The page's retention line (logging spec, Retention)."""
+def kept_words(kind: str, settings: CoreSettings) -> str:
+    """How long the page's records are kept (logging spec, Retention)."""
+    age = age_words(max_age(kind, settings))
     if kind == LOGS:
-        age = age_words(settings.log_max_age_days)
         size = size_words(settings.log_size_cap_bytes)
-        return (
-            f"Logs older than {age} are deleted, or sooner if Sync's data "
-            f"reaches {size}."
-        )
-    return (
-        f"Audit records are kept for {age_words(settings.audit_max_age_days)}. "
-        "Only that limit removes them; nobody can edit or delete them."
-    )
+        return f"Kept {age}, or less once Sync's data reaches {size}."
+    return f"Kept {age}; nothing else removes them, and nobody can edit or delete them."

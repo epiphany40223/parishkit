@@ -1,23 +1,65 @@
 {% load static %}{% comment %}
 The Logs and Audit viewer region (logbook.pages; prototype logs.html). Every
-control here is a GET form the in-place helper sends with this region's id
-(UI-R-010): Apply filters, Clear filters, Previous, Next and Rows per page.
-Each form carries the filters the results use (``pairs``), so the pager
-never applies an edit made in the filter form without Apply. The hidden
-data-logs-state element holds the address logs.js writes back
-(history.replaceState) and the numbers Newer records updates.
-{% endcomment %}<div hidden data-logs-state data-query="{{ address }}" data-start="{{ page.start }}" data-end="{{ page.end }}" data-count="{{ page.count }}"></div>
-<form class="panel logs-filters" id="lf-form" method="get" action="{{ page_url }}" novalidate autocomplete="off" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…" data-inplace-hold-fields aria-labelledby="lf-h">
-  <div class="panel-header"><h2 id="lf-h"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-filter"/></svg> Filters</h2></div>
-  <div class="panel-body">
-    <div class="logs-filter-grid">
-      <div class="field">
-        <label class="label" for="lf-range">Time range</label>
-        <select class="select" id="lf-range" name="range" data-range data-default="{{ defaults.range }}" aria-describedby="lf-range-error"{% if errors.range %} aria-invalid="true"{% endif %}>
-          {% for value, text in ranges %}<option value="{{ value }}"{% if value == form.range %} selected{% endif %}>{{ text }}</option>{% endfor %}
-        </select>
-        {% include "sync/logs_field_error.html" with id="lf-range" message=errors.range %}
+control here but More filters, the search help and Newer records is part of a
+GET form the in-place helper sends with this region's id (UI-R-010): Apply
+filters, Clear filters, Previous, Next and Rows per page. Each form carries
+the filters the results use (``pairs``), so the pager never applies an edit
+made in the filter form without Apply. The hidden data-logs-state element
+holds the address logs.js writes back (history.replaceState), the results'
+filters, which the exports send, and the numbers Newer records updates.
+{% endcomment %}<div hidden data-logs-state data-query="{{ address }}" data-filters="{{ filters }}" data-start="{{ page.start }}" data-end="{{ page.end }}" data-count="{{ page.count }}"></div>
+{% comment %}The filter bar: Search, Time range and Level (Audit: Actor) in one
+row, the rest in a band that More filters opens below it.{% endcomment %}
+<form class="logs-bar" id="lf-form" method="get" action="{{ page_url }}" role="search" aria-label="{% if kind == "logs" %}Filter logs{% else %}Filter audit records{% endif %}" novalidate autocomplete="off" data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…" data-inplace-hold-fields>
+  <div class="logs-bar-row">
+    <div class="logs-bar-field logs-bar-search">
+      <label class="label" for="lf-q">Search</label>
+      <div class="logs-search-line">
+        <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input" id="lf-q" name="q" type="search" placeholder="{% if kind == "logs" %}Group, member or message{% else %}Action, item or address{% endif %}" value="{{ form.q }}" data-default="" aria-describedby="lf-q-help lf-q-error"{% if errors.q %} aria-invalid="true"{% endif %}></div>
+        <button class="tip-toggle" id="lf-q-tip" type="button" data-tip-toggle aria-expanded="false" aria-controls="lf-q-help" aria-label="How search works" title="How search works"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg></button><p class="tip-note" id="lf-q-help" hidden>Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
       </div>
+    </div>
+    <div class="logs-bar-field">
+      <label class="label" for="lf-range">Time range</label>
+      <select class="select" id="lf-range" name="range" data-range data-default="{{ defaults.range }}" aria-describedby="lf-range-error"{% if errors.range %} aria-invalid="true"{% endif %}>
+        {% for value, text in ranges %}<option value="{{ value }}"{% if value == form.range %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+      {% if errors.range %}{% include "sync/logs_field_error.html" with id="lf-range" message=errors.range %}{% endif %}
+    </div>
+    {% if kind == "logs" %}
+    <div class="logs-bar-field">
+      <label class="label" for="lf-level">Level</label>
+      <select class="select" id="lf-level" name="level" data-default="{{ defaults.level }}" aria-describedby="lf-level-error"{% if errors.level %} aria-invalid="true"{% endif %}>
+        {% for value, text in levels %}<option value="{{ value }}"{% if value == form.level %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+      {% if errors.level %}{% include "sync/logs_field_error.html" with id="lf-level" message=errors.level %}{% endif %}
+    </div>
+    {% else %}
+    <div class="logs-bar-field">
+      <label class="label" for="lf-actor">Actor</label>
+      <select class="select" id="lf-actor" name="actor" data-default="">
+        {% for value, text in actors %}<option value="{{ value }}"{% if value == form.actor %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% comment %}Clear is unavailable while what is shown is the defaults
+    (data-at-defaults) and every field still holds its default
+    (data-default); logs.js re-checks as the fields are edited (UI-R-013),
+    through sync.js's prerequisite reason, said on Clear's description
+    while it holds (data-reason-line). More filters is last, so the band it
+    opens follows it in focus order as well as on screen.{% endcomment %}
+    <div class="logs-bar-actions">
+      <button class="btn btn-primary logs-apply" id="lf-apply" type="submit" data-inplace-status="lf-status">Apply<span class="visually-hidden"> filters</span></button>
+      <button class="btn btn-quiet logs-clear" id="lf-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status" aria-describedby="lf-clear-reason-reason" data-reason-prerequisite="Filters are at their defaults."{% if at_defaults %} data-at-defaults aria-disabled="true" data-unavailable="prerequisite" data-reason-line="lf-clear-reason"{% endif %}>Clear<span class="visually-hidden"> filters</span></button>
+      <button class="btn logs-more-toggle" id="lf-more-toggle" type="button" aria-expanded="{% if more_open %}true{% else %}false{% endif %}" aria-controls="lf-more"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-filter"/></svg><span>More<span class="logs-more-word"> filters</span></span><span class="logs-more-count" data-more-count aria-hidden="true">{% if more_set %}{{ more_set }}{% endif %}</span><span class="visually-hidden" data-more-words>{% if more_set %} ({{ more_set }} set){% endif %}</span></button>
+    </div>
+  </div>
+  {% comment %}More filters' band: open as the page is served only when a field
+  in it is in error; else logs.js opens it, and keeps it open over an answer.
+  A field that counts for the button is marked data-more-field; a custom
+  range counts as one.{% endcomment %}
+  <div class="logs-more" id="lf-more" role="group" aria-label="More filters"{% if not more_open %} hidden{% endif %}>
+    <div class="logs-filter-grid">
       {% comment %}From and To stay in place, unavailable with their reason, unless
       the range is custom (UI-R-014, UI-R-011: hiding them would move the
       fields after them). The person types local time; logs.js writes it,
@@ -38,91 +80,59 @@ data-logs-state element holds the address logs.js writes back
         <p class="help" id="lf-to-help" data-hint="For a custom range." data-line-parts><span class="status-words"><span id="lf-to-help-outcome" data-line-part="outcome" role="status">For a custom range.</span><span id="lf-to-help-reason" data-line-part="reason"></span></span></p>
         {% include "sync/logs_field_error.html" with id="lf-to" message=errors.to %}
       </div>
-      {% if kind == "logs" %}
-      <div class="field">
-        <label class="label" for="lf-level">Level</label>
-        <select class="select" id="lf-level" name="level" data-default="{{ defaults.level }}" aria-describedby="lf-level-error"{% if errors.level %} aria-invalid="true"{% endif %}>
-          {% for value, text in levels %}<option value="{{ value }}"{% if value == form.level %} selected{% endif %}>{{ text }}</option>{% endfor %}
-        </select>
-        {% include "sync/logs_field_error.html" with id="lf-level" message=errors.level %}
-      </div>
-      {% else %}
-      <div class="field">
-        <label class="label" for="lf-actor">Actor</label>
-        <select class="select" id="lf-actor" name="actor" data-default="">
-          {% for value, text in actors %}<option value="{{ value }}"{% if value == form.actor %} selected{% endif %}>{{ text }}</option>{% endfor %}
-        </select>
-      </div>
-      {% endif %}
       <div class="field">
         <label class="label" for="lf-module">Module</label>
-        <select class="select" id="lf-module" name="module" data-default="">
+        <select class="select" id="lf-module" name="module" data-more-field data-default="">
           {% for value, text in modules %}<option value="{{ value }}"{% if value == form.module %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
       </div>
       {% if kind == "logs" %}
       <div class="field">
         <label class="label" for="lf-job">Job</label>
-        <select class="select" id="lf-job" name="job" data-default="">
+        <select class="select" id="lf-job" name="job" data-more-field data-default="">
           <option value=""{% if not form.job %} selected{% endif %}>All jobs</option>
           {% for title, jobs in jobs %}<optgroup label="{{ title }}">{% for value, text in jobs %}<option value="{{ value }}"{% if value == form.job %} selected{% endif %}>{{ text }}</option>{% endfor %}</optgroup>{% endfor %}
         </select>
       </div>
       <div class="field">
         <label class="label" for="lf-run">Run</label>
-        <input class="input" id="lf-run" name="run" type="text" inputmode="numeric" placeholder="Any run" value="{{ form.run }}" data-run data-default="" aria-describedby="lf-run-error"{% if errors.run %} aria-invalid="true"{% endif %}>
+        <input class="input" id="lf-run" name="run" type="text" inputmode="numeric" placeholder="Any run" value="{{ form.run }}" data-run data-more-field data-default="" aria-describedby="lf-run-error"{% if errors.run %} aria-invalid="true"{% endif %}>
         {% include "sync/logs_field_error.html" with id="lf-run" message=errors.run %}
       </div>
       {% comment %}Step lists the steps of the run that was applied, whose
       number ``data-step`` holds; logs.js empties it as the run is edited.{% endcomment %}
       <div class="field">
         <label class="label" for="lf-step">Step</label>
-        <select class="select" id="lf-step" name="step" data-step="{{ form.run.strip }}" data-default="" aria-describedby="lf-step-help lf-step-error">
+        <select class="select" id="lf-step" name="step" data-step="{{ form.run.strip }}" data-more-field data-default="" aria-describedby="lf-step-help lf-step-error">
           <option value="">Any step</option>
           {% for value, text in steps %}<option value="{{ value }}"{% if value == form.step %} selected{% endif %}>{{ text }}</option>{% endfor %}
         </select>
-        <p class="help" id="lf-step-help">{% if not form.run.strip %}Enter a run first.{% elif run_found %}The steps of run {{ form.run.strip }}.{% else %}Sync has no such run any more.{% endif %}</p>
+        <p class="help" id="lf-step-help">{% if errors.run or not form.run.strip %}Enter a run first.{% elif run_found %}The steps of run {{ form.run.strip }}.{% else %}Sync has no such run any more.{% endif %}</p>
         {% include "sync/logs_field_error.html" with id="lf-step" message=errors.step %}
       </div>
       {% endif %}
     </div>
-    <div class="field field-wide logs-search-field">
-      <label class="label" for="lf-q">Search</label>
-      <p class="help" id="lf-q-help">Finds records containing every word. Use "quotes" for a phrase, and end a word with * to match its start. OR, AND, NOT and minus signs have no special meaning.</p>
-      <div class="search"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-search"/></svg><input class="input" id="lf-q" name="q" type="search" placeholder="{% if kind == "logs" %}Group, member or message{% else %}Action, item or address{% endif %}" value="{{ form.q }}" data-default="" aria-describedby="lf-q-help lf-q-error"{% if errors.q %} aria-invalid="true"{% endif %}></div>
-      {% include "sync/logs_field_error.html" with id="lf-q" message=errors.q %}
-    </div>
-    {% if size != 50 %}<input type="hidden" name="size" value="{{ size }}">{% endif %}
-    <input type="hidden" name="shown" value="{{ address }}">
   </div>
-  <div class="panel-footer logs-filter-actions">
-    <div class="actions">
-      <button class="btn btn-primary" id="lf-apply" type="submit" data-inplace-status="lf-status">Apply filters</button>
-      <button class="btn" id="lf-clear" type="submit" form="lf-clear-form" data-inplace-status="lf-status" aria-describedby="lf-clear-reason-reason" data-reason-prerequisite="Filters are at their defaults."{% if at_defaults %} data-at-defaults aria-disabled="true" data-unavailable="prerequisite" data-reason-line="lf-clear-reason"{% endif %}>Clear filters</button>
+  {% if size != 50 %}<input type="hidden" name="size" value="{{ size }}">{% endif %}
+  <input type="hidden" name="shown" value="{{ address }}">
+  {% comment %}One reserved line under the bar: Search's error (UI-R-015), the
+  announced result, then Clear's reason (not announced; it is Clear's
+  description), as in the prototype.{% endcomment %}
+  <div class="logs-bar-status">{% include "sync/logs_field_error.html" with id="lf-q" message=errors.q %}<p class="status-line"><span id="lf-status" data-line-parts><span class="status-words"><span id="lf-status-outcome" data-line-part="outcome" role="status"></span><span id="lf-status-reason" data-line-part="reason"></span></span></span><span id="lf-clear-reason" data-line-parts><span class="status-words"><span id="lf-clear-reason-outcome" data-line-part="outcome" role="status"></span><span id="lf-clear-reason-reason" data-line-part="reason">{% if at_defaults %}Filters are at their defaults.{% endif %}</span></span></span></p></div>
+  {% comment %}A refused Apply's summary (UI-R-015) sits under the bar's line, not
+  above the filters: it comes and goes with the answer, so above them it
+  would move every filter and button (UI-R-011). Here it moves only the
+  results below it.{% endcomment %}
+  {% if summary %}
+  <div class="notice notice-danger error-summary" tabindex="-1">
+    <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
+    <div class="notice-body">
+      <p class="notice-title">The filters weren't applied</p>
+      <ul class="logs-summary-list">{% for entry in summary %}<li><a href="#{{ entry.id }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}</ul>
+      <p>{{ results_note }}</p>
     </div>
-    {% comment %}One reserved line: the announced result, then Clear's reason
-    (not announced; it is Clear's description), as in the prototype.
-    Clear is unavailable while what is shown is the defaults
-    (data-at-defaults) and every field still holds its default
-    (data-default); logs.js re-checks as the fields are edited (UI-R-013),
-    through sync.js's prerequisite reason, said on Clear's description
-    while it holds (data-reason-line).{% endcomment %}
-    <p class="status-line"><span id="lf-status" data-line-parts><span class="status-words"><span id="lf-status-outcome" data-line-part="outcome" role="status"></span><span id="lf-status-reason" data-line-part="reason"></span></span></span><span id="lf-clear-reason" data-line-parts><span class="status-words"><span id="lf-clear-reason-outcome" data-line-part="outcome" role="status"></span><span id="lf-clear-reason-reason" data-line-part="reason">{% if at_defaults %}Filters are at their defaults.{% endif %}</span></span></span></p>
-    {% comment %}A refused Apply's summary (UI-R-015) sits under Apply and Clear,
-    not above the filters: it comes and goes with the answer, so above
-    them it would move every filter and both buttons (UI-R-011). Here it
-    moves only the results below it.{% endcomment %}
-    {% if summary %}
-    <div class="notice notice-danger error-summary" tabindex="-1">
-      <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg>
-      <div class="notice-body">
-        <p class="notice-title">The filters weren't applied</p>
-        <ul class="logs-summary-list">{% for entry in summary %}<li><a href="#{{ entry.id }}" data-error-for="{{ entry.id }}">{{ entry.text }}</a></li>{% endfor %}</ul>
-        <p>{{ results_note }}</p>
-      </div>
-    </div>
-    {% endif %}
   </div>
+  {% endif %}
 </form>
 {% comment %}Clear filters: the page's defaults, every filter and the rows per
 page included.{% endcomment %}
@@ -131,14 +141,14 @@ page included.{% endcomment %}
 when more are newer than one answer holds (logs.js).{% endcomment %}
 <form id="lf-first-form" method="get" action="{{ page_url }}" hidden data-inplace data-inplace-region="logs-viewer" data-inplace-working="Loading records…">{% for name, value in pairs %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}</form>
 
-<section class="section logs-results" aria-labelledby="lr-h">
-  <div class="section-header">
-    <h2 id="lr-h">Results</h2>
-    {% if kind == "logs" %}
-    {% comment %}Newer records: only on the first page, newest first; elsewhere
-    unavailable with its reason (UI-R-013). Live refresh waits for #2460.{% endcomment %}
-    <button class="btn btn-sm" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status-reason"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-history"/></svg>Show newer records</button>
-    {% endif %}
+<section class="logs-results" aria-labelledby="lr-h">
+  <h2 class="visually-hidden" id="lr-h">Results</h2>
+  {% comment %}What the table shows, and Newer records (logs only): only on the
+  first page, newest first; elsewhere unavailable with its reason
+  (UI-R-013). Live refresh waits for #2460.{% endcomment %}
+  <div class="logs-results-bar">
+    <p class="logs-summary"><strong data-results-count data-noun="{{ results.noun }}">{{ results.count }}</strong> {{ results.about }} <span data-results-showing>{{ results.showing }}</span></p>
+    {% if kind == "logs" %}<button class="btn btn-sm btn-quiet btn-wrap" id="logs-newer" type="button" data-newer-url="{{ newer_url }}" data-newest="{{ newest }}" data-reason-busy="Loading newer records…" aria-describedby="logs-newer-status-reason"{% if not first_page %} aria-disabled="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-history"/></svg>Show newer records</button>{% endif %}
   </div>
   {% comment %}Newer records' line, then a slot beside it, outside the live
   line, where logs.js offers Show the first page: the line's words change
@@ -186,9 +196,4 @@ when more are newer than one answer holds (logs.js).{% endcomment %}
     </div>
   </div>
   <p class="status-line" id="logs-page-status" data-line-parts><span class="status-words"><span id="logs-page-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-page-status-reason" data-line-part="reason"></span></span></p>
-  <div class="logs-export">
-    <span class="logs-export-label" data-export-count>{{ export_words }}</span>
-    {% for fmt, label, url in exports %}<button class="btn btn-sm" id="logs-export-{{ fmt }}" type="button" data-export-url="{{ url }}" data-reason-busy="Preparing export…" aria-describedby="logs-export-status-reason"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-download"/></svg>{{ label }}</button>{% endfor %}
-  </div>
-  <p class="status-line" id="logs-export-status" data-line-parts><span class="status-words"><span id="logs-export-status-outcome" data-line-part="outcome" role="status"></span><span id="logs-export-status-reason" data-line-part="reason"></span></span></p>
 </section>

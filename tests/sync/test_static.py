@@ -125,15 +125,16 @@ def test_sync_layer_imports_the_shared_family_layer():
 
 def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     """The shared app also holds files for products that choose them: two
-    sheets (#2607), the toggletip (#2610, until #2601), the Help panel
-    (#2616), drag to reorder (#2995), the pinned row actions (#3277,
-    until its work resumes) and the tab row's script (#3423). Only Settings'
-    section links load ``tabs.js`` (#2517; Sync's two-tab rows fit). Sync
-    takes ``fallback-light.css`` for the browser floor (#2691), by ``@import``
+    sheets (#2607), the toggletip (#2610), the Help panel (#2616), drag to
+    reorder (#2995), the pinned row actions (#3277, until its work resumes)
+    and the tab row's script (#3423). Only Settings' section links load
+    ``tabs.js`` (#2517; Sync's two-tab rows fit), and only Logs and Audit
+    the toggletip, for Search's help (#2517). Sync takes
+    ``fallback-light.css`` for the browser floor (#2691), by ``@import``
     straight after the family layer, so it comes after ``parishkit.css`` and
     before the shared shell and Sync's accent as on Stewardship's pages; no
     other file of Sync's names it. Sync keeps the default density and has no
-    toggletip, Help panel or list to drag: none of its files, nor the family files they
+    Help panel or list to drag: none of its files, nor the family files they
     load (shell.css and shell.js included), name the other optional files."""
     text = Path(finders.find("sync/sync.css")).read_text()
     assert re.findall(r"@import[^;]*;", strip_comments(text)) == [
@@ -156,13 +157,19 @@ def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     }
     # Found, so a renamed file fails here instead of passing unseen.
     assert all(finders.find(f"parishkit/{name}") for name in naming)
+    templates = SYNC / "core" / "templates" / "sync"
     chosen = {
         "fallback-light.css": [sync_css],
-        "tabs.js": [SYNC / "core" / "templates" / "sync" / "settings.html"],
+        "tabs.js": [templates / "settings.html"],
+        "toggletip.css": [templates / "logs.html"],
+        "toggletip.js": [templates / "logs.html"],
     }
     assert naming == {name: chosen.get(name, []) for name in OPTIONAL}
+    viewer = [templates / "logs_viewer.html"]
+    used = {"data-tip-toggle": viewer, "tip-note": viewer}
     for name in ("data-density", "data-tip-toggle", "tip-note", "data-help-"):
-        assert [path for path in loaded if name in path.read_text()] == [], name
+        naming_it = [path for path in loaded if name in path.read_text()]
+        assert naming_it == used.get(name, []), name
 
 
 # Sync's sheets that use light-dark(), and the @supports test that gives
