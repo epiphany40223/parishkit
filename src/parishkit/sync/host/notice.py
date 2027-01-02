@@ -10,12 +10,12 @@ that runs by then, the old one or the new (``parishkit-sync host-event``).
 back. So while a change is left for a person, only the log and the journal say so.
 
 What is not recorded yet is kept in ``notice.json``, and later runs try again: each of
-the next two, then one a day, for a week (``_due``). An event that was sent before is
-recorded only once. One that the release that runs does not take is never sent again.
-One that fails holds no other back.
+the next two, then one a day, for a week (``_due``, ``_given_up``). An event that was
+sent before is recorded only once. One that the release that runs does not take is never
+sent again. One that fails holds no other back.
 
 **A change that a signal, a kill or a power cut ended** was told by nobody. The first
-run that finds it keeps its event (``untold``, ``keep``), before a person's command can
+run that finds it keeps its event (``left``, ``keep``), before a person's command can
 end it.
 
 **Nothing here changes how a run ended.** Whatever fails is only said, and the one call
@@ -38,9 +38,12 @@ RECORDED, WRONG = 0, 2
 # character may take 12 bytes. So they stay within what ``host-event`` takes (16 KiB)
 # and what a state file may have (64 KiB).
 MOST, MESSAGE = 4, 1000
-# How often an event is tried before it is once a day, how long in all, in seconds, and
-# the most that may fail in one run, as each may take ``calls.limit``'s time.
-OFTEN, DAY, WEEK, MOST_FAILED = 3, 86400, 7 * 86400, 2
+# How often an event is tried before it is once a day, and a day and a week in seconds.
+OFTEN, DAY, WEEK = 3, 86400, 7 * 86400
+# The tries of a week. Fewer never end it: a clock that jumped says nothing of the time.
+TRIES = OFTEN + 7
+# The most that may fail in one run, as each may take ``calls.limit``'s time.
+MOST_FAILED = 2
 # The engine's notice of a hand-over cut short that a later run cleared, by its step.
 HAND_OVER = "handoff"
 UNTOLD = "so far only this log and the journal say so, as Sync cannot tell anybody else"
@@ -62,19 +65,24 @@ def renotify(context, notice):
     _tell(context, notice)
 
 
-def untold(context):
-    """The record of a change that is marked failed and of which no event is kept, as no
-    run lived to tell how it ended; or None. One whose release ``state.json`` names
-    ended well, and only its record's removal failed. A damaged record is the
-    engine's to say."""
+def left(context):
+    """The record of a change that an earlier run left for a person, or None. This run's
+    own is told by the run itself. One whose release ``state.json`` names ended well,
+    and only its record's removal failed. A damaged record is the engine's to say."""
     try:
         record = statefiles.read_changing(context.store, paths.FILES)
     except (FileNotFoundError, ValueError):
         return None
-    if not record["failed"] or context.state.get("release") == record["to_release"]:
+    if not record["failed"] or record["run"] == context.run_id:
         return None
-    told = (DID_NOT, record["run"]) in map(_name, _recall(context))
-    return None if told else record
+    ended_well = context.state.get("release") == record["to_release"]
+    return None if ended_well else record
+
+
+def told_of(context, record):
+    """Whether the event of that change is kept. If not, no run lived to tell how it
+    ended."""
+    return (DID_NOT, record["run"]) in map(_name, _recall(context))
 
 
 def was_said(context, record):
@@ -129,7 +137,7 @@ def _tell(context, notice):
             raise
         except Exception as error:
             why = error_words(error)
-            if now - first < WEEK:
+            if not _given_up(times, now - first):
                 failed.append(f"{why}. A later run tries again")
                 continue
             context.note(
@@ -151,6 +159,12 @@ def _due(event, now):
     """Whether to try an event now. A clock that was put back makes it due."""
     tried = _tried(event)
     return tried["times"] < OFTEN or not 0 <= now - tried["last"] < DAY
+
+
+def _given_up(times, since):
+    """Whether an event that failed ``times`` times, first ``since`` seconds ago, is not
+    tried again."""
+    return times >= TRIES and since >= WEEK
 
 
 def _name(event):

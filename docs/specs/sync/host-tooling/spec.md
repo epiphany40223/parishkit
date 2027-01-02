@@ -2612,8 +2612,9 @@ one that went back. A run that changed nothing is not there.
   change whose release `state.json` names ended well, and is no failure.
 - **A release that does not take an event** (status 2 or 4) is not asked again, and the log
   says so once. After any other end, each of the next two runs tries again, then one a day.
-  After 7 days the event is given up, with one line in the log. An event that fails holds
-  no other back: the least tried goes first, then the oldest.
+  After 7 days and ten tries the event is given up, with one line in the log; so a clock
+  that jumps ends none early. An event that fails holds no other back: the least tried goes
+  first, then the oldest.
 - **Nothing here changes how an update ended.** Every failure is only logged, at the
   journal's `crit`. One event takes 140 s at most, with its container's removal. At most
   two may fail in one run, and the hook has 300 s in all. The updater keeps its locks
@@ -2630,7 +2631,9 @@ restarted, or the update was stopped or killed, after it had begun to change Syn
 database. Then it says whether Sync stays stopped, and what to do. The first run that finds
 the change says it, once. After a shutdown that is the first hook of that run (`back.cut`):
 the engine marks such a change failed itself, and never asks `undo`. If only the end of
-going back was cut, the log says that the old Sync is back.
+going back was cut, the log says that the old Sync is back. Each later run that finds the
+change still there says how Sync is, as a `--resume` that was cut since leaves no trace of
+its own. A run never takes its own failure for a cut.
 
 ### Cleaning up, room and releases
 

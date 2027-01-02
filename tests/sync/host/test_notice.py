@@ -38,6 +38,7 @@ from .test_update_published import THREE, listed
 
 DONE, FAILED, BACK = "update.done", "update.failed", "update.rolled_back"
 NOTICE = paths.FILES.notice
+THIRD = "00000000000000a3"  # The ID of a server's third run.
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def test_nothing_is_recorded_before_a_person_ended_the_change(host):
     host.podman.answers["migrate"] = answer
     host.calls.clear()
     assert run(host, engine.RESUME)[0] == 0 and updated(host) and nothing_left(host)
-    assert sent(host) == [(TWO.image, FAILED, RUN_ID), (TWO.image, DONE, RUN_ID)]
+    assert sent(host) == [(TWO.image, FAILED, RUN_ID), (TWO.image, DONE, THIRD)]
 
 
 def test_a_release_that_stays_is_recorded_once_it_was(host, monkeypatch):
@@ -172,7 +173,7 @@ def test_a_change_whose_run_was_killed_is_kept_by_the_next_one(host, tmp_path):
     made = sends(again(made, tmp_path))
     with pytest.raises(HookFailed):  # A change that is not marked may yet be undone.
         hook = Hook(made)
-        hook.report = None
+        hook.report, hook.run_id = None, "another"
         before.HOOKS["notify"](hook, told("refused"))
     assert owed(made) == [] and hook.notes == []
     record = json.loads(made.read(paths.CHANGING))
@@ -184,7 +185,8 @@ def test_a_change_whose_run_was_killed_is_kept_by_the_next_one(host, tmp_path):
     run(made)
     assert owed(made) == [(FAILED, "earlier")]
     assert run(made, engine.RESUME)[0] == 0 and updated(made) and nothing_left(made)
-    assert sent(made) == [(TWO.image, FAILED, "earlier"), (TWO.image, DONE, RUN_ID)]
+    assert sent(made)[0] == (TWO.image, FAILED, "earlier")
+    assert [name for _, name, _ in sent(made)] == [FAILED, DONE]
     first = made.events[0][1]
     assert (first["from"], first["to"], first["held"]) == (ONE.tag, TWO.tag, True)
 
@@ -355,6 +357,55 @@ def test_one_event_has_time_in_the_hook():
     assert both == 140 and notice.MOST_FAILED * both < hooks.SHORT
 
 
+# What a run says of its own failure.
+
+
+def no_state(host, monkeypatch):
+    """state.json cannot name the new release, though that runs well."""
+    store = type(host.durable())
+    real = store.write
+
+    def write(self, at, data, *given, **more):
+        if at == paths.STATE and json.loads(data)["release"] == TWO.tag:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, at, data, *given, **more)
+
+    monkeypatch.setattr(store, "write", write)
+
+
+def no_barrier_off(host, monkeypatch):
+    def broken(*_):
+        raise HookFailed("the barrier broke")
+
+    for name in ("quiesce", "barrier_off"):
+        monkeypatch.setitem(before.HOOKS, name, broken)
+
+
+def no_migrate(host, monkeypatch):
+    fails(host, "migrate", output=b"CommandError: it is broken\n")
+
+
+@pytest.mark.parametrize(
+    ("how", "step", "why"),
+    [
+        (no_migrate, "change", "it is broken"),
+        (no_state, "finish", "state.json could not be written"),
+        (no_barrier_off, "quiesce", "the barrier broke"),
+    ],
+)
+def test_a_failure_keeps_its_own_message_and_step(host, monkeypatch, how, step, why):
+    """The run marked its record failed, and that is no cut by another run."""
+    how(host, monkeypatch)
+    _, said = run(host)
+    assert json.loads(host.read(paths.CHANGING))["failed"] is True
+    ((name, run_id),) = owed(host)
+    (event,) = json.loads(host.read(NOTICE))["events"]
+    assert (name, run_id, event["step"]) == (FAILED, RUN_ID, step), event
+    assert why in event["message"] and event["held"] is True
+    assert "The server was stopped" not in said and "is back, with" not in said
+    assert said.count("Sync stays stopped") <= 1
+
+
 # A change that was cut, and that no run has told of.
 
 CUT = "after it had begun to change Sync's database."
@@ -480,6 +531,37 @@ def test_an_update_that_succeeded_is_never_recorded_as_failed(
     assert sent(last) == [] and updated(last) and last.stat(paths.CHANGING) is None
 
 
+def test_a_resume_that_fails_says_once_how_sync_is(host):
+    no_migrate(host, None)
+    run(host)
+    _, said = run(host, engine.RESUME)
+    assert said.count("Sync stays stopped. Do not start it") == 1
+    assert owed(host) == [(FAILED, RUN_ID), (FAILED, "00000000000000a2")]
+
+
+@pytest.mark.parametrize("how", ["after", "signal"])
+def test_a_resume_that_was_cut_is_followed_by_what_to_do(host, tmp_path, how):
+    """Its change is the first run's, whose event is kept, so nothing tells of it."""
+    answer = host.podman.answers["migrate"]
+    no_migrate(host, None)
+    run(host)
+    host.podman.answers["migrate"] = answer
+    kept = owed(host)
+    whole = sends(again(host, tmp_path))
+    run(whole, engine.RESUME)
+    at = [each.argv[-1] for each in whole.calls].index("migrate")
+    made = sends(again(host, tmp_path))
+    made.at, made.how = at, how
+    with contextlib.suppress(Killed):
+        run(made, engine.RESUME)
+    after = sends(again(made, tmp_path))
+    for _ in range(2):
+        _, said = run(after)
+        assert said.count("Sync stays stopped. Do not start it") == 1
+        assert "The server was stopped" not in said and owed(after) == kept
+    assert run(after, engine.RESUME)[0] == 0 and updated(after)
+
+
 def test_an_old_sync_that_is_back_is_not_said_to_be_changed(host, tmp_path):
     """Only the lowering of its flag was cut."""
     whole = sends(again(host, tmp_path))
@@ -537,6 +619,34 @@ def test_an_event_is_tried_for_a_week_and_then_given_up(host):
     assert tries == [0, 1, 2, *(2 + 96 * day for day in range(1, 8))]
     assert told_of == len(tries) - 1 and nothing_left(host)
     assert [note for note in hook.notes if "after 7 days" in note] == hook.notes[-1:]
+
+
+@pytest.mark.parametrize("first", [-20 * 365, 0, 30])
+def test_a_clock_that_jumps_ends_no_event_early(host, first):
+    """It was wrong by these days at the first try, or the server was off."""
+    sends(host, 1)
+    hook, begun = Hook(host), host.now()
+    days = [first, *range(8, 30)] if first <= 0 else [0, first, *range(1, 30)]
+    for day in days:
+        hook.clock = lambda day=day: begun + day * notice.DAY
+        with contextlib.suppress(HookFailed):
+            notice.notify(hook, told("done")) if day == days[0] else notice.renotify(
+                hook, told("none")
+            )
+        if host.stat(NOTICE) is None:
+            break
+    assert len(host.events) == notice.TRIES == 10 and nothing_left(host)
+
+
+def test_ten_tries_within_a_week_end_no_event(host):
+    """A clock that is put back at each run makes it due each time."""
+    sends(host, 1)
+    hook, begun = Hook(host), host.now()
+    for number in range(notice.TRIES + 5):
+        hook.clock = lambda number=number: begun - number
+        with pytest.raises(HookFailed):
+            notice.notify(hook, told("done"))
+    assert owed(host) == [(DONE, RUN_ID)]
 
 
 def test_an_event_that_fails_holds_no_newer_one_back(host):

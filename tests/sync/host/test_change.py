@@ -157,11 +157,18 @@ def updating(tmp_path, monkeypatch):
     return made
 
 
+def next_id(host):
+    """The ID of the server's next run: no two have the same, and the first has
+    ``RUN_ID``."""
+    host.runs = getattr(host, "runs", 0) + 1
+    return f"{int(RUN_ID, 16) + host.runs - 1:016x}"
+
+
 def run(host, kind=None):
     """One run with ``--now`` of an updater that installs TWO itself: its status and
     what it said."""
     made = engines(host, Source())
-    made.updater["release"], made.run_id, made.kind = THREE.tag, RUN_ID, kind
+    made.updater["release"], made.run_id, made.kind = THREE.tag, next_id(host), kind
     status = made.perform(engine.Wanted(None), None)
     return status, " ".join(made.terminal.getvalue().split())
 
@@ -171,6 +178,7 @@ def like(made, host, tmp_path):
     for name in ("registry", "ships", "images", "flag", "healthy"):
         setattr(made.podman, name, copy.copy(getattr(host.podman, name)))
     made.curl.defaults, made.cosign.signed = host.curl.defaults, host.cosign.signed
+    made.runs = getattr(host, "runs", 0)
     made.programs |= {k: v for k, v in host.programs.items() if k == str(paths.PYTHON)}
     made.systemctl.boot()
     return commands(made, tmp_path)

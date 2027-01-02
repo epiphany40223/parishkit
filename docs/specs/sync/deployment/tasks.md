@@ -1871,7 +1871,7 @@ updater still refuses, so a host that took it over stays as it was.
     by default.
   - **No record is written before the change has come to its end,** as Sync's database may
     be half migrated until then. What is not recorded yet waits in `notice.json`. It is
-    tried three times, then once a day, and given up after 7 days.
+    tried three times, then once a day, and given up after 7 days and ten tries.
   - **A record that can't be written never makes an update fail**: the engine only logs what
     goes wrong here. The updater keeps its locks meanwhile, for 140 s at most for one event
     and 300 s in all.

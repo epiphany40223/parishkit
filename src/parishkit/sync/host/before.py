@@ -317,13 +317,13 @@ def may_install(context, target):
 
 def notify(context, given):
     """``notice.notify``, once a change that was cut is said and kept."""
-    back.cut(context)
+    back.cut(context, found=True)
     notice.notify(context, given)
 
 
 def renotify(context, given):
     """``notice.renotify``, likewise."""
-    back.cut(context)
+    back.cut(context, found=True)
     notice.renotify(context, given)
 
 

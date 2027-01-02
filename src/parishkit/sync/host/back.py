@@ -133,15 +133,19 @@ def undo(context):
         raise
 
 
-def cut(context):
-    """Say of a change that was left for a person what to do, if no run has told how it
-    ended, and keep that for Sync's Audit page (``notice.untold``).
+def cut(context, found=False):
+    """Say of a change that an earlier run left for a person what to do, if no run has
+    told how it ended, and keep that for Sync's Audit page (``notice.left``).
 
     The shared engine marks a change failed itself when a signal stops it, as when the
     server shuts down, and then calls no hook. So the first hook of the next run says
-    it, whichever run that is. Whatever fails here is only said."""
+    it, whichever run that is. Whatever fails here is only said.
+
+    If it was told, a run that only ``found`` it says how Sync is now. A ``--resume``
+    that was cut since left no trace of its own: it goes on with the first run's
+    record."""
     try:
-        record = notice.untold(context)
+        record = notice.left(context)
         if record is None:
             return
         old, new = (
@@ -150,16 +154,19 @@ def cut(context):
             )
             for side in ("from", "to")
         )
-        if notice.was_said(context, record):
+        its = Context(
+            *(context.run_id, old, new, context.state, record, context.run),
+            *(context.report, context.note, context.store, context.clock),
+        )
+        told = notice.told_of(context, record)
+        if not told and not notice.was_said(context, record):
+            _for_a_person(its)
+            return
+        if not told:
             message = "The update did not finish. The server's update log says why."
             notice.keep(context, record, message)
-            return
-        _for_a_person(
-            Context(
-                *(context.run_id, old, new, context.state, record, context.run),
-                *(context.report, context.note, context.store, context.clock),
-            )
-        )
+        if found and (stays := _stays(its)):
+            context.note(stays)
     except (Interrupted, Unfinished):
         raise
     except Exception as error:

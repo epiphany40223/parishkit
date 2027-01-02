@@ -49,6 +49,7 @@ from .test_change import (
     distinct,
     fails,
     like,
+    next_id,
     run,
     together,
     updated,
@@ -412,7 +413,8 @@ def test_a_job_that_began_since_is_not_cut_off(host, tmp_path):
 def by_timer(host):
     """What the timer's run does first with a change that was cut short."""
     made = engines(host, Source())
-    made.updater["release"], made.run_id, made.by_timer = THREE.tag, RUN_ID, True
+    made.updater["release"], made.run_id = THREE.tag, next_id(host)
+    made.by_timer = True
     made.timing = timer.Timing(update.POLICY, True)
     status = made.perform(engine.Wanted(None), None)
     return status, json.loads(host.read(paths.CHANGING) or b"{}")
