@@ -13,6 +13,7 @@ from parishkit.sync.modules import storage
 from ..planned_jobs import GROUPS
 from ..runs_states import PROGRESS, FakeLoop
 from .conftest import ENGINES, axe_violations, visit, where
+from .test_modules_browser import until
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -387,6 +388,45 @@ def test_a_page_that_is_left_keeps_no_names(page, rule):
     expect(result).to_contain_text("person-0@example.org")
     assert page.evaluate("window.scrollY") == at
     expect(page.locator(NOTIFY)).to_have_value(OURS)
+
+
+def test_an_answer_too_late_brings_no_names_back(page, rule):
+    """A read that is out as the page is left is over. Its answer arrives all
+    the same here, as its abort is kept from the browser, and doesn't fill the
+    panel that was emptied. Back on the page, a new read does."""
+    press(page)
+    end(3)
+    result = page.locator("section.cf-preview")
+    expect(result).to_contain_text("person-0@example.org", timeout=15_000)
+    page.evaluate(
+        """() => {
+          const fetch = window.fetch;
+          window.fetch = (url, options) =>
+            fetch(url, Object.assign({}, options, { signal: undefined }));
+          window.turn = (state, leaving) => {
+            Object.defineProperty(document, "visibilityState",
+              { value: state, configurable: true });
+            if (leaving) window.dispatchEvent(
+              new PageTransitionEvent("pagehide", { persisted: true }));
+            document.dispatchEvent(new Event("visibilitychange"));
+          };
+        }"""
+    )
+    held = []
+    page.route("**/preview/?*", held.append)
+    until(page, lambda: held, 15_000)
+    page.evaluate("window.turn('hidden', true)")
+    expect(result).to_have_text("")
+    with page.expect_response(READS) as late:
+        held[0].continue_()
+    assert "person-0@example.org" in late.value.text()
+    page.wait_for_timeout(300)
+    expect(result).to_have_text("")
+    assert len(held) == 1
+    page.evaluate("window.turn('visible', false)")
+    until(page, lambda: len(held) == 2)
+    held[1].continue_()
+    expect(result).to_contain_text("person-0@example.org")
 
 
 def test_an_ended_session_keeps_the_edits(page, app, context, rule):
