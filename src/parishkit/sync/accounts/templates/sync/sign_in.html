@@ -29,7 +29,7 @@ sign-in there is no account to follow (UI-V-002).
     {% comment %}Signing in must stay possible while an update installs
     (the view is maintenance-exempt), so the helper leaves this form alone.
     sync.js gives the button its working words (data-working) once pressed.{% endcomment %}
-    <form method="post" action="{% url 'sync:sign-in-start' %}" data-signin data-maintenance-exempt>
+    <form method="post" autocomplete="off" action="{% url 'sync:sign-in-start' %}" data-signin data-maintenance-exempt>
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ next }}">
       <button class="btn btn-primary signin-btn" type="submit" data-working="Signing in…">{{ button }}</button>

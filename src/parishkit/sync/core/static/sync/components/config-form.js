@@ -101,8 +101,10 @@
         if (leave && leave.open) {
           leave.close();
         }
-        restore();
       }
+      // Of a page that it loads anew for Back, the browser may fill the
+      // fields in after this script ran, without an event (#4510).
+      restore();
     });
     window.addEventListener("pagehide", forgetPreview);
     window.addEventListener("beforeunload", function (event) {

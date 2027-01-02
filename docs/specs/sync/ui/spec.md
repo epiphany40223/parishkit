@@ -201,6 +201,29 @@ no dependencies and no build step
   still have been done, hence "check the page"), and nothing of it that
   arrives later (an answer, a token refresh it waited on) sends, says or
   ends anything.
+- **Back to a page that is loaded anew shows what is saved**
+  ([UI-R-027](../../ui-conventions/spec.md#controls-and-saving),
+  [#4510](https://github.com/epiphany40223/parishkit/issues/4510)). So does
+  Reload. Every form of Sync's that posts says `autocomplete="off"`, with no
+  exception: module pages and records, a table's ticks and dialogs, the On/Off
+  switch, Settings, credentials and the setup wizard. What was typed and not
+  saved is gone, as "Discard changes" says; the question on leaving is what
+  protects it. Otherwise a tick could come back on another row, an older choice
+  could stand ready to replace a newer one, which the check for an out-of-date
+  page can't see, and a switch could show Off for a module that is on.
+  - In a tab that the browser restores, nothing is put back either. The page
+    itself may be an old one there; the check for an out-of-date page is what
+    protects a newer save. Firefox then asks a text of several lines and a
+    drop-down list themselves, so each says `autocomplete="off"` too, and a
+    tickbox only through its form, so a table's "select every" belongs to the
+    form of its actions, though it is never sent.
+  - A field drawn before its form, such as a picker's, has the mark itself.
+  - **The safety net:** each time a page shows, whether kept or loaded anew,
+    what depends on its fields is brought in line with them: Save and its
+    reason, the fields of the chosen type, a table's count and actions, and in
+    the setup wizard the button's words, the provider's fields and the master
+    key's tickbox. A browser may still fill a field in, after the page's
+    scripts ran and without an event.
 - **Modal dialogs.** One question answers whether a modal dialog is open:
   the page itself (`dialog:modal`), so a dialog any script opened is
   seen. While a dialog's request is out, its Cancel (`data-dialog-close`)

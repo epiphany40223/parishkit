@@ -32,7 +32,7 @@ moves what stands under it. The list of the last opening stands between them
     {% if field.several %}<div class="picker-tools"><button class="btn btn-sm" type="button" data-picker-all>Select all shown</button><button class="btn btn-sm" type="button" data-picker-clear>Clear shown</button></div>{% endif %}
     <fieldset class="picker-choices"><legend class="visually-hidden">{{ field.node.title }}</legend>
       <div class="picker-scroll">
-        {% if field.node.nullable %}<label class="check picker-option" data-picker-unset><input type="radio" name="{{ field.id }}-choice" form="cf-pick" value="" data-picker-choice><span class="picker-name">Not set</span></label>{% endif %}
+        {% if field.node.nullable %}<label class="check picker-option" data-picker-unset><input type="radio" name="{{ field.id }}-choice" form="cf-pick" autocomplete="off" value="" data-picker-choice><span class="picker-name">Not set</span></label>{% endif %}
         <div class="picker-one" id="{{ field.id }}-one" data-cf-region></div>{% if field.several %}
         <ul class="picker-list picker-kept" data-picker-kept></ul>{% endif %}
         <div class="picker-before" id="{{ field.id }}-before"></div>

@@ -21,7 +21,8 @@ from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import IDENTITY, SETUP
 
 from ..wizard_client import WizardClient
-from .conftest import ENGINES, LOST, PAGESHOW, axe_violations, visit
+from .conftest import ENGINES, LOST, PAGESHOW, axe_violations, refill, visit
+from .test_modules_browser import until
 
 pytestmark = [
     pytest.mark.parametrize("browser_engine", ENGINES, indirect=True),
@@ -430,6 +431,84 @@ def test_the_master_key_step_waits_for_its_tickbox(page, app, with_key):
     expect(page.locator(".wizard-keybox")).to_contain_text(KEY.fingerprint)
     button.click()
     page.wait_for_url(app.url("/setup/timezone/"))
+
+
+def test_the_key_step_follows_a_tickbox_refilled_as_the_page_shows(page, app, with_key):
+    """The box that the browser ticks or clears without an event on Back:
+    Continue follows it both ways, and so do its words."""
+    visit(page, claimed(page.context, app, "escrow"))
+    button = page.locator("[data-next]")
+    save = page.locator('[data-next] [data-label="save"]')
+    expect(button).to_have_attribute("aria-disabled", "true")
+    refill(page, "#w-key-saved", True)
+    expect(button).not_to_have_attribute("aria-disabled", "true")
+    expect(save).not_to_have_attribute("data-inactive", "")
+    refill(page, "#w-key-saved", False)
+    expect(button).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#wizard-status")).to_contain_text("to continue.")
+    expect(save).to_have_attribute("data-inactive", "")
+
+
+def test_the_key_step_follows_a_box_ticked_before_its_script(page, app, with_key):
+    """The box ticked while the page's script is still on its way: Continue
+    is available once the script runs."""
+    url = claimed(page.context, app, "escrow")
+    held = []
+    page.route("**/wizard*.js*", lambda route: held.append(route))
+    page.goto(url, wait_until="commit")
+    page.locator("#w-key-saved").check()
+    until(page, lambda: held)
+    held[0].continue_()
+    page.wait_for_load_state("load")  # no script has run before
+    expect(page.locator("[data-next]")).not_to_have_attribute("aria-disabled", "true")
+
+
+def test_without_a_usable_key_the_step_stays_shut(page, app, monkeypatch):
+    """No key, so no box: as the page shows, Continue keeps the server's own
+    reason."""
+    url = claimed(page.context, app, "escrow")
+    monkeypatch.setattr(secrets, "escrow_keys", lambda: [])
+    visit(page, url)
+    page.evaluate(PAGESHOW)
+    expect(page.locator("#w-key-saved")).to_have_count(0)
+    expect(page.locator("[data-next]")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#wizard-status")).to_have_text(
+        "Fix the master key problem above to continue."
+    )
+
+
+def test_a_provider_refilled_as_the_page_shows_has_its_own_fields(page, app):
+    """Microsoft Entra's radio that the browser restores without an event:
+    its fields show and are sent (UI-R-014), and the button says that it
+    saves (UI-R-040)."""
+    visit(page, claimed(page.context, app, "provider"))
+    expect(page.locator("#w-tenant")).to_be_hidden()
+    refill(page, "#w-kind-entra", True)
+    expect(page.locator("#w-tenant")).to_be_editable()
+    expect(page.locator('[data-next] [data-label="save"]')).not_to_have_attribute(
+        "data-inactive", ""
+    )
+
+
+def test_coming_back_to_a_discarded_step_names_what_continue_does(page, app):
+    """Left with a change that was discarded, and come back to, the step
+    shows what is saved in every engine (UI-R-027), so the button says
+    "Continue"."""
+    visit(page, claimed(page.context, app, "timezone"))
+    select = page.locator("select[name=timezone]")
+    saved = select.input_value()
+    other = "Pacific/Honolulu"
+    assert saved != other
+    select.select_option(other)
+    page.get_by_role("link", name="Leave setup").click()
+    page.get_by_role("button", name="Discard and leave").click()
+    page.wait_for_url(app.url("/setup/left/"))
+    page.go_back()
+    expect(page).to_have_url(app.url("/setup/timezone/"))
+    page.wait_for_timeout(200)  # a browser would fill it in after the load
+    expect(select).to_have_value(saved)
+    save = page.locator('[data-next] [data-label="save"]')
+    expect(save).to_have_attribute("data-inactive", "")
 
 
 def test_the_time_zone_starts_as_the_browsers_own(browser_engine, app):

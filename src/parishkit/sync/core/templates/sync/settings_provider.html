@@ -10,7 +10,7 @@ belongs to the saved app, so the secret's help has two wordings, of which
 settings.js shows the one that fits the fields: both take the same room,
 so typing a new client ID moves nothing (UI-R-011).
 {% endcomment %}
-<form method="post" action="{% url 'sync:settings-sign-in' %}" novalidate data-inplace data-inplace-region="provider-region" data-settings-form data-saved-kind="{{ provider.kind|default:'' }}" data-saved-client="{{ provider.client_id|default:'' }}" data-saved-tenant="{{ provider.tenant_id|default:'' }}"{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
+<form method="post" autocomplete="off" action="{% url 'sync:settings-sign-in' %}" novalidate data-inplace data-inplace-region="provider-region" data-settings-form data-saved-kind="{{ provider.kind|default:'' }}" data-saved-client="{{ provider.client_id|default:'' }}" data-saved-tenant="{{ provider.tenant_id|default:'' }}"{% if form.posted is not None %} data-refused{% endif %}{% if form.stale %} data-stale{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ form.version }}">
   {% include "sync/settings_notices.html" with what="the sign-in provider" reload=True %}

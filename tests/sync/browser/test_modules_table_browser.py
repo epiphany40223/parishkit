@@ -24,6 +24,7 @@ from .conftest import (
     axe_violations,
     description,
     marked,
+    refill,
     visit,
     where,
 )
@@ -109,6 +110,17 @@ def available(page):
 
 
 # ---- Selection and the bar (UI-R-011, UI-R-013, UI-A-004) ---------------------
+
+
+def test_the_bar_follows_ticks_refilled_as_the_page_shows(page, app):
+    """A row that the browser ticks without an event on Back counts as
+    selected, and the bar's actions follow."""
+    three()
+    visit(page, app.url(MODULE))
+    expect(page.locator("#ct-reason-rules")).to_have_text(IDLE)
+    refill(page, ".ct-check >> nth=0", True)
+    expect(page.locator("#ct-selected-rules")).to_have_text("1 selected")
+    assert any(available(page))
 
 
 def test_the_bar_follows_the_selection(page, app):

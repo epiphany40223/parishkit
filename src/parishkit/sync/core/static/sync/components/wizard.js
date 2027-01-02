@@ -49,7 +49,7 @@
     if (!form || !sync) {
       return;
     }
-    initProvider(form);
+    var showProvider = initProvider(form);
     initTimeZone(form);
 
     var next = form.querySelector("[data-next]");
@@ -80,8 +80,13 @@
 
     // "Save the master key": Continue waits for the tickbox.
     var keySaved = form.querySelector("[data-key-saved]");
-    /** Continue is unavailable, with its reason, while the box is unticked. */
+    /** Continue is unavailable, with its reason, while the box is unticked.
+     *  Without the box (another step, or no key that can be used) its reason is
+     *  the server's own. */
     function gateOnKey() {
+      if (!keySaved) {
+        return;
+      }
       if (keySaved.checked) {
         sync.removeReason(next, "prerequisite");
       } else {
@@ -95,9 +100,21 @@
       keySaved.addEventListener("change", gateOnKey);
     }
 
+    /**
+     * Brings the step in line with its fields. They may have been changed
+     * before this script ran, or be filled in after it by the browser, without
+     * an event, as Back loads the page anew (#4510).
+     */
+    function restore() {
+      showProvider();
+      relabel();
+      gateOnKey();
+    }
+
     form.addEventListener("input", relabel);
     form.addEventListener("change", relabel);
-    relabel();
+    restore();
+    window.addEventListener("pageshow", restore);
 
     // Saving: after sync.js's own listener (it refuses an unavailable
     // submit first), the primary is busy and every way off the step is
@@ -320,13 +337,13 @@
   /**
    * Shows only the chosen provider's labels, help and fields, and its
    * redirect address. A field inside a hidden part is disabled, so its
-   * value is not sent.
+   * value is not sent. Returns what does so again, on any step.
    */
   function initProvider(form) {
     var choices = form.querySelectorAll("[data-provider-choice]");
     var redirect = form.querySelector("#w-redirect");
     if (!choices.length) {
-      return;
+      return function () {};
     }
     /** Shows the chosen provider's parts and hides (and disables) the other's. */
     function apply() {
@@ -347,6 +364,7 @@
       choice.addEventListener("change", apply);
     });
     apply();
+    return apply;
   }
 
   /* ---- Time zone ------------------------------------------------------- */
