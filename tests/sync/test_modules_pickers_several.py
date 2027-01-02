@@ -113,7 +113,8 @@ def text_of(html):
 
 
 def test_each_has_a_chip_by_name(signed_in, ministries):
-    """Two of a name show their IDs, and one without a name goes by its own."""
+    """Two of a name show their IDs, and one without a name goes by its own.
+    How many there are is said as it changes."""
     address = team(30, 10, 20, 40)
     saw({10: "ushers", 20: "Lectors", 30: "Lectors"})
     html = body(signed_in.get(address))
@@ -123,10 +124,13 @@ def test_each_has_a_chip_by_name(signed_in, ministries):
         ("40", "Ministry 40"),
         ("10", "ushers"),
     ]
-    assert ">4 chosen</span>" in html
+    assert '<span data-line-part="outcome" role="status">4 chosen</span>' in html
     assert 'aria-label="Remove ushers"' in html
     assert 'name="cfg:ministries" value="30\n10\n20\n40"' in html
     assert ">None chosen</span>" in html  # the calendars
+    # No words for missing ones, as none is; and what the filter works on.
+    assert html.count("data-picker-gone hidden>") == html.count("data-picker-gone")
+    assert 'aria-controls="f-ministries-before f-ministries-list"' in html
 
 
 def test_every_missing_one_is_marked(signed_in, ministries):
@@ -147,6 +151,7 @@ def test_every_missing_one_is_marked(signed_in, ministries):
         assert chips(html, field, missing=True) == {"1": "Choir 1"}
         assert chips(html, field) == {"9": "Choir 9"}
     assert html.count(f"{GONE}:</span>") == 3
+    assert html.count("data-picker-gone>") == 3
     assert "and 3 more" in body(signed_in.get(PAGE))
 
 
@@ -248,6 +253,19 @@ def test_one_that_is_stored_twice_is_one(signed_in, ministries):
     proofs = [proof(2, "Ushers")]
     again = choose(signed_in, address, 3, 1, 2, 3, 2, proofs=proofs)
     assert again.status_code == 200 and stored(address) == [3, 1, 2]
+
+
+def test_two_ids_that_differ_only_by_case_are_one(signed_in):
+    """The first of them is kept: on the page, and by a save that changes the
+    list. A ministry's ID is a number, which has no case."""
+    upper, lower, attic = "Hall@example.org", "hall@example.org", "attic@example.org"
+    address = team(rooms=[lower, upper, attic])
+    html = body(signed_in.get(address))
+    assert f'name="cfg:rooms" value="{lower}\n{attic}"' in html
+    assert list(chips(html, "rooms")) == [attic, lower] and ">2 chosen</span>" in html
+    changed = sent(html, rooms=f"{attic}\r\n{upper}\r\n{lower}")
+    assert post(signed_in, address, changed).status_code == 200
+    assert stored(address, "rooms") == [attic, upper]
 
 
 def test_a_refused_form_can_be_saved_once_it_is_put_right(signed_in, ministries):

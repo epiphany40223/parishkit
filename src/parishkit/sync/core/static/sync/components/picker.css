@@ -29,7 +29,7 @@
 .picker-chip-remove .icon { width: .875rem; height: .875rem; }
 .picker-chip-missing { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .picker-chip-missing .picker-chip-note, .picker-chip-missing .picker-chip-remove { color: inherit; }
-/* Removed: in its place, as wide as before, until Done or a save. */
+/* Removed: in its place, as wide as before, until Done, a save or a Preview. */
 .picker-chip[data-chip-removed] { border-style: dashed; background: transparent; color: var(--text-muted); }
 .picker-chip[data-chip-removed] .picker-chip-words { text-decoration: line-through; }
 .picker-chip[data-chip-removed] .picker-chip-remove .icon:first-child, .picker-chip:not([data-chip-removed]) .picker-chip-remove .icon:last-child { display: none; }

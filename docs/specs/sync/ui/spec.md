@@ -855,9 +855,9 @@ its module's schema. The example's fields are illustrative; the
   - **The first twelve chips** show, and "Show all 144" shows the rest. Missing
     ones are always all shown (decided by the Administrator, 2027-01-01).
   - **A removed chip** stays in its place, struck out and with "Put back",
-    until Done or the save: so no other chip moves under the pointer, and a
-    double click removes one (decided by the Administrator, 2027-01-01). The
-    count says "11 chosen, 1 removed", to a screen reader too, which also hears
+    until Done, a save or a Preview: so no other chip moves under the pointer,
+    and a double click removes one (decided by the Administrator, 2027-01-01).
+    The count says "11 chosen, 1 removed", to a screen reader too, which also hears
     "removed" at the chip. Removing one while the panel is open clears its tick
     there, and Cancel doesn't put it back: the chip was changed, not the panel.
   - **One that config stores twice** has one chip, which removes it. A save
@@ -906,11 +906,15 @@ its module's schema. The example's fields are illustrative; the
     on a phone, so Done doesn't move. On a phone the words for a failure can
     need more, and then it does. Clearing the ID calls its look-up off.
   - **The list of the last opening** stands there, and can be used, until the
-    new one comes. That has the same entry ticked and the same scroll, and
-    focus stays on its entry. If that is gone, the filter has focus. If no new
-    list comes, the last one stays with its ticks, which Done takes: the line
-    says "The list couldn't be loaded again. This is the one from before.", and
-    at the list's lower edge, always in view, stand why and Try again.
+    new one comes. That has the same entry ticked. The row under the pointer
+    stays where it is, whatever came or went above it, or else the one in
+    focus, or else the first in view that both have. Rows after an entry that
+    came or went do move, and the list can't scroll above its start: so for
+    0.4 seconds a press on a row that wasn't there before ticks nothing. Focus
+    stays on its entry. If that is gone, the filter has focus. If no new list
+    comes, the last one stays with its ticks, which Done takes: the line says
+    "The list couldn't be loaded again. This is the one from before.", and at
+    the list's lower edge, always in view, stand why and Try again.
   - **Done** with an ID that wasn't looked up, or whose answer is still to
     come, says so and stays open, so the ID is never dropped without a word.
     Otherwise it writes the ticked entry to the field, the same one too, and
