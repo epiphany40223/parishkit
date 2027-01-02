@@ -115,6 +115,11 @@ urlpatterns = [
         )
     ),
     path(
+        "settings/parishsoft/check/",
+        settings_page.check_parishsoft,
+        name="settings-parishsoft-check",
+    ),
+    path(
         "settings/administrators/add/",
         settings_page.add_administrator,
         name="settings-add",

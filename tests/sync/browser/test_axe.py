@@ -29,6 +29,7 @@ PAGES = [
     # Settings' sections; Sign-in and the states are in test_settings_browser.
     ("settings", "/settings/administrators/", True, 200),
     ("settings-parish", "/settings/parish/", True, 200),
+    ("settings-parishsoft", "/settings/parishsoft/", True, 200),
     ("settings-jobs", "/settings/jobs/", True, 200),
     ("settings-logs", "/settings/logs/", True, 200),
     ("settings-later", "/settings/later/", True, 200),

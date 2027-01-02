@@ -59,6 +59,12 @@ class CoreSettings(models.Model):
         default=1,
         validators=[MinValueValidator(1), MaxValueValidator(MAX_CONCURRENT_RUNS)],
     )
+    # The one ParishSoft organization that is the parish's (#2219): whatever
+    # reads ParishSoft first checks that the key opens this one. None until an
+    # administrator has confirmed it. The name is what ParishSoft called it
+    # then, for the pages alone.
+    parishsoft_organization_id = models.PositiveBigIntegerField(null=True, blank=True)
+    parishsoft_organization = models.CharField(max_length=500, blank=True, default="")
 
     @classmethod
     def load(cls) -> "CoreSettings":

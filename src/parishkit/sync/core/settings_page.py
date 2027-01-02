@@ -38,7 +38,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from parishkit.sync import inplace
 from parishkit.sync.accounts import changes
 
-from .settings_sections import SECTIONS, Section, administrators, me
+from .settings_sections import SECTIONS, Section, administrators, me, parishsoft
 
 REFUSED = "Not saved: fix the problem above, then save again."
 # A refusal about no one field (the last administrator, a gone address).
@@ -77,6 +77,8 @@ def form_state(section: Section, outcome: dict) -> dict:
         "stale": outcome.get("stale", False),
         "signed_out": outcome.get("signed_out", False),
         "draft": outcome.get("draft", ""),
+        # What a check found, to be confirmed (ParishSoft); None without one.
+        "found": outcome.get("found"),
     }
 
 
@@ -223,6 +225,26 @@ def administrators_action(view):
         return view(request, *args, **kwargs)
 
     return require_http_methods(["GET", "HEAD", "POST"])(wrapper)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def check_parishsoft(request):
+    """Ask ParishSoft which organizations the key opens. It saves nothing, so
+    no write lock is held while ParishSoft is waited for. A GET (sign-in
+    returning here) goes to the page."""
+    section = parishsoft.SECTION
+    if request.method != "POST":
+        return HttpResponseRedirect(section.url, status=303)
+    mine = me(request)
+    if mine is None or not mine.bound:
+        return refuse_signed_out(request, section)
+    try:
+        words, found = parishsoft.check(request.user)
+    except parishsoft.NotChecked as error:
+        if inplace.is_script_request(request):
+            return inplace.refuse(request, 409, "not_checked", str(error))
+        return answer(request, section, status=409, errors={"check": str(error)})
+    return answer(request, section, status_text=words, found=found)
 
 
 @administrators_action

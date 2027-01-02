@@ -242,7 +242,11 @@ def test_only_the_pages_use_value_for_lookup():
         for node in ast.walk(ast.parse(path.read_text()))
         if "value_for_lookup" in (getattr(node, "attr", ""), getattr(node, "name", ""))
     }
-    assert users == {"modules/views.py", "secrets/slots.py"}
+    assert users == {
+        "core/settings_sections/parishsoft.py",  # Check connection, in Settings
+        "modules/views.py",
+        "secrets/slots.py",
+    }
 
 
 def test_no_client_library_is_loaded_until_a_lookup_needs_it():

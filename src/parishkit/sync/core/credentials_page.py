@@ -58,7 +58,7 @@ from parishkit.sync.accounts.models import IdentityProvider
 from parishkit.sync.secrets import credentials, reencrypt, slots
 from parishkit.sync.secrets.kinds import KINDS
 
-from .settings_page import me
+from .settings_sections.base import me
 
 TEMPLATE = "sync/credentials.html"
 REGIONS = {

@@ -96,6 +96,18 @@ def set_timezone(name: str, *, actor: str) -> dict:
     return {}
 
 
+def set_organization(number: int, name: str, *, actor: str) -> None:
+    """Save which ParishSoft organization is the parish's, with its audit
+    record. The caller has seen that ParishSoft named it."""
+    values = {"parishsoft_organization_id": number, "parishsoft_organization": name}
+    with transaction.atomic():
+        settings = CoreSettings.load()
+        for field, value in values.items():
+            setattr(settings, field, value)
+        settings.save(update_fields=list(values))
+        audit.record("settings.set", actor=actor, details=values)
+
+
 # Log retention's fields as Settings posts them, each with the model field
 # it sets, the unit it is typed in (the size cap in megabytes) and the
 # words for a value the model refuses (logging spec, Retention).
