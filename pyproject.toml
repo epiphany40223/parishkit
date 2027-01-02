@@ -41,7 +41,7 @@ stewardship = [
   "PyNaCl>=1.6.2,<1.7",
   "tzdata>=2026.2",
   "django-allauth[socialaccount]==65.22.1",
-  "Pillow>=13.0.0,<14",
+  "Pillow>=13.1.0,<14",
   "matplotlib>=3.11.2,<3.12",
   "vl-convert-python>=1.9.0,<2",
   "nh3>=0.3.7,<0.4",
@@ -83,7 +83,7 @@ slack = [
 statements = [
   "pypdf>=7.3.1,<8",
   "pdfplumber>=0.11.11,<0.12",
-  "Pillow>=13.0.0,<14",
+  "Pillow>=13.1.0,<14",
 ]
 dev = [
   "parishkit[google,stewardship]",

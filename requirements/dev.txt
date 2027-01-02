@@ -133,7 +133,7 @@ pdfplumber==0.11.11
     # via parishkit (pyproject.toml)
 phonenumbers==9.0.39
     # via parishkit (pyproject.toml)
-pillow==13.0.0
+pillow==13.1.0
     # via
     #   parishkit (pyproject.toml)
     #   matplotlib
