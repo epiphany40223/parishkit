@@ -276,7 +276,7 @@ KINDS: dict[str, Kind] = {
             "Google service account",
             (
                 Field("key_json", "JSON key", multiline=True),
-                Field("subject", "Acts as (an administrator's address)", secret=False),
+                Field("subject", "Acts as (an account in your domain)", secret=False),
             ),
             _service_account,
             facts=_service_account_facts,

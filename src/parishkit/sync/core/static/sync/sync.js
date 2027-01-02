@@ -1150,13 +1150,18 @@
    * choice in the dialog they were using. Its error summary then takes
    * focus, since everything outside a modal dialog is inert.
    *
+   * A <details> with a key that the person opened or closed stays so.
+   *
    * Where a page script owns focus after its requests (``owned``, see
    * ``focusOwned``), nothing is focused here: the target is returned for
    * the owner to honour.
    */
   function swap(region, html, focusId, owned) {
     holdHeight(region);
-    region.innerHTML = html;
+    var fresh = document.createElement("template");
+    fresh.innerHTML = html;
+    keepOpen(region, fresh.content); // the rest is drawn whatever it says
+    region.replaceChildren(fresh.content);
     var roots = [region];
     region.querySelectorAll("template[data-inplace-also]").forEach(function (template) {
       var other = document.getElementById(template.getAttribute("data-inplace-also"));

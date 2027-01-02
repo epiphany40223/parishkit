@@ -1,5 +1,5 @@
 """How a job ends itself, and how it is stopped. A module's author imports
-``StepFailed`` from ``context``."""
+``StepFailed``, ``MailNotSent`` and ``MailUnsure`` from ``context``."""
 
 
 class Stopped(BaseException):
@@ -18,3 +18,13 @@ class StepFailed(BaseException):
     def __init__(self, reason: str = ""):
         self.reason = str(reason) or "The job failed without a reason."
         super().__init__(self.reason)
+
+
+class MailNotSent(Exception):
+    """One email of ``ctx.mail`` was not sent. Its text is plain words without
+    an address, for the log or a reason."""
+
+
+class MailUnsure(Exception):
+    """One email of ``ctx.mail`` was perhaps sent: no answer said so. Sending
+    it again could deliver it twice. Its text is as ``MailNotSent``'s."""

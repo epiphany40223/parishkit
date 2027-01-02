@@ -110,7 +110,9 @@ def test_save_binds_the_slot_in_place(page, app, stored):
     )
     expect(page.locator(DIALOG)).to_be_hidden()
     expect(page.locator(OPENER)).to_be_focused()
-    expect(page.locator("#slots-table tbody tr").first).to_contain_text("Key two")
+    expect(page.locator("#slots-table tr", has_text="parishsoft")).to_contain_text(
+        "Key two"
+    )
     expect(
         page.locator("#stored-table tr", has_text="Key two").locator(".cell-sub").first
     ).to_have_text("Slot parishsoft")
@@ -145,7 +147,9 @@ def test_a_stale_save_keeps_the_choice_for_a_second_save(page, app, stored):
         "Not saved: this page is out of date."
     )
     # Behind the dialog, the table is current already.
-    expect(page.locator("#slots-table tbody tr").first).to_contain_text("None")
+    expect(page.locator("#slots-table tr", has_text="parishsoft")).to_contain_text(
+        "None"
+    )
     assert slots.bindings() == {}
 
     dialog.get_by_role("button", name="Save").click()

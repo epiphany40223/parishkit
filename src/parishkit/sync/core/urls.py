@@ -106,6 +106,11 @@ urlpatterns = [
         )
         for section in settings_sections.SECTIONS
     ),
+    path(
+        "settings/email/test/",
+        settings_sections.email.send_test,
+        name="settings-email-test",
+    ),
     # Where the provider and the time zone saved before #2517.
     *(
         path(f"settings/{old}/", settings_page.moved, {"section": section.SECTION})

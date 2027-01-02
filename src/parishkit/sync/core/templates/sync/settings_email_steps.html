@@ -1,0 +1,6 @@
+{% comment %}What Google needs before Sync can send email. The scope stands at an end
+without a full stop, which would be copied with it.{% endcomment %}<ol class="settings-steps">
+  <li>In the Google Cloud console, open your service account's project. Under APIs &amp; Services, Library, enable the <strong>Gmail API</strong>.</li>
+  <li>In the Workspace Admin console, open Security, Access and data control, API controls, Manage Domain Wide Delegation, and choose Add new. As the Client ID, enter the number that the JSON key has as <code>client_id</code>. With the scope below, Sync can send email but read none. Google can take up to a day.<br><code>{{ scope }}</code></li>
+  <li>Under Credentials, add a Google service account with its JSON key. Under “Acts as”, enter the mailbox that sends, such as no-reply@example.org. It must be a real one.</li>
+</ol>

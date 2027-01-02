@@ -1,5 +1,6 @@
 """The shared notification interface and its Slack back-end."""
 
+import inspect
 import logging
 import sys
 import types
@@ -76,6 +77,27 @@ def test_slack_notifier_posts_to_its_channel(fake_slack):
     assert fake_slack == [{"channel": "#ops", "text": "hello"}]
     assert (notifier.service, notifier.destination) == ("Slack API", "channel #ops")
     assert "xoxb-t" not in notifier.destination
+
+
+def test_slack_notifier_waits_as_long_as_ever_unless_told(monkeypatch):
+    """Only a caller that gives a time limit changes anything for Slack's
+    client: the CLI tools' one is built with the token alone. It is given by
+    name, so that no older call can set it by accident."""
+    built = []
+    module = types.ModuleType("slack_sdk")
+    module.WebClient = lambda **kwargs: built.append(kwargs)
+    monkeypatch.setitem(sys.modules, "slack_sdk", module)
+    SlackNotifier(token="t", channel="#ops")
+    SlackNotifier(token="t", channel="#ops", timeout=10)
+    assert built == [{"token": "t"}, {"token": "t", "timeout": 10}]
+    kind = inspect.signature(SlackNotifier.__init__).parameters["timeout"]
+    assert (kind.kind, kind.default) == (inspect.Parameter.KEYWORD_ONLY, None)
+
+
+def test_slacks_own_client_takes_the_time_limit():
+    """The same with the real ``slack_sdk``, which asks nobody until it posts."""
+    assert SlackNotifier(token="t", channel="#ops").client.timeout == 30
+    assert SlackNotifier(token="t", channel="#ops", timeout=10).client.timeout == 10
 
 
 def test_slack_notifier_failure_propagates(monkeypatch):

@@ -642,8 +642,9 @@ now are unavailable, with the reason and a link there.
   would be called missing. The page says that the connection was changed. If the
   same organization is back by then, the answer counts.
 - **A lookup runs in a thread of the portal, not in a process of its own:**
-  the smallest server has no memory for one more. This is the one exception
-  to two rules: that module work never runs in the web process, and that the
+  the smallest server has no memory for one more. This is an exception (the
+  other is the [test message](../providers/spec.md#mail) of Settings) to two
+  rules: that module work never runs in the web process, and that the
   portal never loads a module's client libraries. So the thread may do little:
   one bounded read of names and IDs, and never a write to the service. A
   client library is loaded by the first lookup that needs it, not at the start.

@@ -120,7 +120,8 @@ Core settings are configured once and shared by every module:
 - ParishSoft connection: the key (a credential slot) and the one organization
   that is the parish's ([below](#the-parishsoft-connection)).
 - Notification channel(s) and the level that triggers a notification.
-- Mail sender and provider.
+- Mail: the account that sends, which is the credential in the core's slot
+  `mail`, and the sender's name (see [providers](../providers/spec.md#mail)).
 - Updates: on/off, deferral window, maintenance window (see
   [deployment](../deployment/spec.md#updater)).
 - Logging retention (see [logging](../logging/spec.md#retention); the

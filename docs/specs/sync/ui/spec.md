@@ -1319,8 +1319,8 @@ what each section holds and how it saves is in the
 
 - **One page per section**, each with its own address:
   `/settings/administrators/`, `/settings/sign-in/`, `/settings/parish/`,
-  `/settings/parishsoft/`,
-  `/settings/jobs/` (no prototype: one number, as in Logs),
+  `/settings/parishsoft/`, `/settings/email/` and `/settings/jobs/` (no
+  prototypes: their fields are those of the other sections),
   `/settings/logs/` and `/settings/later/`, all under the one "Settings"
   heading. Each page's Save posts to its own address. Administrators'
   add, remove and reset (Unlink account) addresses are under
@@ -1352,6 +1352,19 @@ what each section holds and how it saves is in the
     doesn't open the confirmed one, a warning says what a change would bring.
     The rules are the core spec's
     [The ParishSoft connection](../core/spec.md#the-parishsoft-connection).
+  - **Email** (the Administrator, 2027-01-02): how Sync
+    [sends email](../providers/spec.md#mail):
+    - The Google account with its state, as on a module's page, and a link to
+      choose it under Credentials. Below it stands the address that email
+      comes from. While no account is chosen, the three steps that Google
+      needs stand there instead. After that they are folded under "What Google
+      needs", and a Save leaves them open or closed.
+    - The sender's name, with the page's Save.
+    - "Send a test message", to the signed-in administrator. It uses what is
+      saved, so it is unavailable with "Save your changes first." while the
+      name has edits. The answer stands beside the button, says what to do
+      about a failure, and replaces nothing on the page. If the name or the
+      account was changed meanwhile, nothing is sent and the page says so.
   - **Logs:** how long logs are kept, the size cap and how long audit
     records are kept, each with help saying what happens at its limit.
     The settings and their limits are the logging spec's
@@ -1374,7 +1387,7 @@ what each section holds and how it saves is in the
   where they can follow the work and add what their parish needs:
   - the parish name and logo
     ([#2437](https://github.com/epiphany40223/parishkit/issues/2437));
-  - notifications and mail
+  - notifications
     ([#2468](https://github.com/epiphany40223/parishkit/issues/2468));
   - updates ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)).
 

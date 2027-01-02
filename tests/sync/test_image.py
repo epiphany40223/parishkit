@@ -507,7 +507,16 @@ def test_the_runtime_lock_satisfies_pyprojects_specifiers():
 # What a shared file that Sync loads imports though the image lacks it. The
 # Slack handler does so only when it is built, which Sync never does (the
 # names below): it has its own log handler.
-UNUSED_IMPORTS = {("src/parishkit/notify/slack.py", "slack_sdk")}
+#
+# Google's sign-in helpers, which sending email uses, import the API client
+# and the sign-in of the CLI tools in three functions alone (the names below).
+GOOGLE = "src/parishkit/google/auth.py"
+UNUSED_IMPORTS = {
+    ("src/parishkit/notify/slack.py", "slack_sdk"),
+    (GOOGLE, "googleapiclient"),
+    (GOOGLE, "google_auth_oauthlib"),
+}
+UNUSED_IN_GOOGLE = {"build_service", "execute_google_request", "run_user_oauth_flow"}
 UNUSED_NAMES = {"setup_logging", "SlackLogHandler", "SlackNotifier"}
 
 
@@ -567,9 +576,34 @@ def test_sync_never_reaches_a_package_its_image_lacks():
     assert "src/parishkit/config.py" in files
     assert unlocked_imports(files) == UNUSED_IMPORTS
     for file in files:
+        used = set(re.findall(r"\w+", (ROOT / file).read_text()))
         if file.startswith("src/parishkit/sync/"):
-            used = set(re.findall(r"\w+", (ROOT / file).read_text()))
             assert not used & UNUSED_NAMES, file
+        if file != GOOGLE:
+            assert not used & UNUSED_IN_GOOGLE, file
+
+
+def test_only_those_functions_of_googles_helpers_need_what_is_missing():
+    """Each private one that imports such a package is called by them alone."""
+    tree = ast.parse((ROOT / GOOGLE).read_text())
+    needy = {"_import_google_build", "_import_google_http_error"}
+    wanted = "|".join(
+        [
+            *(rf"{name}\(" for name in needy),
+            *(
+                rf"from {name}\b"
+                for name in ("googleapiclient", "google_auth_oauthlib")
+            ),
+        ]
+    )
+    callers = {
+        function.name
+        for function in tree.body
+        if isinstance(function, ast.FunctionDef)
+        and function.name not in needy
+        and re.search(wanted, ast.unparse(function))
+    }
+    assert callers == UNUSED_IN_GOOGLE
 
 
 def test_an_import_the_image_lacks_is_found():

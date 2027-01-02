@@ -32,7 +32,7 @@ LOGGER = logging.getLogger("parishkit.sync.tests")
 FILE_MIGRATIONS = [
     ("sync_logs", "0002_lease_loghealth"),
     ("sync_audit", "0002_module_fts_gate"),
-    ("sync_core", "0005_parishsoft_organization"),
+    ("sync_core", "0006_mail_sender_name"),
     ("sync_jobs", "0005_crashed_beside_others"),
 ]
 

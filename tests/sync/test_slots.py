@@ -582,13 +582,14 @@ def test_all_slots_lists_the_core_first_then_modules_by_name(settings):
     settings.SYNC_MODULES = PATHS
     listed = [(o.owner, o.owner_label, o.on, o.name) for o in slots.all_slots()]
     assert listed == [
+        ("core", "Sync itself", True, "mail"),
         ("core", "Sync itself", True, "parishsoft"),
         ("contact", "Constant Contact", False, "constant_contact"),
         ("groups", "Google Groups", False, "google.directory"),
         ("groups", "Google Groups", False, "slack"),
     ]
     settings.SYNC_MODULES = []
-    assert [o.owner for o in slots.all_slots()] == ["core"]
+    assert [o.owner for o in slots.all_slots()] == ["core", "core"]
 
 
 # --- last used --------------------------------------------------------------

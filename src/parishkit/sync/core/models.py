@@ -20,6 +20,9 @@ MAX_AGE_DAYS = 36500
 DEFAULT_DRAIN_MINUTES, DRAIN_FLOOR_MINUTES, MAX_DRAIN_MINUTES = 60, 10, 120
 # The most jobs that can run at the same time (jobs spec, Concurrency).
 MAX_CONCURRENT_RUNS = 3
+# The name in front of the address that Sync's email comes from (providers spec,
+# Mail).
+DEFAULT_MAIL_SENDER_NAME, MAX_MAIL_SENDER_NAME = "ParishKit Sync", 70
 
 
 class CoreSettings(models.Model):
@@ -27,11 +30,11 @@ class CoreSettings(models.Model):
 
     This slice holds the parish timezone (empty until someone saves one,
     so setup can tell a chosen zone from none; ``zone`` reads it with the
-    UTC fallback), whether first-run setup has finished, and two kinds of
-    limits, which ``full_clean`` validates: log retention's (#2215) and the
-    jobs' (#2214). The issues that own the other core settings
-    (notifications, mail, updates) add their fields here in their own
-    migrations.
+    UTC fallback), whether first-run setup has finished, the
+    name that email is sent under (#2468), and two kinds of limits, which
+    ``full_clean`` validates: log retention's (#2215) and the jobs' (#2214).
+    The issues that own the other core settings (notifications, updates) add
+    their fields here in their own migrations.
     """
 
     timezone = models.CharField(max_length=64, blank=True, default="")
@@ -68,6 +71,9 @@ class CoreSettings(models.Model):
     # The mark (``slots.version``) of the key that ParishSoft last answered
     # for, so that the page can say that a new one hasn't been checked.
     parishsoft_checked_key = models.CharField(max_length=100, blank=True, default="")
+    mail_sender_name = models.CharField(
+        max_length=MAX_MAIL_SENDER_NAME, default=DEFAULT_MAIL_SENDER_NAME
+    )
 
     @classmethod
     def load(cls) -> "CoreSettings":

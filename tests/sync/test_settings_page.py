@@ -23,7 +23,13 @@ from parishkit.sync.accounts.words import WORDS, address_words
 from parishkit.sync.audit.models import AuditRecord
 from parishkit.sync.core import settings_page
 from parishkit.sync.core.models import CoreSettings
-from parishkit.sync.core.settings_sections import administrators, jobs, parish, sign_in
+from parishkit.sync.core.settings_sections import (
+    administrators,
+    email,
+    jobs,
+    parish,
+    sign_in,
+)
 from parishkit.sync.core.settings_sections import logs as log_limits
 from parishkit.sync.jobs import limits
 from parishkit.sync.jobs.models import Kind, Run, Step
@@ -43,6 +49,7 @@ PAGES = [
     ("/settings/sign-in/", "Sign-in"),
     ("/settings/parish/", "Parish"),
     ("/settings/parishsoft/", "ParishSoft"),
+    ("/settings/email/", "Email"),
     ("/settings/jobs/", "Jobs"),
     ("/settings/logs/", "Logs"),
     ("/settings/later/", "Coming later"),
@@ -50,6 +57,7 @@ PAGES = [
 VERSIONS = {
     "/settings/sign-in/": sign_in.version,
     "/settings/parish/": parish.version,
+    "/settings/email/": email.version,
     "/settings/jobs/": jobs.version,
     "/settings/logs/": log_limits.version,
 }
@@ -153,6 +161,7 @@ def test_every_section_saves_in_place_with_its_version(configured):
         "/settings/administrators/": "admins-region",
         "/settings/sign-in/": "provider-region",
         "/settings/parish/": "timezone-region",
+        "/settings/email/": "email-region",
         "/settings/jobs/": "jobs-region",
         "/settings/logs/": "logs-region",
     }
@@ -180,6 +189,7 @@ def test_save_is_unavailable_until_something_changes(configured):
     for url, button in (
         ("/settings/sign-in/", "provider-save"),
         ("/settings/parish/", "timezone-save"),
+        ("/settings/email/", "email-save"),
         ("/settings/jobs/", "jobs-save"),
         ("/settings/logs/", "logs-save"),
     ):

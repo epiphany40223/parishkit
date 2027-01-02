@@ -5,12 +5,13 @@ own here (``base.Section``) and listed once in ``registered``, in the
 order of the section links. ``core/settings_page.py`` serves whatever is
 listed and ``core/urls.py`` gives each its address. Sections are named
 elsewhere only where one is meant: the administrators' row actions
-(``settings_page.py``, ``urls.py``), the two addresses that moved
+(``settings_page.py``, ``urls.py``), Email's test message (``urls.py``),
+the two addresses that moved
 (``urls.py``), and the links from the Logs and Credentials pages.
 
 To add settings:
 
-* a new section (such as mail, #2468): a module here, its two templates
+* a new section (such as notifications, #2468): a module here, its two templates
   (the page and its region) and its line in ``registered``. Its tests go
   with it: ``PAGES`` in ``tests/sync/test_settings_page.py``, and in
   ``tests/sync/browser/`` ``PAGES`` in ``test_axe.py`` and ``URLS`` in
@@ -24,7 +25,7 @@ entry from ``later.LATER`` and its issue from the list in
 declared by a section is still listed.
 """
 
-from . import administrators, jobs, later, logs, parish, parishsoft, sign_in
+from . import administrators, email, jobs, later, logs, parish, parishsoft, sign_in
 from .base import Section, me
 
 __all__ = ["SECTIONS", "Section", "me", "registered"]
@@ -38,6 +39,7 @@ def registered(coming: tuple[later.Later, ...] = later.LATER) -> tuple[Section, 
         sign_in.SECTION,
         parish.SECTION,
         parishsoft.SECTION,
+        email.SECTION,
         jobs.SECTION,
         logs.SECTION,
     )

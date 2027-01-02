@@ -119,6 +119,8 @@ CORE_LABEL = "Sync itself"
 # is always on, so these are never refused for a disabled owner.
 CORE_SLOTS = {
     "parishsoft": Slot(("api_key",), "ParishSoft connection"),
+    # Its "Acts as" is the mailbox that sends (``parishkit.sync.mail``).
+    "mail": Slot(("google_service_account",), "Sending email", required=False),
 }
 
 

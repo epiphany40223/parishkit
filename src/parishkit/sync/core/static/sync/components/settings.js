@@ -7,6 +7,8 @@
  *
  * - Save is unavailable with "No changes to save" until its section has
  *   changes, and Add administrator until an address is typed (UI-R-013);
+ *   a button that uses what is saved (Send a test message,
+ *   data-needs-saved) is unavailable while its page has changes;
  *   before a provider save, the status line says whether it signs everyone
  *   out;
  * - only the chosen provider's fields show, and a hidden field is not sent
@@ -142,6 +144,13 @@
     if (!save || form.hasAttribute("data-stale")) {
       return;
     }
+    document.querySelectorAll("button[data-needs-saved]").forEach(function (button) {
+      if (changed(form)) {
+        sync.addReason(button, "prerequisite");
+      } else {
+        sync.removeReason(button, "prerequisite");
+      }
+    });
     var line = form.hasAttribute("data-saved-kind") ? document.getElementById("provider-status") : null;
     if (!changed(form)) {
       sync.addReason(save, "prerequisite");
