@@ -18,7 +18,7 @@ Status marks: `[ ]` pending, `[x]` done, `[!]` blocked, `[~]` partial,
   _Spec: spec.md#behavior, spec.md#what-a-run-says_
 - [x] **4** The module in Sync: its line in `SYNC_MODULES`, its `World` for the test of missing references, the check of a Google credential (`apps.py`, `google.check`), memory, browser tests and [the guide for the Administrator](../../../guides/sync-calendar-reservations.md). The first look has shown that Google behaves as planned. `trial.py` holds Sync to one answer in one calendar, and another needs settings that are saved again.
   _Spec: spec.md#access, ../modules/spec.md, ../credential-store/spec.md#kinds_
-- [ ] **4b** End the hold: `TRIAL = False` in `trial.py`, once the Administrator's made-up event has shown that all guests stay.
+- [ ] **4b** End the hold: `TRIAL = False` in `trial.py`, once the Administrator's made-up event has shown that all guests stay. It goes to Stewardship first, with what the event showed. The words on the hold go from the guide and the spec too: `grep -nE "holds itself|no more|one answer|trial\.py" docs/guides/sync-calendar-reservations.md docs/specs/sync/calendar-reservations/spec.md` finds each place, and nothing once it is done.
   _Spec: spec.md#the-first-real-request_
 - [ ] **5** Retire `pk-validate-gcalendar-reservations`, once those who use it have moved, with the comparison and `tools/calendar_first_look.py`. Closes #2223.
   _Spec: ../spec.md#retiring-the-command-line-tools_

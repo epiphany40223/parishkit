@@ -33,6 +33,7 @@ from .test_calendar_google import (  # noqa: F401
     waits,
 )
 from .test_google_calendar import PRIVATE, credential, error  # noqa: F401
+from .test_jobs_queue import flushing
 
 ANSWER = JobKey(NAME, "answer")
 WHEN = "Mar 4, 2027, 7:00 PM"
@@ -312,11 +313,15 @@ def test_settings_that_are_saved_again_allow_one_more(held):
 
 
 def test_the_mark_goes_with_the_hold(held, monkeypatch):
-    """Everything is answered then, with the settings as they were."""
+    """Everything is answered then, with the settings as they were. A Preview,
+    which finds the mark still there, says nothing of it."""
     held.book(HALL, "choir")
     step(settings_of(HALL))
     held.book(HALL, "club", "12:00-13:00")
     monkeypatch.setattr(trial, "TRIAL", False)
+    result, _ = step(settings_of(HALL), preview=True)
+    assert storage.state.keys(NAME) == [trial.KEY]
+    assert result.summary == "Would accept 1 and decline 0 in 1 calendar."
     assert again()[0].summary.startswith("Accepted 1")
     assert storage.state.keys(NAME) == []
 
@@ -335,8 +340,10 @@ def test_an_answer_in_doubt_was_the_one(held, told, spent):
     """One that Google surely didn't take wasn't."""
     held.book(HALL, "choir")
     held.server.first[f"calendars/{HALL}/events/choir"] = told
-    step(settings_of(HALL))
+    result, _ = step(settings_of(HALL))
     assert told == []  # it was asked
+    assert (trial.USED in result.reason) is spent
+    assert not spent or "The next run" not in result.reason
     result, _ = again()
     assert (result.summary == SPENT) is spent
     # The stand-in keeps only what it took itself.
@@ -360,6 +367,25 @@ def test_the_answer_is_marked_before_it_is_sent(held, monkeypatch):
     assert found == [1]
     with pytest.raises(StepFailed, match="until somebody changes"):
         trial.use(context_for(another(), Outbox(lambda data: None)))
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_mark_is_on_the_disk_before_the_answer_leaves(held, monkeypatch):
+    """A power cut can undo Sync's usual commits. Undone, the mark would allow
+    another answer. Other commits are as they were."""
+    held.book(HALL, "choir")
+    seen = []
+    real = storage.state.set
+    monkeypatch.setattr(
+        storage.state,
+        "set",
+        lambda module, key, value: (
+            seen.append((key, flushing())) or real(module, key, value)
+        ),
+    )
+    step(settings_of(HALL))
+    assert seen == [(trial.KEY, 2)] and flushing() == 1
+    assert len(held.answers) == 1
 
 
 def test_what_cant_be_used_is_named_while_it_is_held(held):
